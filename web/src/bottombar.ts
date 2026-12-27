@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A phone's navigation: a bar at the foot of the page with Rooms and how many of them need you,
-// Routines, Policies, and More for the rest. app.css shows it at 640 px and below, where it takes the
+// Routines, Repositories, and More for the rest. app.css shows it at 640 px and below, where it takes the
 // place of the header's own links.
 
 import { api } from "./api";
@@ -62,13 +62,13 @@ export function mountBottomBar(host: HTMLElement, current: NavSection, get: type
   const panel = el("div", { className: "bottom-more" });
   const more = button("", "bottom-more", () => {});
   more.append(icon("more"), el("span", { textContent: "More" }));
-  const { rooms, projects, routines, policies, learning } = mountNavLinks(bar, current, get);
-  panel.append(projects, learning);
+  const { rooms, projects, routines, policies } = mountNavLinks(bar, current, get);
+  panel.append(projects);
   const system = mountSystemLink(panel, "/system", current === "system");
   system.append(el("span", { textContent: "System" }));
   if (theme) mountThemeButton(panel, theme);
   bar.append(rooms, routines, policies, more, panel);
-  if (current === "projects" || current === "learning" || current === "system") more.setAttribute("aria-current", "true");
+  if (current === "projects" || current === "system") more.setAttribute("aria-current", "true");
   disclosure(more, panel);
   host.append(bar);
   countNeeds(rooms, get);

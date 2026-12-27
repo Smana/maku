@@ -12,9 +12,11 @@ import { limiter } from "./limiter";
 import { policiesTable, type PolicyReport } from "./policy-page";
 import { closest, closestFirst, compareRepositories, nextStep, nothingCounted, refusedBinding, stepNode } from "./policy-progress";
 import { readQuery, syncQuery } from "./query";
+import { fetchInstall } from "./install-banner";
 import { bindingHealth, evidenceErrorText, failed, pending, poll, readRecent, settingsFrame, type ClassReport, type Report } from "./settings";
 import { explain, read } from "./settings-api";
 import { loadingSkeleton, renderFetchError } from "./states";
+import { canonicalRepository } from "./repository";
 import { repoPath } from "./summary";
 import type { ThemeController } from "./theme";
 
@@ -136,8 +138,30 @@ function policiesOf(r: Report, show: (c: ClassReport) => boolean, foldOpen: bool
 let ids = 0;
 
 export async function mountIndex(app: HTMLElement, get: typeof fetch, theme?: ThemeController): Promise<void> {
-  const main = settingsFrame(app, "Policies", "/policies", theme, get);
-  main.replaceChildren(loadingSkeleton("Loading policies"));
+  const main = settingsFrame(app, "Repositories", "/policies", theme, get);
+  main.replaceChildren(loadingSkeleton("Loading repositories"));
+  const caps = (await fetchInstall(get))?.capabilities;
+  if (caps?.policies === false) {
+    if (!caps.skills) {
+      main.replaceChildren(el("p", "This install serves neither policies nor skills.", "notice"));
+      return;
+    }
+    try {
+      const { repositories } = await read<{ repositories: string[] }>("/api/handoffs/repositories", get);
+      if (!repositories.length) {
+        main.replaceChildren(el("p", "No repository you can read is served by the factory."));
+        return;
+      }
+      const list = el("ul", undefined, "repo-skills-index");
+      for (const repository of repositories) {
+        const li = el("li");
+        li.append(link(`/policies/${repoPath(canonicalRepository(repository))}?tab=skills`, repository));
+        list.append(li);
+      }
+      main.replaceChildren(list);
+    } catch (e) { failed(main, e, () => void mountIndex(app, get, theme)); }
+    return;
+  }
   let repositories: string[];
   let policies: PolicyReport[] | undefined;
   try {

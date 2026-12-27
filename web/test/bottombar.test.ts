@@ -5,7 +5,7 @@ import { mountBottomBar, mountRoomBack } from "../src/bottombar";
 import type { NavSection } from "../src/settingslink";
 
 const theme = { mode: "light" as const, cycle: () => "light" as const };
-const all = { projects: true, routines: true, policies: true, learning: true };
+const all = { projects: true, routines: true, policies: true };
 afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); });
 const phone = (matches: boolean) => {
   const listeners: (() => void)[] = [];
@@ -22,19 +22,23 @@ const items = (n: number) => () => new Response(JSON.stringify({ items: Array(n)
 const words = (host: Element) => [...host.children].filter((e) => !(e as HTMLElement).hidden).map((e) => e.textContent);
 
 describe("mountBottomBar", () => {
-  it("holds Rooms, Routines, Policies and More, and the rest under More", async () => {
+  it("holds Rooms, Routines, Repositories and More, and the rest under More", async () => {
     const { bar } = await mount(all, items(0));
     expect([bar.tagName, bar.getAttribute("aria-label")]).toEqual(["NAV", "Primary"]);
-    expect(words(bar)).toEqual(["Rooms", "Routines", "Policies", "More"]);
+    expect(words(bar)).toEqual(["Rooms", "Routines", "Repositories", "More"]);
     bar.querySelector<HTMLButtonElement>('[data-act="bottom-more"]')!.click();
-    expect(words(bar.querySelector(".bottom-more")!)).toEqual(["Projects", "Learning", "System", "theme: light"]);
+    expect(words(bar.querySelector(".bottom-more")!)).toEqual(["Projects", "System", "theme: light"]);
   });
   it("leaves out what the install does not enable", async () => {
     const { bar } = await mount({ policies: true }, items(0));
-    expect(words(bar)).toEqual(["Rooms", "Policies", "More"]);
+    expect(words(bar)).toEqual(["Rooms", "Repositories", "More"]);
     expect(words(bar.querySelector(".bottom-more")!)).toEqual(["System", "theme: light"]);
   });
-  it.each([["rooms", "Rooms"], ["policies", "Policies"], ["learning", "More"], ["system", "More"]] as const)("on %s marks %s", async (section, text) => {
+  it("keeps Repositories visible when only skills are enabled", async () => {
+    const { bar } = await mount({ policies: false, skills: true }, items(0));
+    expect(words(bar)).toEqual(["Rooms", "Repositories", "More"]);
+  });
+  it.each([["rooms", "Rooms"], ["policies", "Repositories"], ["system", "More"]] as const)("on %s marks %s", async (section, text) => {
     const { bar } = await mount(all, items(0), section);
     expect([...bar.children].filter((e) => e.hasAttribute("aria-current")).map((e) => e.textContent)).toEqual([text]);
   });

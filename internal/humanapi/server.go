@@ -406,7 +406,10 @@ func (s *Server) Routes() http.Handler {
 		}
 	}
 	mux.Handle("GET /{$}", withCSP(index))
-	mux.Handle("GET /learning", withCSP(index))
+	mux.Handle("GET /learning", withCSP(index)) // redirects client-side to the repository's Skills tab
+	// Served with policies off too: a repository's page also holds its skills.
+	mux.Handle("GET /policies", withCSP(index))
+	mux.Handle("GET /policies/{owner}/{name}", withCSP(index))
 	mux.Handle("GET /system", withCSP(index))
 	mux.Handle("GET /settings", withCSP(index))
 	mux.Handle("GET /r/{id}", withCSP(index))

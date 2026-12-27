@@ -85,8 +85,6 @@ const maxPolicyBody = 8 << 10
 // policyRoutes registers the policy pages (and legacy /settings/* aliases) and the policy API; only with Policy set.
 func (s *Server) policyRoutes(mux *http.ServeMux, index http.Handler) {
 	for _, p := range []string{
-		"GET /policies",
-		"GET /policies/{owner}/{name}",
 		"GET /policies/{owner}/{name}/decisions/{pr}",
 		// PR15: more specific than {owner}/{name}, so it wins; an owner named policies is reached
 		// from its repository's row on /policies only.

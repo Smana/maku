@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The offline preview: Policies, Approval memory, and System pages as main.ts routes them, fed
+// The offline preview: Repositories, Approval memory, and System pages as main.ts routes them, fed
 // canned answers instead of the broker. `npm run preview`, then open /preview/settings.html with
 // ?path= set to one of: /system, /policies (nine repositories, ?status= to filter),
-// /policies/Smana/maku (bound, repository authority: the file holds the bindings),
+// /policies/Smana/maku (bound, repository authority: the file holds the bindings; ?tab=skills for run skills),
 // /policies/Smana/cloud-native-ref (bound, central authority, out of sync with its
 // file, every evidence state), /policies/Smana/legacy (not migrated),
 // /policies/policies/docs (a policy's page),
@@ -37,7 +37,7 @@ const answers: Record<string, unknown> = {
       broker: { version: "v0.59.0-rc.2", namespace: "agent-system", authMode: "oidc" },
       factory: { reachable: true, version: "v0.59.0-rc.2", name: "preview", namespace: "agent-system", defaultHarness: "opencode", policyStage: "manage", hardening: "enforce", routinesUIWrite: true },
     },
-    capabilities: { routines: true, policies: true, approvalMemory: true, learning: true },
+    capabilities: { routines: true, policies: true, approvalMemory: true, skills: true },
   },
 };
 const get = (async (url: string) => {

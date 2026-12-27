@@ -58,14 +58,13 @@ describe("System and Primary nav in page headers", () => {
     expect(app.querySelector<HTMLAnchorElement>(".page-header a.system-link")?.hidden).toBe(false);
     expect(app.querySelector(".page-header a.routines-link")?.getAttribute("href")).toBe("/routines");
     expect(app.querySelector(".page-header a.policies-link")?.getAttribute("href")).toBe("/policies");
-    expect(app.querySelector(".page-header a.learning-link")?.getAttribute("href")).toBe("/learning");
   });
 });
 
 describe("mountPrimaryNav and ensureSkipLink", () => {
-  it("mounts Rooms · Projects · Routines · Policies · Learning in fixed order using one single /api/install probe", async () => {
+  it("mounts Rooms · Projects · Routines · Repositories in fixed order using one single /api/install probe", async () => {
     const requested: string[] = [];
-    const get = installFetch({ projects: true, routines: true, policies: true, approvalMemory: true, learning: true }, requested);
+    const get = installFetch({ projects: true, routines: true, policies: true, approvalMemory: true }, requested);
     const host = document.createElement("div");
     const nav = mountPrimaryNav(host, "rooms", get);
     expect(nav.tagName).toBe("NAV");
@@ -76,14 +75,13 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
       ["Rooms", "/"],
       ["Projects", "/projects"],
       ["Routines", "/routines"],
-      ["Policies", "/policies"],
-      ["Learning", "/learning"],
+      ["Repositories", "/policies"],
     ]);
     expect(links[0].getAttribute("aria-current")).toBe("page");
     expect(links[0].querySelector("svg")?.getAttribute("class")).toBe("icon icon-rooms");
     expect(links[1].querySelector("svg")?.getAttribute("class")).toBe("icon icon-folder");
     expect(links[3].querySelector("svg")?.getAttribute("class")).toBe("icon icon-shield");
-    expect(links.map((a) => a.hidden)).toEqual([false, true, true, true, true]);
+    expect(links.map((a) => a.hidden)).toEqual([false, true, true, true]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(links.every((a) => !a.hidden)).toBe(true);
     expect(requested).toEqual(["/api/install"]);
@@ -100,35 +98,31 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     }
   });
 
-  it("reveals Policies from capabilities regardless of maintainers, hides default-off Learning, and falls back to /policies/approval-memory when only approvalMemory is enabled", async () => {
+  it("reveals Repositories when policies, approvalMemory or skills is enabled, and falls back to /policies/approval-memory when only approvalMemory is enabled", async () => {
     const host1 = document.createElement("div");
-    const nav1 = mountPrimaryNav(host1, "rooms", installFetch({ routines: false, policies: true, approvalMemory: false, learning: false }));
+    const nav1 = mountPrimaryNav(host1, "rooms", installFetch({ routines: false, policies: true, approvalMemory: false }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(nav1.querySelector<HTMLAnchorElement>("a.routines-link")!.hidden).toBe(true);
     expect(nav1.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
     expect(nav1.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies");
-    expect(nav1.querySelector<HTMLAnchorElement>("a.learning-link")!.hidden).toBe(true);
 
     const host2 = document.createElement("div");
-    const nav2 = mountPrimaryNav(host2, "rooms", installFetch({ routines: false, policies: false, approvalMemory: true, learning: false }));
+    const nav2 = mountPrimaryNav(host2, "rooms", installFetch({ routines: false, policies: false, approvalMemory: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(nav2.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
     expect(nav2.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies/approval-memory");
-  });
 
-  it("shows Learning on its Skills tab when only skills is on, and on /learning when lessons are on", async () => {
-    const cases: [Record<string, boolean>, boolean, string][] = [
-      [{ learning: false, skills: true }, false, "/learning?tab=skills"],
-      [{ learning: true, skills: true }, false, "/learning"],
-      [{ learning: true, skills: false }, false, "/learning"],
-      [{ learning: false, skills: false }, true, "/learning"],
-    ];
-    for (const [caps, hidden, href] of cases) {
-      const nav = mountPrimaryNav(document.createElement("div"), "rooms", installFetch(caps));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      const a = nav.querySelector<HTMLAnchorElement>("a.learning-link")!;
-      expect([JSON.stringify(caps), a.hidden, a.getAttribute("href")]).toEqual([JSON.stringify(caps), hidden, href]);
-    }
+    const host3 = document.createElement("div");
+    const nav3 = mountPrimaryNav(host3, "rooms", installFetch({ routines: false, policies: false, approvalMemory: false, skills: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(nav3.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
+    expect(nav3.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies");
+
+    const host4 = document.createElement("div");
+    const nav4 = mountPrimaryNav(host4, "rooms", installFetch({ routines: false, policies: false, approvalMemory: true, skills: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(nav4.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
+    expect(nav4.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies");
   });
 
   it("keeps the active section visible immediately even if the install probe fails", async () => {
@@ -137,7 +131,6 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
       ["projects", "a.projects-link"],
       ["routines", "a.routines-link"],
       ["policies", "a.policies-link"],
-      ["learning", "a.learning-link"],
     ] as const) {
       const host = document.createElement("div");
       const nav = mountPrimaryNav(host, section, fail);
@@ -183,7 +176,7 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     sessionStorage.clear();
     sessionStorage.setItem(
       `maku:install-caps:${location.origin}`,
-      JSON.stringify({ ts: Date.now(), capabilities: { routines: true, policies: true, approvalMemory: false, learning: true } }),
+      JSON.stringify({ ts: Date.now(), capabilities: { routines: true, policies: true, approvalMemory: false } }),
     );
     let resolveInstall!: (r: Response) => void;
     const origFetch = globalThis.fetch;
@@ -194,14 +187,12 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
       // Synchronously visible before /api/install resolves.
       expect(nav.querySelector<HTMLAnchorElement>("a.routines-link")!.hidden).toBe(false);
       expect(nav.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
-      expect(nav.querySelector<HTMLAnchorElement>("a.learning-link")!.hidden).toBe(false);
-      // Reconciles when live /api/install answers with learning disabled.
-      resolveInstall(new Response(JSON.stringify({ unsafe: [], capabilities: { routines: true, policies: false, approvalMemory: true, learning: false } }), { status: 200 }));
+      // Reconciles when live /api/install answers with policies off.
+      resolveInstall(new Response(JSON.stringify({ unsafe: [], capabilities: { routines: true, policies: false, approvalMemory: true } }), { status: 200 }));
       await new Promise((r) => setTimeout(r, 0));
       expect(nav.querySelector<HTMLAnchorElement>("a.routines-link")!.hidden).toBe(false);
       expect(nav.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
       expect(nav.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies/approval-memory");
-      expect(nav.querySelector<HTMLAnchorElement>("a.learning-link")!.hidden).toBe(true);
     } finally {
       globalThis.fetch = origFetch;
       sessionStorage.clear();

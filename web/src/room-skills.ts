@@ -7,6 +7,7 @@
 import { el } from "./controls";
 import { REFUSALS, stopSkillForm } from "./skills";
 import { fetchRoomSkills, type RoomSkillsResponse } from "./skills-api";
+import { repoPath } from "./summary";
 
 const code = (text: string) => el("code", { textContent: text });
 
@@ -45,7 +46,7 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
     header.append(el("h3", { className: "room-lessons-title", textContent: "Run skills" }));
     if (data.repository) {
       header.append(el("a", { className: "room-lessons-manage", textContent: "Manage skills",
-        href: `/learning?${new URLSearchParams({ repo: data.repository, tab: "skills" })}` }));
+        href: `/policies/${repoPath(data.repository)}?tab=skills` }));
     }
     box.append(header);
     for (const r of runs) {

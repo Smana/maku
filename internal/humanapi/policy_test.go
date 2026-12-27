@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -332,17 +333,21 @@ var policyPaths = []struct{ method, path string }{
 }
 
 // Off (policyManagement.promotion false), every stage 6 path answers exactly as a path that never
-// existed: the route table is the one before stage 6, and nothing reads the factory or the store.
-// /system and legacy /settings stay unconditionally registered for the System environment page.
+// existed, and nothing reads the factory or the store. The pages an install without policies still
+// needs stay: a repository's, which holds its skills, the index that lists them, /system and /settings.
 func TestPolicyOffIsByteIdentical(t *testing.T) {
 	e := setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) { s.Humans, s.UI = tokenAuth{}, policyIndex })
 	wantCode, want := sendJSON(t, e, http.MethodGet, "/never-a-route", header("maint"), "")
+	pages := []string{"/policies", "/policies/Smana/maku", "/policies/policies/dead-links", "/system", "/settings"}
 	for _, p := range policyPaths {
+		if slices.Contains(pages, p.path) {
+			continue
+		}
 		if code, body := sendJSON(t, e, p.method, p.path, header("maint"), "{}"); code != wantCode || body != want {
 			t.Errorf("%s %s: %d %q, want %d %q", p.method, p.path, code, body, wantCode, want)
 		}
 	}
-	for _, p := range []string{"/system", "/settings"} {
+	for _, p := range pages {
 		if code, body := getPolicy(t, e, p, header("anyone")); code != http.StatusOK || !strings.Contains(body, "maku</html>") {
 			t.Errorf("%s with Policy nil: %d %q", p, code, body)
 		}

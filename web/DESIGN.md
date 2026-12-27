@@ -380,10 +380,6 @@ not act gets no button to press: one line above the table says who may.
 - **An act on its way:** `busy` (`busy.ts`): the pressed button is disabled and `aria-busy`, and its
   label says what it does ("Planning…", "Approving…"). The answer, good or bad, is one line with
   `role="status"` beside that button, never only at the top of the page.
-- **Lessons (`/learning`, `lesson-rows.ts`):** the teach form first; then what is suspended, proposed
-  or active, openly; then one closed fold per other state with its count, `Stopped (9)`. A lesson is
-  its rule, one line of facts and its acts. An act or a Save changes that row alone: another row's
-  open form, and what is typed in it, stays. Only Save and Cancel close a form.
 - **A project's age (`/projects/{id}`):** "Last synced 2 min ago" is a line of its own, outside any
   live region: a refresh that brings nothing new changes that line alone. Only a project the
   factory stopped refreshing is news, `role="status"`, in words that hold no age.
@@ -398,18 +394,18 @@ not act gets no button to press: one line above the table says who may.
 
 ### Navigation
 - **Primary nav:** one horizontal link group (`.primary-nav`) inside `.page-header .header-actions`
-  across every route (`Rooms`, `Projects`, `Routines`, `Policies`, `Learning`), each with its
+  across every route (`Rooms`, `Projects`, `Routines`, `Repositories`), each with its
   1.5 px-stroke icon and full header foreground ink, driven by a single `GET /api/install`
-  capability probe (`Rooms` always shown; `Projects`, `Routines` and `Policies` shown when their
-  capability is enabled, `Learning` when lessons or skills are (linking to its Skills tab when
-  only skills are)); the
+  capability probe (`Rooms` always shown; `Projects` and `Routines` shown when their
+  capability is enabled, `Repositories` when policies, approval memory or skills are (linking to
+  `/policies/approval-memory` when only approval memory is)); the
   active section takes a `--primary` border and subtle tint with `aria-current="page"`. Beside the
   theme toggle sits a compact icon-only **System** gear link (`.system-link`, `aria-label="System"`,
   always visible) pointing to `/system`. At 640 px and below, the
   header is a 56 px bar with the mark, the title and the page's one act, and the links move to the bottom
   bar. A page without that bar keeps `.header-actions` on row 2.
 - **Bottom bar** (`bottombar.ts`, 640 px and below): Rooms with how many things need you, Routines,
-  Policies and More (Projects, Learning, System, the theme), pinned at the foot, 56 px plus the safe area.
+  Repositories and More (Projects, System, the theme), pinned at the foot, 56 px plus the safe area.
   A section the install does not enable is not shown. The count is read once per page; without an answer
   there is none. `ShellOptions.bottomBar: false` turns it off. `#app` ends above it.
 - **A room on a phone** has no bottom bar: the composer keeps the foot. Its top bar holds the mark and
@@ -420,11 +416,10 @@ not act gets no button to press: one line above the table says who may.
   name, mode, what it merges on two lines at most, progress, next step. The whole row opens it; no link or
   button sits in it.
 - **Page tabs:** a page below a section may have tabs of its own (`.page-tabs`: one repository's
-  `Policies`, `Decisions`, `Edit`), inside `main`, each a real address (`?tab=`), switched in place with
+  `Policies`, `Decisions`, `Edit`, `Skills`), inside `main`, each a real address (`?tab=`), switched in place with
   `aria-current="page"` and the same 2 px blue bar.
-- **Section nav:** unified sub-section tabs (`.section-nav`) on tabbed sections (`Policies`:
-  `Repositories`, `Approval memory`; `Routines`: `Active`, `Catalog`; `Learning`: `Lessons`,
-  `Skills`), small 500 text in
+- **Section nav:** unified sub-section tabs (`.section-nav`) on tabbed sections (`Repositories`:
+  `Repositories`, `Approval memory`; `Routines`: `Active`, `Catalog`), small 500 text in
   muted ink; the current page in full ink with a 2 px blue bar under it. Below 640 px it is a single
   row that scrolls sideways under a fade. `/system` has no sub-tabs and renders the Environment panel
   and Accounts: one sentence for who is signed in and whether GitHub is linked, then the links
