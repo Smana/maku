@@ -76,10 +76,11 @@ This plan is built months after it is written. Before Task 1, check that the nam
 - Consumes: `issuebody.ParseScope(text).Empty()`, `issuebody.Acceptance(text)`, `(*Reconciler).factoryMade`, `pushedUntilDeleted`.
 - Produces: `envelope.TaskFacts.Request *RequestFact{Scope, Acceptance bool}`, `envelope.PRFact.HumanCommits bool`, `envelope.PRFact.ChangedFiles int`; `PullRequestRef.Edited`, `PullRequestRef.ChangedFiles`.
 
-Two things to keep:
+Three things to keep:
 
 - A task the evaluation does not count still completes when GitHub's branch record is down, and still counts no `human_commit`. So its answer goes to `Edited`, which only the facts read.
-- `Request` is sent only with `ChangedFiles`. A task that ended before the upgrade keeps the facts it posted: `TestAnUpgradeLeavesAnEndedTasksFactsAlone` fails otherwise.
+- **API budget impact of `mergedHumanCommits`:** on `main` (R39), `!evaluated(t)` returns `nil` with 0 broker and 0 GitHub calls. Calling `r.humanCommits` for unevaluated merges (`merge.go:71`, `merge.go:1535`, `implement.go:1623`, all gated on `pr.State == "MERGED"`, never during open-PR polling) adds **1 broker `roomTail` read + 0–2 paginated GitHub API calls** (`PullRequestCommits` only if `reported == pr.HeadSHA`, and `BranchActivity` only if `factoryCommits` returns true) once per unevaluated merged PR. Guarding `if ref.HumanCommits || ref.Edited || adoptedTask(t)` avoids repeating those reads on reconcile retries after `end`. Because the factory does not read the broker's `human.recommendations.enabled` switch, these reads run for every unevaluated merge. In `merge_test.go`, `TestANoProfileMergeCompletesAsOnMain` still passes its assertions (because `SetCommitsTruncated` stops before `BranchActivity` and `!evaluated(t)` swallows `err`), **but its comment** (*"no commit list, no branch record"*) must be updated to reflect the best-effort `Edited` read.
+- **`Request` gating without dropping PR-less escalated tasks:** `factsOf` populates `f.Request` whenever `t.Spec.Text != ""` (outside the `if pr := t.Status.PullRequest` block), so tasks that escalate (`budget-task`/`stalled`) before opening a PR or with 0 changed files still carry `Request: {Scope, Acceptance}`. To preserve `TestAnUpgradeLeavesAnEndedTasksFactsAlone` (in `facts_retained_test.go`, which pins `factsKey` for `retainedTask` with `tk.Spec.Text = "# title"` and `tk.Status.PullRequest = nil` in `PhaseDone`/`PhaseEscalated`), `factsKey` strips `f.Request = nil` when `ended` — the same idiom already used for `f.Plan`, `f.Parent`, `f.Policy`, `f.Source` and `f.Routine`. Because `t.Spec.Text` is immutable after intake and an ending transition changes `Phase`, new/ending tasks still post `f.Request` while retained pre-upgrade ended tasks keep their exact pinned hashes and post nothing. (Tasks that ended with a PR before the upgrade keep `ChangedFiles: 0` and `Edited: false`, both `omitempty`, so their hashes stay unchanged too.)
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -103,6 +104,20 @@ diff --git a/internal/factory/reconciler/facts_test.go b/internal/factory/reconc
 +	}
 +	if err := f.Validate(); err != nil {
 +		t.Fatalf("invalid: %v", err)
++	}
++	// An escalated task with no PR still carries Request, while an ended task's factsKey strips it so
++	// TestAnUpgradeLeavesAnEndedTasksFactsAlone stays green.
++	noPR := awaiting()
++	noPR.Spec.Text = task.Spec.Text
++	noPR.Status.Phase, noPR.Status.Reason, noPR.Status.PullRequest = v1alpha1.PhaseEscalated, "budget-task", nil
++	fn := factsOf(noPR)
++	if fn.Request == nil || !fn.Request.Scope || fn.Request.Acceptance || fn.PR != nil {
++		t.Fatalf("escalated task without PR: %+v, PR %+v", fn.Request, fn.PR)
++	}
++	bare := fn
++	bare.Request = nil
++	if factsKey(fn) != factsKey(bare) {
++		t.Fatal("ended task factsKey must strip Request")
 +	}
 +}
 +
@@ -192,6 +207,8 @@ diff --git a/internal/envelope/payloads.go b/internal/envelope/payloads.go
 +}
 +
  // PRFact is a GitHub pull request linked to a task.
++// Note: when rebasing onto the better-defaults plan, PRFact also carries LookFirst []string after
++// MergedBy; place HumanCommits and ChangedFiles after it.
  type PRFact struct {
  	Number     int      `json:"number"`
 @@ -909,6 +917,11 @@ type PRFact struct {
@@ -282,21 +299,34 @@ diff --git a/internal/factory/reconciler/facts.go b/internal/factory/reconciler/
  	"github.com/Smana/maku/internal/factory/rooms"
  	"github.com/Smana/maku/internal/factory/runs"
  	"github.com/Smana/maku/internal/summary"
-@@ -107,7 +108,13 @@ func factsOf(t *v1alpha1.Task) envelope.TaskFacts {
+@@ -97,15 +98,19 @@ func factsOf(t *v1alpha1.Task) envelope.TaskFacts {
+ 	if t.Spec.Budget.TaskTokens > 0 {
+ 		f.Budget = &envelope.BudgetFact{UsedTokens: chargedTokens(t), LimitTokens: t.Spec.Budget.TaskTokens}
+ 	}
++	if t.Spec.Text != "" {
++		f.Request = &envelope.RequestFact{Scope: !issuebody.ParseScope(t.Spec.Text).Empty(), Acceptance: issuebody.Acceptance(t.Spec.Text) != ""}
++	}
+ 	if t.Spec.Issue > 0 {
+ 		f.Issue = &envelope.IssueFact{Number: t.Spec.Issue,
+ 			URL:   fmt.Sprintf("https://github.com/%s/issues/%d", t.Spec.Repository, t.Spec.Issue),
+ 			Title: issueTitle(t.Spec.Text), Author: t.Spec.IssueAuthor}
+ 		if login, ok := strings.CutPrefix(t.Spec.Source.RequestedBy, "github:"); ok { // system:runlore labelled nothing
+ 			f.Issue.LabelledBy = login
  		}
  	}
  	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
 -		f.PR = &envelope.PRFact{Number: pr.Number, URL: pr.URL, Author: pr.Author, Reviewers: pr.Reviewers}
 +		f.PR = &envelope.PRFact{Number: pr.Number, URL: pr.URL, Author: pr.Author, Reviewers: pr.Reviewers,
 +			HumanCommits: pr.HumanCommits || pr.Edited, ChangedFiles: pr.ChangedFiles}
-+		// Only once it has ended under this version: the facts of a task that ended before an upgrade
-+		// stay as they were posted.
-+		if pr.ChangedFiles > 0 && t.Spec.Text != "" {
-+			f.Request = &envelope.RequestFact{Scope: !issuebody.ParseScope(t.Spec.Text).Empty(), Acceptance: issuebody.Acceptance(t.Spec.Text) != ""}
-+		}
  		if pr.HeadSHA != "" && envelope.ValidCommit(pr.HeadSHA) {
  			f.PR.Head = pr.HeadSHA
  		}
+@@ -233,6 +238,7 @@ func factsKey(f envelope.TaskFacts) string {
+ 	if ended {
+ 		f.Plan, f.Parent, f.Policy = nil, nil, nil
+ 		f.Source, f.Routine = "", ""
++		f.Request = nil
+ 		if f.Profile != nil {
 diff --git a/internal/factory/reconciler/merge.go b/internal/factory/reconciler/merge.go
 --- a/internal/factory/reconciler/merge.go
 +++ b/internal/factory/reconciler/merge.go
@@ -309,7 +339,8 @@ diff --git a/internal/factory/reconciler/merge.go b/internal/factory/reconciler/
 +// Edited, which only the room's facts carry.
  func (r *Reconciler) mergedHumanCommits(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) error {
  	ref := t.Status.PullRequest
- 	if ref.HumanCommits || adoptedTask(t) {
+-	if ref.HumanCommits || adoptedTask(t) {
++	if ref.HumanCommits || ref.Edited || adoptedTask(t) {
  		return nil
  	}
 +	human, err := r.humanCommits(ctx, cfg, t, pr)
@@ -365,7 +396,7 @@ git commit -m "feat(factory): post what a finished task's request had and how la
 **Interfaces:**
 
 - Consumes: the facts of Task 1.
-- Produces: `Catalogue(disabled []string) ([]Entry, error)`; `Entry{ID, Pain, When, Line, Insert, Source}`; `Answers() []string`; `Task{Facts envelope.TaskFacts, Steered int}`; `Judge(Task) Outcome`, one of `Nothing`, `Ask`, `Known`; `Choose(entries, pain, task, dismissed) (Entry, bool)`; the constants `OffCourse`, `NotDone`, `HardToReview`, `Other`, `Stopped`.
+- Produces: `Catalogue(disabled []string) ([]Entry, error)` and `CatalogueFrom(extra fs.FS, disabled []string) ([]Entry, error)`; `Entry{ID, Pain, When, Line, Insert, Source}`; `Answers() []string`; `Task{Facts envelope.TaskFacts, Steered int}`; `Judge(Task) Outcome`, one of `Nothing`, `Ask`, `Known`; `Choose(entries, pain, task, dismissed) (Entry, bool)`; the constants `OffCourse`, `NotDone`, `HardToReview`, `Other`, `Stopped`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -409,6 +440,15 @@ new file mode 100644
 +	}
 +	if _, err := Catalogue([]string{"typo"}); err == nil {
 +		t.Error("an unknown id is accepted")
++	}
++	extra := fstest.MapFS{"90-local.yaml": {Data: []byte("id: local-tip\npain: not_done\nwhen: always\nline: Check the local case.\nsource: https://example.com/local\n")}}
++	withExtra, err := CatalogueFrom(extra, nil)
++	if err != nil || len(withExtra) != len(all)+1 {
++		t.Errorf("with overlay: %d of %d entries, %v", len(withExtra), len(all)+1, err)
++	}
++	dup := fstest.MapFS{"90-dup.yaml": {Data: []byte("id: scope\npain: off_course\nwhen: always\nline: Duplicate.\nsource: https://example.com/dup\n")}}
++	if _, err := CatalogueFrom(dup, nil); err == nil {
++		t.Error("an overlay reusing a built-in id is accepted")
 +	}
 +}
 +
@@ -562,10 +602,27 @@ new file mode 100644
 +var entryID = regexp.MustCompile(`^[a-z][a-z0-9-]{1,38}[a-z0-9]$`)
 +
 +// Catalogue is the built-in entries in file order, without the ids in disabled.
-+func Catalogue(disabled []string) ([]Entry, error) {
++func Catalogue(disabled []string) ([]Entry, error) { return CatalogueFrom(nil, disabled) }
++
++// CatalogueFrom loads the built-in entries, optionally overlays extra *.yaml files (for example
++// os.DirFS from a mounted Kubernetes ConfigMap in a future release), rejects duplicate ids, and
++// removes the ids in disabled.
++func CatalogueFrom(extra fs.FS, disabled []string) ([]Entry, error) {
 +	all, err := load(files)
 +	if err != nil {
 +		return nil, err
++	}
++	if extra != nil {
++		more, err := loadPattern(extra, "*.yaml")
++		if err != nil {
++			return nil, err
++		}
++		for _, e := range more {
++			if slices.ContainsFunc(all, func(o Entry) bool { return o.ID == e.ID }) {
++				return nil, fmt.Errorf("advice: extra: the id %q is taken", e.ID)
++			}
++			all = append(all, e)
++		}
 +	}
 +	for _, id := range disabled {
 +		if !slices.ContainsFunc(all, func(e Entry) bool { return e.ID == id }) {
@@ -575,8 +632,10 @@ new file mode 100644
 +	return slices.DeleteFunc(all, func(e Entry) bool { return slices.Contains(disabled, e.ID) }), nil
 +}
 +
-+func load(from fs.FS) ([]Entry, error) {
-+	names, err := fs.Glob(from, "catalogue/*.yaml") // sorted: file order is the order of choice
++func load(from fs.FS) ([]Entry, error) { return loadPattern(from, "catalogue/*.yaml") }
++
++func loadPattern(from fs.FS, pattern string) ([]Entry, error) {
++	names, err := fs.Glob(from, pattern) // sorted: file order is the order of choice
 +	if err != nil {
 +		return nil, fmt.Errorf("advice: %w", err)
 +	}
@@ -834,9 +893,10 @@ git commit -m "feat: a catalogue of tips for tasks that went badly"
 AskAdvice(ctx context.Context, principal, room string) (first bool, err error)
 AdviceAnswer(ctx context.Context, principal, room string) (a AdviceAnswer, asked bool, err error)
 AnswerAdvice(ctx context.Context, principal, room, answer string) error
-OfferTip(ctx context.Context, t Tip) error
+OfferTip(ctx context.Context, t Tip) (changed bool, err error)
 Tips(ctx context.Context, principal string) ([]Tip, error)
 ActOnTip(ctx context.Context, principal, repository, entry, act string) (bool, error)
+MarkTipsSeen(ctx context.Context, principal string) error
 AdvicePrefs(ctx context.Context, principal string) (AdvicePrefs, error)
 SetAdvicePrefs(ctx context.Context, principal string, p AdvicePrefs) error
 PurgeTips(ctx context.Context, now time.Time) (int64, error)
@@ -898,8 +958,8 @@ func TestATaskRemembersTheTipItBrought(t *testing.T) {
 	if err := s.AnswerAdvice(ctx, "human:alice", room, "off_course"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.OfferTip(ctx, Tip{Principal: "human:alice", Repository: "acme/web", Entry: "scope", Pain: "off_course", RoomID: room}); err != nil {
-		t.Fatal(err)
+	if changed, err := s.OfferTip(ctx, Tip{Principal: "human:alice", Repository: "acme/web", Entry: "scope", Pain: "off_course", RoomID: room}); err != nil || !changed {
+		t.Fatalf("changed %v, %v", changed, err)
 	}
 	if got, _, err := s.AdviceAnswer(ctx, "human:alice", room); err != nil || got.Entry != "scope" {
 		t.Fatalf("%+v %v", got, err)
@@ -913,15 +973,39 @@ func TestATaskRemembersTheTipItBrought(t *testing.T) {
 	}
 }
 
+func TestChangingAnAnswerPreservesPriorShownHistory(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	if _, err := s.OfferTip(ctx, Tip{Principal: "human:alice", Repository: "acme/web", Entry: "scope", Pain: "off_course", RoomID: room}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.ActOnTip(ctx, "human:alice", "acme/web", "scope", "shown"); err != nil || !ok {
+		t.Fatalf("shown: %v %v", ok, err)
+	}
+	if err := s.AnswerAdvice(ctx, "human:alice", "k3f7a2qz", "off_course"); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := s.OfferTip(ctx, Tip{Principal: "human:alice", Repository: "acme/web", Entry: "scope", Pain: "off_course", RoomID: "k3f7a2qz"}); err != nil || !changed {
+		t.Fatalf("re-offer: changed %v, %v", changed, err)
+	}
+	if err := s.AnswerAdvice(ctx, "human:alice", "k3f7a2qz", "not_done"); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := tipOf(t, s, "human:alice", "scope")
+	if !ok || got.Shown != 1 || got.RoomID != "" || got.Fresh || got.Kept || !got.Seen || got.AtStart() {
+		t.Fatalf("changing answer wiped prior shown history: ok=%v %+v", ok, got)
+	}
+}
+
 func TestATipGoesQuiet(t *testing.T) {
 	ctx := t.Context()
 	s, _, _, _ := open(t)
 	tip := Tip{Principal: "human:alice", Repository: "acme/web", Entry: "scope", Pain: "off_course", RoomID: room}
-	offer := func(in string) {
+	offer := func(in string, wantChanged bool) {
 		t.Helper()
 		tip.RoomID = in
-		if err := s.OfferTip(ctx, tip); err != nil {
-			t.Fatal(err)
+		if changed, err := s.OfferTip(ctx, tip); err != nil || changed != wantChanged {
+			t.Fatalf("offer %s: changed %v (want %v), %v", in, changed, wantChanged, err)
 		}
 	}
 	act := func(what string) {
@@ -936,23 +1020,40 @@ func TestATipGoesQuiet(t *testing.T) {
 			t.Fatalf("%s: %+v, want at start %v", when, got, atStart)
 		}
 	}
-	offer(room)
+	offer(room, true)
 	check("new", true)
+	if got, _ := tipOf(t, s, "human:alice", "scope"); got.Seen {
+		t.Fatalf("new tip should be unseen: %+v", got)
+	}
+	before, _ := tipOf(t, s, "human:alice", "scope")
+	if err := s.MarkTipsSeen(ctx, "human:alice"); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := tipOf(t, s, "human:alice", "scope"); !after.Seen || !after.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatalf("mark seen: before %+v, after %+v", before, after)
+	}
 	act("shown")
 	check("shown once", false)
-	offer(room)
+	offer(room, false)
 	check("the same task read again", false)
-	offer("k3f7a2qz")
+	offer("k3f7a2qz", true)
 	check("the same pain on another task", true)
+	if got, _ := tipOf(t, s, "human:alice", "scope"); got.Seen {
+		t.Fatalf("re-offered tip should reset seen: %+v", got)
+	}
 	act("shown")
-	offer("m2n3p4q5")
+	offer("m2n3p4q5", true)
 	check("ignored twice", false)
 	act("kept")
 	check("kept for the next task", true)
+	act("shown")
+	check("kept tip shown once", false)
+	act("kept")
+	check("kept again", true)
 	act("used")
 	check("used", false)
 	act("dismissed")
-	offer("a2b3c4d5")
+	offer("a2b3c4d5", false)
 	got, _ := tipOf(t, s, "human:alice", "scope")
 	if got.State != "dismissed" || got.RoomID != "" {
 		t.Fatalf("a dismissed tip came back, or names its task: %+v", got)
@@ -966,7 +1067,7 @@ func TestTipsAreDeletedAfterNinetyDays(t *testing.T) {
 	ctx := t.Context()
 	s, _, retention, super := open(t)
 	for _, entry := range []string{"scope", "split"} {
-		if err := s.OfferTip(ctx, Tip{Principal: "human:alice", Repository: "acme/web", Entry: entry, Pain: "off_course", RoomID: room}); err != nil {
+		if _, err := s.OfferTip(ctx, Tip{Principal: "human:alice", Repository: "acme/web", Entry: entry, Pain: "off_course", RoomID: room}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1028,6 +1129,7 @@ CREATE TABLE advice_tips (
   state      text        NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'used', 'dismissed')),
   kept       boolean     NOT NULL DEFAULT false,
   fresh      boolean     NOT NULL DEFAULT true,
+  seen       boolean     NOT NULL DEFAULT false,
   shown      integer     NOT NULL DEFAULT 0 CHECK (shown >= 0),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (principal, repository, entry)
@@ -1088,7 +1190,8 @@ type Tip struct {
 	RoomID                             string // the task it came from; empty once dismissed
 	State                              string // open, used or dismissed
 	Kept                               bool   // the person asked for it at their next start
-	Fresh                              bool   // not shown since the pain last came
+	Fresh                              bool   // not shown since the pain last came (governs AtStart)
+	Seen                               bool   // opened in the bell since the pain last came
 	Shown                              int    // times shown at a start with no answer
 	UpdatedAt                          time.Time
 }
@@ -1124,8 +1227,9 @@ func (s *Store) AdviceAnswer(ctx context.Context, principal, room string) (a Adv
 	return a, true, nil
 }
 
-// AnswerAdvice records or changes principal's answer about room, and takes back the open tip an earlier
-// answer about it brought.
+// AnswerAdvice records or changes principal's answer about room. It deletes an open tip brought by
+// an earlier answer when it was never shown at start; when shown > 0 (history from an older room),
+// it preserves the row and its shown count while clearing the revoked offer.
 func (s *Store) AnswerAdvice(ctx context.Context, principal, room, answer string) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO advice_answers (room_id, principal, answer) VALUES ($1, $2, $3)
@@ -1133,7 +1237,11 @@ func (s *Store) AnswerAdvice(ctx context.Context, principal, room, answer string
 			WHERE advice_answers.answer <> EXCLUDED.answer`, room, principal, answer); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM advice_tips WHERE principal = $1 AND room_id = $2 AND state = 'open' AND pain <> $3`, principal, room, answer)
+		if _, err := tx.Exec(ctx, `DELETE FROM advice_tips WHERE principal = $1 AND room_id = $2 AND state = 'open' AND pain <> $3 AND shown = 0`, principal, room, answer); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE advice_tips SET room_id = '', fresh = false, kept = false, seen = true, updated_at = now()
+			WHERE principal = $1 AND room_id = $2 AND state = 'open' AND pain <> $3 AND shown > 0`, principal, room, answer)
 		return err
 	})
 	if err != nil {
@@ -1142,36 +1250,42 @@ func (s *Store) AnswerAdvice(ctx context.Context, principal, room, answer string
 	return nil
 }
 
-// OfferTip records t, and on its task's answer that this is the tip it brought. The same task again changes nothing; another task with the same pain brings the
-// tip back; a dismissed tip stays dismissed.
-func (s *Store) OfferTip(ctx context.Context, t Tip) error {
+// OfferTip records t, and when it inserts or re-opens the tip for a new task, records on that task's
+// answer that this is the tip it brought and returns changed = true. The same task again changes
+// nothing; another task with the same pain brings the tip back unseen; a dismissed tip stays dismissed.
+func (s *Store) OfferTip(ctx context.Context, t Tip) (changed bool, err error) {
 	repository := strings.ToLower(t.Repository)
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO advice_tips (principal, repository, entry, pain, room_id) VALUES ($1, $2, $3, $4, $5)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `INSERT INTO advice_tips (principal, repository, entry, pain, room_id) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (principal, repository, entry) DO UPDATE SET
-				pain = EXCLUDED.pain, room_id = EXCLUDED.room_id, state = 'open', fresh = true, updated_at = now()
+				pain = EXCLUDED.pain, room_id = EXCLUDED.room_id, state = 'open', fresh = true, seen = false, updated_at = now()
 			WHERE advice_tips.state <> 'dismissed' AND advice_tips.room_id <> EXCLUDED.room_id`,
-			t.Principal, repository, t.Entry, t.Pain, t.RoomID); err != nil {
+			t.Principal, repository, t.Entry, t.Pain, t.RoomID)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE advice_answers SET entry = $3 WHERE room_id = $1 AND principal = $2`, t.RoomID, t.Principal, t.Entry)
+		changed = tag.RowsAffected() == 1
+		if !changed {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE advice_answers SET entry = $3 WHERE room_id = $1 AND principal = $2`, t.RoomID, t.Principal, t.Entry)
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("store: offer tip: %w", err)
+		return false, fmt.Errorf("store: offer tip: %w", err)
 	}
-	return nil
+	return changed, nil
 }
 
 // Tips is every tip of principal, the last changed first.
 func (s *Store) Tips(ctx context.Context, principal string) ([]Tip, error) {
-	rows, err := s.pool.Query(ctx, `SELECT principal, repository, entry, pain, room_id, state, kept, fresh, shown, updated_at
+	rows, err := s.pool.Query(ctx, `SELECT principal, repository, entry, pain, room_id, state, kept, fresh, seen, shown, updated_at
 		FROM advice_tips WHERE principal = $1 ORDER BY updated_at DESC, repository, entry LIMIT 200`, principal)
 	if err != nil {
 		return nil, fmt.Errorf("store: tips: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (t Tip, err error) {
-		err = r.Scan(&t.Principal, &t.Repository, &t.Entry, &t.Pain, &t.RoomID, &t.State, &t.Kept, &t.Fresh, &t.Shown, &t.UpdatedAt)
+		err = r.Scan(&t.Principal, &t.Repository, &t.Entry, &t.Pain, &t.RoomID, &t.State, &t.Kept, &t.Fresh, &t.Seen, &t.Shown, &t.UpdatedAt)
 		return t, err
 	})
 	if err != nil {
@@ -1180,12 +1294,21 @@ func (s *Store) Tips(ctx context.Context, principal string) ([]Tip, error) {
 	return out, nil
 }
 
-// tipActs is what each act writes.
+// tipActs is what each act writes. "shown" clears kept too so a kept tip without insert never repeats forever.
 var tipActs = map[string]string{
-	"shown":     `fresh = false, shown = shown + 1`,
+	"shown":     `fresh = false, kept = false, shown = shown + 1`,
 	"kept":      `kept = true, state = 'open'`,
-	"used":      `state = 'used', kept = false, fresh = false, shown = 0`,
-	"dismissed": `state = 'dismissed', kept = false, fresh = false, room_id = ''`,
+	"used":      `state = 'used', kept = false, fresh = false, seen = true, shown = 0`,
+	"dismissed": `state = 'dismissed', kept = false, fresh = false, seen = true, room_id = ''`,
+}
+
+// MarkTipsSeen clears the bell's unread dot for principal's open tips without changing updated_at,
+// so opening the bell does not extend retention.
+func (s *Store) MarkTipsSeen(ctx context.Context, principal string) error {
+	if _, err := s.pool.Exec(ctx, `UPDATE advice_tips SET seen = true WHERE principal = $1 AND state = 'open' AND NOT seen`, principal); err != nil {
+		return fmt.Errorf("store: mark tips seen: %w", err)
+	}
+	return nil
 }
 
 // ActOnTip records what principal did with their own tip. False when they have no such tip.
@@ -1261,10 +1384,11 @@ git commit -m "feat(store): keep a person's answers and tips"
 
 | Route | Answer |
 |---|---|
-| `GET /api/rooms/{id}/advice` | `{"ask": bool, "answer"?: string, "tip"?: Tip}` |
+| `GET /api/rooms/{id}/advice` | `{"ask": bool, "answer"?: string, "tip"?: Tip}` (read-only for `stopped` tasks; idempotent `ON CONFLICT DO NOTHING` for `Ask`) |
 | `POST /api/rooms/{id}/advice` `{"answer"}` | The same. `closed` closes the question |
 | `GET /api/advice` | `{"tips": [Tip], "ask": bool, "start": bool}` |
-| `POST /api/advice/tips` `{"repository", "entry", "act"}` | 204. `act`: `kept`, `used` or `dismissed` |
+| `POST /api/advice/tips` `{"repository", "entry", "act", "room"?}` | 204. `act`: `kept`, `used` or `dismissed` (`room` materializes an unpersisted `stopped` tip on `kept`/`dismissed`) |
+| `POST /api/advice/seen` | 204. Marks the caller's open tips `seen` (clears the bell dot without touching `updated_at`) |
 | `PUT /api/advice/switches` `{"ask", "start"}` | 204 |
 
 `Tip` is `{repository, entry, pain, line, insert?, source, room?, state, kept, new, at}`. `capabilities.recommendations` says whether the routes are there. `(*Server).startTip(ctx, p, repository) *adviceTip` is for Task 5.
@@ -1329,9 +1453,16 @@ func TestAnAnswerBringsOneTip(t *testing.T) {
 func TestAStoppedTaskBringsATipAndNoQuestion(t *testing.T) {
 	f := closedUnmerged()
 	f.Phase, f.Reason = "Escalated", "budget-task"
-	e := endedRoom(t, newFakeAdvice(), f)
-	if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"ask":false`) || !strings.Contains(body, `"entry":"smaller"`) {
-		t.Fatalf("%s", body)
+	st := newFakeAdvice()
+	e := endedRoom(t, st, f)
+	if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"ask":false`) || !strings.Contains(body, `"entry":"smaller"`) || st.rows() != 0 {
+		t.Fatalf("%s, %d rows (GET on stopped must not write)", body, st.rows())
+	}
+	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"scope","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNotFound {
+		t.Fatalf("unmatched entry for stopped room: %d, want 404", code)
+	}
+	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"smaller","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNoContent || st.rows() == 0 {
+		t.Fatalf("keeping stopped tip: %d, %d rows", code, st.rows())
 	}
 }
 
@@ -1443,9 +1574,10 @@ type AdviceStore interface {
 	AskAdvice(ctx context.Context, principal, room string) (bool, error)
 	AdviceAnswer(ctx context.Context, principal, room string) (store.AdviceAnswer, bool, error)
 	AnswerAdvice(ctx context.Context, principal, room, answer string) error
-	OfferTip(ctx context.Context, t store.Tip) error
+	OfferTip(ctx context.Context, t store.Tip) (bool, error)
 	Tips(ctx context.Context, principal string) ([]store.Tip, error)
 	ActOnTip(ctx context.Context, principal, repository, entry, act string) (bool, error)
+	MarkTipsSeen(ctx context.Context, principal string) error
 	AdvicePrefs(ctx context.Context, principal string) (store.AdvicePrefs, error)
 	SetAdvicePrefs(ctx context.Context, principal string, p store.AdvicePrefs) error
 }
@@ -1529,19 +1661,16 @@ func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Tas
 	var out roomAdvice
 	switch {
 	case verdict == advice.Known:
-		if said.Answer != advice.Stopped {
-			if err := s.Advice.AnswerAdvice(ctx, p.ID, room.Name, advice.Stopped); err != nil {
-				return out, err
-			}
-			said = store.AdviceAnswer{Answer: advice.Stopped}
-		}
+		// Compute stopped tips purely on read (idempotent under Ingress/Envoy retries); POST /api/advice/tips
+		// persists the row once the user keeps or dismisses it.
+		out.Answer = advice.Stopped
 	case said.Answer == "":
 		prefs, err := s.Advice.AdvicePrefs(ctx, p.ID)
 		if err != nil || !prefs.Ask {
 			return out, err
 		}
 		if !asked {
-			first, err := s.Advice.AskAdvice(ctx, p.ID, room.Name)
+			first, err := s.Advice.AskAdvice(ctx, p.ID, room.Name) // ON CONFLICT DO NOTHING
 			if err != nil {
 				return out, err
 			}
@@ -1554,7 +1683,7 @@ func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Tas
 	default:
 		out.Answer = said.Answer
 	}
-	if said.Answer == answerClosed || said.Answer == advice.Other {
+	if out.Answer == answerClosed || out.Answer == advice.Other {
 		return out, nil
 	}
 	tips, err := s.Advice.Tips(ctx, p.ID)
@@ -1576,13 +1705,29 @@ func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Tas
 			dismissed = append(dismissed, tip.Entry)
 		}
 	}
-	entry, ok := advice.Choose(s.AdviceEntries, said.Answer, t, dismissed)
+	entry, ok := advice.Choose(s.AdviceEntries, out.Answer, t, dismissed)
 	if !ok {
 		return out, nil
 	}
-	tip := store.Tip{Principal: p.ID, Repository: repository, Entry: entry.ID, Pain: said.Answer, RoomID: room.Name, State: "open", Fresh: true, UpdatedAt: s.now()}
-	if err := s.Advice.OfferTip(ctx, tip); err != nil {
+	if verdict == advice.Known {
+		for _, existing := range tips {
+			if existing.Repository == repository && existing.Entry == entry.ID && existing.RoomID == room.Name {
+				if existing.State == "open" {
+					out.Tip = s.tipView(existing)
+				}
+				return out, nil
+			}
+		}
+		out.Tip = s.tipView(store.Tip{Principal: p.ID, Repository: repository, Entry: entry.ID, Pain: advice.Stopped, RoomID: room.Name, State: "open", Fresh: true, UpdatedAt: s.now()})
+		return out, nil
+	}
+	tip := store.Tip{Principal: p.ID, Repository: repository, Entry: entry.ID, Pain: out.Answer, RoomID: room.Name, State: "open", Fresh: true, UpdatedAt: s.now()}
+	changed, err := s.Advice.OfferTip(ctx, tip)
+	if err != nil {
 		return out, err
+	}
+	if changed {
+		s.Metrics.AdviceTip(ctx, entry.ID, "offered")
 	}
 	out.Tip = s.tipView(tip)
 	return out, nil
@@ -1596,7 +1741,7 @@ func (s *Server) tipView(t store.Tip) *adviceTip {
 	}
 	e := s.AdviceEntries[i]
 	return &adviceTip{Repository: t.Repository, Entry: t.Entry, Pain: t.Pain, Line: e.Line, Insert: e.Insert, Source: e.Source,
-		Room: t.RoomID, State: t.State, Kept: t.Kept, New: t.State == "open" && t.Fresh, At: t.UpdatedAt}
+		Room: t.RoomID, State: t.State, Kept: t.Kept, New: t.State == "open" && !t.Seen, At: t.UpdatedAt}
 }
 
 // roomAdviceRoute serves GET and POST /api/rooms/{id}/advice.
@@ -1684,23 +1829,82 @@ func (s *Server) adviceAct(w http.ResponseWriter, r *http.Request) {
 		Repository string `json:"repository"`
 		Entry      string `json:"entry"`
 		Act        string `json:"act"`
+		Room       string `json:"room,omitempty"`
 	}
 	if !adviceBody(w, r, &in) {
 		return
 	}
-	if !slices.Contains([]string{"kept", "used", "dismissed"}, in.Act) || len(in.Repository) > 140 || len(in.Entry) > 40 {
+	if !slices.Contains([]string{"kept", "used", "dismissed"}, in.Act) || len(in.Repository) > 140 || len(in.Entry) > 40 || len(in.Room) > 8 {
 		http.Error(w, "act is kept, used or dismissed", http.StatusBadRequest)
 		return
 	}
-	switch done, err := s.Advice.ActOnTip(r.Context(), p.ID, in.Repository, in.Entry, in.Act); {
-	case err != nil:
+	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
+	defer cancel()
+	done, err := s.Advice.ActOnTip(ctx, p.ID, in.Repository, in.Entry, in.Act)
+	if err != nil {
 		s.adviceDown(w, r, err)
-	case !done:
-		http.Error(w, "no such tip", http.StatusNotFound)
-	default:
-		s.Metrics.AdviceTip(r.Context(), in.Entry, in.Act)
-		w.WriteHeader(http.StatusNoContent)
+		return
 	}
+	if !done && in.Room != "" && (in.Act == "kept" || in.Act == "dismissed") {
+		done, err = s.persistStoppedAct(ctx, p, in.Room, in.Repository, in.Entry, in.Act)
+		if err != nil {
+			s.adviceDown(w, r, err)
+			return
+		}
+	}
+	if !done {
+		http.Error(w, "no such tip", http.StatusNotFound)
+		return
+	}
+	s.Metrics.AdviceTip(ctx, in.Entry, in.Act)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// persistStoppedAct materializes a read-only stopped tip when the user explicitly keeps or dismisses it.
+func (s *Server) persistStoppedAct(ctx context.Context, p authn.Principal, roomID, repository, entryID, act string) (bool, error) {
+	room, t, mine, err := s.judged(ctx, roomID, p)
+	if err != nil || !mine || advice.Judge(t) != advice.Known || !strings.EqualFold(room.Spec.Repository, repository) {
+		return false, nil
+	}
+	repo := strings.ToLower(room.Spec.Repository)
+	tips, err := s.Advice.Tips(ctx, p.ID)
+	if err != nil {
+		return false, err
+	}
+	var dismissed []string
+	for _, tip := range tips {
+		if tip.Repository == repo && tip.State == "dismissed" {
+			dismissed = append(dismissed, tip.Entry)
+		}
+	}
+	chosen, ok := advice.Choose(s.AdviceEntries, advice.Stopped, t, dismissed)
+	if !ok || chosen.ID != entryID {
+		return false, nil
+	}
+	if err := s.Advice.AnswerAdvice(ctx, p.ID, room.Name, advice.Stopped); err != nil {
+		return false, err
+	}
+	changed, err := s.Advice.OfferTip(ctx, store.Tip{Principal: p.ID, Repository: repo, Entry: chosen.ID, Pain: advice.Stopped, RoomID: room.Name})
+	if err != nil {
+		return false, err
+	}
+	if changed {
+		s.Metrics.AdviceTip(ctx, chosen.ID, "offered")
+	}
+	return s.Advice.ActOnTip(ctx, p.ID, repo, chosen.ID, act)
+}
+
+// adviceSeen serves POST /api/advice/seen: opening the bell clears the unread dot without changing updated_at.
+func (s *Server) adviceSeen(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adviceCaller(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Advice.MarkTipsSeen(r.Context(), p.ID); err != nil {
+		s.adviceDown(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // adviceSwitches serves PUT /api/advice/switches.
@@ -1749,6 +1953,7 @@ if s.Advice != nil {
 	mux.HandleFunc("POST /api/rooms/{id}/advice", s.roomAdviceRoute)
 	mux.HandleFunc("GET /api/advice", s.adviceList)
 	mux.HandleFunc("POST /api/advice/tips", s.adviceAct)
+	mux.HandleFunc("POST /api/advice/seen", s.adviceSeen)
 	mux.HandleFunc("PUT /api/advice/switches", s.adviceSwitches)
 }
 ```
@@ -1791,7 +1996,7 @@ In `internal/metrics/metrics.go`, three counters with closed labels, safe on a n
 |---|---|---|
 | `rooms_advice_questions_total` | `AdviceAsked(ctx)` | None |
 | `rooms_advice_answers_total` | `AdviceAnswered(ctx, answer)` | `answer`: the four answers, `closed` |
-| `rooms_advice_tips_total` | `AdviceTip(ctx, entry, result)` | `entry`: the catalogue's ids; `result`: `shown`, `kept`, `used`, `dismissed` |
+| `rooms_advice_tips_total` | `AdviceTip(ctx, entry, result)` | `entry`: the catalogue's ids; `result`: `offered`, `shown`, `kept`, `used`, `dismissed` |
 
 They are served as `maku_rooms_advice_*`. They go through the file's `closed(set, value)`. Test that a value outside the set never becomes a label.
 
@@ -1926,7 +2131,7 @@ Expected: `ok` three times
 
 - [ ] **Step 5: Document, commit, and open pull request B**
 
-Add the five routes to `reference/api.md`, the setting to `reference/config.md`, the counters to `reference/metrics.md`, and what is stored and for how long to `concepts/security.md`, with the sentence "An operator with database access can read these rows".
+Add the six routes to `reference/api.md`, the setting to `reference/config.md`, the counters to `reference/metrics.md`, and what is stored and for how long to `concepts/security.md`, with the sentence "An operator with database access can read these rows".
 
 ```bash
 task check
@@ -1949,7 +2154,7 @@ git commit -m "feat: one tip when the next task starts"
 **Interfaces:**
 
 - Consumes: the routes of Task 4, `api()` from `api.ts`, `el` and `button` from `controls.ts`.
-- Produces: `Tip`, `RoomAdvice`, `fetchRoomAdvice`, `answerRoom`, `actOnTip`, `fetchAdvice`, `setSwitches`; `mountAdvice(roomID, get): { el: HTMLElement; load(): void }`.
+- Produces: `Tip`, `RoomAdvice`, `fetchRoomAdvice`, `answerRoom`, `actOnTip`, `markTipsSeen`, `fetchAdvice`, `setSwitches`; `mountAdvice(roomID, get): { el: HTMLElement; load(): void }`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2004,13 +2209,37 @@ test("closing the question leaves nothing", async () => {
   expect(a.el.hidden).toBe(true);
 });
 
-test("a tip is kept or dismissed", async () => {
-  const { a, sent } = page({ ask: false, tip });
+test("a tip is kept or dismissed, with a Change link when answered", async () => {
+  const { a, sent } = page({ ask: false, answer: "off_course", tip });
   await settle();
   press("Add to my next task");
   await settle();
-  expect(sent[0].body).toEqual({ repository: "acme/web", entry: "scope", act: "kept" });
+  expect(sent[0].body).toEqual({ repository: "acme/web", entry: "scope", act: "kept", room: "k3f7a2qz" });
   expect(a.el.textContent).toContain("It will be in your next request on acme/web.");
+  expect(a.el.textContent).toContain("Change");
+  press("Change");
+  expect(a.el.textContent).toContain("What went wrong?");
+  press("Cancel changing the answer");
+  expect(a.el.textContent).toContain("It will be in your next request on acme/web.");
+});
+
+test("something else shows Noted. with a Change link", async () => {
+  const { a, sent } = page({ ask: false, answer: "other" }, { ask: false, answer: "not_done", tip });
+  await settle();
+  expect(a.el.textContent).toContain("Noted.");
+  press("Change");
+  expect(a.el.textContent).toContain("What went wrong?");
+  press("Not really done");
+  await settle();
+  expect(sent[0].body).toEqual({ answer: "not_done" });
+  expect(a.el.textContent).toContain(tip.line);
+});
+
+test("a stopped tip offers no Change link", async () => {
+  const { a } = page({ ask: false, answer: "stopped", tip: { ...tip, pain: "stopped" } });
+  await settle();
+  expect(a.el.textContent).toContain(tip.line);
+  expect(a.el.textContent).not.toContain("Change");
 });
 
 test("a broker that fails shows nothing", async () => {
@@ -2057,8 +2286,9 @@ const roomPath = (id: string) => `/api/rooms/${encodeURIComponent(id)}/advice`;
 export const fetchRoomAdvice = async (id: string, get: typeof fetch) => read<RoomAdvice>(await api(roomPath(id), {}, get));
 export const answerRoom = async (id: string, answer: string, get: typeof fetch) => read<RoomAdvice>(await api(roomPath(id), send("POST", { answer }), get));
 export const fetchAdvice = async (get: typeof fetch) => read<Advice>(await api("/api/advice", {}, get));
-export const actOnTip = async (t: Pick<Tip, "repository" | "entry">, act: "kept" | "used" | "dismissed", get: typeof fetch) =>
-  done(await api("/api/advice/tips", send("POST", { repository: t.repository, entry: t.entry, act }), get));
+export const actOnTip = async (t: Pick<Tip, "repository" | "entry" | "room">, act: "kept" | "used" | "dismissed", get: typeof fetch) =>
+  done(await api("/api/advice/tips", send("POST", { repository: t.repository, entry: t.entry, act, ...(t.room ? { room: t.room } : {}) }), get));
+export const markTipsSeen = async (get: typeof fetch) => done(await api("/api/advice/seen", { method: "POST" }, get));
 export const setSwitches = async (v: { ask: boolean; start: boolean }, get: typeof fetch) => done(await api("/api/advice/switches", send("PUT", v), get));
 ```
 
@@ -2083,27 +2313,45 @@ export function mountAdvice(roomID: string, get: typeof fetch = fetch): { el: HT
   root.setAttribute("aria-label", "A tip for next time");
   root.setAttribute("aria-live", "polite");
   let loaded = false;
+  let current: RoomAdvice | undefined;
 
+  const canChange = (a?: RoomAdvice) => !!a?.answer && a.answer !== "closed" && a.answer !== "stopped";
+  const changeBtn = () => button("Change", "advice-change", () => question(true));
   const show = (...kids: Node[]) => { root.replaceChildren(...kids); root.hidden = kids.length === 0; };
   const attempt = async (work: () => Promise<void>) => {
     root.querySelectorAll("button").forEach((b) => { b.disabled = true; });
     try { await work(); } catch { show(); }
   };
-  const question = () => {
-    const close = button("", "advice-close", () => void attempt(async () => paint(await answerRoom(roomID, "closed", get))));
-    close.setAttribute("aria-label", "Close the question");
+  const question = (editing = false) => {
+    const close = editing && current
+      ? button("", "advice-cancel", () => paint(current!))
+      : button("", "advice-close", () => void attempt(async () => paint(await answerRoom(roomID, "closed", get))));
+    close.setAttribute("aria-label", editing ? "Cancel changing the answer" : "Close the question");
     close.append(icon("x"));
     show(el("span", { className: "advice-text", textContent: "What went wrong?" }),
       ...ANSWERS.map(([id, label]) => button(label, "advice-answer", () => void attempt(async () => paint(await answerRoom(roomID, id, get))))), close);
   };
-  const offer = (t: Tip) => {
+  const offer = (t: Tip, changeable: boolean) => {
     if (t.state !== "open") return show();
-    if (t.kept) return show(el("span", { className: "advice-text", textContent: `It will be in your next request on ${t.repository}.` }));
+    const extra = changeable ? [changeBtn()] : [];
+    if (t.kept) return show(el("span", { className: "advice-text", textContent: `It will be in your next request on ${t.repository}.` }), ...extra);
     show(el("span", { className: "advice-text", textContent: t.line }),
-      button("Add to my next task", "advice-keep", () => void attempt(async () => { await actOnTip(t, "kept", get); offer({ ...t, kept: true }); })),
-      button("Dismiss", "advice-dismiss", () => void attempt(async () => { await actOnTip(t, "dismissed", get); show(); })));
+      button("Add to my next task", "advice-keep", () => void attempt(async () => {
+        await actOnTip(t, "kept", get);
+        const kept = { ...t, kept: true };
+        if (current) current = { ...current, tip: kept };
+        offer(kept, changeable);
+      })),
+      button("Dismiss", "advice-dismiss", () => void attempt(async () => { await actOnTip(t, "dismissed", get); show(); })),
+      ...extra);
   };
-  const paint = (a: RoomAdvice) => { if (a.ask) question(); else if (a.tip) offer(a.tip); else show(); };
+  const paint = (a: RoomAdvice) => {
+    current = a;
+    if (a.ask) question(false);
+    else if (a.tip) offer(a.tip, canChange(a));
+    else if (a.answer === "other") show(el("span", { className: "advice-text", textContent: "Noted." }), changeBtn());
+    else show();
+  };
 
   return {
     el: root,
@@ -2172,10 +2420,35 @@ test("no tip, no line", async () => {
   expect(form.querySelector(".new-task-tip")).toBeNull();
 });
 
-test("a kept tip is in the request when the form opens", async () => {
-  const form = await opened({ advice: { ask: true, start: true, tips: [{ repository: "acme/web", entry: "scope", pain: "off_course", line: "…", insert: "Leave alone: ", state: "open", kept: true }] }, repos: ["acme/web"] });
-  expect(form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!.value).toBe("\nLeave alone: ");
-  expect(form.querySelector<HTMLSelectElement>("select")!.value).toBe("acme/web");
+test("a kept tip prefills only the matching selected repository, with no leading newline, and is marked used on submit", async () => {
+  const { form, calls } = await opened({ advice: { ask: true, start: true, tips: [{ repository: "acme/web", entry: "scope", pain: "off_course", line: "…", insert: "Leave alone: ", state: "open", kept: true }] }, repos: ["acme/api", "acme/web"] });
+  const repo = form.querySelector<HTMLSelectElement>("select[name=repository]")!;
+  const text = form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!;
+  expect(repo.value).toBe("");
+  expect(text.value).toBe("");
+  repo.value = "acme/web";
+  repo.dispatchEvent(new Event("change"));
+  expect(repo.value).toBe("acme/web");
+  expect(text.value).toBe("Leave alone: ");
+  expect(calls.filter((c) => c.url === "/api/advice/tips")).toHaveLength(0);
+  repo.value = "acme/api";
+  repo.dispatchEvent(new Event("change"));
+  expect(text.value).toBe("");
+  repo.value = "acme/web";
+  repo.dispatchEvent(new Event("change"));
+  text.value = "Leave alone: billing\nFix login";
+  text.dispatchEvent(new Event("input"));
+  form.querySelector("form")!.requestSubmit();
+  await settle();
+  expect(calls.find((c) => c.url === "/api/advice/tips")?.body).toMatchObject({ act: "used", entry: "scope" });
+});
+
+test("Add into an empty textarea inserts no leading newline", async () => {
+  const { form } = await planned({ tip: { repository: "acme/web", entry: "scope", pain: "off_course", line: "…", insert: "Leave alone: " } });
+  const text = form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!;
+  text.value = "";
+  form.querySelector<HTMLButtonElement>("[data-act=tip-add]")!.click();
+  expect(text.value).toBe("Leave alone: ");
 });
 
 test("a draft is never overwritten by a kept tip", async () => {
@@ -2211,13 +2484,34 @@ function tipLine(tip: Tip, add: (insert: string) => void, get: typeof fetch): HT
 
 // complete puts a tip's words on their own line at the end of the request, the cursor after them.
 const complete = (insert: string) => {
-  text.value = `${text.value.trimEnd()}\n${insert}`;
+  const base = text.value.trimEnd();
+  text.value = base ? `${base}\n${insert}` : insert;
   text.focus();
   text.setSelectionRange(text.value.length, text.value.length);
 };
 ```
 
-In `renderChecked`, after `renderPlanCard(checked)`, push `tipLine(checked.tip, complete, get)` when there is a tip. When the form is built with no draft and the install has recommendations, read `fetchAdvice(get)` once. If the request is still empty, take the first tip with `kept` and an `insert`: set the repository when the picker offers it, call `complete`, and `actOnTip(tip, "used", get)`. A failure changes nothing. A kept tip with no `insert` waits for the plan, which shows its line.
+In `renderChecked`, after `renderPlanCard(checked)`, push `tipLine(checked.tip, complete, get)` when there is a tip. When the form is built with no draft and the install has recommendations, read `fetchAdvice(get)` once and hold `keptTips = res.tips.filter((t) => t.kept && t.insert)`. Never overwrite `repository.value`:
+
+```ts
+let keptTips: Tip[] = [];
+let appliedTip: Tip | undefined;
+const canPrefill = () => !text.value || (!!appliedTip && text.value === appliedTip.insert);
+const syncKeptTip = () => {
+  if (!canPrefill()) return;
+  const repo = repository.value.toLowerCase();
+  const match = repo ? keptTips.find((t) => t.repository.toLowerCase() === repo && t.insert) : undefined;
+  if (match) {
+    appliedTip = match;
+    text.value = match.insert!; // no leading newline
+  } else if (appliedTip) {
+    text.value = "";
+    appliedTip = undefined;
+  }
+};
+```
+
+Call `syncKeptTip()` when `fetchAdvice(get)` resolves and on `repository`'s `change` event. Do **not** call `actOnTip(tip, "used", get)` when the form opens: abandoning New Task must not burn the tip. On `form.onsubmit`, if `appliedTip?.insert && text.value.includes(appliedTip.insert)`, capture `const usedTip = appliedTip; appliedTip = undefined;` and `await actOnTip(usedTip, "used", get).catch(() => {})` before calling `/api/handoffs/{id}/check` (inside `continueHandoff`), so `startTip` sees `state = "used"` and does not re-show it on the plan card. If the user deleted the prefilled text before submitting, clear `appliedTip` without marking it `used`. A failure changes nothing. A kept tip with no `insert` waits for the plan, which shows its line.
 
 - [ ] **Step 4: Run the tests, and commit**
 
@@ -2235,13 +2529,13 @@ git commit -m "feat(web): one tip when the next task starts"
 **Files:**
 
 - Create: `web/src/bell.ts`
-- Modify: `web/src/{icons,shell,room,bottombar,install-banner}.ts`, `web/src/app.css`
+- Modify: `web/src/{icons,shell,room,bottombar,settings,install-banner}.ts`, `web/src/app.css`
 - Test: `web/test/bell.test.ts`
 
 **Interfaces:**
 
-- Consumes: `fetchAdvice`, `actOnTip`, `setSwitches` (Task 6), `disclosure(btn, panel)`.
-- Produces: `mountBell(host: HTMLElement, get: typeof fetch): void`, which adds nothing when the install is off.
+- Consumes: `fetchAdvice`, `actOnTip`, `markTipsSeen`, `setSwitches` (Task 6), `disclosure(btn, panel)`.
+- Produces: `mountBell(host: HTMLElement, get: typeof fetch): void` (adds nothing when the install is off or when `tips.length === 0`); `renderAdviceSwitches(a, flip)` (shared between the bell panel and `/system` in `settings.ts`).
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2254,9 +2548,12 @@ import { mountBell } from "../src/bell";
 const settle = () => new Promise((r) => setTimeout(r));
 const tip = (over: object) => ({ repository: "acme/web", entry: "scope", pain: "off_course", line: "Say what to leave alone.", source: "https://maku.build/docs/", state: "open", kept: false, new: false, at: "2027-04-02T10:00:00Z", ...over });
 async function bell(tips: object[], on = true) {
-  const sent: unknown[] = [];
+  const sent: { url: string; body?: unknown }[] = [];
   const get = (async (url: string, init?: RequestInit) => {
-    if (init?.method === "PUT" || init?.method === "POST") { sent.push(JSON.parse(String(init.body))); return new Response(null, { status: 204 }); }
+    if (init?.method === "PUT" || init?.method === "POST") {
+      sent.push({ url: String(url), body: init.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(null, { status: 204 });
+    }
     const body = String(url).includes("/api/install") ? { unsafe: [], version: "t", capabilities: { recommendations: on } } : { tips, ask: true, start: true };
     return new Response(JSON.stringify(body), { status: 200 });
   }) as typeof fetch;
@@ -2271,11 +2568,20 @@ test("an install that is off shows no bell", async () => {
   expect((await bell([], false)).btn).toBeNull();
 });
 
-test("a new tip puts a dot on it, never a number", async () => {
-  const { btn } = await bell([tip({ new: true }), tip({ entry: "split", new: true })]);
+test("no tips hides the bell", async () => {
+  expect((await bell([])).btn).toBeNull();
+});
+
+test("opening the bell clears the unread dot via POST /api/advice/seen", async () => {
+  const { btn, sent } = await bell([tip({ new: true }), tip({ entry: "split", new: true })]);
   expect(btn!.hasAttribute("data-new")).toBe(true);
   expect(btn!.getAttribute("aria-label")).toBe("Recommendations, something new");
   expect(btn!.textContent).toBe("");
+  btn!.click();
+  await settle();
+  expect(sent[0].url).toBe("/api/advice/seen");
+  expect(btn!.hasAttribute("data-new")).toBe(false);
+  expect(btn!.getAttribute("aria-label")).toBe("Recommendations");
 });
 
 test("open and past tips, by repository", async () => {
@@ -2287,12 +2593,11 @@ test("open and past tips, by repository", async () => {
 });
 
 test("a switch is saved with the other one's value", async () => {
-  const { host, btn, sent } = await bell([]);
+  const { host, btn, sent } = await bell([tip({})]);
   btn!.click();
-  expect(host.textContent).toContain("Nothing here. A tip shows up after a task that needed rework.");
   host.querySelector<HTMLInputElement>("input[name=ask]")!.click();
   await settle();
-  expect(sent[0]).toEqual({ ask: false, start: true });
+  expect(sent.at(-1)).toEqual({ url: "/api/advice/switches", body: { ask: false, start: true } });
 });
 ```
 
@@ -2308,10 +2613,11 @@ In `icons.ts`: `bell: ["M4 11.25V7a4 4 0 0 1 8 0v4.25l1 1.25H3z", "M6.75 14h2.5"
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 
-// The bell: the person's own tips, open and past, and two switches. A dot says something is new; nothing in
-// it is urgent, so there is no number. It adds nothing when the install has recommendations off.
+// The bell: the person's own tips, open and past, and two switches. Hidden until at least one tip exists;
+// a dot says an open tip has not been seen, and opening the panel clears it. Nothing in it is urgent, so
+// there is no number. It adds nothing when the install has recommendations off.
 
-import { actOnTip, type Advice, fetchAdvice, setSwitches, type Tip } from "./advice-api";
+import { actOnTip, type Advice, fetchAdvice, markTipsSeen, setSwitches, type Tip } from "./advice-api";
 import { button, el } from "./controls";
 import { disclosure } from "./disclosure";
 import { icon } from "./icons";
@@ -2327,6 +2633,7 @@ export function mountBell(host: HTMLElement, get: typeof fetch = fetch): void {
     const install = await fetchInstall(get);
     if (!install?.capabilities?.recommendations) { slot.remove(); return; }
     let advice = await fetchAdvice(get);
+    if (!advice.tips.length) { slot.remove(); return; }
     const btn = button("", "bell", () => {});
     btn.append(icon("bell"));
     const panel = el("div", { className: "bell-panel" });
@@ -2346,6 +2653,12 @@ export function mountBell(host: HTMLElement, get: typeof fetch = fetch): void {
     };
     paint();
     disclosure(btn, panel);
+    btn.addEventListener("click", () => {
+      if (panel.hidden || !advice.tips.some((t) => t.new)) return;
+      advice = { ...advice, tips: advice.tips.map((t) => ({ ...t, new: false })) };
+      mark();
+      void markTipsSeen(get).catch(() => {});
+    });
     slot.append(btn, panel);
     slot.hidden = false;
   })().catch(() => slot.remove());
@@ -2364,16 +2677,21 @@ function contents(a: Advice, act: (t: Tip, what: "kept" | "dismissed") => void, 
     }
     out.push(section);
   }
-  if (!out.length) out.push(el("p", { className: "hint", textContent: "Nothing here. A tip shows up after a task that needed rework." }));
+  out.push(renderAdviceSwitches(a, flip));
+  return out;
+}
+
+// renderAdviceSwitches is shared by the bell panel and /system so users can turn recommendations off
+// before any tip exists.
+export function renderAdviceSwitches(a: Pick<Advice, "ask" | "start">, flip: (v: { ask: boolean; start: boolean }) => void, cls = "bell-switches"): HTMLElement {
   const ask = check("ask", "Ask me what went wrong", a.ask);
   const start = check("start", "Show a tip when I start a task", a.start);
   const changed = () => flip({ ask: ask.input.checked, start: start.input.checked });
   ask.input.onchange = changed;
   start.input.onchange = changed;
-  const switches = el("div", { className: "bell-switches" });
+  const switches = el("div", { className: cls });
   switches.append(ask.label, start.label);
-  out.push(switches);
-  return out;
+  return switches;
 }
 
 function row(t: Tip, act: (t: Tip, what: "kept" | "dismissed") => void): HTMLElement {
@@ -2396,7 +2714,9 @@ function check(name: string, text: string, on: boolean): { label: HTMLElement; i
 }
 ```
 
-Add `recommendations?: boolean` to the capabilities type in `install-banner.ts`. Call `mountBell(headerActions, opts.get)` in `shell.ts` and `room.ts`, just before the theme button. On a phone, `bottombar.ts` calls it on the **More** panel: there the panel opens in place, in the flow, not over the panel.
+Add `recommendations?: boolean` to the capabilities type in `install-banner.ts`. Call `mountBell(headerActions, opts.get)` in `shell.ts` and `mountBell(headerActions, o.get)` in `room.ts`, just before the theme button. On a phone, `bottombar.ts` calls it on the **More** panel: there the panel opens in place, in the flow, not over the panel.
+
+In `web/src/settings.ts` (`systemPage`), when `install?.capabilities?.recommendations` is true, read `fetchAdvice(get)` and append a small **Recommendations** `<section>` carrying `renderAdviceSwitches(advice, flip, "settings-switches")` so a user can always turn off `"Ask me what went wrong"` and `"Show a tip when I start a task"` before any tip exists (when the bell is hidden). If `recommendations` is off or `fetchAdvice` fails, render nothing. Add a test verifying `/system` renders the switches when on and omits them when off.
 
 - [ ] **Step 4: Run the tests**
 
@@ -2405,7 +2725,7 @@ Expected: every test passes. Tests that count a page's requests learn the new ad
 
 - [ ] **Step 5: Look at it**
 
-In `web/preview`, at 390 and 1280 px in both themes: no tip, one new tip, ten tips in three repositories, and the header with the install off, which must look as it does today. Use the keyboard alone: open, act, Escape.
+In `web/preview`, at 390 and 1280 px in both themes: no tip (bell hidden; switches on `/system`), one new tip (opening clears the dot), ten tips in three repositories, and the header with the install off, which must look as it does today. Use the keyboard alone: open, act, Escape.
 
 - [ ] **Step 6: Document, commit, and open pull request C**
 
@@ -2426,7 +2746,7 @@ After 30 days of real use:
 
 ```promql
 sum(increase(maku_rooms_advice_answers_total{answer!="closed"}[30d])) / sum(increase(maku_rooms_advice_questions_total[30d]))
-sum(increase(maku_rooms_advice_tips_total{result="used"}[30d])) / sum(increase(maku_rooms_advice_tips_total{result="shown"}[30d]))
+sum(increase(maku_rooms_advice_tips_total{result="used"}[30d])) / sum(increase(maku_rooms_advice_tips_total{result="offered"}[30d]))
 ```
 
 | Result | Then |
@@ -2435,6 +2755,6 @@ sum(increase(maku_rooms_advice_tips_total{result="used"}[30d])) / sum(increase(m
 | Less | Stage 2 does not start. Read which answers and entries people reject, then change stage 1 or remove it |
 | Under 20 questions in 30 days | Too few to tell. Wait, or ask people directly |
 
-An answer that is changed counts twice, so the first number is a little high. The second counts a tip used from the room as well as at the start.
+An answer that is changed counts twice, so the first number is a little high. The second divides tips used (from the room or at the start) by tips offered in a room (`OfferTip` returning `changed = true`, including a `stopped` tip materialized on keep/dismiss), so room-only dismissals and keeps cannot skew the denominator the way `shown` did.
 
 Stage 3 (Slack, the digest, the model pass, the link to public skills) waits for stage 2's own numbers.

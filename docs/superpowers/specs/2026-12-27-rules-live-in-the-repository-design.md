@@ -14,17 +14,17 @@ repository page.
 
 | Today | After |
 |---|---|
-| `/factory remember`, **Remember this** and `maku learning teach` store a lesson | The same three gestures open or extend one pull request |
+| `/factory remember`, **Remember this** and `maku learning teach` store a lesson | The same three gestures (`maku teach` at top level, with `maku learning teach` kept as an alias) open or extend one pull request |
 | A lesson applies to the next run, with no review | A rule applies once a person merges it |
 | Only Maku's runs see a lesson | Every run, and every local tool that reads `AGENTS.md` |
 | Edit, vote, stop, resume, dormancy, codify | `git`: edit the line, or delete it |
-| `/learning`, with Lessons and Skills tabs | A **Skills** tab on `/policies/<owner>/<name>` |
+| **Learning** nav item and `/learning`, with Lessons and Skills tabs | A **Skills** tab on `/policies/<owner>/<name>`, under the **Repositories** nav item |
 
 ```mermaid
 flowchart LR
   gh["/factory remember<br/>on GitHub"] --> check
   room["Remember this<br/>in a room"] --> check
-  cli["maku learning teach"] --> check
+  cli["maku teach"] --> check
   check["Factory: write access,<br/>secret and text checks"] --> pr["One open pull request<br/>maku/rules"]
   pr -->|a person merges| agents["AGENTS.md<br/>on the default branch"]
   agents --> runs["Every Maku run"]
@@ -64,7 +64,7 @@ The number is the issue or pull request where the rule was taught. A rule taught
 | `AGENTS.md`, a regular file | `AGENTS.md` |
 | No `AGENTS.md`, or a link, and `CLAUDE.md`, a regular file | `CLAUDE.md` |
 | Neither | A new `AGENTS.md` |
-| Only links | Nothing: refused, naming the link |
+| Only links | Nothing: refused, naming whichever file or files are links |
 
 The second row matters: runs read `CLAUDE.md` only when there is no `AGENTS.md`. Creating one for a single rule would hide every other rule
 from them.
@@ -89,7 +89,18 @@ One pull request per rule would conflict with the next one, because they all cha
 | No open pull request | A leftover `maku/rules` branch is deleted, a new one starts from the default branch, and a pull request opens |
 | Open | One more commit, and the description gains the rule |
 | The rule is already in the section, merged or proposed | Nothing is written. The answer names where it is |
-| Someone else wrote the file meanwhile | Read again and try once more, then answer "retry in a moment" |
+| Someone else wrote the file or created the branch meanwhile | Read again and try once more (for both `409` content conflict and `422` branch already exists), then answer "retry in a moment" |
+
+`maku-factory` runs `replicas: 2`, serving `POST /v1/rules` on every replica while `/factory remember` runs on the leader. Inside one replica,
+proposals serialize per repository so unrelated repositories never block each other. Across replicas, optimistic concurrency retries once on both
+a file-SHA conflict (`409`) and a concurrent branch creation (`422`, `forge.ErrBranchExists`) before returning `ErrBusy`.
+
+Repositories enforcing Maku's `agent-branches` (`~ALL` excluding `agent/**`, `main`, `revert-*`, `maku/codify-*`, `factory/promote-*`) and
+`agent-merge` rulesets reject `refs/heads/maku/rules` with HTTP 422 until allowed. Update them in safe order:
+
+1. Add `refs/heads/maku/rules` to `agent-merge`'s `ref_name.include`.
+2. Add `refs/heads/maku/rules` to `agent-branches`'s `ref_name.exclude`.
+3. Mirror both changes in the repository's `.github/rulesets/`.
 
 The factory opens this pull request and never merges it. `AGENTS.md` is a protected path already, so no policy merges it either.
 
@@ -97,8 +108,14 @@ The description lists each rule with its source link, each rule removed, and the
 
 ### L5. Who may teach
 
-Anyone with **write access** to the repository, on all three gestures. Today `/factory remember` also needs a place in the maintainers list, because
+Anyone with **write access** to the repository, on all three gestures (`/factory remember`, **Remember this**, and `maku teach`). Today `/factory remember` also needs a place in the maintainers list, because
 the lesson applied at once. A proposal needs a merge, and whoever has write access can open that pull request by hand.
+
+Under `human.mode: local`, the one unsponsored local operator (who has no OIDC token or GitHub link) may propose rules from a room and the CLI
+using the broker's factory token when configured (`broker.hardening.forgeRead.audience: agent-factory`, factory `api.systemIssuerMode: tokenreview`
+or `api.systemIssuer`/`api.systemJWKS` with `api.systemPrincipals` mapping the broker to `system:broker`, and `api.systemRepositories.system:broker`
+listing the repositories it may propose rules on). Without a token file, the room hides the button and `POST /api/rules` refuses with the setup
+message.
 
 `/factory remember` keeps its window: while the task runs, and 14 days after it ends. `/factory forget` answers once that a rule is
 removed by editing the file, with its link.
@@ -109,7 +126,7 @@ removed by editing the file, with its link.
 |---|---|
 | GitHub | `Proposed in #57: "Run task chart:check…". Runs follow it once that pull request is merged.` |
 | Room | The same sentence, in place, with a link |
-| CLI | The same sentence and the URL; `--json` prints the result |
+| CLI | `maku teach`: the same sentence and the URL; `--json` prints the result |
 | Already there | `Already in AGENTS.md.` or `Already proposed in #57.` |
 
 In the room, **Remember this** opens the text to edit and one button, **Propose the rule**. Under it: "Opens a pull request on owner/name, visible to
@@ -120,13 +137,14 @@ The button shows on a person's message during a run, as today, for viewers with 
 ### L7. The path of a request
 
 The factory does the work, because only it writes to GitHub. `/factory remember` is already read there. The room and the CLI reach it through the
-broker, with the person's own token, on the route that opens a lesson's pull request today.
+broker: with the person's own token under OIDC, or with the broker's factory token under `human.mode: local` (admitted on `POST /v1/rules` only
+for `system:broker` on repositories listed in `api.systemRepositories`).
 
 | Step | Room and CLI |
 |---|---|
-| `POST /api/rules` on the broker | `{repository, text, roomID?, seq?}`; checks the room is readable and on that repository |
-| `POST /v1/rules` on the factory | `{repository, text, roomID?, seq?, ref?}`; checks write access again, then the text, then opens or extends the pull request |
-| `GET /api/rooms/{id}/rules` on the broker | `{repository, canTeach}`: whether this viewer gets the button. It replaces `GET /api/rooms/{id}/lessons` |
+| `POST /api/rules` on the broker | `{repository, text, roomID?, seq?}`; checks the room is readable and on that repository; forwards the person's token (or the broker's factory token for the unsponsored local operator under `human.mode: local`, refusing with a clear setup message when unconfigured) |
+| `POST /v1/rules` on the factory | `{repository, text, roomID?, seq?, ref?}`; checks write access again (or `api.systemRepositories[system:broker]` for the broker's local-mode token), then the text, then opens or extends the pull request |
+| `GET /api/rooms/{id}/rules` on the broker | `{repository, canTeach}`: whether this viewer gets the button (`false` in local mode when no factory token is configured). It replaces `GET /api/rooms/{id}/lessons` |
 
 `ref` is the room's issue number, which the broker reads from the task's facts: L2's `(#42)`. The factory builds the link to the room from its own
 `roomsURL`, so no caller can put a link of their choice in the pull request.
@@ -150,24 +168,30 @@ There is no switch to turn on. A repository whose GitHub App connection cannot w
 
 Steering notes stay: they are files in the repository, for one class of task.
 
-`maku learning teach`, `maku learning skills` and `maku learning skill` keep their names. Renaming them gains nothing for a reader.
+`maku teach`, `maku skills` and `maku skill <name>` are the top-level CLI commands (`maku skill install` stays offline). `maku learning teach`,
+`maku learning skills` and `maku learning skill` remain as compatibility aliases.
 
 A pull request made before the upgrade keeps its `Agent-Lessons` footer, and Maku keeps recognising it.
 
 ### L9. Skills on the repository page
+
+The primary nav item (desktop header and phone bottom bar) is renamed from **Policies** to **Repositories** while keeping the `/policies` and
+`/policies/<owner>/<name>` routes so existing bookmarks, pull request comments and links keep working. It stays visible whenever any of
+`policies`, `approvalMemory` or `skills` is enabled (jumping directly to `/policies/approval-memory` only when `approvalMemory` alone is on).
 
 A fourth tab, `/policies/<owner>/<name>?tab=skills`, holds today's Skills tab as it is: the list, use, stop, resume, one skill's detail, Find more, and the
 three suggestions that do not need lessons (a repeated CI failure, a skill never loaded, a skill that does worse).
 
 | Case | Behaviour |
 |---|---|
-| Policies are off, skills are on | The page opens with the Skills tab alone |
+| Policies are off, skills are on | `/policies` lists served repositories from `GET /api/handoffs/repositories` linking straight to `?tab=skills` (never calling `/api/policy/repositories`); the repository page opens with the Skills tab alone |
 | Local mode, one operator | The same: the page's shell asks nothing of GitHub, each tab checks its own reads |
 | One tab's data fails | That tab says so; the others work |
 | Skills are off | No tab |
 
 `/learning` and its links go to the matching tab when they name a repository, and to `/policies` otherwise. **Learning** leaves the navigation
-and the phone's bottom bar. A room's skills line links to the tab, so an install without policies still reaches it.
+and the phone's bottom bar; breadcrumbs and section navigation say **Repositories**, and the `/policies` tab stays visible when `skills` is on. A
+room's skills line links to the tab, so an install without policies still reaches it.
 
 ### L10. The data
 
@@ -183,6 +207,9 @@ Lessons are **not moved automatically**. The upgrade note gives the command to r
 
 A leftover `learning.enabled` fails the chart's render with the upgrade note's address, as the last removed settings do.
 
+Before teaching on a repository guarded by `agent-branches` and `agent-merge`, apply L4's ruleset update in order (1. `agent-merge`
+`ref_name.include`, 2. `agent-branches` `ref_name.exclude`, 3. mirror in `.github/rulesets/`).
+
 Dismissed suggestions that cite a lesson stay in the database, unread.
 
 ## Not in this design
@@ -193,12 +220,14 @@ Dismissed suggestions that cite a lesson stay in the database, unread.
 
 ## How we know it works
 
-1. A rule taught on GitHub, in a room and from the CLI lands in one pull request, once each, also when a request is repeated.
-2. After the merge, a run of each coding agent has the rule in its brief. Before it, none has.
-3. In a repository with `CLAUDE.md` only, the rule goes there, and runs still get the rest of that file.
-4. A secret, a heading or a 501-byte text is refused on all three gestures, with the reason.
-5. Skills can be listed, stopped and resumed from the new tab, with policies on and off.
-6. An install upgraded with lessons in its database starts, and rolls back.
+1. A rule taught on GitHub, in a room and from the CLI (`maku teach`, or `maku learning teach`) lands in one pull request, once each, also when a request is repeated or races across replicas.
+2. On a repository enforcing `agent-branches` and `agent-merge`, teaching succeeds with no HTTP 422 after the L4 ruleset update.
+3. After the merge, a run of each coding agent has the rule in its brief. Before it, none has.
+4. In a repository with `CLAUDE.md` only, the rule goes there, and runs still get the rest of that file.
+5. A secret, a heading or a 501-byte text is refused on all three gestures, with the reason.
+6. Under `human.mode: local`, the local operator can propose a rule when the broker's factory token and `api.systemRepositories.system:broker` are configured, and receives a clear setup error when not.
+7. Under **Repositories**, skills can be listed, stopped and resumed from the new tab with policies both on and off (including the `/policies` index fallback).
+8. An install upgraded with lessons in its database starts, and rolls back.
 
 ## Decisions from the grilling
 
@@ -209,8 +238,8 @@ Dismissed suggestions that cite a lesson stay in the database, unread.
 | Q19 | What stops `AGENTS.md` from growing | One section, 2 KiB, one in one out |
 | Q26 | Which `AGENTS.md` a run follows | The merged one, for every coding agent |
 
-Chosen while writing, not asked: L2's `CLAUDE.md` row, L3's 32 KiB refusal, one pull request at a time (L4), write access for `/factory remember` (L5),
-and the names kept in the CLI (L8).
+Chosen while writing, not asked: L2's `CLAUDE.md` row, L3's 32 KiB refusal, one pull request at a time with per-repo lock and retry on `409`/`422` (L4), write access for `/factory remember` (L5),
+local-mode teaching via the broker's factory token gated by `api.systemRepositories` (L5, L7), top-level `maku teach`/`maku skills`/`maku skill` with `maku learning` aliases (L8), and renaming the nav item to **Repositories** while keeping `/policies` URLs (L9).
 
 ## Sources
 

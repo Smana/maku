@@ -78,10 +78,11 @@ nobody is asked.
 
 ### R3. The question
 
-Four answers and a close button. The answer can be changed until the room is deleted. The question disappears for good once answered or closed.
+Four answers and a close button. The answer can be changed until the room is deleted via a quiet `Change` link beside the offered tip, the kept
+confirmation, or `"Noted."` (shown after `Something else`). The question itself disappears once answered or closed; closing it removes the line for good.
 
-`Something else` gives no tip. There is no text field: what people type would need redaction and reading, and the four answers are what the
-catalogue can act on.
+`Something else` gives no tip, only `"Noted."` and `Change`. There is no text field: what people type would need redaction and reading, and the four
+answers are what the catalogue can act on.
 
 ### R4. The catalogue
 
@@ -120,12 +121,14 @@ The first set:
 For a pain, the first entry in file order whose condition holds and that the person has not dismissed for that repository. One tip per task.
 
 Anyone can propose an entry by pull request. A test checks every file: fields, lengths, conditions and the source. An install turns entries
-off by id. It cannot add its own in this version; entries are data, so that can come later.
+off by id. It cannot add its own in this version; entries are data, and the loader accepts an optional overlay `fs.FS` (`CatalogueFrom`) so a
+mounted Kubernetes `ConfigMap` can be layered on in a future release without changing the data model.
 
 ### R5. The line in the room
 
-Under the outcome of an ended room, for the person asked only. After the answer, the tip takes the question's place. For `stopped`, the tip shows
-without a question.
+Under the outcome of an ended room, for the person asked only. After the answer, the tip takes the question's place, with a quiet `Change` link
+beside it (and beside the kept confirmation, or `"Noted."` after `Something else`). For `stopped`, the tip shows without a question and without
+`Change`, and reading the room writes no row until the person clicks **Add to my next task** or **Dismiss**.
 
 - **Add to my next task** keeps the tip for the next start on that repository.
 - **Dismiss** ends it for that repository.
@@ -138,27 +141,32 @@ On the next task for the same repository, one line where the plan is shown: the 
 Last time this went off course. Say what to leave alone.  [Add] ✕
 ```
 
-**Add** puts the entry's `insert` at the end of the request, in the web form. A tip kept from the room is already there when the form opens. In the
-terminal and MCP the line is text only.
+**Add** puts the entry's `insert` at the end of the request, in the web form (with no leading newline when the field is empty). A kept tip with an
+`insert` is prefilled only when its repository matches the form's currently selected repository — re-checked if the person switches repository while
+the request is still empty and untouched. It never overwrites the chosen repository, and it is marked `used` only when the request is submitted (or
+when **Add** is clicked on the plan card), not when the form opens. In the terminal and MCP the line is text only.
 
 ### R7. What keeps it quiet
 
 | Rule | Value |
 |---|---|
-| A tip shows at the start | Once. Shown again only if the same pain comes back |
+| A tip shows at the start | Once (a kept tip clears `kept` when shown, so tips without `insert` never repeat forever). Shown again only if the same pain comes back |
 | Ignored twice | It stays in the bell only |
 | Never above | A "needs you" item, an error or the task's own outcome |
-| Each person can turn off | The question, and the line at the start |
+| Each person can turn off | The question, and the line at the start (on `/system` always, and at the bottom of the bell once visible) |
 | An install can turn off | Everything: `human.recommendations.enabled: false` |
 
 It is on by default: the catalogue uses no model and no tokens.
 
 ### R8. The bell
 
-An icon in the header, next to the theme button, with a small dot when a tip is new. No number: nothing in it is urgent. It opens a panel with **Open**
-and **History**, grouped by repository, each row with its line, its task and what the person did. The two switches of R7 are at the bottom.
+An icon in the header, next to the theme button, hidden until the person has at least one tip (`tips.length > 0`). When visible, it shows a small
+dot while any open tip has not been seen; opening the panel marks open tips `seen` (independent of `fresh`, which governs start-form frequency), so
+the dot clears immediately without extending the 90-day retention clock. No number: nothing in it is urgent. It opens a panel with **Open** and
+**History**, grouped by repository, each row with its line, its task and what the person did. The two switches of R7 are at the bottom of the panel
+and also always available on `/system` so a person can turn recommendations off before ever seeing a tip.
 
-On a phone it is in the **More** menu. It has no page and no navigation entry.
+On a phone it is in the **More** menu (likewise hidden until at least one tip exists). It has no page and no navigation entry.
 
 ### R9. Privacy
 
@@ -174,10 +182,16 @@ documentation says so.
 
 ### R10. What is measured
 
-Three counters without repository or person: questions asked, answers by kind, tips by entry and result (shown, used, dismissed). They answer the
-only question that matters before stage 2:
+Three counters without repository or person: questions asked, answers by kind, tips by entry and result (`offered`, `shown`, `kept`, `used`,
+`dismissed`). `offered` fires once when a new or re-opened tip occurrence is stored (`OfferTip` returns `changed = true`); `shown` fires when a tip
+appears at start. They answer the only question that matters before stage 2:
 
-> Over 30 days of real use, did a quarter of the questions get an answer, and were a third of the tips used?
+```promql
+sum(increase(maku_rooms_advice_answers_total{answer!="closed"}[30d])) / sum(increase(maku_rooms_advice_questions_total[30d]))
+sum(increase(maku_rooms_advice_tips_total{result="used"}[30d])) / sum(increase(maku_rooms_advice_tips_total{result="offered"}[30d]))
+```
+
+> Over 30 days of real use, did a quarter of the questions get an answer, and were a third of the offered tips used?
 
 If not, stage 2 does not start, and stage 1 is reconsidered.
 
@@ -238,7 +252,7 @@ The suggestions on the Skills tab today move to the bell for maintainers.
 | Answers, tips, switches | Three tables in the broker's database |
 | Routes | `internal/humanapi`, under `/api/advice` |
 | The new facts | `pr.humanCommits`, `pr.changedFiles`, `request.scope` and `request.acceptance`, sent by the factory when a pull request ends. Never the request's text |
-| Page | `web/src/advice.ts` (room and start lines), `web/src/bell.ts` |
+| Page | `web/src/advice.ts` (room and start lines), `web/src/bell.ts`, `web/src/settings.ts` (the two switches before the bell appears) |
 
 `internal/skillrec` stays as it is in stage 1. Its suggestions are about skills and for maintainers, and stage 2 decides how the two meet.
 
@@ -257,8 +271,11 @@ The broker refuses a fact it does not know, so it is upgraded before the factory
 1. Each signal of R1 brings the question once. A merged task with no human change brings nothing. A task stopped on its budget brings a tip and no
    question.
 2. A teammate opening the same room sees neither the question nor the tip, and the API gives them nothing, whoever they ask about.
-3. A tip kept in the room is in the request when the form opens. Dismissed, it never comes back for that repository.
-4. The room page, the start form and the header look the same as today for someone with nothing new, apart from the bell.
+3. A tip kept in the room is prefilled (with no leading newline) when the selected repository matches, never overwrites the chosen repository, and
+   is marked `used` only on submit (or **Add**), not on form open. A kept tip shown at start clears `kept` and does not repeat. Dismissed, it never
+   comes back for that repository.
+4. The room page, the start form and the header look the same as today for someone with no tips — the bell stays hidden until there is at least one
+   tip, and the two switches are always reachable on `/system`.
 5. Turned off by the install, no table is written and no icon is shown.
 6. The 30-day numbers of R10 can be read from the metrics.
 

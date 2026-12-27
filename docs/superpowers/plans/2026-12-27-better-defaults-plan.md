@@ -4,9 +4,9 @@
 
 **Goal:** Every task gets a smaller change, runs the checks its repository declares, and tells the person who reviews it where to look.
 
-**Architecture:** Three changes to text the factory already writes (the implementer's brief, the reviewer's brief, the hand-off comment) and one change of default (`checks` is on unless `false`, and only for a repository that declares checks). The hand-off facts are pure functions over the diff the merge gate has already read, in one new file. No new field in a Task, no new route, no migration.
+**Architecture:** Three changes to text the factory already writes (the implementer's brief, the reviewer's brief, the hand-off comment), one additive field on `envelope.PRFact` (`LookFirst`) rendered compactly on the room UI's `merge`/`review` card, and one change of default (`checks` is on unless `false`, and only for a repository that declares checks, with `RecordAbsent` clearing deleted checks and `Repository.status.config.checks` reporting `declared` / `absent` / `invalid`). The hand-off facts are pure functions over the diff the merge gate has already read, in one new file. No new field in a Task, no new route, no migration.
 
-**Tech Stack:** Go 1.27 (stdlib `testing`), controller-gen for one CRD description.
+**Tech Stack:** Go 1.27 (stdlib `testing`), TypeScript (`vitest`, Vite build into `internal/humanapi/ui/dist/`), controller-gen for CRD descriptions and `RepositoryConfigStatus.checks`.
 
 **Spec:** [Better defaults for every task](../specs/2026-12-27-better-defaults-design.md)
 
@@ -15,8 +15,10 @@
 - Nothing here blocks a merge, sends a pull request back, or changes a decision of the merge gate.
 - A brief stays within AgentRun's 16,384 bytes, a resumed one included.
 - Repository checks run on public tasks only.
-- At most five files per line in the hand-off block, then "and N more". No fact, no block.
-- New Go files start with `// SPDX-License-Identifier: Apache-2.0`.
+- At most five files per line in the hand-off block, then "and N more"; at most four lines, each at most 512 bytes. No fact, no block.
+- When `web/src/` changes, rebuild and commit `internal/humanapi/ui/dist/` (`task ui:check`).
+- Upgrade `maku-broker` before `maku-factory` for PR A (`internal/bridgeapi/system.go` decodes `TaskFacts` with `DisallowUnknownFields()`).
+- New Go and TS files start with `// SPDX-License-Identifier: Apache-2.0`.
 - `task check` passes before every pull request. It needs Docker for `internal/store`.
 - Commits and pull requests are in English, with no co-author and no "Generated with" line.
 
@@ -26,25 +28,29 @@ Built as one commit per task on `d764b906`. The diffs below come from those comm
 
 | Checked | Result |
 |---|---|
-| `go test ./internal/factory/reconciler`, after Task 4 | Pass |
-| The brief, reviewer and hand-off tests, after each of Tasks 1 to 3 | Pass |
-| `go vet ./internal/factory/... ./internal/app/...`, after Task 4 | Clean |
-| `config`, `catalogue`, `evidence`, `mergepolicy`, `resources`, `forge`, `narrate`, with this change and the rules plan's together | Pass |
+| `go test ./internal/factory/reconciler`, after Task 4 | Pass (prior draft, before review fixes below) |
+| The brief, reviewer and hand-off tests, after each of Tasks 1 to 3 | Pass (prior draft, before review fixes below) |
+| `go vet ./internal/factory/... ./internal/app/...`, after Task 4 | Clean (prior draft, before review fixes below) |
+| `config`, `catalogue`, `evidence`, `mergepolicy`, `resources`, `forge`, `narrate`, with this change and the rules plan's together | Pass (prior draft) |
 | Each task's tests on the code before it | Fail, as each Step 2 shows |
-| `task docs`, after Task 5 | Pass |
-| **Not run** | `task check` as a whole, `internal/store`, envtest, the image tests, any cluster, any real run |
+| `task docs`, after Task 5 | Pass (prior draft) |
+| **Not run / added in review** | `repofiles.Tracker.RecordAbsent` `FileChecks` fix, unified `sandboxNote`, `Repository.status.config.checks` + `web/src/repository-page.ts`, `PRFact.LookFirst` + `web/src/needs.ts` + `internal/humanapi/ui/dist/`, `lookfirst.go` edge cases (`scopePath` root files, `len(own) > 1`), `task check` as a whole, `task ui:test`, `task ui:check`, `internal/store`, envtest, the image tests, any cluster, any real run |
 
-Two things found while building it, already in the diffs and the spec:
+Things found while building and reviewing it, now in the diffs and the spec:
 
-- A resumed run of the longest issue allowed was 35 bytes over the limit with the first wording. The sentence is shorter, and `fit` now replaces the issue's text with a pointer to the room when a resumed brief would not fit.
+- `resumeBrief()` (`internal/factory/reconciler/implement.go:1369-1384`) prepends `ResumeNotice(t)` straight onto the lost claim's `x.TaskText`, so `fit()` must reserve `len(ResumeNotice(t))` on first run. With `smallestChange` (139 bytes) and the 24-byte trim to `prBodyInstruction` (`278` → `254` bytes), `first_brief_big.golden` (`3buqdlot`, `Smana/cloud-native-ref`, `Smana`, 14,336-byte issue) is `15,977` bytes fresh and `16,375` bytes with the 398-byte disruption notice — 9 bytes under `16,384`, so it keeps its inline snapshot (and `TestFirstBriefMarksTheIssueAsUntrustedData` keeps passing). Only longer repo/login combinations (up to +152 bytes) fall back to `snapshotPointer(t)`.
+- `repofiles.Tracker.RecordAbsent` cleared `lastValid` only for `FileFence`, not `FileChecks`, so deleting `.github/agent-checks.yaml` left `LastValid` true forever (and across restarts).
+- `tester.go`'s `sandboxNote` read `.github/agent-checks.yaml` live via `FileAt` while `runsChecks` read cached `Tracker.LastValid`, allowing start comments and actual runs to disagree.
+- `lookfirst.go`'s `scopePath()` required `/`, `.`, or `*`, silently disabling scope checks on extensionless root files (`Makefile`, `CODEOWNERS`, etc.), and `Largest change` checked `len(stats) > 1` instead of `len(own) > 1`.
+- `internal/bridgeapi/system.go` decodes `TaskFacts` with `DisallowUnknownFields()`, so PR A requires upgrading `maku-broker` before `maku-factory` once `PRFact.LookFirst` is added.
 - A repository without declared checks used to be told "checks are off for this workflow". It is now told that it declares none.
 
 ## Pull requests
 
-| PR | Branch | Title | Tasks | Needs |
-|---|---|---|---|---|
-| A | `feat/smaller-changes` | `feat(factory): ask for the smallest change, and say where to look first` | 1, 2, 3 | #1184 merged |
-| B | `feat/declared-checks` | `feat(factory)!: declared checks run in every workflow` | 4, 5 | A |
+| PR | Branch | Title | Tasks | Needs | Rollout |
+|---|---|---|---|---|---|
+| A | `feat/smaller-changes` | `feat(factory): ask for the smallest change, and say where to look first` | 1, 2, 3 | #1184 merged | Upgrade `maku-broker` before `maku-factory` (`PRFact.LookFirst` uses strict decode) |
+| B | `feat/declared-checks` | `feat(factory)!: declared checks run in every workflow` | 4, 5 | A | Upgrade CRDs (`agent-factory-crds`) before `maku-factory` (`Repository.status.config.checks`) |
 
 The rules plan also changes `text.go` and `reconciler.go`. Merge it first, or rebase its remaining pull requests.
 
@@ -83,7 +89,7 @@ diff --git a/internal/factory/reconciler/smallest_test.go b/internal/factory/rec
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/reconciler/smallest_test.go
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,37 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package reconciler
@@ -106,6 +112,19 @@ new file mode 100644
 +	skill := firstBriefWithRoutine(tk, "n0nce234", nil, RoutinePrompt{}, nil, nil, &SkillRequestContext{})
 +	if strings.Contains(skill, "smallest change") {
 +		t.Errorf("a skill request asks for the smallest change:\n%s", skill)
++	}
++	// Exact byte math: a 14,336-byte issue on the standard test repo/login stays inline (15,977 B
++	// fresh, 16,375 B with the 398 B disruption ResumeNotice <= 16,384 B).
++	big := issueTask("3buqdlot", 7, strings.Repeat("x", 14336))
++	if b := FirstBrief(big, "n0nce234"); !strings.Contains(b, "TASK-DATA-n0nce234") || len(b)+len(ResumeNotice(big)) > taskTextCap {
++		t.Errorf("standard 14 KiB brief should stay inline and fit resumed: len=%d notice=%d", len(b), len(ResumeNotice(big)))
++	}
++	// A longer repository path / login pushes n+len(ResumeNotice) over taskTextCap, so fit() falls
++	// back to snapshotPointer to keep a later resumeBrief() within 16,384 bytes.
++	long := issueTask("3buqdlot", 7, strings.Repeat("x", 14336))
++	long.Spec.Repository = "example-org/" + strings.Repeat("r", 40)
++	if b := FirstBrief(long, "n0nce234"); !strings.Contains(b, "did not fit in this brief") || len(b)+len(ResumeNotice(long)) > taskTextCap {
++		t.Errorf("long-repo 14 KiB brief should use room pointer and fit resumed: len=%d notice=%d", len(b), len(ResumeNotice(long)))
 +	}
 +}
 diff --git a/internal/factory/reconciler/steering_brief_test.go b/internal/factory/reconciler/steering_brief_test.go
@@ -196,7 +215,8 @@ diff --git a/internal/factory/reconciler/text.go b/internal/factory/reconciler/t
 -// becomes a pointer to the room's copy when the three exceed firstCap. With no extra it is today's
 -// brief, whatever its length (scoper plan S8).
 +// becomes a pointer to the room's copy when the three exceed firstCap. With no extra it may be longer
-+// (scoper plan S8), up to what a resumed run's notice leaves of taskTextCap.
++// (scoper plan S8), up to what a resumed run's notice leaves of taskTextCap — resumeBrief() prepends
++// ResumeNotice onto the lost claim's exact TaskText without rebuilding it (implement.go:1369-1384).
  func fit(head, extra, snap string, t *v1alpha1.Task) string {
 -	if extra != "" && len(head)+len(extra)+len(snap) > firstCap {
 +	n := len(head) + len(extra) + len(snap)
@@ -219,12 +239,12 @@ diff --git a/internal/factory/reconciler/text.go b/internal/factory/reconciler/t
 - [ ] **Step 4: Rewrite the sample briefs, then read the change**
 
 Run: `UPDATE_GOLDEN=1 go test ./internal/factory/reconciler -run 'TestOffBriefsAreTodays|TestAPartsFirstBrief' && git diff --stat`
-Expected: four files changed. Each brief gains the sentence. In `first_brief_big.golden` the issue's text becomes the line "The original task did not fit in this brief", because that sample is the longest issue allowed.
+Expected: four files changed. Each brief gains the `smallestChange` sentence (139 bytes) and the trimmed `prBodyInstruction` (`278` → `254` bytes, saving 24 bytes). `first_brief_big.golden` (`15,862` → `15,977` bytes; `16,375` bytes with the 398-byte disruption `ResumeNotice`, 9 bytes under `16,384`) **keeps its inline snapshot**, so `TestFirstBriefMarksTheIssueAsUntrustedData` keeps passing. Only a longer repository name or login pushes `n + len(ResumeNotice(t))` past `16,384` and triggers `snapshotPointer(t)`.
 
 - [ ] **Step 5: Run the tests**
 
 Run: `go test ./internal/factory/reconciler`
-Expected: `ok`. `TestAResumedFirstBriefFitsTheTaskText` is the one that guards the 16,384 bytes.
+Expected: `ok`. `TestAResumedFirstBriefFitsTheTaskText` guards the 16,384-byte limit, and `TestFirstBriefMarksTheIssueAsUntrustedData` verifies the standard 14,336-byte issue stays inline.
 
 - [ ] **Step 6: Commit**
 
@@ -348,20 +368,27 @@ git add internal/factory/reconciler
 git commit -m "feat(factory): the reviewer says where to look first and what was not asked for"
 ```
 
-### Task 3: The hand-off lists what the diff shows
+### Task 3: The hand-off lists what the diff shows (GitHub and room UI)
 
 **Files:**
 
+- Modify: `internal/envelope/payloads.go`, `internal/envelope/payloads_test.go` (`PRFact.LookFirst`, `MaxLookFirst`, `MaxLookFirstBytes`)
 - Create: `internal/factory/reconciler/lookfirst.go`, `lookfirst_test.go`
+- Modify: `internal/factory/reconciler/reconciler.go` (`lookFirsts lookFirstCache`, forgotten on terminal phase like `prEvidence`)
 - Modify: `internal/factory/reconciler/merge.go` (the `human` and `shadow` hand-offs, `listedFiles`)
+- Modify: `internal/factory/reconciler/facts.go` (populate `f.PR.LookFirst` on `AwaitingHuman`, clear it in `factsKey` when ended)
 - Modify: `internal/factory/forge/forge.go`, `internal/factory/forge/github.go` (`FilePatch` gains its line counts)
+- Modify: `web/src/summary.ts`, `web/src/needs.ts`, `web/src/needs.test.ts` (or matching test file), `web/src/app.css`
+- Rebuild: `internal/humanapi/ui/dist/` (via `task ui:check` / `npm run build` in `web/`)
 
 **Interfaces:**
 
-- Consumes: `in.Stats []forge.FileStat` and `in.DiffRead bool`, which the gate has already read; `narrate.Event.Body`.
-- Produces: `(r *Reconciler) lookFirst(ctx, t, number, stats, read) string`, "" when there is no fact; `withLookFirst(ev narrate.Event, block string) narrate.Event`.
+- Consumes: `in.Stats []forge.FileStat` and `in.DiffRead bool`, which the gate has already read; `narrate.Event.Body`; `summary/v1` `status.pr` (already `*envelope.PRFact` in `internal/summary/summary.go:480`, so no extra fold code is needed).
+- Produces: `envelope.PRFact.LookFirst []string` (max `MaxLookFirst = 4`, each 1..`MaxLookFirstBytes = 512` bytes of plain single-line UTF-8 with backticked file spans); `(r *Reconciler) lookFirst(ctx, t, number, stats, read) []string`; `formatLookFirst(lines []string) string` ("" when empty); `withLookFirst(ev narrate.Event, block string) narrate.Event`.
 
-An adopted pull request has no issue scope, so it gets no block.
+An adopted pull request has no issue scope, so it gets no block and no `LookFirst` lines.
+
+**Upgrade order:** `internal/bridgeapi/system.go:102` decodes `TaskFacts` via `decodeStrict` (`DisallowUnknownFields()`). Deploy `maku-broker` before `maku-factory` so the broker accepts `pr.lookFirst`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -370,7 +397,7 @@ diff --git a/internal/factory/reconciler/lookfirst_test.go b/internal/factory/re
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/reconciler/lookfirst_test.go
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,97 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package reconciler
@@ -406,6 +433,11 @@ new file mode 100644
 +			scope: issuebody.IssueScope{Touches: []string{"`internal/store/`"}},
 +			want:  title + "- Outside the issue's scope: `go.mod`\n- Largest change: `go.mod` (+30 −2)",
 +		},
++		"extensionless root file counts as a scope path": {
++			stats: changedFiles("Makefile", "cmd/main.go"),
++			scope: issuebody.IssueScope{Touches: []string{"`Makefile`"}},
++			want:  title + "- Outside the issue's scope: `cmd/main.go`\n- Code changed and no test did\n- Largest change: `cmd/main.go` (+20 −1)",
++		},
 +		"a scope in words says nothing about paths": {
 +			stats: changedFiles("a_test.go"), scope: issuebody.IssueScope{Touches: []string{"internal/", "the login page"}}, want: "",
 +		},
@@ -420,6 +452,9 @@ new file mode 100644
 +		},
 +		"the largest skips what a machine wrote": {
 +			stats: changedFiles("a_test.go", "a.go", "go.sum", "vendor/x/y.go", "zz_generated.deepcopy.go"), want: title + "- Largest change: `a.go` (+20 −1)",
++		},
++		"single human file plus lockfile emits no largest change": {
++			stats: changedFiles("a.go", "go.sum"), want: title + "- Code changed and no test did",
 +		},
 +		"five files, then a count": {
 +			stats: changedFiles("a.md", "b.md", "c.md", "d.md", "e.md", "f.md", "g.md"), scope: issuebody.IssueScope{Touches: []string{"docs/"}},
@@ -441,7 +476,8 @@ new file mode 100644
 +	}
 +}
 +
-+// The hand-off of an agent's pull request says where to look, once, under its own words.
++// The hand-off of an agent's pull request says where to look, once, under its own words,
++// and caches the same lines for TaskFacts / summary/v1.
 +func TestTheHandOffSaysWhereToLookFirst(t *testing.T) {
 +	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
 +	g.f.SetChecks(12, green("PENDING"))
@@ -455,15 +491,52 @@ new file mode 100644
 +	if strings.Count(body, want) != 1 {
 +		t.Fatalf("want once:\n%s\nin:\n%s", want, body)
 +	}
++	if f := g.r.factsForCtx(t.Context(), g.r.Cfg.Current(), tk); f.PR == nil || len(f.PR.LookFirst) != 2 {
++		t.Fatalf("expected 2 LookFirst lines in TaskFacts, got %+v", f.PR)
++	}
 +}
 ```
 
+Also add:
+- An `envelope` validation test in `internal/envelope/payloads_test.go` covering `PRFact.LookFirst` (valid 1..4 lines, refused >4 lines, refused blank line, refused newline/control char, refused >512 bytes).
+- A `web/src/` unit test checking `needCard` renders `.need-look-first` with `<code>` spans for `merge` and `review` cards when `lookFirst` is non-empty, and omits it when empty.
+
 - [ ] **Step 2: Run them to see them fail**
 
-Run: `go test ./internal/factory/reconciler -run 'LookFirst|WhereToLook'`
-Expected: build failure, `undefined: lookFirstBlock` and `unknown field Additions`.
+Run: `go test ./internal/envelope ./internal/factory/reconciler -run 'LookFirst|WhereToLook'`
+Expected: build failure, `undefined: lookFirstBlock`, `unknown field LookFirst`, and `unknown field Additions`.
 
-- [ ] **Step 3: Carry the line counts**
+- [ ] **Step 3: Add `PRFact.LookFirst` and carry the line counts**
+
+```diff
+diff --git a/internal/envelope/payloads.go b/internal/envelope/payloads.go
+--- a/internal/envelope/payloads.go
++++ b/internal/envelope/payloads.go
+@@ -895,6 +895,12 @@ type IssueFact struct {
+ 	LabelledBy string `json:"labelledBy,omitempty"`
+ }
+ 
++// MaxLookFirst and MaxLookFirstBytes bound PRFact.LookFirst.
++const (
++	MaxLookFirst      = 4
++	MaxLookFirstBytes = 512
++)
++
+ // PRFact is a GitHub pull request linked to a task.
+ type PRFact struct {
+ 	Number     int      `json:"number"`
+@@ -914,6 +920,10 @@ type PRFact struct {
+ 	// MergedBy is who merged it, a GitHub login; the factory's own merger is "<slug>[bot]", and the
+ 	// policy facts' mergedHow says on what ground it merged. Empty: not merged, or not known.
+ 	MergedBy string `json:"mergedBy,omitempty"`
++	// LookFirst are up to MaxLookFirst short diff facts computed when handing an awaiting-human
++	// pull request to a person (outside scope, leave-alone path, code without tests, largest
++	// change). File names use backticked code spans with no raw control characters.
++	LookFirst []string `json:"lookFirst,omitempty"`
+ }
+```
+
+In `TaskFacts.Validate()` (`internal/envelope/payloads.go`), validate `len(f.PR.LookFirst) <= MaxLookFirst` and each item with `strings.TrimSpace(line) != "" && plainPartText(line, MaxLookFirstBytes)`.
 
 ```diff
 diff --git a/internal/factory/forge/forge.go b/internal/factory/forge/forge.go
@@ -492,14 +565,14 @@ diff --git a/internal/factory/forge/github.go b/internal/factory/forge/github.go
  			break
 ```
 
-- [ ] **Step 4: Compute the facts**
+- [ ] **Step 4: Compute the facts (with both edge-case fixes and the in-memory cache)**
 
 ```diff
 diff --git a/internal/factory/reconciler/lookfirst.go b/internal/factory/reconciler/lookfirst.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/reconciler/lookfirst.go
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,212 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package reconciler
@@ -511,8 +584,10 @@ new file mode 100644
 +	"path"
 +	"slices"
 +	"strings"
++	"sync"
 +
 +	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
++	"github.com/Smana/maku/internal/envelope"
 +	"github.com/Smana/maku/internal/factory/config"
 +	"github.com/Smana/maku/internal/factory/forge"
 +	"github.com/Smana/maku/internal/factory/issuebody"
@@ -522,22 +597,64 @@ new file mode 100644
 +// lookFirstFiles is how many files one line of the block names.
 +const lookFirstFiles = 5
 +
-+// lookFirst is what the hand-off of an agent's pull request says about its diff, "" when there is
-+// nothing to say. stats are the changed files; unread, they are listed here. It never fails a hand-off:
-+// a diff or a declaration that cannot be read says nothing.
-+func (r *Reconciler) lookFirst(ctx context.Context, t *v1alpha1.Task, number int, stats []forge.FileStat, read bool) string {
++// knownRootFiles are extensionless repository-root files treated as valid scope paths rather than prose.
++var knownRootFiles = []string{
++	"Makefile", "Dockerfile", "Taskfile", "Containerfile", "Jenkinsfile", "Vagrantfile",
++	"Tiltfile", "Brewfile", "Procfile", "Justfile", "Gemfile", "Rakefile",
++	"CODEOWNERS", "LICENSE", "README",
++}
++
++type lookFirstEntry struct {
++	head  string
++	lines []string
++}
++
++type lookFirstCache struct {
++	mu    sync.Mutex
++	items map[string]lookFirstEntry
++}
++
++func (c *lookFirstCache) get(task, head string) ([]string, bool) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	e, ok := c.items[task]
++	if !ok || e.head != head {
++		return nil, false
++	}
++	return slices.Clone(e.lines), true
++}
++
++func (c *lookFirstCache) set(task, head string, lines []string) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if c.items == nil {
++		c.items = map[string]lookFirstEntry{}
++	}
++	c.items[task] = lookFirstEntry{head: head, lines: slices.Clone(lines)}
++}
++
++func (c *lookFirstCache) forget(task string) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	delete(c.items, task)
++}
++
++// lookFirst is what the hand-off of an agent's pull request says about its diff, nil when there
++// is nothing to say. stats are the changed files; unread, they are listed here. It never fails a
++// hand-off: a diff or a declaration that cannot be read says nothing.
++func (r *Reconciler) lookFirst(ctx context.Context, t *v1alpha1.Task, number int, stats []forge.FileStat, read bool) []string {
 +	if !read {
 +		var err error
 +		if stats, err = r.listedFiles(ctx, number); err != nil {
 +			r.log().Warn("pull request files unreadable: the hand-off says nothing about them", "task.id", t.Name, "pr", number, "err", err)
-+			return ""
++			return nil
 +		}
 +	}
 +	tests, err := r.testPaths(ctx, t)
 +	if err != nil {
 +		tests = nil // the common names below still tell a test
 +	}
-+	return lookFirstBlock(stats, issuebody.ParseScope(t.Spec.Text), tests)
++	return lookFirstLines(stats, issuebody.ParseScope(t.Spec.Text), tests)
 +}
 +
 +// withLookFirst adds block under the hand-off's own words.
@@ -548,8 +665,19 @@ new file mode 100644
 +	return ev
 +}
 +
-+// lookFirstBlock is the block for one diff: only what the file list proves, never a guess.
++func formatLookFirst(lines []string) string {
++	if len(lines) == 0 {
++		return ""
++	}
++	return "**Where to look first**\n\n- " + strings.Join(lines, "\n- ")
++}
++
 +func lookFirstBlock(stats []forge.FileStat, scope issuebody.IssueScope, tests []string) string {
++	return formatLookFirst(lookFirstLines(stats, scope, tests))
++}
++
++// lookFirstLines is the bounded plain-text list for one diff: only what the file list proves, never a guess.
++func lookFirstLines(stats []forge.FileStat, scope issuebody.IssueScope, tests []string) []string {
 +	var lines []string
 +	paths := make([]string, 0, len(stats))
 +	for _, f := range stats {
@@ -558,11 +686,11 @@ new file mode 100644
 +	if len(scope.Touches) > 0 && !slices.ContainsFunc(scope.Touches, func(s string) bool { return !scopePath(s) }) {
 +		outside := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return inScope(scope.Touches, p) })
 +		if len(outside) > 0 {
-+			lines = append(lines, "Outside the issue's scope: "+fileList(outside))
++			lines = append(lines, fileListLine("Outside the issue's scope: ", outside))
 +		}
 +	}
 +	if left := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return !inScope(scope.Leave, p) }); len(left) > 0 {
-+		lines = append(lines, "In a path the issue says to leave alone: "+fileList(left))
++		lines = append(lines, fileListLine("In a path the issue says to leave alone: ", left))
 +	}
 +	isTest := func(p string) bool {
 +		if len(tests) > 0 {
@@ -574,23 +702,19 @@ new file mode 100644
 +	if slices.ContainsFunc(paths, isCode) && !slices.ContainsFunc(paths, isTest) {
 +		lines = append(lines, "Code changed and no test did")
 +	}
-+	if len(stats) > 1 {
-+		own := slices.DeleteFunc(slices.Clone(stats), func(f forge.FileStat) bool { return machineWritten(f.Path) || f.Additions+f.Deletions == 0 })
-+		if len(own) > 0 {
-+			f := slices.MaxFunc(own, func(a, b forge.FileStat) int { return cmp.Compare(a.Additions+a.Deletions, b.Additions+b.Deletions) })
-+			lines = append(lines, fmt.Sprintf("Largest change: %s (+%d −%d)", codeSpan(f.Path), f.Additions, f.Deletions))
-+		}
++	own := slices.DeleteFunc(slices.Clone(stats), func(f forge.FileStat) bool { return machineWritten(f.Path) || f.Additions+f.Deletions == 0 })
++	if len(own) > 1 {
++		f := slices.MaxFunc(own, func(a, b forge.FileStat) int { return cmp.Compare(a.Additions+a.Deletions, b.Additions+b.Deletions) })
++		lines = append(lines, clampLine(fmt.Sprintf("Largest change: %s (+%d −%d)", codeSpan(f.Path), f.Additions, f.Deletions)))
 +	}
-+	if len(lines) == 0 {
-+		return ""
-+	}
-+	return "**Where to look first**\n\n- " + strings.Join(lines, "\n- ")
++	return lines
 +}
 +
-+// scopePath: a scope entry is a path or a pattern, not words such as "the login page".
++// scopePath: a scope entry is a path, a pattern, or a known extensionless root file — not words such as "the login page".
 +func scopePath(s string) bool {
 +	s = strings.Trim(s, "`")
-+	return s != "" && !strings.ContainsAny(s, " \t") && strings.ContainsAny(s, "/.*")
++	return s != "" && !strings.ContainsAny(s, " \t") &&
++		(strings.ContainsAny(s, "/.*") || slices.Contains(knownRootFiles, s))
 +}
 +
 +// inScope: file is one of the entries that are paths, or below one.
@@ -629,18 +753,32 @@ new file mode 100644
 +	return slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(d string) bool { return slices.Contains([]string{"vendor", "node_modules", "dist"}, d) })
 +}
 +
-+// fileList names at most lookFirstFiles files, and counts the rest.
-+func fileList(paths []string) string {
-+	shown := paths[:min(len(paths), lookFirstFiles)]
-+	out := make([]string, 0, len(shown))
-+	for _, p := range shown {
-+		out = append(out, codeSpan(p))
++// fileListLine names at most lookFirstFiles files while staying within envelope.MaxLookFirstBytes,
++// counting the rest as "and N more".
++func fileListLine(prefix string, paths []string) string {
++	limit := min(len(paths), lookFirstFiles)
++	for n := limit; n >= 1; n-- {
++		out := make([]string, 0, n)
++		for _, p := range paths[:n] {
++			out = append(out, codeSpan(p))
++		}
++		s := prefix + strings.Join(out, ", ")
++		if more := len(paths) - n; more > 0 {
++			s += fmt.Sprintf(" and %d more", more)
++		}
++		if len(s) <= envelope.MaxLookFirstBytes || n == 1 {
++			return clampLine(s)
++		}
 +	}
-+	s := strings.Join(out, ", ")
-+	if more := len(paths) - len(shown); more > 0 {
-+		s += fmt.Sprintf(" and %d more", more)
++	return ""
++}
++
++func clampLine(s string) string {
++	const ellipsis = "…"
++	if len(s) <= envelope.MaxLookFirstBytes {
++		return s
 +	}
-+	return s
++	return strings.TrimRight(cut(s, envelope.MaxLookFirstBytes-len(ellipsis)), "` ") + ellipsis
 +}
 +
 +// codeSpan is a file name as code: a name cannot close the span, so it cannot write Markdown.
@@ -649,36 +787,42 @@ new file mode 100644
 +}
 ```
 
-- [ ] **Step 5: Add the block to the two hand-offs**
+- [ ] **Step 5: Wire the hand-offs, the cache, and `TaskFacts`**
+
+In `internal/factory/reconciler/reconciler.go`, add `lookFirsts lookFirstCache` beside `prEvidence prEvidenceCache` (line 348) and call `r.lookFirsts.forget(req.Name)` beside `r.prEvidence.forget(req.Name)` (line 379).
 
 ```diff
 diff --git a/internal/factory/reconciler/merge.go b/internal/factory/reconciler/merge.go
 --- a/internal/factory/reconciler/merge.go
 +++ b/internal/factory/reconciler/merge.go
-@@ -427,6 +427,9 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
+@@ -427,6 +427,10 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
  		if d.Reason == reasonAuditSample {
  			ev = narrate.Audit(t, d.Matched, cfg.MergeGuardrails.Audit(), !adopted && r.approvalMerges(cfg, t, d.Reason))
  		}
 +		if !adopted {
-+			ev = withLookFirst(ev, r.lookFirst(ctx, t, pr.Number, in.Stats, in.DiffRead))
++			lines := r.lookFirst(ctx, t, pr.Number, in.Stats, in.DiffRead)
++			r.lookFirsts.set(t.Name, pr.HeadSHA, lines)
++			ev = withLookFirst(ev, formatLookFirst(lines))
 +		}
  		narrateOn(t, pr.Number, r.withRecord(cfg, ev, t, d, pr.HeadSHA))
  		return nil
  	case "shadow": // R32: the decision is recorded and narrated; a maintainer merges or closes
-@@ -440,7 +443,11 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
+@@ -440,7 +444,13 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
  			narrateOn(t, pr.Number, r.withRecord(cfg, narrate.WouldArmAdopted(t, cl, r.sentence(cfg, t, d.Matched), d.Matched, pr.HeadSHA, d.Paused, d.Capped, d.Rows.Clean, d.Rows.Minimum), t, d, pr.HeadSHA))
  			return nil
  		}
 -		narrateOn(t, pr.Number, r.withRecord(cfg, narrate.WouldArm(t, r.sentence(cfg, t, d.Matched), d.Matched, pr.HeadSHA, d.Paused, d.Capped, d.Rows.Clean, d.Rows.Minimum), t, d, pr.HeadSHA))
 +		ev := narrate.WouldArm(t, r.sentence(cfg, t, d.Matched), d.Matched, pr.HeadSHA, d.Paused, d.Capped, d.Rows.Clean, d.Rows.Minimum)
 +		if !adopted {
-+			ev = withLookFirst(ev, r.lookFirst(ctx, t, pr.Number, in.Stats, in.DiffRead))
++			lines := r.lookFirst(ctx, t, pr.Number, in.Stats, in.DiffRead)
++			r.lookFirsts.set(t.Name, pr.HeadSHA, lines)
++			ev = withLookFirst(ev, formatLookFirst(lines))
 +		}
 +		narrateOn(t, pr.Number, r.withRecord(cfg, ev, t, d, pr.HeadSHA))
  		return nil
  	}
  	if held, err := r.integrationRecheck(ctx, t, pr.HeadSHA, &d); held || err != nil { // MR9: the decision-to-call race
-@@ -1819,7 +1826,7 @@ func (r *Reconciler) listedFiles(ctx context.Context, number int) ([]forge.FileS
+@@ -1819,7 +1829,7 @@ func (r *Reconciler) listedFiles(ctx context.Context, number int) ([]forge.FileS
  	}
  	out := make([]forge.FileStat, 0, len(fs))
  	for _, f := range fs {
@@ -689,43 +833,87 @@ diff --git a/internal/factory/reconciler/merge.go b/internal/factory/reconciler/
  }
 ```
 
-- [ ] **Step 6: Run the tests**
+In `internal/factory/reconciler/facts.go`:
+- In `factsKey`, add `if ended && f.PR != nil { f.PR.LookFirst = nil }` so ended tasks retained across an upgrade never rewrite their rooms.
+- In `factsForCtx`, when `f.PR != nil && t.Status.Phase == v1alpha1.PhaseAwaitingHuman && !adoptedTask(t) && f.PR.Head != ""`: read `r.lookFirsts.get(t.Name, f.PR.Head)`; on cache miss (e.g. after a factory restart), if a real merger is wired (`_, absent := r.merger(ctx).(forge.Absent); !absent`), lazily call `r.lookFirst(ctx, t, f.PR.Number, nil, false)` and cache the result (empty slice included, so unreadable or empty diffs are tried once per head). Set `f.PR.LookFirst = lines` when non-empty.
 
-Run: `go test ./internal/factory/forge ./internal/factory/reconciler`
-Expected: `ok` twice
+- [ ] **Step 6: Render `status.pr.lookFirst` compactly in the room UI**
 
-- [ ] **Step 7: Commit, and open pull request A**
+- In `web/src/summary.ts`, add `lookFirst?: string[]` to `Summary["status"]["pr"]`. (`room.ts`'s `changesSummary` already watches `state_changed` with `kind === "task"`, so no change is needed in `room.ts`.)
+- In `web/src/needs.ts`:
+  - Store `let lookFirst: string[] | undefined` alongside `proposedPlan`, set from `s.status.pr?.lookFirst` in `setSummary(s)`.
+  - Pass `lookFirst` in `ctx()` and include `n.kind === "merge" || n.kind === "review" ? c.lookFirst ?? null : null` in the card memo key.
+  - Inside `needCard`, for `n.kind === "merge" || n.kind === "review"` when `ctx.lookFirst?.length`, render a compact `<div class="need-look-first">` right after `.need-why`: `<p class="need-look-first-head">Where to look first</p>` and a `<ul>` whose `<li>` items append `...inlineCode(line)` (safe text nodes and `<code>` elements, zero HTML injection). Omit completely when empty.
+- Add minimal styles for `.need-look-first`, `.need-look-first-head`, and `.need-look-first ul` beside `.need-plan` in `web/src/app.css`.
+- Build `web/` so `internal/humanapi/ui/dist/` matches `web/src/`.
+
+- [ ] **Step 7: Run the tests and build the UI**
+
+Run: `go test ./internal/envelope ./internal/summary ./internal/factory/forge ./internal/factory/reconciler && task ui:test && task ui:check`
+Expected: all pass, and `internal/humanapi/ui/dist/` is up to date (commit the built bundle with PR A).
+
+- [ ] **Step 8: Commit, and open pull request A**
 
 ```bash
-git add internal/factory/reconciler internal/factory/forge
+git add internal/envelope internal/factory/reconciler internal/factory/forge web internal/humanapi/ui/dist
 git commit -m "feat(factory): the hand-off says where to look first"
 ```
+
+Deploy `maku-broker` before `maku-factory` when rolling out PR A.
 
 ### Task 4: Declared checks run in every workflow
 
 **Files:**
 
+- Modify: `api/factory/v1alpha1/factoryconfig_types.go` (`RepositoryConfigStatus.Checks`, `Repository` printcolumn `Checks`)
+- Modify: `internal/factory/repofiles/tracker.go`, `internal/factory/repofiles/tracker_test.go` (`RecordAbsent` clears `FileChecks` too)
+- Modify: `internal/factory/statuswriter/desired.go`, `internal/factory/statuswriter/desired_test.go` (set `st.Config.Checks` to `declared` / `absent` / `invalid`)
 - Modify: `internal/factory/config/{mergepolicy,definition,stages}.go`
 - Modify: `internal/factory/reconciler/{implement,checks_brief,evidence,stepup,tester}.go`
 - Create: `internal/factory/reconciler/declared_checks_test.go`
-- Test: the files of Step 1
-- Regenerate: `internal/factory/config/zz_generated.deepcopy.go`, `config/crd/maku.ogenki.io_factories.yaml`, `charts/agent-factory-crds/files/maku.ogenki.io_factories.yaml`
+- Modify: `web/src/settings.ts`, `web/src/repository-page.ts` (surface `status.config.checks` on `/policies/<owner>/<repo>`)
+- Rebuild: `internal/humanapi/ui/dist/`
+- Test: the files of Step 1 and Step 2
+- Regenerate: `api/factory/v1alpha1/zz_generated.deepcopy.go`, `internal/factory/config/zz_generated.deepcopy.go`, `config/crd/maku.ogenki.io_factories.yaml`, `config/crd/maku.ogenki.io_repositories.yaml`, `charts/agent-factory-crds/files/maku.ogenki.io_factories.yaml`, `charts/agent-factory-crds/files/maku.ogenki.io_repositories.yaml`
 
 **Interfaces:**
 
-- Consumes: `repofiles.Tracker.LastValid(repository, path) (LastValid, bool)`, nil-safe. The factory fills it on each fence pass and restores it after a restart.
-- Produces: `StageDef.Checks` and `HarnessProfile.Checks` are `*bool`; `HarnessProfile.EffectiveChecks() bool` is true unless `false` is set; `(r *Reconciler) runsChecks(cfg, t) bool`, the one rule for a run's checks, its install network and the Evidence comment. In tests, `declares(g *rig, repository string)`.
+- Consumes: `repofiles.Tracker.LastValid(repository, path) (LastValid, bool)`, nil-safe. The factory fills it on each fence pass, clears it on `RecordAbsent` for both `FileFence` and `FileChecks`, and restores it after a restart from `Repository.status.config.lastValid[]`.
+- Produces: `StageDef.Checks` and `HarnessProfile.Checks` are `*bool`; `HarnessProfile.EffectiveChecks() bool` is true unless `false` is set; `(r *Reconciler) runsChecks(cfg, t) bool`, the one rule for a run's checks, its install network, the Evidence comment, and `sandboxNote` (via `s.Checks`); `Repository.status.config.checks` (`declared` | `absent` | `invalid`). In tests, `declares(g *rig, repository string)`.
 
 `Task.status.profile.checks` stays a plain bool: a task already running keeps what was decided when it started.
 
 - [ ] **Step 1: Write the failing test**
 
 ```diff
+diff --git a/internal/factory/repofiles/tracker_test.go b/internal/factory/repofiles/tracker_test.go
+--- a/internal/factory/repofiles/tracker_test.go
++++ b/internal/factory/repofiles/tracker_test.go
+@@ -98,6 +98,17 @@ func TestTrackerSeedAbsentAndCap(t *testing.T) {
+ 		t.Fatalf("expected fence lastValid cleared on RecordAbsent")
+ 	}
+ 
++	// Absent checks file clears lastValid so deleting .github/agent-checks.yaml turns runsChecks off.
++	var changed int
++	tr.OnChange = func() { changed++ }
++	tr.RecordValid(t.Context(), "Smana/maku", FileChecks, ChecksPath, sha, sha)
++	changed = 0
++	tr.RecordAbsent(t.Context(), "Smana/maku", FileChecks, ChecksPath)
++	if _, ok := tr.LastValid("Smana/maku", ChecksPath); ok || tr.LastValidChecksCommit("Smana/maku") != "" {
++		t.Fatalf("expected checks lastValid cleared on RecordAbsent")
++	}
++	if changed != 1 {
++		t.Fatalf("changes = %d, want 1", changed)
++	}
++
+ 	// Cap at MaxLastValidEntries.
+ 	for i := range MaxLastValidEntries + 10 {
+ 		tr.RecordValid(t.Context(), "Smana/cap", FileSteering, fmt.Sprintf(".github/agent-factory/steering/c%03d.md", i), sha, "")
 diff --git a/internal/factory/reconciler/declared_checks_test.go b/internal/factory/reconciler/declared_checks_test.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/reconciler/declared_checks_test.go
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,67 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package reconciler
@@ -734,6 +922,7 @@ new file mode 100644
 +	"testing"
 +
 +	"github.com/Smana/maku/internal/factory/config"
++	"github.com/Smana/maku/internal/factory/repofiles"
 +	"github.com/Smana/maku/internal/factory/runs"
 +)
 +
@@ -772,6 +961,24 @@ new file mode 100644
 +				t.Errorf("%s, checks %v, declared %v, %s: on %v, egress %v", workflow, tc.set, tc.declared, tc.class, s.Checks, s.EgressProfiles)
 +			}
 +		}
++	}
++}
++
++// Deleting .github/agent-checks.yaml clears Tracker.LastValid and turns runsChecks off.
++func TestDeletedChecksFileTurnsRunsChecksOff(t *testing.T) {
++	tk := issueTask("3buqdlot", 7, "fix")
++	g := newRig(t, tk)
++	declares(g, tk.Spec.Repository)
++	s := runs.Spec{Role: "implementer"}
++	g.r.withChecks(g.r.Cfg.Current(), &s, tk)
++	if !s.Checks {
++		t.Fatal("expected checks on while declared")
++	}
++	g.r.ConfigFiles.RecordAbsent(t.Context(), tk.Spec.Repository, repofiles.FileChecks, repofiles.ChecksPath)
++	s = runs.Spec{Role: "implementer"}
++	g.r.withChecks(g.r.Cfg.Current(), &s, tk)
++	if s.Checks || s.EgressProfiles != nil {
++		t.Fatalf("expected checks and egress off after RecordAbsent, got on=%v egress=%v", s.Checks, s.EgressProfiles)
 +	}
 +}
 diff --git a/internal/factory/reconciler/sandboxnote_test.go b/internal/factory/reconciler/sandboxnote_test.go
@@ -1314,7 +1521,66 @@ diff --git a/internal/factory/config/stages.go b/internal/factory/config/stages.
  		Review: review,
 ```
 
-- [ ] **Step 5: Ask one question everywhere: does this task run checks?**
+In `sandboxnote_test.go`, also call `declares(g, tk.Spec.Repository)` in `TestTheFirstRunListsTheCIOnlyChecks` and `TestAReadyRepositoryNeedsNoNote` (so `s.Checks` matches the declaration), and verify that in `TestAnUndeclaredRepositoryGetsTheOnboardingNote` even if `FileAt` holds `.github/agent-checks.yaml` while `s.Checks` is `false`, `sandboxNote` still matches `s.Checks` and emits the onboarding note. In `internal/factory/statuswriter/desired_test.go`, extend `TestRepositoryConfigValidAndLastValid` to assert `got.Config.Checks` is `"declared"` when valid, `"invalid"` when `ConfigInvalid` contains `FileChecks`, and `"absent"` when no `FileChecks` entry is present.
+
+- [ ] **Step 5: Ask one question everywhere, clear deleted checks, and expose declarative status**
+
+```diff
+diff --git a/internal/factory/repofiles/tracker.go b/internal/factory/repofiles/tracker.go
+--- a/internal/factory/repofiles/tracker.go
++++ b/internal/factory/repofiles/tracker.go
+@@ -183,7 +183,7 @@ func (t *Tracker) RecordValid(ctx context.Context, repository, category, path, b
+ }
+ 
+ // RecordAbsent clears invalid state when a file is deliberately absent (or owned by another factory).
+-// For the fence file, it also clears lastValid so a restart does not treat the repository as owned.
++// For fence and checks files, it also clears lastValid so restarts do not keep stale ownership or checks.
+ func (t *Tracker) RecordAbsent(ctx context.Context, repository, category, path string) {
+ 	key := strings.ToLower(repository)
+ 	p := filepath.ToSlash(path)
+@@ -201,7 +201,7 @@ func (t *Tracker) RecordAbsent(ctx context.Context, repository, category, path s
+ 		}
+ 		stillInvalid = hasCategoryInvalid(m, category)
+ 	}
+-	if category == FileFence {
++	if category == FileFence || category == FileChecks {
+ 		if m := t.lastValid[key]; m != nil {
+ 			if _, had := m[repopath.Current(p)]; had {
+ 				delete(m, repopath.Current(p))
+diff --git a/api/factory/v1alpha1/factoryconfig_types.go b/api/factory/v1alpha1/factoryconfig_types.go
+--- a/api/factory/v1alpha1/factoryconfig_types.go
++++ b/api/factory/v1alpha1/factoryconfig_types.go
+@@ -280,12 +280,18 @@ type RepositoryStatus struct {
+ 
+ // RepositoryConfigStatus persists the newest valid default-branch revisions of factory-managed
+ // repository files so a restart keeps the last valid version (D6).
+ type RepositoryConfigStatus struct {
++	// Checks reports whether .github/agent-checks.yaml is declared, absent, or invalid on the
++	// default branch. When invalid, LastValid still holds the fallback revision if one exists.
++	// +kubebuilder:validation:Enum=declared;absent;invalid
++	// +optional
++	Checks string `json:"checks,omitempty"`
+ 	// LastValid holds up to 64 entries: fence, steering/<class>.md, upkeep/<name>.md, agent-checks.
+ 	// +listType=map
+ 	// +listMapKey=path
+ 	// +kubebuilder:validation:MaxItems=64
+ 	// +optional
+ 	LastValid []LastValidFile `json:"lastValid,omitempty"`
+ }
+```
+
+Also add `+kubebuilder:printcolumn:name=Checks,type=string,JSONPath=.status.config.checks` on `Repository` in `api/factory/v1alpha1/factoryconfig_types.go` (above line 490) so operators inspect it directly via `kubectl get repository`.
+
+In `internal/factory/statuswriter/desired.go` (`configStatus`, lines 569-607):
+- Always populate `st.Config = &v1alpha1.RepositoryConfigStatus{Checks: checksState, LastValid: out}` for a served repository (even when `len(entries) == 0`, so `absent` and `invalid` are explicit).
+- `checksState` is `"invalid"` if any `inv` entry has `Category == repofiles.FileChecks`, else `"declared"` if any `entries` item has `Path == repofiles.ChecksPath`, else `"absent"`.
+- Keep `ConditionConfigValid` and `LastValid[]` unchanged (`LastValid[]` continues to persist fallback revisions across restarts).
+
+In `web/src/settings.ts`, extend `RepositoryStatus["status"]` with:
+```ts
+config?: { checks?: "declared" | "absent" | "invalid"; lastValid?: { path: string; blobSHA?: string; commit?: string; readAt?: string }[] };
+```
+In `web/src/repository-page.ts`, add a `Checks` row in `repositoryDetails()` (showing `declared`, `absent`, or `invalid`, plus `(serving last valid revision)` when `invalid` and `lastValid` contains `.github/agent-checks.yaml`) and keep `ConfigValid` chips visible in `repositoryHeader()`. Rebuild `internal/humanapi/ui/dist/`.
 
 ```diff
 diff --git a/internal/factory/reconciler/checks_brief.go b/internal/factory/reconciler/checks_brief.go
@@ -1408,34 +1674,67 @@ diff --git a/internal/factory/reconciler/stepup.go b/internal/factory/reconciler
 diff --git a/internal/factory/reconciler/tester.go b/internal/factory/reconciler/tester.go
 --- a/internal/factory/reconciler/tester.go
 +++ b/internal/factory/reconciler/tester.go
-@@ -263,8 +263,9 @@ func (r *Reconciler) sandboxNote(ctx context.Context, t *v1alpha1.Task, s runs.S
+@@ -263,24 +263,32 @@ func (r *Reconciler) sandboxNote(ctx context.Context, t *v1alpha1.Task, s runs.S
  	if s.Role != "implementer" || slices.ContainsFunc(t.Status.Runs, func(rec v1alpha1.RunRecord) bool { return rec.Role == "implementer" }) {
  		return ""
  	}
 -	l := narrate.Limits{Checks: s.Checks}
--	if s.Checks {
-+	// A repository that declares none is told so, not that its workflow has them off.
-+	l := narrate.Limits{Checks: r.checksOn(r.Cfg.Current(), t) && t.Spec.DataClass == "public"}
-+	if l.Checks {
++	// Use the same decision as runsChecks/s.Checks so the start comment and the run never disagree.
++	enabled := r.checksOn(r.Cfg.Current(), t) && t.Spec.DataClass == "public"
++	l := narrate.Limits{Checks: enabled, Declared: s.Checks}
++	outcome := t.Spec.Outcome
++	if outcome == "" {
++		outcome = "change"
++	}
++	if enabled && !s.Checks {
++		if r.Metrics != nil {
++			r.Metrics.ChecksSkipped(ctx, "undeclared", outcome, 1)
++		}
++		return narrate.SandboxNote(l)
++	}
+ 	if s.Checks {
  		raw, err := r.merger(ctx).FileAt(ctx, ".github/agent-checks.yaml", defaultBranch)
  		if err != nil {
  			r.log().Info("checks declaration unread: the start comment leaves the sandbox note out", "task.id", t.Name, "err", err)
+ 			return ""
+ 		}
+ 		var d checksDecl
+-		l.Declared = raw != "" && yaml.Unmarshal([]byte(raw), &d) == nil
+-		if l.Declared {
++		if raw != "" && yaml.Unmarshal([]byte(raw), &d) == nil {
+ 			l.CIOnly = d.CIOnly
+ 		}
+-		outcome := t.Spec.Outcome
+-		if outcome == "" {
+-			outcome = "change"
+-		}
+-		if r.Metrics != nil {
+-			if !l.Declared {
+-				r.Metrics.ChecksSkipped(ctx, "undeclared", outcome, 1)
+-			} else if len(l.CIOnly) > 0 {
+-				r.Metrics.ChecksSkipped(ctx, "ci_only", outcome, len(l.CIOnly))
+-			}
++		if r.Metrics != nil && len(l.CIOnly) > 0 {
++			r.Metrics.ChecksSkipped(ctx, "ci_only", outcome, len(l.CIOnly))
+ 		}
+ 	}
+ 	if l.Silent() {
 ```
 
-- [ ] **Step 6: Regenerate the CRD and the deepcopy**
+- [ ] **Step 6: Regenerate the CRDs and deepcopy**
 
-Run: `task crd:gen && git diff --stat -- config/crd charts internal/factory/config`
-Expected: the three generated files of the list above, with the two descriptions and the pointer copies.
+Run: `task crd:gen && git diff --stat -- config/crd charts api internal/factory/config`
+Expected: deepcopy and CRD YAML updates for both `Factory` (`checks` descriptions) and `Repository` (`status.config.checks` and `Checks` printcolumn) in `config/crd/` and `charts/agent-factory-crds/files/`.
 
-- [ ] **Step 7: Run the tests**
+- [ ] **Step 7: Run the tests and UI check**
 
-Run: `go vet ./internal/factory/... ./internal/app/... && go test ./internal/factory/...`
-Expected: `ok` for every package
+Run: `go vet ./internal/factory/... ./internal/app/... && go test ./internal/factory/... && task ui:test && task ui:check`
+Expected: `ok` for every package, UI tests pass, and `internal/humanapi/ui/dist/` matches `web/src/`.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add internal/factory config/crd charts/agent-factory-crds
+git add api/factory/v1alpha1 internal/factory config/crd charts/agent-factory-crds web internal/humanapi/ui/dist
 git commit -m "feat(factory)!: declared checks run in every workflow"
 ```
 
@@ -1514,7 +1813,11 @@ diff --git a/website/content/docs/operate/upgrading.md b/website/content/docs/op
 +```
 +
 +A repository without the file sees one change: with `checks: true`, its runs no longer open the install
-+network for nothing.
++network for nothing. Check declaration state is visible on `kubectl get repository` (the `Checks` column,
++`status.config.checks`: `declared`, `absent`, or `invalid`) and on `/policies/<owner>/<repo>`.
++
++When upgrading from before `PRFact.LookFirst`, upgrade `maku-broker` before `maku-factory` (and upgrade
++`agent-factory-crds` before `maku-factory` for `Repository.status.config.checks`).
 +
  ## Runs read failed CI job logs {#ci-job-logs}
  

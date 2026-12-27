@@ -16,7 +16,7 @@ them.
 |---|---|---|
 | It changed more than I asked (51%) | No brief asks for a small change, and reviewers are told that unasked work is not a finding | The brief asks for the smallest change. The reviewer lists what was not asked for. Nothing is blocked |
 | It said done, and it was not (41%) | A repository's own checks run only if a maintainer turned them on, though three pages say `standard` runs them | Declared checks run in every workflow |
-| I don't know where to look (68%) | The hand-off says why it waits, not where to look | The hand-off lists facts from the diff, and the reviewer adds one line |
+| I don't know where to look (68%) | The hand-off says why it waits, not where to look | The hand-off comment and the room card list the same facts from the diff, and the reviewer adds one line |
 
 ```mermaid
 flowchart LR
@@ -40,8 +40,7 @@ Every implementer brief, first run and revisions, gains:
 A revision says "that answers the messages below" in place of "that passes the acceptance checks". Skill requests keep their own text: a skill is a new
 file, not a change to keep small.
 
-The sentence is short because a brief has a size limit. An issue near the 14 KiB cap may no longer fit beside it on a resumed run. The brief then points to the
-copy in the room, as it already does when a steering note takes the space.
+The sentence is short (139 bytes) because a brief shares AgentRun's 16,384-byte `task.text` limit with `ResumeNotice`, which `resumeBrief()` prepends straight onto the lost run's `x.TaskText` without rebuilding the brief. Trimming 24 bytes from `prBodyInstruction` (`278` → `254` bytes) keeps a 14,336-byte issue inline on a standard first run (`15,977` bytes fresh, `16,375` bytes with the 398-byte disruption notice — 9 bytes under the limit). Only when a longer repository name (up to 140 chars) or login (up to 39 chars) eats past those 9 bytes does `fit()` replace the issue text with a pointer to the room's copy, so a resumed run still fits within 16,384 bytes.
 
 The pull request already has a "What was left out" section. It becomes the place for what the agent noticed and did not do.
 
@@ -79,15 +78,16 @@ The hand-off comment, the one that asks a person to review, gains a short block:
 
 | Fact | When it is said |
 |---|---|
-| Outside the scope | The issue has `Touches` entries, **all** of them paths, and a changed file matches none. Prose such as "the login page" makes this fact unknowable, so it is left out |
-| In a "leave alone" path | A changed file matches one of those entries that is a path |
+| Outside the scope | The issue has `Touches` entries, **all** of them paths (including known extensionless root files such as `Makefile`, `Dockerfile`, `Taskfile`, `CODEOWNERS`, `LICENSE`, `README`), and a changed file matches none. Prose such as "the login page" makes this fact unknowable, so it is left out |
+| In a "leave alone" path | A changed file matches one of those entries that is a path (same path rule, extensionless root files included) |
 | No test changed | At least one code file changed and no test file did. Tests are the repository's declared `tests.paths` when it has them, else common names such as `_test.go`, `.spec.ts`, `test_*.py` and `tests/` |
-| Largest change | At least two files changed. Lock files, vendored and generated files are skipped |
+| Largest change | At least two non-empty, human-written files remain after skipping lock files, vendored, generated, and 0-line files (so `a.go` + `go.sum` emits no `Largest change` line) |
 
-- At most five files per line, then "and 3 more".
+- At most five files per line, then "and 3 more"; at most four lines, each bounded to 512 bytes.
 - No fact, no block. A diff that cannot be read adds nothing and delays nothing.
 - It is on pull requests the factory wrote. An adopted dependency update has no issue scope to compare with.
-- It is on GitHub, where people read the diff. The room page does not repeat it.
+- It appears on GitHub (in the hand-off comment, where people read the diff) **and** compactly in the room UI on the `merge` / `review` card (`web/src/needs.ts`). The factory carries the same computed lines on `envelope.PRFact.LookFirst`, projected through `summary/v1` as `status.pr.lookFirst` (no new route, no migration, no block when empty; never repeats the full PR comment).
+- **Upgrade order:** `maku-broker` must upgrade before `maku-factory`, because `internal/bridgeapi/system.go` decodes `TaskFacts` with `DisallowUnknownFields()`.
 - It never changes a decision of the merge gate.
 
 ### B4. Declared checks always run
@@ -107,8 +107,8 @@ that match the changed files before it says it is done.
 - **Installed workflows get it too.** The installer writes the three workflows into each install's values, without `checks`. "Not set" is what changes
   meaning, so nobody has to edit them.
 - **Public repositories only**, as today. An internal repository's checks stay off: its runs have no install network.
-- **Nothing opens for nothing.** The install network window and the "Evidence" comment follow the same rule, so a repository without the file sees
-  no difference, except in one sentence: its start comment now says that it declares no checks, and how to.
+- **Nothing opens for nothing, and deletions turn checks off.** `repofiles.Tracker.RecordAbsent` must clear `lastValid` for `FileChecks` as well as `FileFence`, so deleting `.github/agent-checks.yaml` stops `runsChecks()` immediately and across restarts (today it clears only `FileFence`). The install network window, the "Evidence" comment, and the first run's start comment (`sandboxNote`) all follow the same `s.Checks` / `runsChecks` decision — `sandboxNote` never decides from a live `FileAt` read whether checks are declared, so the start comment and the run never disagree. A repository without the file sees no difference except in one sentence: its start comment says that it declares no checks, and how to.
+- **Declarative status visibility.** `Repository.status.config.checks` reports `declared`, `absent`, or `invalid` (computed from `repofiles.Tracker` alongside `lastValid[]` and `ConditionConfigValid`), shown as a `Checks` column in `kubectl get repository` and on the repository page (`/policies/<owner>/<repo>`), noting when `ConfigValid` is false and a previous valid revision in `lastValid[]` still serves.
 - **A task already running** keeps what was decided when it started.
 
 The cost is the time the checks take: 352 seconds in the one run measured, for a repository with a full gate. Steps are chosen by path, so a
@@ -127,11 +127,11 @@ a repository with declared checks take longer, and how to turn them off.
 
 ## How we know it works
 
-1. A first brief and a revision both carry the sentence; a skill request does not.
+1. A first brief and a revision both carry the sentence; a skill request does not. A 14,336-byte issue on the standard test repo/login keeps its inline text (`15,977` bytes fresh, `16,375` bytes resumed); a longer repo/login combination that would exceed 16,384 bytes on resume falls back to the room pointer.
 2. A reviewer brief asks for both lines, and says that unasked work is no reason for `changes`.
-3. Each fact of B3 appears for a diff that has it, and is absent when its condition is not met, also with a scope in prose.
+3. Each fact of B3 appears for a diff that has it and is absent when its condition is not met — including prose scope, extensionless root files (`Makefile`), and `a.go` + `go.sum` (no `Largest change` line) — and the same `LookFirst` lines render on the room UI's `merge`/`review` card when non-empty.
 4. The table of B4, row by row, for `quick`, `standard` and `careful`.
-5. A repository with no declaration opens no install network and gets no Evidence comment.
+5. A repository with no declaration (including one that deleted `.github/agent-checks.yaml`) clears `LastValid`, opens no install network, gets no Evidence comment, and its `sandboxNote` matches `s.Checks`. `kubectl get repository` and `/policies/<owner>/<repo>` report `declared` / `absent` / `invalid`.
 6. Four weeks before and after the release, on public tasks: the median number of changed files, the share of tasks a person steers or sends back, and
    the median run time. These three numbers decide whether B1 and B4 stay as they are.
 
@@ -146,8 +146,7 @@ The third number may get worse: that is the price of B4. If it grows by more tha
 | Q22 | Who says where to look | Facts from Maku, one line from the reviewer |
 | Q28 | When repository checks run | Whenever the repository declares them |
 
-Chosen while writing, not asked: the two lines as text rather than fields (B2), silence when a scope is prose (B3), GitHub only (B3), and `checks: true` no longer
-opening the network for a repository that declares nothing (B4).
+Chosen while writing, not asked: the two lines as text rather than fields (B2), silence when a scope is prose (B3), showing the same compact `LookFirst` facts on both GitHub and the room UI's `merge`/`review` card (B3, updated in review), broker-before-factory upgrade order (B3), `RecordAbsent` clearing `FileChecks` and `Repository.status.config.checks` visibility (B4), and `checks: true` no longer opening the network for a repository that declares nothing (B4).
 
 ## Sources
 

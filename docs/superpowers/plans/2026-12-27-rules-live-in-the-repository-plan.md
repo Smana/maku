@@ -14,8 +14,8 @@
 
 - A rule is one line of plain text, 1 to 500 bytes. No heading, HTML comment, code fence or detected secret. With no secret scanner, refuse.
 - The section `## Rules taught in Maku` holds at most 2 KiB, one in one out, oldest first. A file over 32 KiB is refused.
-- One open pull request per repository, on `maku/rules`. The factory opens it and never merges it.
-- Write access to the repository is enough to teach, on all three gestures, and the factory checks it again.
+- One open pull request per repository, on `maku/rules`. The factory opens it and never merges it. Repositories with `agent-branches` and `agent-merge` rulesets must add `refs/heads/maku/rules` to `agent-merge`'s `ref_name.include`, then exclude it from `agent-branches`'s `ref_name.exclude`, and mirror both in `.github/rulesets/`.
+- Write access to the repository is enough to teach, on all three gestures, and the factory checks it again. Under `human.mode: local`, the unsponsored local operator uses the broker's factory token (`system:broker`), admitted on `POST /v1/rules` only when listed in `api.systemRepositories`.
 - Every answer carries one sentence, `message`, built in one place. No caller supplies a link that ends in the pull request.
 - Broker text enters the page as text, never as HTML.
 - Every commit that changes `web/src` also commits the built bundle: run `npm run build` in `web/`, then `git add internal/humanapi/ui/dist`. The diffs below leave it out.
@@ -25,16 +25,16 @@
 
 ## Verified before planning
 
-Tasks 1 to 7 were built as one commit each on `d764b906`, and their diffs come from those commits. Tasks 8 to 14 were **not built**: they are written from a map of every reference to lessons in the code.
+Tasks 1 to 7 were originally built as one commit each on `d764b906`, and their base diffs come from those commits. **Review edits were applied afterward** to Tasks 1, 2, 4, 5, 6 and 7 (per-repository lock + `ErrBranchExists` retry + single-link error wording, `human.mode: local` broker-token teaching, top-level `maku teach`/`maku skills`/`maku skill` commands, room byte counter, **Repositories** nav rename + `/policies` index fallback). Re-run compile and tests for those tasks when implementing (Task 3 imports Task 1's `rulebook`, so it also re-runs with PR A). Tasks 8 to 14 were **not built**: they are written from a map of every reference to lessons in the code.
 
 | Checked | Result |
 |---|---|
-| `go build ./...`, after each of Tasks 1 to 4 | Clean |
-| `go vet` on `internal/{factory/...,humanapi,app,maku,runrequest}`, after Task 6 | Clean |
-| `rulebook`, `factory/api`, `runrequest`, `forge`, `narrate`, `maku`, the rule tests of `reconciler` and `app` | Pass |
-| `go test ./internal/humanapi`, after Task 7 | Pass |
-| `npx tsc --noEmit` and `npx vitest run`, after Task 7 | Clean; 2749 passed, 9 skipped |
-| **Not run** | `task check` as a whole, `internal/store`, the bundle build, a browser, a real pull request on GitHub, any cluster |
+| `go build ./...`, pre-edit snapshot of Tasks 1 to 4 | Clean (re-run after edits to Tasks 1, 2, 4) |
+| `go vet` on `internal/{factory/...,humanapi,app,maku,runrequest}`, pre-edit snapshot of Task 6 | Clean (re-run after edits to Tasks 1, 2, 4, 5, 6) |
+| `rulebook`, `factory/api`, `runrequest`, `forge`, `narrate`, `maku`, the rule tests of `reconciler` and `app`, pre-edit snapshot | Pass (re-run after edits to Tasks 1, 2, 4, 5) |
+| `go test ./internal/humanapi`, pre-edit snapshot of Task 7 | Pass (re-run after edits to Tasks 4, 7) |
+| `npx tsc --noEmit` and `npx vitest run`, pre-edit snapshot of Task 7 | Clean; 2749 passed, 9 skipped (re-run after edits to Tasks 6, 7) |
+| **Not run** | Any test on the post-review edits to Tasks 1, 2, 4, 5, 6, 7; `task check` as a whole; `internal/store`; the bundle build; a browser; a real pull request on GitHub; any cluster |
 
 ## Pull requests
 
@@ -55,9 +55,9 @@ A, B and C belong in the same release: between them, lessons already taught stil
 | L5 | 2 (room, CLI), 3 (GitHub) |
 | L6 | 1 (the sentence), 3, 5, 6 |
 | L7 | 2, 4 |
-| L8 | 8 to 13 |
+| L8 | 5 (CLI names), 8 to 13 |
 | L9 | 7 |
-| L10 | 12 (setting, upgrade note), 14 (tables) |
+| L10 | 12 (setting), 13 (upgrade note, rulesets), 14 (tables) |
 
 ---
 
@@ -78,7 +78,10 @@ A, B and C belong in the same release: between them, lessons already taught stil
   - `(*Service) Propose(ctx context.Context, repository string, rule Rule) (Result, error)`, with `Rule{Text, Source, Ref}` and `Result{Status, File, Text, Number, URL, Removed}`. `Status` is `proposed`, `already_proposed` or `already_merged`.
   - `(Result) Sentence() string`, L6's one sentence.
   - `Explain(err error) (code, message string, known bool)`, a refusal's words.
+  - `LinkedError{Files []string}` (unwraps to `ErrLinked`), naming only the linked file(s) when one or both guidance files are symlinks.
   - `forge.IsConflict(err error) bool`.
+
+> **Ruleset prerequisite:** Repositories enforcing Maku's `agent-branches` (`~ALL` excluding `agent/**`, `main`, `revert-*`, `maku/codify-*`, `factory/promote-*`) and `agent-merge` rulesets reject `refs/heads/maku/rules` with HTTP 422 until allowed. Update them in safe order: (1) add `refs/heads/maku/rules` to `agent-merge` `ref_name.include`, (2) add `refs/heads/maku/rules` to `agent-branches` `ref_name.exclude`, and (3) mirror both in `.github/rulesets/`. See Task 13 (`operate/upgrading.md#lessons-removed` and `install/github-apps.md`).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -87,7 +90,7 @@ diff --git a/internal/factory/rulebook/rulebook_test.go b/internal/factory/ruleb
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/rulebook/rulebook_test.go
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,251 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package rulebook
@@ -107,11 +110,12 @@ new file mode 100644
 +
 +// fakeGit is a repository: its branches' files, and at most one pull request.
 +type fakeGit struct {
-+	files     map[string]map[string]string // branch, path, text
-+	links     map[string]bool
-+	pr        forge.PR
-+	conflicts int
-+	writes    int
++	files       map[string]map[string]string // branch, path, text
++	links       map[string]bool
++	pr          forge.PR
++	conflicts   int
++	branchRaces int
++	writes      int
 +}
 +
 +var errConflict = &github.ErrorResponse{Response: &http.Response{StatusCode: http.StatusConflict, Request: &http.Request{}}}
@@ -133,6 +137,10 @@ new file mode 100644
 +}
 +
 +func (f *fakeGit) CreateBranch(_ context.Context, branch, base string) error {
++	if f.branchRaces > 0 {
++		f.branchRaces--
++		return forge.ErrBranchExists
++	}
 +	if _, ok := f.files[branch]; ok {
 +		return forge.ErrBranchExists
 +	}
@@ -199,6 +207,8 @@ new file mode 100644
 +		"AGENTS.md is a link to CLAUDE.md": {files: map[string]string{"CLAUDE.md": "# C\n"}, links: []string{"AGENTS.md"}, want: "CLAUDE.md"},
 +		"neither: a new AGENTS.md":         {files: map[string]string{}, want: "AGENTS.md"},
 +		"links only":                       {files: map[string]string{}, links: []string{"AGENTS.md", "CLAUDE.md"}, err: ErrLinked},
++		"AGENTS.md link alone":             {files: map[string]string{}, links: []string{"AGENTS.md"}, err: ErrLinked},
++		"CLAUDE.md link alone":             {files: map[string]string{}, links: []string{"CLAUDE.md"}, err: ErrLinked},
 +	} {
 +		t.Run(name, func(t *testing.T) {
 +			git := repo(tc.files)
@@ -210,6 +220,24 @@ new file mode 100644
 +				t.Fatalf("err = %v, want %v", err, tc.err)
 +			}
 +			if tc.err != nil {
++				code, msg, known := Explain(err)
++				if !known || code != "guidance_linked" {
++					t.Fatalf("Explain(%v) = (%q, %q, %v)", err, code, msg, known)
++				}
++				switch len(tc.links) {
++				case 1:
++					other := "CLAUDE.md"
++					if tc.links[0] == other {
++						other = "AGENTS.md"
++					}
++					if !strings.Contains(msg, tc.links[0]+" is a link") || strings.Contains(msg, other) {
++						t.Fatalf("single-link message = %q, want only %s", msg, tc.links[0])
++					}
++				case 2:
++					if !strings.Contains(msg, "AGENTS.md and CLAUDE.md are links") {
++						t.Fatalf("both-links message = %q", msg)
++					}
++				}
 +				return
 +			}
 +			if res.Status != Proposed || res.File != tc.want || res.Number != 57 {
@@ -278,6 +306,20 @@ new file mode 100644
 +		git.conflicts = conflicts
 +		if _, err := service(t, git).Propose(t.Context(), "o/r", Rule{Text: "One."}); !errors.Is(err, want) {
 +			t.Fatalf("%d conflicts: err = %v, want %v", conflicts, err, want)
++		}
++	}
++}
++
++func TestProposeRetriesBranchExistsOnce(t *testing.T) {
++	for races, want := range map[int]error{1: nil, 2: ErrBusy} {
++		git := repo(map[string]string{"AGENTS.md": "# A\n"})
++		git.branchRaces = races
++		s := service(t, git)
++		if _, err := s.Propose(t.Context(), "o/r", Rule{Text: "One."}); !errors.Is(err, want) {
++			t.Fatalf("%d branch races: err = %v, want %v", races, err, want)
++		}
++		if len(s.locks) != 0 {
++			t.Fatalf("locks leaked: %v", s.locks)
 +		}
 +	}
 +}
@@ -622,7 +664,7 @@ diff --git a/internal/factory/rulebook/explain.go b/internal/factory/rulebook/ex
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/rulebook/explain.go
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,54 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package rulebook
@@ -637,6 +679,7 @@ new file mode 100644
 +func Explain(err error) (code, message string, known bool) {
 +	var text *RefusedError
 +	var large *FileTooLargeError
++	var linked *LinkedError
 +	switch {
 +	case errors.As(err, &text):
 +		switch text.Code {
@@ -651,6 +694,11 @@ new file mode 100644
 +		}
 +	case errors.As(err, &large):
 +		return "file_too_large", fmt.Sprintf("%s would be %d bytes, and a run reads the first %d. Shorten the file first.", large.File, large.Size, MaxFileBytes), true
++	case errors.As(err, &linked):
++		if len(linked.Files) == 1 {
++			return "guidance_linked", fmt.Sprintf("%s is a link here, so Maku cannot add a rule. Make it a regular file.", linked.Files[0]), true
++		}
++		return "guidance_linked", "AGENTS.md and CLAUDE.md are links here, so Maku cannot add a rule. Make one of them a regular file.", true
 +	case errors.Is(err, ErrLinked):
 +		return "guidance_linked", "AGENTS.md and CLAUDE.md are links here, so Maku cannot add a rule. Make one of them a regular file.", true
 +	case errors.Is(err, ErrNoConnection):
@@ -675,7 +723,7 @@ diff --git a/internal/factory/rulebook/rulebook.go b/internal/factory/rulebook/r
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/rulebook/rulebook.go
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,299 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +// Package rulebook proposes a rule a person taught as a pull request on the file a repository's coding
@@ -716,9 +764,25 @@ new file mode 100644
 +	ErrNoConnection = errors.New("rulebook: the repository has no connection that can write")
 +	// ErrLinked reports a repository whose guidance files are links, which GitHub's API cannot write through.
 +	ErrLinked = errors.New("rulebook: AGENTS.md and CLAUDE.md are links")
-+	// ErrBusy reports a file that changed under both attempts.
++	// ErrBusy reports a file or branch that changed under both attempts.
 +	ErrBusy = errors.New("rulebook: the file changed meanwhile")
 +)
++
++// LinkedError names the guidance file(s) that are links when no regular file exists; it unwraps to ErrLinked.
++type LinkedError struct {
++	Files []string
++}
++
++// Error implements error.
++func (e *LinkedError) Error() string {
++	if len(e.Files) == 1 {
++		return fmt.Sprintf("rulebook: %s is a link", e.Files[0])
++	}
++	return ErrLinked.Error()
++}
++
++// Unwrap matches ErrLinked.
++func (*LinkedError) Unwrap() error { return ErrLinked }
 +
 +// Git is a repository's write connection; *forge.GitHub implements it.
 +type Git interface {
@@ -753,12 +817,50 @@ new file mode 100644
 +	Removed []string `json:"removed,omitempty"`
 +}
 +
++type repoLock struct {
++	mu   sync.Mutex
++	refs int
++}
++
 +// Service proposes rules. Git is a repository's connection, false when it has none that can write.
++// Locks are per repository and refcounted so unrelated repositories never block each other inside
++// one replica and idle entries are deleted; retries handle races across maku-factory replicas.
 +type Service struct {
 +	Git    func(repository string) (Git, bool)
 +	Redact *redact.Redactor
 +
-+	mu sync.Mutex // one proposal at a time: they all write the same file
++	mu    sync.Mutex // guards locks
++	locks map[string]*repoLock
++}
++
++func (s *Service) lock(repository string) func() {
++	key := strings.ToLower(repository)
++	s.mu.Lock()
++	if s.locks == nil {
++		s.locks = map[string]*repoLock{}
++	}
++	l := s.locks[key]
++	if l == nil {
++		l = &repoLock{}
++		s.locks[key] = l
++	}
++	l.refs++
++	s.mu.Unlock()
++	l.mu.Lock()
++	return func() {
++		l.mu.Unlock()
++		s.mu.Lock()
++		l.refs--
++		if l.refs == 0 {
++			delete(s.locks, key)
++		}
++		s.mu.Unlock()
++	}
++}
++
++// isRetryable reports a race on the file SHA (409) or the rules branch (422 reference already exists).
++func isRetryable(err error) bool {
++	return forge.IsConflict(err) || errors.Is(err, forge.ErrBranchExists)
 +}
 +
 +// file is the guidance file a rule goes to, as it is at one ref.
@@ -785,7 +887,14 @@ new file mode 100644
 +	case cerr == nil && cfound:
 +		return file{path: claudeFile, text: claude, blob: cblob}, nil
 +	case aerr != nil || cerr != nil:
-+		return file{}, ErrLinked
++		var files []string
++		if aerr != nil {
++			files = append(files, agentsFile)
++		}
++		if cerr != nil {
++			files = append(files, claudeFile)
++		}
++		return file{}, &LinkedError{Files: files}
 +	}
 +	return file{path: agentsFile}, nil
 +}
@@ -802,11 +911,11 @@ new file mode 100644
 +	if !ok {
 +		return Result{}, ErrNoConnection
 +	}
-+	s.mu.Lock()
-+	defer s.mu.Unlock()
++	unlock := s.lock(repository)
++	defer unlock()
 +	res, err := propose(ctx, git, rule)
-+	if forge.IsConflict(err) {
-+		if res, err = propose(ctx, git, rule); forge.IsConflict(err) {
++	if isRetryable(err) {
++		if res, err = propose(ctx, git, rule); isRetryable(err) {
 +			return Result{}, ErrBusy
 +		}
 +	}
@@ -948,7 +1057,7 @@ diff --git a/internal/factory/api/rules_test.go b/internal/factory/api/rules_tes
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/api/rules_test.go
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,128 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package api
@@ -978,12 +1087,18 @@ new file mode 100644
 +	return rulebook.Result{Status: rulebook.Proposed, File: "AGENTS.md", Text: rule.Text, Number: 57, URL: "https://github.com/o/r/pull/57"}, f.err
 +}
 +
-+func postRule(t *testing.T, svc RuleService, token, body string) *httptest.ResponseRecorder {
++func postRule(t *testing.T, svc RuleService, token, body string, configure ...func(*Server)) *httptest.ResponseRecorder {
 +	t.Helper()
 +	s, _ := evidenceServer(false)
 +	s.Auth.(byToken)["internal"] = authn.Principal{Kind: envelope.ActorHuman, ID: "human:99", Sub: "99", Internal: true}
++	s.Auth.(byToken)["sponsored-broker"] = authn.Principal{Kind: envelope.ActorSystem, ID: BrokerPrincipal, Sub: "x", Sponsored: true}
++	s.Auth.(byToken)["internal-broker"] = authn.Principal{Kind: envelope.ActorSystem, ID: BrokerPrincipal, Sub: "x", Internal: true}
 +	s.Cfg.(*config.Config).RoomsURL = "https://rooms.example.com"
++	s.Owned = func(string) bool { return true }
 +	s.Rules = svc
++	for _, fn := range configure {
++		fn(s)
++	}
 +	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/rules", strings.NewReader(body))
 +	req.Header.Set("Authorization", "Bearer "+token)
 +	w := httptest.NewRecorder()
@@ -996,11 +1111,41 @@ new file mode 100644
 +	for token, want := range map[string]int{
 +		"onlyreader": http.StatusForbidden, "reader": http.StatusNotFound,
 +		"system": http.StatusForbidden, "slack": http.StatusForbidden, "internal": http.StatusForbidden,
++		"sponsored-broker": http.StatusForbidden, "internal-broker": http.StatusForbidden,
 +	} {
 +		f := &fakeRules{}
 +		if w := postRule(t, f, token, body); w.Code != want || len(f.rules) != 0 {
 +			t.Errorf("%s: %d %s, %d rules", token, w.Code, w.Body, len(f.rules))
 +		}
++	}
++}
++
++// Under human.mode local, the broker calls POST /v1/rules with system:broker (D33), admitted only
++// when api.systemRepositories lists that repository for system:broker and this factory owns it.
++func TestRuleLocalBrokerSystemPrincipal(t *testing.T) {
++	allow := func(s *Server) {
++		s.Cfg.(*config.Config).API.SystemRepositories = map[string][]string{BrokerPrincipal: {coordPrimary}}
++	}
++	for name, tc := range map[string]struct {
++		repo  string
++		owned bool
++		code  int
++		sent  int
++	}{
++		"allowed repository":      {coordPrimary, true, http.StatusOK, 1},
++		"unlisted repository":     {coordOther, true, http.StatusForbidden, 0},
++		"another factory's repo":  {coordPrimary, false, http.StatusNotFound, 0},
++		"unconfigured repository": {"Smana/elsewhere", true, http.StatusNotFound, 0},
++	} {
++		t.Run(name, func(t *testing.T) {
++			f := &fakeRules{}
++			w := postRule(t, f, "system", `{"repository":"`+tc.repo+`","text":"Run it."}`, allow, func(s *Server) {
++				s.Owned = func(string) bool { return tc.owned }
++			})
++			if w.Code != tc.code || len(f.rules) != tc.sent {
++				t.Fatalf("%d %s, %d rules (want %d, %d)", w.Code, w.Body, len(f.rules), tc.code, tc.sent)
++			}
++		})
 +	}
 +}
 +
@@ -1100,7 +1245,7 @@ diff --git a/internal/factory/api/rules.go b/internal/factory/api/rules.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/api/rules.go
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,110 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package api
@@ -1111,8 +1256,10 @@ new file mode 100644
 +	"errors"
 +	"fmt"
 +	"net/http"
++	"slices"
 +	"strings"
 +
++	"github.com/Smana/maku/internal/authn"
 +	"github.com/Smana/maku/internal/envelope"
 +	"github.com/Smana/maku/internal/factory/rulebook"
 +)
@@ -1129,12 +1276,22 @@ new file mode 100644
 +	Message string `json:"message"`
 +}
 +
-+// proposeRule handles POST /v1/rules: a person with write access proposes one rule for the
-+// repository's AGENTS.md. The link to the room is built here, so a caller cannot put its own in the
-+// pull request.
++// proposeRule handles POST /v1/rules: a person with write access, or the broker's system:broker
++// principal for a local-mode operator when api.systemRepositories permits that repository, proposes
++// one rule for the repository's AGENTS.md. The link to the room is built here, so a caller cannot
++// put its own in the pull request.
 +func (s *Server) proposeRule(w http.ResponseWriter, r *http.Request) {
-+	p, ok := s.policyReader(w, r)
-+	if !ok {
++	p, err := s.Auth.Authenticate(r)
++	switch {
++	case errors.Is(err, authn.ErrForbidden):
++		refuse(w, http.StatusForbidden, "not_permitted")
++		return
++	case err != nil:
++		refuse(w, http.StatusUnauthorized, "unauthenticated")
++		return
++	case brokerRead(p):
++	case p.Kind != envelope.ActorHuman || p.Sponsored || p.Internal || p.Sub == "":
++		refuse(w, http.StatusForbidden, "human_only")
 +		return
 +	}
 +	var in struct {
@@ -1154,8 +1311,24 @@ new file mode 100644
 +		refuse(w, http.StatusBadRequest, "repository_required")
 +		return
 +	}
-+	repo := s.policyMaintainer(w, r, p, in.Repository)
-+	if repo == "" {
++	cfg := s.Cfg.Current()
++	var repo string
++	if brokerRead(p) {
++		if repo = s.configured(cfg, in.Repository); repo == "" {
++			refuse(w, http.StatusNotFound, "not_found")
++			return
++		}
++		if s.Owned == nil || !s.Owned(repo) {
++			refuse(w, http.StatusNotFound, "not_found")
++			return
++		}
++		if !slices.ContainsFunc(cfg.API.SystemRepositories[BrokerPrincipal], func(allowed string) bool {
++			return strings.EqualFold(allowed, repo)
++		}) {
++			refuse(w, http.StatusForbidden, "not_permitted")
++			return
++		}
++	} else if repo = s.policyMaintainer(w, r, p, in.Repository); repo == "" {
 +		return
 +	}
 +	rule := rulebook.Rule{Text: in.Text, Ref: in.Ref}
@@ -1314,7 +1487,7 @@ diff --git a/internal/app/factory.go b/internal/app/factory.go
  		}}, Promotions: promotions}
  	}
  	apiSrv.Redact = redactor
-+	// One service for both doors: its lock is what keeps two rules from writing the file at once.
++	// One service for both doors: per-repository locks serialize in-process; retries handle cross-replica races.
 +	rules := &rulebook.Service{Git: conns.rulesGit, Redact: redactor}
 +	apiSrv.Rules = rules
  	codifyGit := func(repo string) (promote.Git, bool) { return conns.writeGit(repo) }
@@ -2172,7 +2345,7 @@ diff --git a/internal/humanapi/rules_test.go b/internal/humanapi/rules_test.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/humanapi/rules_test.go
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,153 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package humanapi
@@ -2180,6 +2353,7 @@ new file mode 100644
 +import (
 +	"context"
 +	"net/http"
++	"path/filepath"
 +	"strings"
 +	"testing"
 +
@@ -2189,14 +2363,16 @@ new file mode 100644
 +)
 +
 +type fakeRules struct {
-+	got []runrequest.RuleRequest
-+	err error
++	got    []runrequest.RuleRequest
++	tokens []string
++	err    error
 +}
 +
 +func (f *fakeRules) ProposeRule(_ context.Context, token string, in runrequest.RuleRequest) (rulebook.Result, error) {
 +	if token == "" {
 +		return rulebook.Result{}, runrequest.ErrForbidden
 +	}
++	f.tokens = append(f.tokens, token)
 +	f.got = append(f.got, in)
 +	return rulebook.Result{Status: rulebook.Proposed, File: "AGENTS.md", Text: in.Text, Number: 57}, f.err
 +}
@@ -2260,6 +2436,69 @@ new file mode 100644
 +		})
 +	}
 +}
++
++// Under human.mode local, the unsponsored local operator proposes rules with the broker's factory
++// token (D33), reusing LocalSkills.TokenFile; without one, roomRules hides the button and POST fails
++// cleanly with the setup instructions.
++func TestRulesLocalOperator(t *testing.T) {
++	body := map[string]any{"repository": "Smana/maku", "text": "Run it."}
++	for name, tc := range map[string]struct {
++		local     bool
++		file      func(*testing.T) string
++		who       http.Header
++		err       error
++		canTeach  string
++		postCode  int
++		want      string
++		sentToken string
++	}{
++		"configured local operator": {
++			true, func(t *testing.T) string { return tokenFile(t, "sys-token\n") }, as("local", false), nil,
++			`"canTeach":true`, 200, "Proposed in #57", "sys-token",
++		},
++		"no token file configured": {
++			true, func(*testing.T) string { return "" }, as("local", false), nil,
++			`"canTeach":false`, 503, "rules_unconfigured", "",
++		},
++		"missing token file": {
++			true, func(t *testing.T) string { return filepath.Join(t.TempDir(), "none") }, as("local", false), nil,
++			`"canTeach":true`, 503, "rules_unavailable", "",
++		},
++		"factory rejects token (401)": {
++			true, func(t *testing.T) string { return tokenFile(t, "sys-token") }, as("local", false),
++			&runrequest.RuleRefusedError{Status: http.StatusUnauthorized, Reason: "unauthenticated"},
++			`"canTeach":true`, 503, "api.systemIssuerMode", "sys-token",
++		},
++		"factory omits systemRepositories (403)": {
++			true, func(t *testing.T) string { return tokenFile(t, "sys-token") }, as("local", false),
++			&runrequest.RuleRefusedError{Status: http.StatusForbidden, Reason: "not_permitted"},
++			`"canTeach":true`, 503, "api.systemRepositories", "sys-token",
++		},
++		"local ID outside local mode": {
++			false, func(*testing.T) string { return "" }, as("local", true), nil,
++			`"canTeach":false`, 403, "write access", "",
++		},
++	} {
++		t.Run(name, func(t *testing.T) {
++			f := &fakeRules{err: tc.err}
++			e := rulesSetup(t, f)
++			if tc.local {
++				e.srv.LocalSkills = &LocalSkillReads{TokenFile: tc.file(t)}
++			}
++			code, rb := sendJSON(t, e, http.MethodGet, "/api/rooms/"+roomID+"/rules", tc.who, nil)
++			if code != http.StatusOK || !strings.Contains(rb, tc.canTeach) {
++				t.Fatalf("GET rules = %d %s, want %s", code, rb, tc.canTeach)
++			}
++			code, pb := sendJSON(t, e, http.MethodPost, "/api/rules", tc.who, body)
++			if code != tc.postCode || !strings.Contains(pb, tc.want) {
++				t.Fatalf("POST rules = %d %s, want %d %q", code, pb, tc.postCode, tc.want)
++			}
++			if tc.sentToken == "" && len(f.tokens) != 0 || tc.sentToken != "" && (len(f.tokens) != 1 || f.tokens[0] != tc.sentToken) {
++				t.Fatalf("tokens = %q, want %q", f.tokens, tc.sentToken)
++			}
++		})
++	}
++}
 ```
 
 - [ ] **Step 2: Run it to see it fail**
@@ -2285,7 +2524,7 @@ diff --git a/internal/humanapi/rules.go b/internal/humanapi/rules.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/humanapi/rules.go
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,167 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package humanapi
@@ -2302,8 +2541,14 @@ new file mode 100644
 +	"github.com/Smana/maku/internal/runrequest"
 +)
 +
++// localRulesMessage tells an operator how to enable proposing rules under human.mode local.
++const localRulesMessage = "Teaching rules under human.mode local needs the broker's factory token: set the maku chart's " +
++	"broker.hardening.forgeRead.audience to agent-factory, the factory's api.systemIssuerMode: tokenreview " +
++	"(or api.systemIssuer and api.systemJWKS) with the broker's ServiceAccount mapped to system:broker in " +
++	"api.systemPrincipals, and list the repository under api.systemRepositories.system:broker."
++
 +// RuleProposer proposes a rule on a repository's AGENTS.md through the factory, with the person's own
-+// token; runrequest.Factory implements it.
++// token (or the broker's under human.mode local); runrequest.Factory implements it.
 +type RuleProposer interface {
 +	ProposeRule(ctx context.Context, accessToken string, in runrequest.RuleRequest) (rulebook.Result, error)
 +}
@@ -2346,16 +2591,20 @@ new file mode 100644
 +		Repository string `json:"repository"`
 +		CanTeach   bool   `json:"canTeach"`
 +	}{Repository: room.Spec.Repository}
-+	if s.Rules != nil && p.AccessToken != "" && out.Repository != "" {
-+		if _, write, _, err := s.repoStanding(ctx, p, out.Repository); err == nil {
-+			out.CanTeach = write
++	if s.Rules != nil && out.Repository != "" {
++		if s.localSystemRead(p) {
++			out.CanTeach = s.LocalSkills.TokenFile != ""
++		} else if p.AccessToken != "" {
++			if _, write, _, err := s.repoStanding(ctx, p, out.Repository); err == nil {
++				out.CanTeach = write
++			}
 +		}
 +	}
 +	writeJSON(w, out)
 +}
 +
-+// teachRule: POST /api/rules, from a room or the CLI. The factory checks write access and the text
-+// again: it is the one that writes.
++// teachRule: POST /api/rules, from a room or the CLI. The factory checks write access (or
++// api.systemRepositories[system:broker] for a local-mode broker) and the text again.
 +func (s *Server) teachRule(w http.ResponseWriter, r *http.Request) {
 +	p, ok := s.principal(w, r)
 +	if !ok || !s.lessonRateLimit(w, r, p) {
@@ -2378,11 +2627,24 @@ new file mode 100644
 +		writeLessonError(w, http.StatusBadRequest, "bad_repository", "Specify a repository in owner/name form.")
 +		return
 +	}
-+	switch _, write, _, err := s.repoStanding(r.Context(), p, in.Repository); {
++	switch _, write, _, err := s.skillRepoStanding(r.Context(), p, in.Repository); {
 +	case err != nil:
 +		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
 +		return
-+	case !write || p.AccessToken == "":
++	case !write:
++		writeLessonError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need write access to %s to propose a rule.", in.Repository))
++		return
++	}
++	tok, system, err := s.skillTokenFor(p)
++	switch {
++	case errors.Is(err, errLocalTokenUnconfigured):
++		writeLessonError(w, http.StatusServiceUnavailable, "rules_unconfigured", localRulesMessage)
++		return
++	case err != nil:
++		s.log().Warn("rules: the broker's factory token is unreadable", errAttr(err))
++		writeLessonError(w, http.StatusServiceUnavailable, "rules_unavailable", "The broker's factory token could not be read right now; retry in a moment.")
++		return
++	case !system && tok == "":
 +		writeLessonError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need write access to %s to propose a rule.", in.Repository))
 +		return
 +	}
@@ -2408,9 +2670,18 @@ new file mode 100644
 +			req.Ref = int(t.Issue)
 +		}
 +	}
-+	res, err := s.Rules.ProposeRule(r.Context(), p.AccessToken, req)
++	res, err := s.Rules.ProposeRule(r.Context(), tok, req)
 +	if err != nil {
 +		var refused *runrequest.RuleRefusedError
++		if system && errors.As(err, &refused) && refused.Status == http.StatusUnauthorized {
++			writeLessonError(w, http.StatusServiceUnavailable, "rules_unavailable", "The factory did not accept the broker's token; "+
++				"check the factory's api.systemIssuerMode and api.systemPrincipals, and that it can reach the Kubernetes API.")
++			return
++		}
++		if system && errors.As(err, &refused) && refused.Status == http.StatusForbidden {
++			writeLessonError(w, http.StatusServiceUnavailable, "rules_unconfigured", localRulesMessage)
++			return
++		}
 +		if errors.As(err, &refused) && refused.Message != "" {
 +			writeLessonError(w, refused.Status, refused.Reason, refused.Message)
 +			return
@@ -2465,13 +2736,15 @@ git commit -m "feat(broker): serve the rule routes"
 **Files:**
 
 - Create: `internal/maku/rules.go`
-- Modify: `internal/app/maku.go`, `internal/app/maku_lessons.go`
+- Modify: `internal/app/maku.go`, `internal/app/maku_lessons.go`, `internal/app/maku_skills.go`
 - Test: `internal/app/maku_rules_test.go`, `internal/app/maku_lessons_test.go`
 
 **Interfaces:**
 
 - Consumes: `POST /api/rules` (Task 4).
-- Produces: `maku learning teach <text> [--repo owner/name] [--json]`. `--class` and `--paths` go.
+- Produces: top-level `maku teach <text> [--repo owner/name] [--json]`, `maku skills [--repo owner/name] [--json]`, and `maku skill <name> [stop --reason R | resume] [--repo owner/name] [--json]` (preserving offline `maku skill install`), with `maku learning teach|skills|skill` kept as compatibility aliases. `--class` and `--paths` go.
+
+> **Important:** In `internal/app/maku.go:378`, `case "skill":` runs **before** config and login so `maku skill install` works offline. Keep `args[0] == "install"` on that offline path, and let every other `skill` invocation fall through to the authenticated switch beside `teach`, `skills`, and `learning`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2513,7 +2786,7 @@ diff --git a/internal/app/maku_rules_test.go b/internal/app/maku_rules_test.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/app/maku_rules_test.go
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,91 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package app
@@ -2534,7 +2807,7 @@ new file mode 100644
 +	"github.com/Smana/maku/internal/maku"
 +)
 +
-+func TestLearningTeachProposesARule(t *testing.T) {
++func TestTeachAndLearningTeachProposeARule(t *testing.T) {
 +	var got map[string]string
 +	status := http.StatusOK
 +	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2555,21 +2828,54 @@ new file mode 100644
 +	var out bytes.Buffer
 +	m := Maku{Dir: dir, HC: srv.Client(), Stream: srv.Client(), Out: &out, Err: &out}
 +
-+	if err := m.Run(t.Context(), []string{"learning", "teach", "--repo", "o/n", "Run", "task check."}); err != nil {
-+		t.Fatal(err)
-+	}
-+	if out.String() != "Proposed in #57.\nhttps://github.com/o/n/pull/57\n" || got["repository"] != "o/n" || got["text"] != "Run task check." {
-+		t.Fatalf("out %q, sent %v", out.String(), got)
++	for _, prefix := range [][]string{{"teach"}, {"learning", "teach"}} {
++		out.Reset()
++		args := append(append([]string{}, prefix...), "--repo", "o/n", "Run", "task check.")
++		if err := m.Run(t.Context(), args); err != nil {
++			t.Fatalf("%v: %v", prefix, err)
++		}
++		if out.String() != "Proposed in #57.\nhttps://github.com/o/n/pull/57\n" || got["repository"] != "o/n" || got["text"] != "Run task check." {
++			t.Fatalf("%v: out %q, sent %v", prefix, out.String(), got)
++		}
 +	}
 +	status = http.StatusForbidden
-+	if err := m.Run(t.Context(), []string{"learning", "teach", "--repo", "o/n", "x"}); err == nil || !strings.Contains(err.Error(), "Proposed in #57.") {
++	if err := m.Run(t.Context(), []string{"teach", "--repo", "o/n", "x"}); err == nil || !strings.Contains(err.Error(), "Proposed in #57.") {
 +		t.Fatalf("a refusal must print the broker's sentence: %v", err)
 +	}
-+	for _, args := range [][]string{{"learning", "teach", "--repo", "o/n"}, {"learning", "teach", "--class", "docs", "x"}} {
++	for _, args := range [][]string{{"teach", "--repo", "o/n"}, {"teach", "--class", "docs", "x"}, {"learning", "teach", "--class", "docs", "x"}} {
 +		var exit *maku.ExitError
 +		if err := m.Run(t.Context(), args); !errors.As(err, &exit) || exit.Code != 2 {
 +			t.Errorf("%v: %v, want exit 2", args, err)
 +		}
++	}
++}
++
++func TestTopLevelSkillsAndOfflineSkillInstall(t *testing.T) {
++	var paths []string
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		paths = append(paths, r.Method+" "+r.URL.Path)
++		_, _ = w.Write([]byte(`{"enabled":true,"skills":[]}`))
++	}))
++	defer srv.Close()
++	dir := t.TempDir()
++	if err := errors.Join(
++		maku.SaveJSON(filepath.Join(dir, "config.json"), &maku.Config{URL: srv.URL, HumanMode: maku.HumanModeLocal}),
++		maku.SaveJSON(filepath.Join(dir, "token.json"), &oauth2.Token{AccessToken: "tok", Expiry: time.Now().Add(time.Hour)})); err != nil {
++		t.Fatal(err)
++	}
++	var out bytes.Buffer
++	m := Maku{Dir: dir, HC: srv.Client(), Stream: srv.Client(), Out: &out, Err: &out}
++	for _, args := range [][]string{{"skills", "--repo", "o/n"}, {"learning", "skills", "--repo", "o/n"}} {
++		if err := m.Run(t.Context(), args); err != nil {
++			t.Fatalf("%v: %v", args, err)
++		}
++	}
++	if len(paths) != 2 || paths[0] != "GET /api/skills" || paths[1] != "GET /api/skills" {
++		t.Fatalf("paths = %v", paths)
++	}
++	offline := Maku{Dir: t.TempDir(), Out: &out, Err: &out}
++	if err := offline.Run(t.Context(), []string{"skill", "install", "--dir", t.TempDir()}); err != nil {
++		t.Fatalf("skill install offline: %v", err)
 +	}
 +}
 ```
@@ -2591,19 +2897,49 @@ diff --git a/internal/app/maku.go b/internal/app/maku.go
                                    --project links each filed issue under that project's umbrella issue
 -  learning teach <text> [--class C] [--paths GLOB]... [--repo owner/name] [--json]
 -                                  teach a repository lesson (active from the next run)
-+  learning teach <text> [--repo owner/name] [--json]
++  teach <text> [--repo owner/name] [--json]
 +                                  propose a rule for AGENTS.md, in a pull request
    learning list [--state S] [--repo owner/name] [--json]
                                    list repository lessons
    learning show <L-n> [--repo owner/name] [--json]
+@@ -154,6 +154,10 @@ const makuUsage = `usage: maku <command>
+   routine history [<repo>] <name> [--repo owner/name] [--json]
+                                   show recent routine runs and skip diagnostics
++  skills [--repo owner/name] [--json]
++                                  list the repository's run skills: offered, loaded, last load
++  skill <name> [stop --reason R | resume] [--repo owner/name] [--json]
++                                  show a run skill, or stop or resume it
+   skill install [--dir .agents/skills]   write the maku-handoff Agent Skill for local coding agents
+@@ -376,7 +380,9 @@ func (r Maku) run(ctx context.Context, args []string) error {
+ 	case "configure":
+ 		return r.configure(ctx, cfgPath, args)
+ 	case "skill":
+-		return r.skill(args)
++		if len(args) > 0 && args[0] == "install" {
++			return r.skill(args)
++		}
+ 	case "policy":
+ 		return r.policy(ctx, args)
+@@ -502,6 +508,12 @@ func (r Maku) run(ctx context.Context, args []string) error {
+ 	case "routine":
+ 		return r.routine(ctx, c, args)
++	case "teach":
++		return r.learningTeach(ctx, c, args)
++	case "skills":
++		return r.learningSkills(ctx, c, args)
++	case "skill":
++		return r.learningSkill(ctx, c, args)
+ 	case "learning":
+ 		return r.learning(ctx, c, args)
 diff --git a/internal/app/maku_lessons.go b/internal/app/maku_lessons.go
 --- a/internal/app/maku_lessons.go
 +++ b/internal/app/maku_lessons.go
 @@ -73,25 +73,15 @@ func (r Maku) resolveLessonRepo(ctx context.Context, flagRepo string) (string, e
  
  func (r Maku) learningTeach(ctx context.Context, c maku.Client, args []string) error {
- 	fs := flag.NewFlagSet("learning teach", flag.ContinueOnError)
+-	fs := flag.NewFlagSet("learning teach", flag.ContinueOnError)
 -	class := fs.String("class", "", "task class (optional; default applies to all tasks)")
++	fs := flag.NewFlagSet("teach", flag.ContinueOnError)
  	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
  	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
 -	var paths []string
@@ -2622,7 +2958,7 @@ diff --git a/internal/app/maku_lessons.go b/internal/app/maku_lessons.go
  	text := strings.TrimSpace(strings.Join(pos, " "))
  	if text == "" {
 -		return &maku.ExitError{Code: 2, Err: errors.New("learning teach <text>: lesson text is required")}
-+		return &maku.ExitError{Code: 2, Err: errors.New("learning teach <text>: the rule's text is required")}
++		return &maku.ExitError{Code: 2, Err: errors.New("teach <text>: the rule's text is required")}
  	}
  	repo, err := r.resolveLessonRepo(ctx, *repoFlag)
  	if err != nil {
@@ -2659,6 +2995,39 @@ diff --git a/internal/app/maku_lessons.go b/internal/app/maku_lessons.go
  	return err
  }
  
+diff --git a/internal/app/maku_skills.go b/internal/app/maku_skills.go
+--- a/internal/app/maku_skills.go
++++ b/internal/app/maku_skills.go
+@@ -15,12 +15,12 @@ import (
+ )
+ 
+ func (r Maku) learningSkills(ctx context.Context, c maku.Client, args []string) error {
+-	fs := flag.NewFlagSet("learning skills", flag.ContinueOnError)
++	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
+ 	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
+ 	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
+ 	pos, err := flags(fs, args)
+ 	if err != nil || len(pos) != 0 {
+-		return &maku.ExitError{Code: 2, Err: fmt.Errorf("learning skills [--repo owner/name] [--json]: %w", errors.Join(err, errors.New("no arguments")))}
++		return &maku.ExitError{Code: 2, Err: fmt.Errorf("skills [--repo owner/name] [--json]: %w", errors.Join(err, errors.New("no arguments")))}
+ 	}
+ 	repo, err := r.resolveLessonRepo(ctx, *repoFlag)
+ 	if err != nil {
+@@ -62,12 +62,12 @@ func (r Maku) learningSkills(ctx context.Context, c maku.Client, args []string)
+ }
+ 
+ func (r Maku) learningSkill(ctx context.Context, c maku.Client, args []string) error {
+-	fs := flag.NewFlagSet("learning skill", flag.ContinueOnError)
++	fs := flag.NewFlagSet("skill", flag.ContinueOnError)
+ 	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
+ 	reason := fs.String("reason", "", "why the skill is stopped (required for stop)")
+ 	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
+ 	pos, err := flags(fs, args)
+-	usage := "learning skill <name> [stop --reason R | resume] [--repo owner/name] [--json]"
++	usage := "skill <name> [stop --reason R | resume] [--repo owner/name] [--json]"
+ 	if err != nil || len(pos) < 1 || len(pos) > 2 {
+ 		return &maku.ExitError{Code: 2, Err: fmt.Errorf("%s: %w", usage, errors.Join(err, errors.New("one skill name and an optional stop or resume")))}
+ 	}
 diff --git a/internal/maku/rules.go b/internal/maku/rules.go
 new file mode 100644
 --- /dev/null
@@ -2690,7 +3059,7 @@ new file mode 100644
 +
 +// ProposeRule proposes text as a rule of repository's AGENTS.md, in a pull request.
 +func (c Client) ProposeRule(ctx context.Context, repository, text string) (RuleResult, error) {
-+	const op = "learning teach"
++	const op = "teach"
 +	var out RuleResult
 +	h, err := c.header(ctx)
 +	if err != nil {
@@ -2735,7 +3104,7 @@ Expected: `ok` twice
 
 ```bash
 git add internal/app internal/maku
-git commit -m "feat(cli)!: maku learning teach proposes a rule in a pull request"
+git commit -m "feat(cli)!: promote maku teach, skills and skill; teach proposes a rule PR"
 ```
 
 ### Task 6: The room
@@ -2876,7 +3245,14 @@ diff --git a/web/test/remember.test.ts b/web/test/remember.test.ts
 +    const text = document.querySelector("textarea")!;
 +    expect(document.activeElement).toBe(text);
 +    expect(document.querySelector(".hint")?.textContent).toBe("Opens a pull request on Smana/maku, visible to everyone who can read it.");
++    const count = document.querySelector(".remember-count")!;
++    expect(count.textContent).toBe("28 / 500 bytes");
++    text.value = "Run é";
++    text.dispatchEvent(new Event("input"));
++    expect(count.textContent).toBe("6 / 500 bytes");
 +    text.value = "Run task check.";
++    text.dispatchEvent(new Event("input"));
++    expect(count.textContent).toBe("15 / 500 bytes");
 +    press("remember-confirm");
 +    await vi.waitFor(() => expect(document.querySelector(".remember-ack")?.textContent).toContain("Proposed in #57."));
 +    const [url, init] = get.mock.calls[0] as unknown as [string, RequestInit];
@@ -2884,6 +3260,15 @@ diff --git a/web/test/remember.test.ts b/web/test/remember.test.ts
 +    expect(JSON.parse(String(init.body))).toEqual({ repository: "Smana/maku", text: "Run task check.", roomID: "3kq7x2ma", seq: 12 });
 +    expect(document.querySelector<HTMLAnchorElement>(".remember-ack a")?.href).toBe("https://github.com/Smana/maku/pull/57");
 +    expect(document.querySelector("form")).toBeNull();
++  });
++
++  it("links the open pull request when the rule was already proposed", async () => {
++    const get = vi.fn(async () => json({ status: "already_proposed", message: "Already proposed in #57.", url: "https://github.com/Smana/maku/pull/57" }));
++    document.body.append(rememberAction(said(), "3kq7x2ma", { ...can, get: get as unknown as typeof fetch })!);
++    press("remember");
++    press("remember-confirm");
++    await vi.waitFor(() => expect(document.querySelector(".remember-ack")?.textContent).toContain("Already proposed in #57."));
++    expect(document.querySelector<HTMLAnchorElement>(".remember-ack a")?.href).toBe("https://github.com/Smana/maku/pull/57");
 +  });
  
 -      await vi.waitFor(() => expect(posts).toHaveLength(1));
@@ -3162,7 +3547,18 @@ diff --git a/web/src/chat.ts b/web/src/chat.ts
 +    text.maxLength = 500;
 +    text.required = true;
 +    text.value = String(ev.payload?.text ?? "").trim();
-+    label.append(el("span", "", "Rule"), text);
++    const count = el("span", "remember-count");
++    count.id = `remember-count-${ev.seq}`;
++    const encoder = new TextEncoder();
++    const updateCount = () => {
++      const bytes = encoder.encode(text.value).length;
++      count.textContent = `${bytes} / 500 bytes`;
++      count.toggleAttribute("data-over", bytes > 500);
++    };
++    updateCount();
++    text.setAttribute("aria-describedby", count.id);
++    text.addEventListener("input", updateCount);
++    label.append(el("span", "", "Rule"), text, count);
 +    const where = el("p", "hint", `Opens a pull request on ${repository}, visible to everyone who can read it.`);
 +    const error = el("p", "remember-error");
 +    error.setAttribute("role", "alert");
@@ -3349,7 +3745,7 @@ In `web/preview`, open a room with a message sent to a run. Check the editor at 
 
 - [ ] **Step 6: Document, commit, and open pull request A**
 
-Rewrite `website/content/docs/use/learning/lessons.md` as "Teach a rule": the three gestures, the pull request, the section and its limit, who may teach. Change `/factory remember` and `/factory forget` in `use/cheat-sheet.md:50-51`, `reference/narration.md:168-169,265` and `reference/cli.md:116-118`, and add both routes to `reference/api.md`.
+Rewrite `website/content/docs/use/learning/lessons.md` as "Teach a rule": the three gestures (`maku teach`, room, GitHub), the pull request, the section and its limit, who may teach (including `human.mode: local`), and the `agent-branches`/`agent-merge` ruleset requirement. Change `/factory remember` and `/factory forget` in `use/cheat-sheet.md:50-51`, `reference/narration.md:168-169,265` and `reference/cli.md:116-118`, and add both routes to `reference/api.md`.
 
 ```bash
 (cd web && npm run build)
@@ -3366,16 +3762,16 @@ git commit -m "feat(web)!: Remember this proposes a rule in a pull request"
 
 **Files:**
 
-- Modify: `web/src/{repository-page,skills,room-skills,settings,settingslink,bottombar,main,intros}.ts`
+- Modify: `web/src/{repository-page,policies-index,policy-page,skills,room-skills,settings,settingslink,bottombar,main,intros}.ts`
 - Modify: `internal/humanapi/{server,policy,skillrecs}.go`
 - Delete: `web/src/lessons.ts`, `web/src/lesson-rows.ts`, `web/test/{lessons,lesson-rows,learning-ui}.test.ts`
 - Create: `web/test/repository-skills.test.ts`, `web/test/skills-page.ts`, `web/test/skills-ui.test.ts` (what `learning-ui.test.ts` said about skills)
-- Test: `web/test/{skills,room-skills,settings,settings-link,bottombar,query,shell}.test.ts`, `internal/humanapi/{server,policy}_test.go`
+- Test: `web/test/{skills,room-skills,settings,settings-link,bottombar,policies-index,query,shell}.test.ts`, `internal/humanapi/{server,policy}_test.go`
 
 **Interfaces:**
 
-- Consumes: `renderSkillsTab(host, repo, get, setNotice, skill?, isCurrent?, onRetry?)`, unchanged; `GET /api/install`'s `capabilities.policies` and `capabilities.skills`.
-- Produces: the tab address `/policies/<owner>/<name>?tab=skills[&skill=<name>]`; `learningHref(search: string): string`; `GET /policies` and `GET /policies/{owner}/{name}` are served with policies off too.
+- Consumes: `renderSkillsTab(host, repo, get, setNotice, skill?, isCurrent?, onRetry?)`, unchanged; `GET /api/install`'s `capabilities.policies`, `capabilities.approvalMemory` and `capabilities.skills`; `GET /api/handoffs/repositories` (fallback index when `policies` is false and `skills` is true).
+- Produces: the tab address `/policies/<owner>/<name>?tab=skills[&skill=<name>]`; primary nav label **Repositories** (keeping `/policies` URLs, `.policies-link` CSS class, and `NavSection` `"policies"` to avoid breaking bookmarks, PR comments, and stylesheet selectors); `learningHref(search: string): string`; `GET /policies` and `GET /policies/{owner}/{name}` are served with policies off too.
 
 Each tab makes its own reads. With policies off, the page never asks for them. When they fail and skills are on, the three policy tabs say so and Skills works.
 
@@ -3466,18 +3862,24 @@ diff --git a/web/test/bottombar.test.ts b/web/test/bottombar.test.ts
    const listeners: (() => void)[] = [];
 @@ -27,14 +27,14 @@ describe("mountBottomBar", () => {
      expect([bar.tagName, bar.getAttribute("aria-label")]).toEqual(["NAV", "Primary"]);
-     expect(words(bar)).toEqual(["Rooms", "Routines", "Policies", "More"]);
+-    expect(words(bar)).toEqual(["Rooms", "Routines", "Policies", "More"]);
++    expect(words(bar)).toEqual(["Rooms", "Routines", "Repositories", "More"]);
      bar.querySelector<HTMLButtonElement>('[data-act="bottom-more"]')!.click();
 -    expect(words(bar.querySelector(".bottom-more")!)).toEqual(["Projects", "Learning", "System", "theme: light"]);
 +    expect(words(bar.querySelector(".bottom-more")!)).toEqual(["Projects", "System", "theme: light"]);
    });
    it("leaves out what the install does not enable", async () => {
      const { bar } = await mount({ policies: true }, items(0));
-     expect(words(bar)).toEqual(["Rooms", "Policies", "More"]);
+-    expect(words(bar)).toEqual(["Rooms", "Policies", "More"]);
++    expect(words(bar)).toEqual(["Rooms", "Repositories", "More"]);
      expect(words(bar.querySelector(".bottom-more")!)).toEqual(["System", "theme: light"]);
    });
++  it("keeps Repositories visible when only skills are enabled", async () => {
++    const { bar } = await mount({ policies: false, skills: true }, items(0));
++    expect(words(bar)).toEqual(["Rooms", "Repositories", "More"]);
++  });
 -  it.each([["rooms", "Rooms"], ["policies", "Policies"], ["learning", "More"], ["system", "More"]] as const)("on %s marks %s", async (section, text) => {
-+  it.each([["rooms", "Rooms"], ["policies", "Policies"], ["system", "More"]] as const)("on %s marks %s", async (section, text) => {
++  it.each([["rooms", "Rooms"], ["policies", "Repositories"], ["system", "More"]] as const)("on %s marks %s", async (section, text) => {
      const { bar } = await mount(all, items(0), section);
      expect([...bar.children].filter((e) => e.hasAttribute("aria-current")).map((e) => e.textContent)).toEqual([text]);
    });
@@ -3511,12 +3913,13 @@ diff --git a/web/test/repository-skills.test.ts b/web/test/repository-skills.tes
 new file mode 100644
 --- /dev/null
 +++ b/web/test/repository-skills.test.ts
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,85 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +// The Skills tab beside the policies: each has its own switch and its own read.
 +
 +import { afterEach, describe, expect, it } from "vitest";
++import { mountIndex } from "../src/policies-index";
 +import { repositoryPage, tabOf } from "../src/repository-page";
 +import { learningHref } from "../src/settings";
 +
@@ -3546,6 +3949,7 @@ new file mode 100644
 +    const { app, asked } = await open({ policies: false, skills: true });
 +    expect(tabs(app)).toEqual(["Skills"]);
 +    expect(shown(app)).toEqual(["repository-skills"]);
++    expect(app.querySelector(".breadcrumb a")?.textContent).toBe("Repositories");
 +    expect(app.textContent).toContain("No run skills yet");
 +    expect(asked.some((u) => u.startsWith("/api/policy/"))).toBe(false);
 +  });
@@ -3568,6 +3972,22 @@ new file mode 100644
 +  });
 +
 +  it("has an address", () => expect(tabOf("?tab=skills", "")).toBe("skills"));
++});
++
++describe("the Repositories index with policies off and skills on", () => {
++  it("lists served repositories linking straight to ?tab=skills without calling /api/policy/", async () => {
++    const asked: string[] = [];
++    const app = document.createElement("div");
++    await mountIndex(app, (async (url: string) => {
++      asked.push(url);
++      if (url === "/api/install") return answer({ unsafe: [], capabilities: { policies: false, skills: true } });
++      if (url === "/api/handoffs/repositories") return answer({ repositories: ["Acme/web"] });
++      return answer({}, 404);
++    }) as unknown as typeof fetch);
++    expect(asked.some((u) => u.startsWith("/api/policy/"))).toBe(false);
++    const a = app.querySelector<HTMLAnchorElement>("a[href='/policies/acme/web?tab=skills']");
++    expect(a?.textContent).toBe("Acme/web");
++  });
 +});
 +
 +describe("the old Learning page's addresses", () => {
@@ -3604,7 +4024,7 @@ diff --git a/web/test/settings-link.test.ts b/web/test/settings-link.test.ts
  
  describe("mountPrimaryNav and ensureSkipLink", () => {
 -  it("mounts Rooms · Projects · Routines · Policies · Learning in fixed order using one single /api/install probe", async () => {
-+  it("mounts Rooms · Projects · Routines · Policies in fixed order using one single /api/install probe", async () => {
++  it("mounts Rooms · Projects · Routines · Repositories in fixed order using one single /api/install probe", async () => {
      const requested: string[] = [];
 -    const get = installFetch({ projects: true, routines: true, policies: true, approvalMemory: true, learning: true }, requested);
 +    const get = installFetch({ projects: true, routines: true, policies: true, approvalMemory: true }, requested);
@@ -3614,8 +4034,9 @@ diff --git a/web/test/settings-link.test.ts b/web/test/settings-link.test.ts
 @@ -77,13 +76,12 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
        ["Projects", "/projects"],
        ["Routines", "/routines"],
-       ["Policies", "/policies"],
+-      ["Policies", "/policies"],
 -      ["Learning", "/learning"],
++      ["Repositories", "/policies"],
      ]);
      expect(links[0].getAttribute("aria-current")).toBe("page");
      expect(links[0].querySelector("svg")?.getAttribute("class")).toBe("icon icon-rooms");
@@ -3631,7 +4052,7 @@ diff --git a/web/test/settings-link.test.ts b/web/test/settings-link.test.ts
    });
  
 -  it("reveals Policies from capabilities regardless of maintainers, hides default-off Learning, and falls back to /policies/approval-memory when only approvalMemory is enabled", async () => {
-+  it("reveals Policies from capabilities regardless of maintainers, and falls back to /policies/approval-memory when only approvalMemory is enabled", async () => {
++  it("reveals Repositories when policies, approvalMemory or skills is enabled, and falls back to /policies/approval-memory when only approvalMemory is enabled", async () => {
      const host1 = document.createElement("div");
 -    const nav1 = mountPrimaryNav(host1, "rooms", installFetch({ routines: false, policies: true, approvalMemory: false, learning: false }));
 +    const nav1 = mountPrimaryNav(host1, "rooms", installFetch({ routines: false, policies: true, approvalMemory: false }));
@@ -3647,6 +4068,18 @@ diff --git a/web/test/settings-link.test.ts b/web/test/settings-link.test.ts
      await new Promise((resolve) => setTimeout(resolve, 0));
      expect(nav2.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
      expect(nav2.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies/approval-memory");
++
++    const host3 = document.createElement("div");
++    const nav3 = mountPrimaryNav(host3, "rooms", installFetch({ routines: false, policies: false, approvalMemory: false, skills: true }));
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    expect(nav3.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
++    expect(nav3.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies");
++
++    const host4 = document.createElement("div");
++    const nav4 = mountPrimaryNav(host4, "rooms", installFetch({ routines: false, policies: false, approvalMemory: true, skills: true }));
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    expect(nav4.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
++    expect(nav4.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies");
    });
  
 -  it("shows Learning on its Skills tab when only skills is on, and on /learning when lessons are on", async () => {
@@ -3712,6 +4145,17 @@ diff --git a/web/test/settings.test.ts b/web/test/settings.test.ts
      expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/policies");
      expect(app.querySelector(".page-header a.system-link")?.getAttribute("href")).toBe("/system");
      const nav = [...app.querySelectorAll("nav.section-nav a")].map((a) => a.getAttribute("href"));
+     expect(nav).toEqual(["/policies", "/policies/approval-memory"]);
+   });
++
++  it("keeps the Repositories section tab visible on approval memory when skills are enabled", async () => {
++    const box = document.createElement("div");
++    settingsFrame(box, "Approval memory", "/policies/approval-memory", undefined,
++      fakeFetch({ "/api/install": { unsafe: [], capabilities: { policies: false, approvalMemory: true, skills: true } } }));
++    await new Promise((r) => setTimeout(r, 0));
++    expect(box.querySelector("nav.section-nav")?.getAttribute("aria-label")).toBe("Repositories");
++    expect(box.querySelector<HTMLAnchorElement>('nav.section-nav a[href="/policies"]')?.hidden).toBe(false);
++  });
 diff --git a/web/test/shell.test.ts b/web/test/shell.test.ts
 --- a/web/test/shell.test.ts
 +++ b/web/test/shell.test.ts
@@ -4086,7 +4530,8 @@ diff --git a/web/src/repository-page.ts b/web/src/repository-page.ts
 @@ -56,22 +59,19 @@ export function hardeningLine(h: Readiness): string {
  export async function repositoryPage(app: HTMLElement, repository: string, get: typeof fetch, theme?: ThemeController): Promise<void> {
    const main = settingsFrame(app, repository, "/policies", theme, get,
-     { crumbs: [{ label: "Policies", href: "/policies" }, { label: repository }], intro: INTROS.repository });
+-    { crumbs: [{ label: "Policies", href: "/policies" }, { label: repository }], intro: INTROS.repository });
++    { crumbs: [{ label: "Repositories", href: "/policies" }, { label: repository }], intro: INTROS.repository });
 -  main.replaceChildren(loadingSkeleton("Loading repository policies"));
 -  let page: RepositoryPage;
 -  try {
@@ -4260,6 +4705,57 @@ diff --git a/web/src/main.ts b/web/src/main.ts
  else if (isRoutines(pathname)) void mountRoutines(app, pathname, fetch, theme, location.search);
  else if (isSettings(pathname)) void mountSettings(app, pathname, fetch, theme);
  else if (project) void (project.id === undefined ? mountProjects(app, fetch, theme) : mountProject(app, project.id, fetch, theme));
+diff --git a/web/src/policies-index.ts b/web/src/policies-index.ts
+--- a/web/src/policies-index.ts
++++ b/web/src/policies-index.ts
+@@ -12,6 +12,7 @@ import { limiter } from "./limiter";
+ import { policiesTable, type PolicyReport } from "./policy-page";
+ import { closest, closestFirst, compareRepositories, nextStep, nothingCounted, refusedBinding, stepNode } from "./policy-progress";
+ import { readQuery, syncQuery } from "./query";
++import { fetchInstall } from "./install-banner";
+ import { bindingHealth, evidenceErrorText, failed, pending, poll, readRecent, settingsFrame, type ClassReport, type Report } from "./settings";
+ import { explain, read } from "./settings-api";
+ import { loadingSkeleton, renderFetchError } from "./states";
+@@ -136,8 +137,26 @@ function policiesOf(r: Report, show: (c: ClassReport) => boolean, foldOpen: bool
+ let ids = 0;
+ 
+ export async function mountIndex(app: HTMLElement, get: typeof fetch, theme?: ThemeController): Promise<void> {
+-  const main = settingsFrame(app, "Policies", "/policies", theme, get);
+-  main.replaceChildren(loadingSkeleton("Loading policies"));
++  const main = settingsFrame(app, "Repositories", "/policies", theme, get);
++  main.replaceChildren(loadingSkeleton("Loading repositories"));
++  const caps = (await fetchInstall(get))?.capabilities;
++  if (caps?.policies === false) {
++    if (!caps.skills) {
++      main.replaceChildren(el("p", "This install serves neither policies nor skills.", "notice"));
++      return;
++    }
++    try {
++      const { repositories } = await read<{ repositories: string[] }>("/api/handoffs/repositories", get);
++      if (!repositories.length) {
++        main.replaceChildren(el("p", "No repository you can read is served by the factory."));
++        return;
++      }
++      const list = el("ul", undefined, "repo-skills-index");
++      for (const repository of repositories) {
++        const li = el("li");
++        li.append(link(`/policies/${repoPath(repository)}?tab=skills`, repository));
++        list.append(li);
++      }
++      main.replaceChildren(list);
++    } catch (e) { failed(main, e, () => void mountIndex(app, get, theme)); }
++    return;
++  }
+   let repositories: string[];
+   let policies: PolicyReport[] | undefined;
+   try {
+diff --git a/web/src/policy-page.ts b/web/src/policy-page.ts
+--- a/web/src/policy-page.ts
++++ b/web/src/policy-page.ts
+@@ -81,7 +81,7 @@ export async function policyPage(app: HTMLElement, name: string, get: typeof fet
+   const main = settingsFrame(app, `Policy: ${name}`, "/policies", theme, get,
+-    { crumbs: [{ label: "Policies", href: "/policies" }, { label: `Policy: ${name}` }], intro: INTROS.policy });
++    { crumbs: [{ label: "Repositories", href: "/policies" }, { label: `Policy: ${name}` }], intro: INTROS.policy });
 diff --git a/web/src/room-skills.ts b/web/src/room-skills.ts
 --- a/web/src/room-skills.ts
 +++ b/web/src/room-skills.ts
@@ -4309,6 +4805,27 @@ diff --git a/web/src/settings.ts b/web/src/settings.ts
  // canonicalPath maps old addresses (/settings*, the Evidence page) to the page that took their place, or null.
  export function canonicalPath(path: string): string | null {
    if (path === "/settings") return "/system";
+@@ -198,7 +210,7 @@ export function sectionNav(current: Section, get: typeof fetch = fetch): HTMLEle
+   const tabs = isRoutinesSection ? ROUTINE_TABS : POLICY_TABS;
+   const nav = el("nav", undefined, "section-nav");
+-  nav.setAttribute("aria-label", isRoutinesSection ? "Routines" : "Policies");
++  nav.setAttribute("aria-label", isRoutinesSection ? "Routines" : "Repositories");
+   const links = new Map<string, HTMLAnchorElement>();
+   for (const [href, label] of tabs) {
+@@ -212,7 +224,7 @@ export function sectionNav(current: Section, get: typeof fetch = fetch): HTMLEle
+       if (am && current !== "/policies/approval-memory" && caps.approvalMemory === false) {
+         am.hidden = true;
+       }
+-      if (caps.policies === false && current === "/policies/approval-memory") {
++      if (caps.policies === false && !caps.skills && current === "/policies/approval-memory") {
+         const repos = links.get("/policies");
+         if (repos) repos.hidden = true;
+       }
+@@ -523,7 +535,7 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
+ async function timelinePage(app: HTMLElement, repository: string, pr: number, get: typeof fetch, theme?: ThemeController) {
+   const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/policies", theme, get, { intro: INTROS.decisions,
+-    crumbs: [{ label: "Policies", href: "/policies" }, { label: repository, href: `/policies/${repoPath(repository)}` }, { label: `PR #${pr}` }] });
++    crumbs: [{ label: "Repositories", href: "/policies" }, { label: repository, href: `/policies/${repoPath(repository)}` }, { label: `PR #${pr}` }] });
 diff --git a/web/src/settingslink.ts b/web/src/settingslink.ts
 --- a/web/src/settingslink.ts
 +++ b/web/src/settingslink.ts
@@ -4329,14 +4846,18 @@ diff --git a/web/src/settingslink.ts b/web/src/settingslink.ts
  ): void {
    if (current !== "projects") projects.hidden = !caps.projects;
    if (current !== "routines") routines.hidden = !caps.routines;
-@@ -83,16 +82,12 @@ function applyCapabilities(
-   if (current !== "policies") policies.hidden = !hasPolicies;
-   if (!caps.policies && caps.approvalMemory) policies.href = "/policies/approval-memory";
-   else if (caps.policies) policies.href = "/policies";
+-  const hasPolicies = Boolean(caps.policies || caps.approvalMemory);
+-  if (current !== "policies") policies.hidden = !hasPolicies;
+-  if (!caps.policies && caps.approvalMemory) policies.href = "/policies/approval-memory";
+-  else if (caps.policies) policies.href = "/policies";
 -  // Learning holds two tabs with their own switches: Lessons (learning.enabled) and Skills (a
 -  // factory). Skills alone still reaches the page, on its own tab, so a stopped skill can be resumed.
 -  if (current !== "learning") learning.hidden = !(caps.learning || caps.skills);
 -  learning.href = !caps.learning && caps.skills ? "/learning?tab=skills" : "/learning";
++  const hasRepositories = Boolean(caps.policies || caps.approvalMemory || caps.skills);
++  if (current !== "policies") policies.hidden = !hasRepositories;
++  if (!caps.policies && !caps.skills && caps.approvalMemory) policies.href = "/policies/approval-memory";
++  else policies.href = "/policies";
  }
  
 -// NavLinks are the five destinations, each hidden while the install does not serve it.
@@ -4352,8 +4873,9 @@ diff --git a/web/src/settingslink.ts b/web/src/settingslink.ts
 @@ -101,10 +96,9 @@ export function mountNavLinks(nav: HTMLElement, current: NavSection, get: typeof
    const projects = navItem("projects-link", "/projects", "folder", "Projects", current === "projects", current === "projects");
    const routines = navItem("routines-link", "/routines", "clock", "Routines", current === "routines", current === "routines");
-   const policies = navItem("policies-link", "/policies", "shield", "Policies", current === "policies", current === "policies");
+-  const policies = navItem("policies-link", "/policies", "shield", "Policies", current === "policies", current === "policies");
 -  const learning = navItem("learning-link", "/learning", "book", "Learning", current === "learning", current === "learning");
++  const policies = navItem("policies-link", "/policies", "shield", "Repositories", current === "policies", current === "policies");
  
    const cached = cachedCapabilities(get);
 -  if (cached) applyCapabilities(cached, current, projects, routines, policies, learning);
@@ -4577,7 +5099,7 @@ Expected: FAIL, the request still carries `Lessons`
 
 | File | Remove |
 |---|---|
-| `api/factory/v1alpha1/task_types.go:90,206,215-219,236-240` | `spec.learning`, `spec.skillRequest.lessons` and the immutability rule on them; then `task crd:gen` |
+| `api/factory/v1alpha1/task_types.go:90,206,215-219,236-240` | `spec.learning`, `spec.skillRequest.lessons`, `TaskLearning`, and the CEL `XValidation` rule at `task_types.go:90` (`has(self.learning) == has(oldSelf.learning) && (!has(self.learning) \|\| self.learning == oldSelf.learning)`); then `task crd:gen` |
 | `internal/factory/skillrequest/skillrequest.go:32,43,56,112-127` | The `lessons:` line |
 | `internal/factory/reconciler/skillrequest.go:31-38,64-65,88-104,112-122,182,207-212,263-292,333-334,365,377-402` | Lesson texts in the brief, "Lessons used", the footer's text, the codifying mark |
 | `internal/factory/intake/{handoff.go:27,72,140; issues.go:499-500; skillrequest.go:55}` | `withoutLessons`, `withoutRecall`, lesson ids |
@@ -4588,7 +5110,7 @@ Expected: FAIL, the request still carries `Lessons`
 | `web/src/newtask.ts:14,358-359,542-554,600-606,677-678,732-733,756-757`, `run-setup.ts:6-7,29-30,138-151` | "Don't use lessons for this task", and the lessons line of a run's setup |
 | `internal/factory/reasons/reasons.go:91`, `web/src/reasons.ts:198` | The refusal's mention of `lessons:`. The two texts must stay equal |
 
-A Task made before the upgrade may still carry `spec.learning` in etcd. The API server drops an unknown field when the object is next written, so nothing has to migrate it.
+A Task made before the upgrade may still carry `spec.learning` or `spec.skillRequest.lessons` in etcd. Once `task crd:gen` removes them from the CRD schema, Kubernetes prunes those unknown fields when the object is next written; Task 13 also notes removing them from any static or GitOps `Task` manifests in `operate/upgrading.md`.
 
 - [ ] **Step 3: Run the tests**
 
@@ -4696,7 +5218,7 @@ strict config loader would only crash-loop on an unknown field. */}}
 {{- end -}}
 ```
 
-In `templates/broker-config.yaml`, put `{{- include "ap.refuseLearning" . -}}` on its first line and delete the `learning:` block (`:110-113`). Delete `learning` from `values.yaml:585-588`, and from `values.schema.json:8-15` with its copy in `internal/install/schema/maku-core.json`. The schema's top level accepts unknown keys, so only the helper refuses it.
+In `templates/broker-config.yaml`, put `{{- include "ap.refuseLearning" . -}}` on its first line and delete the `learning:` block (`:110-113`). Delete `learning` from `values.yaml:585-588`, and from `values.schema.json:8-15` with its copy in `internal/install/schema/maku-core.json`. Keep top-level `"additionalProperties": true` in `values.schema.json:5` (and do not add a restrictive `learning` schema) so Helm passes validation and reaches `ap.refuseLearning`, printing the upgrade URL (`https://maku.build/docs/operate/upgrading/#lessons-removed`) instead of a cryptic JSON Schema error.
 
 In `internal/config/config.go`, delete `Learning` and `LessonsConfig` (`:931-942`). The strict decoder then refuses the key.
 
@@ -4711,7 +5233,7 @@ Keep `ErrLearningRemoved` in `internal/factory/config` and the refusal in `chart
 | `internal/humanapi/install.go:48-51,163-164` | `capabilities.learning`, and `learning` in `web/src/install-banner.ts:15` |
 | `internal/app/broker.go:184-190,388-393,424-431,1014-1085` | Dormancy, purge, wiring, the gauge |
 | `internal/store/retention.go:84-88` | `lesson_recall_runs` |
-| `internal/app/maku.go`, `maku_lessons.go` | `learning list`, `show`, `edit`, `stop`, `resume`, `codify`. `teach`, `skills` and `skill` stay |
+| `internal/app/maku.go`, `maku_lessons.go` | `learning list`, `show`, `edit`, `stop`, `resume`, `codify`. Top-level `maku teach`, `maku skills` and `maku skill` are primary (from Task 5); `maku learning` remains a slim compatibility alias for `teach`, `skills` and `skill` |
 | `internal/metrics/metrics.go:102-103,470-477,625-642,1179-1251` | `maku_learning_*` |
 | `internal/wire/bridge.go:122-125` | `learning_disabled`, `lesson_refused`, `no_lesson` |
 | `web/src/room.ts` | `mountRoomLessons` and `setup.lessons` |
@@ -4744,7 +5266,7 @@ In `operate/upgrading.md`, with an entry in Contents:
 ## Repository lessons are gone {#lessons-removed}
 
 **Breaking.** Rules are now lines of the repository's `AGENTS.md`, so your local tools follow them too. `/factory
-remember`, **Remember this** and `maku learning teach` open a pull request that adds one.
+remember`, **Remember this** and `maku teach` (alias `maku learning teach`) open a pull request that adds one.
 
 **Before you upgrade**, print the lessons that are active. Pick the ones that should bind everyone and add them to
 `AGENTS.md` under `## Rules taught in Maku`:
@@ -4753,11 +5275,23 @@ remember`, **Remember this** and `maku learning teach` open a pull request that 
 maku learning list --repo owner/name --json | jq -r '.lessons[] | select(.state == "active") | "- " + .text'
 ```
 
+- **Rulesets (safe order).** Repositories enforcing Maku's `agent-branches` (`~ALL` excluding `agent/**`, `main`,
+  `revert-*`, `maku/codify-*`, `factory/promote-*`) and `agent-merge` rulesets reject `refs/heads/maku/rules` with
+  HTTP 422 until allowed. Update them in this order: (1) add `refs/heads/maku/rules` to `agent-merge`
+  `ref_name.include`, (2) add `refs/heads/maku/rules` to `agent-branches` `ref_name.exclude`, and (3) mirror both
+  changes in the repository's `.github/rulesets/`.
 - **The chart.** Remove `learning` from your values: `maku-core` refuses to render with it.
 - **The database.** The lesson tables stay in this release, unread, so a rollback finds them. The next minor release drops them.
+- **CRDs and GitOps.** `spec.learning` and `spec.skillRequest.lessons` are removed from the `Task` CRD (including its
+  `XValidation` rule). Existing objects in etcd are pruned on next write; remove those fields from any static or GitOps
+  `Task` manifests.
+- **Local mode.** Under `human.mode: local`, proposing rules uses the broker's factory token and requires
+  `api.systemRepositories.system:broker` in the factory config alongside `api.systemIssuerMode` / `api.systemPrincipals`.
 - **Removed.** The `/api/lessons*` routes, `maku learning list|show|edit|stop|resume|codify`, `--without-lessons`,
   `spec.learning` on a Task, the `lessons:` line of a skill request, and the `maku_learning_*` metrics.
-- **Skills** are on the repository's page. `/learning` redirects there.
+- **CLI and UI.** `maku teach`, `maku skills` and `maku skill` are top-level commands (`maku learning teach|skills|skill`
+  remain as aliases). The primary nav item is now **Repositories** (keeping `/policies` URLs); Skills live on its
+  repository tab, and `/learning` redirects there.
 ````
 
 Check the `jq` path against the previous release's `--json` before you publish it.
@@ -4775,7 +5309,7 @@ Check the `jq` path against the previous release's `--json` before you publish i
 | `reference/learning.md` | Skills only |
 | `reference/{task-crd.md:55-56, config.md:519-520, metrics.md:74-82, room-log.md:171,233-236, event-envelope.md:119, security-controls.md:492, web-ui-settings.md:4-8,196-206,310}` | Remove the rows |
 | `use/{_index,built-with-maku,cheat-sheet}.md`, `use/interfaces/*.md`, `use/workflow/{_index,merging,when-things-go-wrong,writing-a-good-task}.md` | A rule in `AGENTS.md`, where they say a lesson |
-| `concepts/{design-choices.md:78, roles.md:45, security.md:165-167, routing-and-cost.md:66, glossary.md:42-43, architecture.md:47,81, factory.md:1001-1003}`, `install/{features.md:38-41, _index.md:13, github-apps.md:97}`, `status.md:189-206,256`, `_index.md:11`, `website/layouts/home.html` | The same |
+| `concepts/{design-choices.md:78, roles.md:45, security.md:165-167, routing-and-cost.md:66, glossary.md:42-43, architecture.md:47,81, factory.md:1001-1003}`, `install/{features.md:38-41, _index.md:13, github-apps.md:97}`, `status.md:189-206,256`, `_index.md:11`, `website/layouts/home.html` | Replace lessons with rules in `AGENTS.md`; in `install/github-apps.md` and the ruleset docs, document adding `refs/heads/maku/rules` to `agent-merge` `ref_name.include`, then `agent-branches` `ref_name.exclude`, and mirroring both in `.github/rulesets/` |
 | The diagrams `docs-reference-learning-learning` and `docs-use-learning-skill-authoring-how-recommendations-work` | Redraw without lessons, `.drawio` and `.svg` |
 | `AGENTS.md`'s package map | Add `internal/factory/rulebook`; remove `internal/lessons` and `internal/factory/codify` if they are listed |
 
