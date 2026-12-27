@@ -767,3 +767,12 @@ line, the live tail's age and a sandbox check's time (`evidence.ts`) say none.
 - **Don't** use emoji; icons are 1.5 px-stroke line SVGs in one ink (2.5 px on bold Send).
 - **Don't** give a card a shadow, or nest a card in a card.
 - **Don't** transition `background` or a layout property on hover; fade a layer's opacity instead.
+
+## Recommendations & the bell
+
+Stage-1 recommendations stay quiet beside Maku's main workflow: one line under an ended task's
+outcome (`.advice`), one line on **New task** below the plan card (`.new-task-tip`), and a bell
+icon (`.bell`) immediately before the theme toggle (and inside **More** on a phone). The bell is
+hidden until the person has at least one tip, carries no numeric badge (only a dot for unseen open
+tips, cleared on open), and keeps the two switches at the bottom of its panel as well as on
+`/system`.

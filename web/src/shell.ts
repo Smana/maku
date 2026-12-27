@@ -5,6 +5,7 @@
 // sentence with its docs link, and an empty main.
 
 import { mountBottomBar } from "./bottombar";
+import { mountBell } from "./bell";
 import { mountBrand } from "./brand";
 import { trackPinned } from "./pinned";
 import type { Intro } from "./intros";
@@ -81,6 +82,7 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
   headerActions.className = "header-actions";
   mountPrimaryNav(headerActions, opts.section, opts.get);
   mountSystemLink(headerActions, "/system", opts.section === "system");
+  mountBell(headerActions, opts.get);
   if (opts.theme) mountThemeButton(headerActions, opts.theme);
   header.append(headerActions);
   const main = document.createElement("main");

@@ -6,12 +6,35 @@
 // viewer through their GitHub link; an unlinked viewer sees "Link your GitHub account" and no
 // Start button. Every string from the broker enters the DOM as text (T10).
 
+import { actOnTip, fetchAdvice, type Tip } from "./advice-api";
 import { outLink } from "./links";
 import { usd } from "./format";
 import { api, SignInRequired } from "./api";
 import { busy as waiting } from "./busy";
 import { button, el, labelled, named } from "./controls";
+import { icon } from "./icons";
+import { fetchInstall } from "./install-banner";
 import { uniqueRepositories } from "./repository";
+
+const PAINS: Record<string, string> = {
+  off_course: "went off course",
+  not_done: "was not really done",
+  hard_to_review: "was hard to review",
+  stopped: "stopped before the end",
+};
+
+// tipLine is one thing to try, from the last task that went badly on this repository.
+function tipLine(tip: Tip, add: (insert: string) => void, get: typeof fetch): HTMLElement {
+  const line = el("p", { className: "hint new-task-tip" });
+  line.append(`Last time this ${PAINS[tip.pain] ?? "went badly"}. ${tip.line} `);
+  const act = (what: "used" | "dismissed") => { line.remove(); void actOnTip(tip, what, get).catch(() => {}); };
+  if (tip.insert) line.append(button("Add", "tip-add", () => { act("used"); add(tip.insert!); }));
+  const close = button("", "tip-dismiss", () => act("dismissed"));
+  close.setAttribute("aria-label", "Dismiss the tip");
+  close.append(icon("x"));
+  line.append(close);
+  return line;
+}
 
 interface HandoffQuestion {
   text: string;
@@ -73,6 +96,7 @@ interface HandoffCheckResponse {
   body?: string;
   repository?: string;
   project?: HandoffProject;
+  tip?: Tip;
   plan?: {
     repository?: string;
     budget?: { ceilingUSD?: number; stepUpCeilingUSD?: number };
@@ -385,7 +409,45 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     if (changed) start.setAttribute("aria-describedby", stale.id);
     else start.removeAttribute("aria-describedby");
   };
-  for (const [field, event] of [[text, "input"], [repository, "change"]] as const) field.addEventListener(event, () => { keep(); checkStale(); });
+  // complete puts a tip's words on their own line at the end of the request, the cursor after them.
+  const complete = (insert: string) => {
+    const base = text.value.trimEnd();
+    text.value = base ? `${base}\n${insert}` : insert;
+    text.focus();
+    text.setSelectionRange(text.value.length, text.value.length);
+  };
+  let keptTips: Tip[] = [];
+  let appliedTip: Tip | undefined;
+  let tipsLoaded = false;
+  const canPrefill = () => !text.value || (!!appliedTip && text.value === appliedTip.insert);
+  const syncKeptTip = () => {
+    if (!canPrefill()) return;
+    const repo = repository.value.toLowerCase();
+    const match = repo ? keptTips.find((t) => t.repository.toLowerCase() === repo && t.insert) : undefined;
+    if (match) {
+      appliedTip = match;
+      text.value = match.insert!;
+    } else if (appliedTip) {
+      text.value = "";
+      appliedTip = undefined;
+    }
+  };
+  const loadKeptTips = () => {
+    if (tipsLoaded || text.value) return;
+    tipsLoaded = true;
+    void fetchInstall(get).then(async (info) => {
+      if (!info?.capabilities?.recommendations || !canPrefill()) return;
+      const res = await fetchAdvice(get);
+      keptTips = res.tips.filter((t) => t.kept && t.insert);
+      syncKeptTip();
+    }).catch(() => {});
+  };
+  text.addEventListener("input", () => {
+    if (appliedTip && appliedTip.insert && !text.value.includes(appliedTip.insert)) appliedTip = undefined;
+    keep();
+    checkStale();
+  });
+  repository.addEventListener("change", () => { syncKeptTip(); keep(); checkStale(); });
   // What a press brought takes the focus, unless the reader went back to writing or on to something else.
   const focusOn = (e: HTMLElement) => {
     const at = document.activeElement;
@@ -422,6 +484,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
   form.insertBefore(projectLine, controlsRow);
   let unread = ""; // the kept draft's plan, until the form opens
   projectHooks.set(root, { set: setProject, say: showNotice, restore: () => {
+    loadKeptTips();
     if (!unread) return;
     currentId = unread;
     unread = "";
@@ -480,6 +543,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     preview.hidden = false;
     const head = el("h3", { className: "new-task-plan-title", textContent: "The plan", tabIndex: -1 });
     const kids: HTMLElement[] = [head, renderPlanCard(checked)];
+    if (checked.tip) kids.push(tipLine(checked.tip, complete, get));
     const issue = checked.plan?.issues?.[0];
     const repoName = checked.repository || checked.plan?.repository;
     const multiSlices = checked.wholePlans && (checked.issues?.length ?? 0) > 1 ? checked.issues! : null;
@@ -725,7 +789,12 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     plan = unread = "";
     asked = request();
     keep(); // the text may have come without an input event
-    void waiting(planBtn, "Planning…", () => continueHandoff(payload));
+    const usedTip = appliedTip?.insert && text.value.includes(appliedTip.insert) ? appliedTip : undefined;
+    appliedTip = undefined;
+    void waiting(planBtn, "Planning…", async () => {
+      if (usedTip) await actOnTip(usedTip, "used", get).catch(() => {});
+      await continueHandoff(payload);
+    });
   };
 
   const draft = readDraft(store);

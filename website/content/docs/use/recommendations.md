@@ -1,0 +1,64 @@
+---
+title: "Recommendations"
+weight: 85
+diataxis: how-to
+description: "When a finished task went badly, Maku asks one optional question, offers one tip from the built-in catalogue, shows it at the next start, and keeps your history behind the bell."
+---
+
+When a task goes badly for the person who started it, Maku shows one quiet line under the ended
+room's outcome: an optional question, then one tip to try next time. A good task shows nothing.
+
+## When Maku asks
+
+Once, when the person who started the task opens an ended room where someone had to redo work:
+
+- the pull request was closed without merging,
+- a person asked for changes (a run started by a human review),
+- a person pushed their own commits before the merge (or updated the branch, which GitHub reports the same way), or
+- people stepped in at least twice during one run.
+
+Tasks that stopped on a budget, stalled or got stuck skip the question and show the `smaller` tip
+directly (without writing a row until you keep or dismiss it). Routines, schedules, adopted
+updates and RunLore tasks never ask.
+
+## Who sees it
+
+Only the person who started the task: the room's owner when it is a person, otherwise whoever
+added the label, otherwise the issue's author. An App never matches. Teammates opening the same
+room see nothing, and sponsored callers get no tips.
+
+## The built-in tips
+
+Each answer maps to the first entry in file order whose condition holds and that you have not
+dismissed for that repository. **Something else** stores **Noted.** and offers **Change**.
+
+| Entry | Answer | Condition | Tip |
+|---|---|---|---|
+| `scope` | Off course | No scope section | Next time, say what to leave alone: a path or a feature. |
+| `plan-first` | Off course | Over 10 changed files | Next time, ask for a plan first: add the `plan-first` label. |
+| `one-outcome` | Off course | Always | Next time, describe one result, and how you would see it. |
+| `acceptance-check` | Not really done | No acceptance check | Next time, add an acceptance check: a command that must pass. |
+| `edge-case` | Not really done | Always | Next time, name the case that was missed as a second check. |
+| `split` | Hard to review | Over 10 changed files | Next time, hand over one part at a time. |
+| `why` | Hard to review | Always | Next time, say which decision you want explained in the pull request. |
+| `smaller` | Stopped | Always | Next time, narrow it: one file or one behaviour. |
+
+## Next start and the bell
+
+- **Add to my next task** keeps a tip for your next start on that repository. On **New task**,
+  a kept tip with starter text prefills only when its repository matches your selection and the
+  request is still empty; it is marked used when you submit **Plan** (or click **Add** on the plan
+  card). **Dismiss** hides that entry for that repository.
+- Tips also appear once in `maku start` and the MCP start form.
+- The **bell** icon sits beside the theme button (and in **More** on a phone) once you have at
+  least one tip. A dot marks unseen open tips; opening the panel clears it.
+
+## Controls and storage
+
+- Turn off **Ask me what went wrong** or **Show a tip when I start a task** at the bottom of the
+  bell panel or anytime on `/system`.
+- Turn the feature off for the whole install with `human.recommendations.enabled: false`, or omit
+  individual entries with `human.recommendations.disabledEntries`.
+- Answers are deleted with their room, tips 90 days after their last change (dismissing clears the
+  task reference immediately), and switches are kept. Database rows are separated by the handlers,
+  not per-user database roles: an operator with database access can read these rows.

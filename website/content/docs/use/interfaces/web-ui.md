@@ -34,7 +34,8 @@ Every page carries the same header:
 | **Projects** | `/projects`: features grouped under an umbrella issue | When projects are on |
 | **Routines** | `/routines`: scheduled and triggered upkeep | When routines are on |
 | **Repositories** | `/policies`: merge policies, their evidence, approval memory, and run skills | When policies, approval memory, or skills are on |
-| System gear | `/system`: versions, environment, linked accounts | Always |
+| Bell icon | Opens your open and past [recommendations]({{< relref "/docs/use/recommendations.md" >}}) tips and two switches | Once you have at least one tip |
+| System gear | `/system`: versions, environment, linked accounts, recommendation switches | Always |
 
 On a phone, a bar at the foot of the page holds **Rooms** (with how many things need you),
 **Routines**, **Repositories** and **More**, which opens the other links and the theme.

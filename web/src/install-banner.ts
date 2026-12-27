@@ -13,6 +13,7 @@ export interface InstallCapabilities {
   policies?: boolean;
   approvalMemory?: boolean;
   skills?: boolean;
+  recommendations?: boolean;
 }
 
 export interface InstallBrokerEnv {

@@ -35,12 +35,13 @@ export function mountEnded(body: HTMLElement, transcript: HTMLElement, o: {
   login?: (principal: string) => string | undefined;
   painted?: () => void; // data-show may have changed
   chosen?: () => void; // the view is chosen: the column shows what it will show
+  below?: HTMLElement; // optional line between outcome and run list (recommendations)
 }): Ended {
   const root = el("div", { className: "ended" });
   const outcome = el("section");
   const list = mountRunList(o);
   const toggle = el("button", { type: "button", className: "log-toggle" });
-  root.append(outcome, list.el, toggle);
+  root.append(outcome, ...(o.below ? [o.below] : []), list.el, toggle);
   root.tabIndex = -1; // the skip link's target while the log is folded
   transcript.before(root);
 
