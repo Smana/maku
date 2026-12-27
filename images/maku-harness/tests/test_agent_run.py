@@ -281,15 +281,25 @@ class MainResumeTest(unittest.TestCase):
                     mock.patch("agent_run.persisted", return_value=persisted), \
                     mock.patch("agent_run.clone", return_value=False) as clone, \
                     mock.patch("agent_run.skills_boot.leave_out") as leave_out, \
-                    mock.patch("agent_run.build_request", return_value={"x": 1}), \
+                    mock.patch("agent_run.build_request", return_value={"x": 1}) as build_request, \
                     mock.patch("agent_run.http", return_value={"id": "c1"}) as http, \
                     mock.patch("agent_run.poll", return_value=0), \
                     mock.patch("agent_run.StepLog"), \
                     mock.patch("agent_run.stop", return_value="stopped"), \
                     mock.patch("agent_run.timed"):
                 self.assertEqual(agent_run.main(), 0)
-        self.leave_out = leave_out
+        self.leave_out, self.build_request = leave_out, build_request
         return clone, http
+
+    def test_the_merged_guidance_closes_the_rules_and_shapes_the_checkout(self):
+        for left_out in ((), ("!AGENTS.md",)):
+            with self.subTest(left_out=left_out), \
+                    mock.patch("agent_run.guidance.leave_out_patterns", return_value=left_out), \
+                    mock.patch("agent_run.guidance.rules_block", return_value="\nGUIDANCE") as block:
+                self._main(False)
+                self.assertEqual(self.leave_out.call_args.args[2], left_out)
+                block.assert_called_once_with(agent_run.REPO_DIR, left_out=bool(left_out))
+                self.assertTrue(self.build_request.call_args.args[2].endswith("\nGUIDANCE"))
 
     def test_a_resumed_run_skips_the_clone_and_sends_nothing_but_the_start(self):
         # The conversation waits on a call's approval: a message would reject that call
@@ -1282,6 +1292,7 @@ DRIVER = (
     "agent_run.AGENT_SERVER = 'http://127.0.0.1:' + sys.argv[1]\n"
     "agent_run.SERVER_CMD = [sys.executable, '-c', sys.argv[2], sys.argv[1], sys.argv[3], sys.argv[4]]\n"
     "agent_run.clone = lambda env, start_span=None: None\n"
+    "agent_run.guidance.leave_out_patterns = lambda repo, env: ()\n"  # no clone to shape
     "agent_run.build_request = lambda env, task, rules, span=None, search=False: {}\n"
     "agent_run.POLL_INTERVAL_S = 0.2\n"
     "agent_run.FLUSH_WAIT_S = 0\n"
@@ -1294,6 +1305,7 @@ DISRUPTION_DRIVER = (
     "agent_run.AGENT_SERVER = 'http://127.0.0.1:' + sys.argv[1]\n"
     "agent_run.SERVER_CMD = [sys.executable, '-c', sys.argv[2], sys.argv[1], sys.argv[3], sys.argv[4]]\n"
     "agent_run.clone = lambda env, start_span=None: None\n"
+    "agent_run.guidance.leave_out_patterns = lambda repo, env: ()\n"  # no clone to shape
     "agent_run.build_request = lambda env, task, rules, span=None, search=False: {}\n"
     "agent_run.POLL_INTERVAL_S = 0.2\n"
     "agent_run.CHECKPOINT_S = float(sys.argv[6])\n"

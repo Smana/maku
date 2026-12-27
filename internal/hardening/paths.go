@@ -40,6 +40,7 @@ var floor = []string{
 	"Makefile", "GNUmakefile", "makefile", ".pre-commit-config.yaml",
 	// Agent instructions
 	"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".agents/**", ".claude/**", ".codex/**", ".cursor/**",
+	".opencode/**", "opencode.json", "opencode.jsonc",
 	// Dependency manifests and lock files
 	"go.mod", "go.sum", "package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml",
 	"yarn.lock", "requirements*.txt", "pyproject.toml", "uv.lock", "Cargo.toml", "Cargo.lock", "Gemfile*",

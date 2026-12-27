@@ -86,6 +86,7 @@ COPY --chmod=0755 \
     images/maku-harness/coordination_integration.py \
     images/maku-harness/browser_tools.py \
     images/maku-harness/skills_boot.py \
+    images/maku-harness/guidance.py \
     images/maku-opencode/mcp_proxy.py \
     images/maku-opencode/llm_proxy.py \
     images/maku-codex/codex_api.py \

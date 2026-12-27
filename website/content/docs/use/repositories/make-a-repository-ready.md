@@ -104,8 +104,14 @@ A test that needs a service should skip, not fail, when the service is absent (f
 
 ### `AGENTS.md`: how to work in this repository
 
-A few lines: how to build, test and lint, where things live, and what a change must come with. Agents read
-it before they start.
+A few lines: how to build, test and lint, where things live, and what a change must come with.
+
+Every run gets this file in its rules, whichever coding agent it uses, as it is **merged on the default branch**:
+a change to it applies once it is merged, and a pull request never changes the rules of its own review. Maku
+passes the first 32 KiB. With no `AGENTS.md`, it passes `CLAUDE.md` instead.
+
+An `AGENTS.md` in a subfolder is listed to the agent, which reads it before it works there. A run ignores a
+coding agent's own settings in the repository, such as `opencode.json`.
 
 ## Worked files
 

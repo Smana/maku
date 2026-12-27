@@ -22,6 +22,7 @@ func TestFloor(t *testing.T) {
 		"makefile", "sub/makefile", ".pre-commit-config.yaml",
 		"AGENTS.md", "docs/AGENTS.md", "a/b/CLAUDE.md", "GEMINI.md", ".agents/skills/x/SKILL.md",
 		".claude/settings.json", ".codex/config.toml", ".cursor/rules/a.mdc",
+		"opencode.json", "web/opencode.jsonc", ".opencode/plugins/a.js",
 		"go.mod", "tools/go.sum", "package.json", "web/package-lock.json", "pnpm-lock.yaml", "yarn.lock",
 		"requirements.txt", "requirements-dev.txt", "pyproject.toml", "uv.lock", "Cargo.toml", "Cargo.lock",
 		"Gemfile", "Gemfile.lock", "pom.xml", "build.gradle", "build.gradle.kts",

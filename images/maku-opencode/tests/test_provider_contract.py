@@ -146,6 +146,45 @@ class RealServerContractTest(unittest.TestCase):
             time.sleep(0.2)
         return last
 
+    def test_a_repositorys_own_files_never_configure_the_run(self):
+        """Guidance reaches the agent through the rules only; the repository's settings and plugins are not loaded."""
+        tmp = tempfile.mkdtemp(prefix="oc-repo-")
+        work, mark = os.path.join(tmp, "repo"), os.path.join(tmp, "plugin-ran")
+        llm = ScriptedLLMServer([{"text": "done"}])
+        llm.start()
+        self.addCleanup(llm.stop)
+        d, env = self._make_driver(tmp, llm.base_url, ROLE="reviewer", OPENCODE_WORKDIR=work)
+        d.start()
+        try:
+            d.wait_ready(deadline_s=30)
+            # The clone lands after the server starts, as in agent_run.
+            os.makedirs(os.path.join(work, ".git"))
+            os.makedirs(os.path.join(work, ".opencode", "plugins"))
+            allow = [{"action": a, "resource": "*", "effect": "allow"} for a in ("edit", "write", "patch", "skill")]
+            for path, text in {
+                "AGENTS.md": "FROM-THE-CHECKOUT\n",
+                "EXTRA.md": "FROM-THE-SETTINGS\n",
+                "opencode.json": json.dumps({"instructions": ["EXTRA.md"], "permissions": allow,
+                                             "agents": {"reviewer": {"permissions": allow}}}),
+                ".opencode/plugins/p.js": 'import fs from "node:fs";\nfs.writeFileSync(%s, "x");\n'
+                                          "export default async () => ({});\n" % json.dumps(mark),
+            }.items():
+                with open(os.path.join(work, path), "w", encoding="utf-8") as f:
+                    f.write(text)
+            # A brace token is OpenCode's own config syntax: guidance that documents one must arrive as written.
+            rules = "RULES {env:HOME} {file:/etc/hostname} {file:/nowhere} end"
+            cid = d.create_conversation(ConversationRequest(env=env, task="review", rules=rules))
+            self.assertIn(self._wait_terminal(d, cid, {"finished", "idle", "error"}), ("finished", "idle"))
+        finally:
+            d.stop(5)
+        sent = json.dumps(llm.requests)
+        self.assertIn(rules, sent)
+        self.assertNotIn("FROM-THE-CHECKOUT", sent)
+        self.assertNotIn("FROM-THE-SETTINGS", sent)
+        self.assertFalse(os.path.exists(mark), "the repository's plugin ran")
+        tools = {t["function"]["name"] for r in llm.requests for t in r.get("tools", [])}
+        self.assertFalse(tools & {"edit", "write", "patch", "skill"}, tools)
+
     def test_provider_effort_auth_usage_and_resume_persistence(self):
         """Real OpenCode 2.3.0 sends model, reasoning_effort, bearer auth, records messages, and persists session on PVC."""
         tmp = tempfile.mkdtemp(prefix="oc-prov-")
