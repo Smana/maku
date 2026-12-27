@@ -1431,6 +1431,18 @@ func TestTracing(t *testing.T) {
 	}
 }
 
+func TestRecommendationsAreOnUntilTurnedOff(t *testing.T) {
+	for body, want := range map[string]bool{"": true, "  recommendations: {}\n": true, "  recommendations:\n    enabled: false\n": false} {
+		c, err := Load(write(t, strings.Replace(valid, "human:\n", "human:\n"+body, 1)))
+		if err != nil || c.Human.Recommendations.On() != want {
+			t.Errorf("%q: on %v, %v", body, c.Human.Recommendations.On(), err)
+		}
+	}
+	if _, err := Load(write(t, strings.Replace(valid, "human:\n", "human:\n  recommendations:\n    disabledEntries: [typo]\n", 1))); err == nil {
+		t.Error("an unknown entry is accepted")
+	}
+}
+
 func TestSkillRecommendationsConfig(t *testing.T) {
 	base := func(block string) string {
 		return strings.Replace(valid, "human:\n", "human:\n  skillRecommendations:\n"+block, 1)

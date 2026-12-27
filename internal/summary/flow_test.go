@@ -61,6 +61,28 @@ func TestTheStripUsesThePersonaNotTheRole(t *testing.T) {
 	}
 }
 
+func TestMostSteered(t *testing.T) {
+	steer := func(seq int64) envelope.Event {
+		return envelope.Event{
+			V: 1, Seq: seq, Type: envelope.Message, TS: fat(seq),
+			Actor:   envelope.Actor{Kind: envelope.ActorHuman, ID: "human:dev1"},
+			Payload: []byte(`{"text":"try again","delivery":"steering"}`),
+		}
+	}
+	st := Fold([]envelope.Event{
+		fjoin(1, "a", "implementer"),
+		steer(2),
+		steer(3),
+		fleft(4, "a"),
+		fjoin(5, "b", "reviewer"),
+		steer(6),
+		fleft(7, "b"),
+	})
+	if got := st.MostSteered(); got != 2 {
+		t.Fatalf("MostSteered = %d, want 2", got)
+	}
+}
+
 func TestFlowView(t *testing.T) {
 	plan := []string{"scoper", "tester", "implementer", "reviewer"}
 	many := make([]envelope.Event, 0, 22)

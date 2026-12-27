@@ -74,6 +74,9 @@ data:
       projects:
         enabled: true
       {{- end }}
+      {{- with ($b.human | default dict).recommendations }}
+      recommendations: {{- toYaml . | nindent 8 }}
+      {{- end }}
     {{- else }}
     human:
       {{- include "ap.human" . | nindent 6 }}

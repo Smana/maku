@@ -32,6 +32,7 @@ import (
 
 	factoryv1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/bridgeapi"
 	"github.com/Smana/maku/internal/config"
@@ -439,6 +440,13 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	humans.Policy = policyWorkflow(cfg, st)
 	humans.Handoffs = st
 	humans.Subscriptions = st
+	if rec := cfg.Human.Recommendations; rec.On() {
+		entries, err := advice.Catalogue(rec.DisabledEntries)
+		if err != nil {
+			return err
+		}
+		humans.Advice, humans.AdviceEntries = st, entries
+	}
 	humans.Mentions = st
 	humans.IssueStarter = issueStarterApp(apps.full)
 	humans.HandoffStarts = st

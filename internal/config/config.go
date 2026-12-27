@@ -22,6 +22,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/authn"
 	fconfig "github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/runwatch"
@@ -133,6 +134,9 @@ type HumanConfig struct {
 	// SkillRecommendations is Find more's route to the model gateway, its model and its daily cap
 	// (run skills plan 4, D40). Off unless set: rule cards still show, there is no Find more.
 	SkillRecommendations *SkillRecommendationsConfig `json:"skillRecommendations,omitempty"`
+	// Recommendations configures stage-1 advice (the question after an ended task that went badly
+	// and its tips). On unless enabled is false.
+	Recommendations RecommendationsConfig `json:"recommendations,omitzero"`
 	// Chat is the chat providers the broker serves (v5 first-class chat).
 	Chat ChatConfig `json:"chat,omitzero"`
 	// Intake is the governed planner (v3.x conversational intake, CD5, CD17, CD18). Off unless the
@@ -148,6 +152,16 @@ type HumanConfig struct {
 	// explicit empty list disables all gated room acts.
 	RoomActs []string `json:"roomActs,omitempty"`
 }
+
+// RecommendationsConfig is the question after a task that went badly, and its tips. On unless enabled is false.
+type RecommendationsConfig struct {
+	Enabled *bool `json:"enabled,omitempty"`
+	// DisabledEntries are ids of the built-in catalogue this install does not offer.
+	DisabledEntries []string `json:"disabledEntries,omitempty"`
+}
+
+// On reports whether the install asks and offers tips.
+func (r RecommendationsConfig) On() bool { return r.Enabled == nil || *r.Enabled }
 
 // KnownRoomActs are the valid entries of human.roomActs (phase G).
 var KnownRoomActs = []string{"answer", "retry", "split", "plan", "file", "stop"}
@@ -1408,6 +1422,9 @@ func (h HumanConfig) validate(system []string) []error {
 	// human.intake.plan is checked in every mode, local included: the class table and the route are
 	// a config file's, and a typo in one must fail the rollout, not the first plan.
 	errs := h.Intake.validate()
+	if _, err := advice.Catalogue(h.Recommendations.DisabledEntries); err != nil {
+		errs = append(errs, fmt.Errorf("human.recommendations.disabledEntries: %w", err))
+	}
 	seenActs := map[string]bool{}
 	for i, a := range h.RoomActs {
 		switch {
