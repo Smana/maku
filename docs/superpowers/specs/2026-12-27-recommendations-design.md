@@ -67,6 +67,9 @@ Once, when a task ends, and only if someone had to redo work:
 It does not ask when the task stopped on its budget, stalled or got stuck: that is `stopped`, and the reason is known. It does not ask about dependency
 updates and routines, which nobody wrote. A good task shows nothing.
 
+Nothing runs in the background: the task is judged when the person who started it opens its room. Someone who only looks at GitHub sees nothing in
+stage 1.
+
 ### R2. Who is asked
 
 One person: the one who started the task. In order: the room's owner when it is a person, the person who added the label, the issue's author. An
@@ -96,7 +99,7 @@ source: https://maku.build/docs/use/workflow/writing-a-good-task/
 | Field | Rule |
 |---|---|
 | `pain` | One of the four names above |
-| `when` | One of a closed list of conditions, each a small tested function over the task: `always`, `no_acceptance_check`, `no_scope`, `large_change` (more than 10 files) |
+| `when` | One of a closed list of conditions, each a small tested function over the task's facts: `always`, `no_acceptance_check`, `no_scope`, `large_change` (more than 10 files) |
 | `line` | At most 120 characters, plain text |
 | `insert` | Optional. What **Add** puts at the end of the next request, for the person to complete |
 | `source` | Required: a documentation page or a study |
@@ -162,7 +165,7 @@ On a phone it is in the **More** menu. It has no page and no navigation entry.
 | Data | Who sees it | Deleted |
 |---|---|---|
 | The answer | The person who gave it | With the room, 90 days after it closes by default |
-| Tips, and what they did with them | The same person | After 90 days |
+| Tips, and what they did with them | The same person | 90 days after their last change. A dismissed tip forgets its task at once, and can come back after 90 days |
 | Switches | The same person | Never; they hold nothing else |
 
 Maku offers no list, export or metric per person. The API answers for the caller only and takes no name. The GitHub comment says nothing about the
@@ -234,7 +237,7 @@ The suggestions on the Skills tab today move to the bell for maintainers.
 | Signals, catalogue, choice of a tip | `internal/advice`, new: pure functions over a room's facts, no Kubernetes, no model |
 | Answers, tips, switches | Three tables in the broker's database |
 | Routes | `internal/humanapi`, under `/api/advice` |
-| The new yes or no | `TaskFacts.PR.humanCommits`, sent by the factory |
+| The new facts | `pr.humanCommits`, `pr.changedFiles`, `request.scope` and `request.acceptance`, sent by the factory when a pull request ends. Never the request's text |
 | Page | `web/src/advice.ts` (room and start lines), `web/src/bell.ts` |
 
 `internal/skillrec` stays as it is in stage 1. Its suggestions are about skills and for maintainers, and stage 2 decides how the two meet.

@@ -35,11 +35,13 @@ flowchart LR
 
 Every implementer brief, first run and revisions, gains:
 
-> Make the smallest change that passes the acceptance checks. Do not refactor, rename, reformat or fix anything else: name it under "What was left out"
-> instead.
+> Make the smallest change that passes the acceptance checks. No other refactor, rename, reformat or fix: list it under "What was left out".
 
 A revision says "that answers the messages below" in place of "that passes the acceptance checks". Skill requests keep their own text: a skill is a new
 file, not a change to keep small.
+
+The sentence is short because a brief has a size limit. An issue near the 14 KiB cap may no longer fit beside it on a resumed run. The brief then points to the
+copy in the room, as it already does when a steering note takes the space.
 
 The pull request already has a "What was left out" section. It becomes the place for what the agent noticed and did not do.
 
