@@ -29,7 +29,7 @@ func TestAnswersBelongToOnePerson(t *testing.T) {
 			t.Fatalf("ask %d: first %v, %v", i, first, err)
 		}
 	}
-	for _, answer := range []string{"off_course", "not_done"} { // an answer can be changed
+	for _, answer := range []string{"off_course", "fine", "not_done"} { // an answer can be changed
 		if err := s.AnswerAdvice(ctx, "human:alice", room, answer); err != nil {
 			t.Fatal(err)
 		}

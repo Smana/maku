@@ -128,7 +128,7 @@ func (s *Store) Tips(ctx context.Context, principal string) ([]Tip, error) {
 	return out, nil
 }
 
-// tipActs is what each act writes. "shown" clears kept too so a kept tip without insert never repeats forever.
+// tipActs is what each act writes. "shown" clears kept too, so a kept tip is not shown at every start.
 var tipActs = map[string]string{
 	"shown":     `fresh = false, kept = false, shown = shown + 1`,
 	"kept":      `kept = true, state = 'open'`,
@@ -149,7 +149,7 @@ func (s *Store) MarkTipsSeen(ctx context.Context, principal string) error {
 func (s *Store) ActOnTip(ctx context.Context, principal, repository, entry, act string) (bool, error) {
 	set, ok := tipActs[act]
 	if !ok {
-		return false, fmt.Errorf("store: act on tip: %q is not an act", act)
+		return false, errors.New("store: act on tip: not an act")
 	}
 	// set is one of the constants above, never input.
 	tag, err := s.pool.Exec(ctx, `UPDATE advice_tips SET `+set+`, updated_at = now()

@@ -14,6 +14,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -248,6 +249,17 @@ func TestAnAnswerBringsOneTip(t *testing.T) {
 	}
 }
 
+func TestNothingWasWrongEndsTheQuestion(t *testing.T) {
+	st := newFakeAdvice()
+	e := endedRoom(t, st, closedUnmerged())
+	if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"why":"closed"`) {
+		t.Fatalf("the question does not say why: %s", body)
+	}
+	if code, body := doReq(t, e, http.MethodPost, "/api/rooms/"+roomID+"/advice", `{"answer":"fine"}`, header("dev1")); code != http.StatusOK || strings.Contains(body, `"tip"`) || len(st.tips) != 0 {
+		t.Fatalf("fine: %d %s", code, body)
+	}
+}
+
 func TestAStoppedTaskBringsATipAndNoQuestion(t *testing.T) {
 	f := closedUnmerged()
 	f.Phase, f.Reason = "Escalated", "budget-task"
@@ -261,6 +273,30 @@ func TestAStoppedTaskBringsATipAndNoQuestion(t *testing.T) {
 	}
 	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"smaller","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNoContent || st.rows() == 0 {
 		t.Fatalf("keeping stopped tip: %d, %d rows", code, st.rows())
+	}
+}
+
+func TestASecondStoppedTaskKeepsItsOwnTip(t *testing.T) {
+	f := closedUnmerged()
+	f.Phase, f.Reason = "Escalated", "budget-task"
+	st := newFakeAdvice()
+	st.offer(store.Tip{Principal: "human:dev1", Repository: "acme/web", Entry: "smaller", Pain: "stopped", RoomID: "aaaaaaaa", State: "used"})
+	e := endedRoom(t, st, f)
+	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"smaller","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNoContent {
+		t.Fatalf("keep: %d", code)
+	}
+	if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"kept":true`) {
+		t.Fatalf("a reload offers it again: %s", body)
+	}
+}
+
+func TestTheAskSwitchCoversAStoppedTask(t *testing.T) {
+	f := closedUnmerged()
+	f.Phase, f.Reason = "Escalated", "budget-task"
+	st := newFakeAdvice()
+	st.prefs["human:dev1"] = store.AdvicePrefs{Start: true}
+	if _, body := doReq(t, endedRoom(t, st, f), http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); strings.TrimSpace(body) != `{"ask":false}` {
+		t.Fatalf("switched off, still shown: %s", body)
 	}
 }
 
@@ -306,12 +342,51 @@ func TestTheNextStartShowsTheTipOnce(t *testing.T) {
 	}
 }
 
+func TestThePageShowsTheTipBeforeAPlan(t *testing.T) {
+	st := newFakeAdvice()
+	st.offer(store.Tip{Principal: "human:dev1", Repository: "acme/web", Entry: "scope", Pain: "off_course", RoomID: roomID, State: "open", Fresh: true})
+	e := endedRoom(t, st, closedUnmerged())
+	due := func(want bool) {
+		t.Helper()
+		code, body := doReq(t, e, http.MethodGet, "/api/advice", "", header("dev1"))
+		if code != http.StatusOK || strings.Contains(body, `"atStart":true`) != want {
+			t.Fatalf("due at the start, want %v: %d %s", want, code, body)
+		}
+	}
+	due(true)
+	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", store.AdvicePrefs{Ask: true})
+	due(false)
+	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", store.AdvicePrefs{Ask: true, Start: true})
+	if code, body := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"scope","act":"shown"}`, header("dev1")); code != http.StatusNoContent {
+		t.Fatalf("shown: %d %s", code, body)
+	}
+	due(false)
+}
+
 func TestStartTipLine(t *testing.T) {
 	if got := startTipLine(nil); got != "" {
 		t.Fatalf("nil tip: %q", got)
 	}
-	got := startTipLine(&adviceTip{Pain: advice.OffCourse, Line: "Say what to leave alone."})
-	if got != "\n\nLast time this went off course. Say what to leave alone." {
-		t.Fatalf("got %q", got)
+	s := &Server{AdviceEntries: mustCatalogue(t)}
+	got := startTipLine(s.tipView(store.Tip{Entry: "scope", Pain: advice.OffCourse, State: "open"}))
+	if want := "\n\nLast time this went off course. Say what to leave alone: a path or a feature."; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	for _, e := range s.AdviceEntries {
+		if v := s.tipView(store.Tip{Entry: e.ID, Pain: e.Pain, State: "open"}); strings.Contains(v.StartLine, "ext time") {
+			t.Errorf("%s speaks of next time at the start: %q", e.ID, v.StartLine)
+		}
+	}
+}
+
+func TestThePlanFirstTipAsksForAPlan(t *testing.T) {
+	for _, e := range mustCatalogue(t) {
+		want := ""
+		if e.ID == "plan-first" {
+			want = intake.OutcomePlanFirst
+		}
+		if got := intake.InferOutcome("Fix the login page\n" + e.Insert); got != want {
+			t.Errorf("%s: %q asks for %q, want %q", e.ID, e.Insert, got, want)
+		}
 	}
 }

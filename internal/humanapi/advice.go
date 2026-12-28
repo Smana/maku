@@ -40,17 +40,20 @@ type adviceTip struct {
 	Entry      string    `json:"entry"`
 	Pain       string    `json:"pain"`
 	Line       string    `json:"line"`
-	Insert     string    `json:"insert,omitempty"`
+	StartLine  string    `json:"startLine"` // the same advice, as the next start says it
+	Insert     string    `json:"insert"`
 	Source     string    `json:"source"`
 	Room       string    `json:"room,omitempty"`
 	State      string    `json:"state"`
 	Kept       bool      `json:"kept"`
 	New        bool      `json:"new"`
+	AtStart    bool      `json:"atStart"` // the next start on the repository shows it
 	At         time.Time `json:"at"`
 }
 
 type roomAdvice struct {
 	Ask    bool       `json:"ask"`
+	Why    string     `json:"why,omitempty"` // the signal behind the question
 	Answer string     `json:"answer,omitempty"`
 	Tip    *adviceTip `json:"tip,omitempty"`
 }
@@ -108,16 +111,22 @@ func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Tas
 	if err != nil {
 		return roomAdvice{}, err
 	}
+	prefs, err := s.Advice.AdvicePrefs(ctx, p.ID)
+	if err != nil {
+		return roomAdvice{}, err
+	}
 	var out roomAdvice
 	switch {
 	case verdict == advice.Known:
+		if !prefs.Ask {
+			return out, nil
+		}
 		// Compute stopped tips purely on read (idempotent under Ingress/Envoy retries); POST /api/advice/tips
 		// persists the row once the user keeps or dismisses it.
 		out.Answer = advice.Stopped
 	case said.Answer == "":
-		prefs, err := s.Advice.AdvicePrefs(ctx, p.ID)
-		if err != nil || !prefs.Ask {
-			return out, err
+		if !prefs.Ask {
+			return out, nil
 		}
 		if !asked {
 			first, err := s.Advice.AskAdvice(ctx, p.ID, room.Name) // ON CONFLICT DO NOTHING
@@ -128,12 +137,12 @@ func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Tas
 				s.Metrics.AdviceAsked(ctx)
 			}
 		}
-		out.Ask = true
+		out.Ask, out.Why = true, advice.Why(t)
 		return out, nil
 	default:
 		out.Answer = said.Answer
 	}
-	if out.Answer == answerClosed || out.Answer == advice.Other {
+	if out.Answer == answerClosed || out.Answer == advice.Other || out.Answer == advice.Fine {
 		return out, nil
 	}
 	tips, err := s.Advice.Tips(ctx, p.ID)
@@ -190,7 +199,7 @@ func (s *Server) tipView(t store.Tip) *adviceTip {
 		return nil
 	}
 	e := s.AdviceEntries[i]
-	return &adviceTip{Repository: t.Repository, Entry: t.Entry, Pain: t.Pain, Line: e.Line, Insert: e.Insert, Source: e.Source,
+	return &adviceTip{Repository: t.Repository, Entry: t.Entry, Pain: t.Pain, Line: e.Line, StartLine: startLine(t.Pain, e.Line), Insert: e.Insert, Source: e.Source,
 		Room: t.RoomID, State: t.State, Kept: t.Kept, New: t.State == "open" && !t.Seen, At: t.UpdatedAt}
 }
 
@@ -219,7 +228,7 @@ func (s *Server) roomAdviceRoute(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "not permitted", http.StatusForbidden)
 			return
 		case in.Answer != answerClosed && !slices.Contains(advice.Answers(), in.Answer):
-			http.Error(w, "answer is off_course, not_done, hard_to_review, other or closed", http.StatusBadRequest)
+			http.Error(w, "answer is off_course, not_done, hard_to_review, other, fine or closed", http.StatusBadRequest)
 			return
 		}
 		if err := s.Advice.AnswerAdvice(ctx, p.ID, room.Name, in.Answer); err != nil {
@@ -263,6 +272,7 @@ func (s *Server) adviceList(w http.ResponseWriter, r *http.Request) {
 	}{Tips: []*adviceTip{}, Ask: prefs.Ask, Start: prefs.Start}
 	for _, t := range tips {
 		if v := s.tipView(t); v != nil {
+			v.AtStart = prefs.Start && t.AtStart()
 			out.Tips = append(out.Tips, v)
 		}
 	}
@@ -284,23 +294,25 @@ func (s *Server) adviceAct(w http.ResponseWriter, r *http.Request) {
 	if !adviceBody(w, r, &in) {
 		return
 	}
-	if !slices.Contains([]string{"kept", "used", "dismissed"}, in.Act) || len(in.Repository) > 140 || len(in.Entry) > 40 || len(in.Room) > 8 {
-		http.Error(w, "act is kept, used or dismissed", http.StatusBadRequest)
+	if !slices.Contains([]string{"shown", "kept", "used", "dismissed"}, in.Act) || len(in.Repository) > 140 || len(in.Entry) > 40 || len(in.Room) > 8 {
+		http.Error(w, "act is shown, kept, used or dismissed", http.StatusBadRequest)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
 	defer cancel()
-	done, err := s.Advice.ActOnTip(ctx, p.ID, in.Repository, in.Entry, in.Act)
+	// The room comes first: a second stopped task moves the tip to itself, or its page would offer again
+	// what the person just kept.
+	var done bool
+	var err error
+	if in.Room != "" && (in.Act == "kept" || in.Act == "dismissed") {
+		done, err = s.persistStoppedAct(ctx, p, in.Room, in.Repository, in.Entry, in.Act)
+	}
+	if err == nil && !done {
+		done, err = s.Advice.ActOnTip(ctx, p.ID, in.Repository, in.Entry, in.Act)
+	}
 	if err != nil {
 		s.adviceDown(w, r, err)
 		return
-	}
-	if !done && in.Room != "" && (in.Act == "kept" || in.Act == "dismissed") {
-		done, err = s.persistStoppedAct(ctx, p, in.Room, in.Repository, in.Entry, in.Act)
-		if err != nil {
-			s.adviceDown(w, r, err)
-			return
-		}
 	}
 	if !done {
 		http.Error(w, "no such tip", http.StatusNotFound)
@@ -432,19 +444,25 @@ func (s *Server) startTip(ctx context.Context, p authn.Principal, repository str
 	return nil
 }
 
+var painWords = map[string]string{
+	advice.OffCourse:    "went off course",
+	advice.NotDone:      "was not really done",
+	advice.HardToReview: "was hard to review",
+	advice.Stopped:      "stopped before the end",
+}
+
+// startLine is an entry's line at the next start: that is now, so "Next time, " goes.
+func startLine(pain, line string) string {
+	if rest, ok := strings.CutPrefix(line, "Next time, "); ok && rest != "" {
+		line = strings.ToUpper(rest[:1]) + rest[1:]
+	}
+	return "Last time this " + painWords[pain] + ". " + line
+}
+
 // startTipLine formats a tip for the MCP start form message, or "" without one.
 func startTipLine(t *adviceTip) string {
 	if t == nil {
 		return ""
 	}
-	words := map[string]string{
-		advice.OffCourse:    "went off course",
-		advice.NotDone:      "was not really done",
-		advice.HardToReview: "was hard to review",
-		advice.Stopped:      "stopped before the end",
-	}[t.Pain]
-	if words == "" {
-		return ""
-	}
-	return "\n\nLast time this " + words + ". " + t.Line
+	return "\n\n" + t.StartLine
 }
