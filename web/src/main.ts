@@ -3,12 +3,11 @@
 import { mountApprovalMemory } from "./approval-memory";
 import { fetchRoomctl } from "./dashboards";
 import { mountInstallBanner } from "./install-banner";
-import { mountLessonsPage } from "./lessons";
 import { mountProject, mountProjects, projectRoute } from "./projects";
 import { openRoom } from "./open-room";
 import { mountRoom } from "./room";
 import { isRoutines, mountRoutines } from "./routines";
-import { canonicalPath, isSettings, mountSettings, settingsFrame } from "./settings";
+import { canonicalPath, isSettings, learningHref, mountSettings, settingsFrame } from "./settings";
 import { initTheme } from "./theme";
 import { listRooms } from "./view";
 
@@ -43,7 +42,7 @@ if (m) {
 }
 // Approval memory is a Policies tab: the same header and tabs, its own page in main.
 else if (pathname === "/policies/approval-memory") mountApprovalMemory(settingsFrame(app, "Approval memory", "/policies/approval-memory", theme, fetch), fetch);
-else if (pathname === "/learning") void mountLessonsPage(app, fetch, location.search, theme);
+else if (pathname === "/learning") location.replace(learningHref(location.search));
 else if (isRoutines(pathname)) void mountRoutines(app, pathname, fetch, theme, location.search);
 else if (isSettings(pathname)) void mountSettings(app, pathname, fetch, theme);
 else if (project) void (project.id === undefined ? mountProjects(app, fetch, theme) : mountProject(app, project.id, fetch, theme));

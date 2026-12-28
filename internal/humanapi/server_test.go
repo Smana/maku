@@ -15,16 +15,20 @@ import (
 	"github.com/Smana/maku/internal/fanout"
 )
 
-func TestLearningPathIsAlwaysServed(t *testing.T) {
+// The Skills tab is on a repository's page, which an install without policies still serves; an old
+// Learning address still opens the UI, which redirects it.
+func TestARepositorysPageIsAlwaysServed(t *testing.T) {
 	index := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html><html>rooms</html>")}}
 	e := setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) {
 		s.UI = index
 	})
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/learning", nil)
-	rec := httptest.NewRecorder()
-	e.srv.Routes().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /learning = %d, want 200", rec.Code)
+	for _, path := range []string{"/learning", "/policies", "/policies/acme/web"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		e.srv.Routes().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", path, rec.Code)
+		}
 	}
 }
 

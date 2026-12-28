@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// One repository's page, /policies/<owner>/<name>, in three tabs with an address each: its policies,
-// what they decided lately, and the bindings to edit. A tab is switched in place, so an edit not
-// checked yet survives a look at another one.
+// One repository's page, /policies/<owner>/<name>, in tabs with an address each: its policies, what
+// they decided lately, the bindings to edit, and its skills. A tab is switched in place, so an edit not
+// checked yet survives a look at another one. Policies and skills have their own switches and their own
+// reads: an install with one of them off, or a failed read, still shows the other.
 
 import { modeBadge } from "./badges";
 import { SignInRequired } from "./api";
@@ -11,6 +12,7 @@ import { classCard, workflowLines } from "./class-card";
 import { commandText } from "./commands";
 import { recentDecisions } from "./decisions";
 import { filterField } from "./filter";
+import { fetchInstall } from "./install-banner";
 import { INTROS } from "./intros";
 import { outLink } from "./links";
 import { describeGuardrails, modeMeaning } from "./policy-describe";
@@ -20,11 +22,12 @@ import type { PolicyReport } from "./policy-page";
 import { bindingHealth, evidenceAge, failed, pending, poll, readRecent, settingsFrame, type ClassReport, type Readiness, type Report, type RepositoryPage } from "./settings";
 import { conditionWords, fileLine, LADDER_LEGEND, moveLine, policyFile, policyState, read, servingStatus, timeText } from "./settings-api";
 import { loadingSkeleton, renderFetchError } from "./states";
+import { renderSkillsTab } from "./skills";
 import { repoPath } from "./summary";
 import type { ThemeController } from "./theme";
 
-type Tab = "policies" | "decisions" | "edit";
-const TABS: [Tab, string][] = [["policies", "Policies"], ["decisions", "Decisions"], ["edit", "Edit"]];
+type Tab = "policies" | "decisions" | "edit" | "skills";
+const TABS: [Tab, string][] = [["policies", "Policies"], ["decisions", "Decisions"], ["edit", "Edit"], ["skills", "Skills"]];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -42,7 +45,7 @@ export function tabOf(search: string, hash: string): Tab {
   if (hash.startsWith("#class-")) return "policies";
   if (hash.startsWith("#binding-")) return "edit";
   const asked = new URLSearchParams(search).get("tab");
-  return asked === "decisions" || asked === "edit" ? asked : "policies";
+  return asked === "decisions" || asked === "edit" || asked === "skills" ? asked : "policies";
 }
 
 // hardeningLine is the repository's readiness as one sentence (H5). A reader is told ready, not ready
@@ -55,23 +58,20 @@ export function hardeningLine(h: Readiness): string {
 
 export async function repositoryPage(app: HTMLElement, repository: string, get: typeof fetch, theme?: ThemeController): Promise<void> {
   const main = settingsFrame(app, repository, "/policies", theme, get,
-    { crumbs: [{ label: "Policies", href: "/policies" }, { label: repository }], intro: INTROS.repository });
-  main.replaceChildren(loadingSkeleton("Loading repository policies"));
-  let page: RepositoryPage;
-  try {
-    const [body, policySpecs] = await Promise.all([
-      read<RepositoryPage>(`/api/policy/repositories/${repository}`, get),
-      read<{ policies: PolicyReport[] }>("/api/policy/policies", get)
-        .then((x) => Object.fromEntries(x.policies.map((p) => [p.name, p.spec])), () => ({})),
-    ]);
-    page = { ...body, policySpecs };
-  } catch (e) { failed(main, e, () => void repositoryPage(app, repository, get, theme)); return; }
+    { crumbs: [{ label: "Repositories", href: "/policies" }, { label: repository }], intro: INTROS.repository });
+  main.replaceChildren(loadingSkeleton(`Loading ${repository}`));
+  const caps = (await fetchInstall(get))?.capabilities;
+  const tabs = TABS.filter(([tab]) => tab === "skills" ? caps?.skills : caps?.policies !== false);
+  if (tabs.length === 0) {
+    main.replaceChildren(el("p", "This install serves neither policies nor skills.", "notice"));
+    return;
+  }
 
   const panels = new Map<Tab, HTMLElement>();
   const links = new Map<Tab, HTMLAnchorElement>();
   const nav = el("nav", undefined, "page-tabs");
   nav.setAttribute("aria-label", repository);
-  for (const [tab, label] of TABS) {
+  for (const [tab, label] of tabs) {
     const a = el("a", label);
     a.href = repositoryHref(repository, tab);
     links.set(tab, a);
@@ -80,23 +80,25 @@ export async function repositoryPage(app: HTMLElement, repository: string, get: 
     panel.setAttribute("aria-label", label);
     panels.set(tab, panel);
   }
+  const loaded = panels.has("policies") ? await policyTabs(app, main, panels, repository, get, theme) : undefined;
+  if (loaded === null) return;
   main.replaceChildren(nav, ...panels.values());
-  const policies = policiesPanel(app, panels.get("policies")!, page, repository, get);
-  panels.get("edit")!.append(...editPanel(page, get));
-  const openDecisions = decisionsPanel(panels.get("decisions")!, page, repository, get);
+  const openSkills = panels.has("skills") ? skillsPanel(panels.get("skills")!, repository, get) : undefined;
 
   // route shows what the address asks for; focus takes the reader to what a link names.
   const route = (focus: boolean) => {
     const { search, hash } = location;
-    const tab = tabOf(search, hash);
+    const asked = tabOf(search, hash);
+    const tab = panels.has(asked) ? asked : tabs[0][0];
     for (const [t, panel] of panels) {
       panel.hidden = t !== tab;
       if (t === tab) links.get(t)!.setAttribute("aria-current", "page");
       else links.get(t)!.removeAttribute("aria-current");
     }
-    if (tab === "decisions") openDecisions();
-    if (tab === "policies") policies.shown();
-    if (hash.startsWith("#class-")) policies.open(named(hash));
+    if (tab === "decisions") loaded?.openDecisions();
+    if (tab === "policies") loaded?.policies.shown();
+    if (tab === "skills") openSkills?.(new URLSearchParams(search).get("skill") ?? "");
+    if (hash.startsWith("#class-")) loaded?.policies.open(named(hash));
     else if (hash.startsWith("#binding-")) reveal(document.getElementById(named(hash)));
     else if (focus) links.get(tab)!.focus();
   };
@@ -116,6 +118,47 @@ export async function repositoryPage(app: HTMLElement, repository: string, get: 
   };
   window.addEventListener("popstate", back);
   route(false);
+}
+
+// policyTabs reads the repository's policies and fills their three tabs. A failed read is said in each
+// of them; with no other tab to show, it is the page's own failure, and the answer is null.
+async function policyTabs(app: HTMLElement, main: HTMLElement, panels: Map<Tab, HTMLElement>, repository: string, get: typeof fetch, theme?: ThemeController) {
+  try {
+    const [body, policySpecs] = await Promise.all([
+      read<RepositoryPage>(`/api/policy/repositories/${repository}`, get),
+      read<{ policies: PolicyReport[] }>("/api/policy/policies", get)
+        .then((x) => Object.fromEntries(x.policies.map((p) => [p.name, p.spec])), () => ({})),
+    ]);
+    const page: RepositoryPage = { ...body, policySpecs };
+    const policies = policiesPanel(app, panels.get("policies")!, page, repository, get);
+    panels.get("edit")!.append(...editPanel(page, get));
+    return { policies, openDecisions: decisionsPanel(panels.get("decisions")!, page, repository, get) };
+  } catch (e) {
+    const retry = () => void repositoryPage(app, repository, get, theme);
+    if (!panels.has("skills")) { failed(main, e, retry); return null; }
+    for (const tab of ["policies", "decisions", "edit"] as const) failed(panels.get(tab)!, e, retry);
+    return undefined;
+  }
+}
+
+// skillsPanel draws the repository's skills, or the one the address names, when its tab opens.
+function skillsPanel(panel: HTMLElement, repository: string, get: typeof fetch): (skill: string) => void {
+  const notice = el("p", undefined, "lessons-notice");
+  notice.setAttribute("role", "status");
+  const content = el("div");
+  panel.append(notice, content);
+  let shown: string | undefined;
+  return (skill) => {
+    if (skill === shown) return;
+    shown = skill;
+    notice.textContent = "";
+    content.replaceChildren(loadingSkeleton("Loading skills"));
+    void renderSkillsTab(content, repository, get, (msg, tone = "") => {
+      notice.textContent = msg;
+      if (tone) notice.dataset.tone = tone;
+      else delete notice.dataset.tone;
+    }, skill || undefined, () => shown === skill);
+  };
 }
 
 // named is the id a fragment names; one that is not valid encoding is taken as written.

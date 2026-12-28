@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from "vitest";
-import { mountLessonsPage } from "../src/lessons";
+import { mountSkills } from "./skills-page";
 import { renderSkillsTab } from "../src/skills";
 
 function jsonResp(body: unknown, status = 200): Response {
@@ -28,16 +28,16 @@ describe("Skills tab", () => {
     const get = fetcher({ enabled: true, repository: "Smana/maku", commit: "0123456", viewer: { canStop: false, canResume: false },
       skills: [skill(), skill({ name: "idle", offered: 25, loaded: 0, lastLoad: null, neverLoaded: true })] });
     const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    await mountSkills(app, get as unknown as typeof fetch);
 
-    expect(app.querySelector('nav.section-nav a[aria-current="page"]')?.textContent).toBe("Skills");
+    expect(app.querySelector('nav.page-tabs a[aria-current="page"]')?.textContent).toBe("Skills");
     const rows = app.querySelectorAll(".skill-row");
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("Offered 12");
     expect(rows[0].textContent).toContain("Loaded 7");
     expect(rows[1].querySelector(".skill-flag")?.textContent).toBe("Never loaded");
     // The outcome line's own words may show (D41); a score, a rate or a cost may not.
-    expect(app.querySelector(".lessons-content")?.textContent).not.toMatch(/success|cost|%|score/i);
+    expect(app.querySelector(".repository-skills")?.textContent).not.toMatch(/success|cost|%|score/i);
     expect(app.querySelector('button[data-act="stop-skill"]')).toBeNull();
   });
 
@@ -47,11 +47,11 @@ describe("Skills tab", () => {
       skill({ name: "busy", outcome: "30 days: loaded in 5 tasks: 4 merged, 3 without a revision, first review approve in 3 of 4 · offered, not loaded, in 5: 2 merged, 1 without a revision, first review approve in 1 of 2" }),
     ] });
     const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    await mountSkills(app, get as unknown as typeof fetch);
     const lines = [...app.querySelectorAll(".skill-row .skill-outcome")].map((p) => p.textContent);
     expect(lines[0]).toBe("30 days: not enough runs yet (2)");
     expect(lines[1]).toContain("first review approve");
-    expect(app.querySelector(".lessons-content")?.textContent).not.toMatch(/success|cost|%|score/i);
+    expect(app.querySelector(".repository-skills")?.textContent).not.toMatch(/success|cost|%|score/i);
   });
 
   it("puts the Recommended section above the list, and on the empty state", async () => {
@@ -65,8 +65,8 @@ describe("Skills tab", () => {
         return jsonResp({}, 404);
       });
       const app = document.createElement("div");
-      await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
-      const content = app.querySelector(".lessons-content") as HTMLElement;
+      await mountSkills(app, get as unknown as typeof fetch);
+      const content = app.querySelector(".repository-skills > div") as HTMLElement;
       const section = content.querySelector("section.skills-recommended") as HTMLElement;
       expect(section).not.toBeNull();
       expect(content.firstElementChild).toBe(section);
@@ -83,7 +83,7 @@ describe("Skills tab", () => {
       skill({ name: "gone", state: "stopped", stoppedBy: "bob", stopReason: "removed", onDefaultBranch: false, skillMDSize: 0, fileCount: 0, files: [] }),
     ] });
     const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    await mountSkills(app, get as unknown as typeof fetch);
 
     expect(app.textContent).toContain("Not offered: SKILL.md is over 32 KiB");
     expect(app.textContent).toContain("Not offered: its SKILL.md or description looks like it holds a secret");
@@ -99,7 +99,7 @@ describe("Skills tab", () => {
       skill({ name: "chart-check", state: "stopped", stoppedBy: "bob" }),
     ] });
     const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    await mountSkills(app, get as unknown as typeof fetch);
     const line = app.querySelector(".skill-state")?.textContent ?? "";
     expect(line).toMatch(/^Stopped by @bob\.$/);
   });
@@ -109,7 +109,7 @@ describe("Skills tab", () => {
     const get = fetcher({ enabled: true, repository: "Smana/maku", viewer: { canStop: true, canResume: true }, skills: [skill()] },
       (_url, body) => { posted = body; return jsonResp({ skill: { name: "chart-check", state: "stopped" } }); });
     const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    await mountSkills(app, get as unknown as typeof fetch);
 
     (app.querySelector('button[data-act="stop-skill"]') as HTMLButtonElement).click();
     const form = app.querySelector('form[data-act="stop-skill-reason"]') as HTMLFormElement;
@@ -139,7 +139,7 @@ describe("Skills tab", () => {
       return jsonResp({}, 404);
     });
     const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    await mountSkills(app, get as unknown as typeof fetch);
 
     expect(app.querySelector(".skill-row .state-pill")?.textContent).toBe("Offered");
     const stopBtn = app.querySelector<HTMLButtonElement>('button[data-act="stop-skill"]')!;
@@ -178,7 +178,7 @@ describe("Skills tab", () => {
     const app = document.createElement("div");
     document.body.append(app);
     try {
-      await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+      await mountSkills(app, get as unknown as typeof fetch);
       const stopBtn = app.querySelector<HTMLButtonElement>('button[data-act="stop-skill"]')!;
       stopBtn.click();
       app.querySelector<HTMLButtonElement>('button[data-act="cancel-stop-skill"]')!.click();
@@ -223,14 +223,14 @@ describe("Skills tab", () => {
   it("shows Skills need the factory when disabled", async () => {
     const get = fetcher({ enabled: false });
     const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    await mountSkills(app, get as unknown as typeof fetch);
     expect(app.textContent).toContain("Skills need the factory");
   });
 
   it("says under the list's heading where skills are written and that runs only read them", async () => {
     const get = fetcher({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills: [skill()] });
     const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    await mountSkills(app, get as unknown as typeof fetch);
     const intro = app.querySelector(".skills-heading + p.skills-intro");
     expect(intro?.textContent).toBe("Skills are written in the repository's .agents/skills/ folder. Runs read them. Maku does not edit skills: write them there. Maku recommends where a skill would help; drafting one files an issue a run turns into a pull request.");
     expect(intro?.querySelector("code")?.textContent).toBe(".agents/skills/");
@@ -257,7 +257,7 @@ describe("Skills tab", () => {
 
   async function openDetail(get: ReturnType<typeof detailFetcher>) {
     const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills&skill=module-interface");
+    await mountSkills(app, get as unknown as typeof fetch, "module-interface");
     return app;
   }
 
@@ -309,7 +309,7 @@ describe("Skills tab", () => {
     expect(run.getAttribute("href")).toBe("/r/4qfrg7kc");
     expect(app.querySelector(".skill-run-meta")?.textContent).toContain("implementer");
     expect(app.querySelector('.skill-summary button[data-act="stop-skill"]')).not.toBeNull();
-    expect(app.querySelector('nav.breadcrumb a')?.textContent).toBe("All skills");
+    expect(app.querySelector('.repository-skills nav.breadcrumb a')?.textContent).toBe("All skills");
     expect(app.querySelector('a.skill-edit')?.getAttribute("href")).toContain("/blob/0123456/");
     expect(app.querySelector("textarea.skill-editor")).toBeNull(); // no in-browser editing (D17)
     expect(app.querySelector(".skill-stats")?.textContent).toContain("Offered12");
@@ -358,7 +358,7 @@ describe("Skills tab with recommendations down", () => {
       return jsonResp({}, 404);
     });
     const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    await mountSkills(app, get as unknown as typeof fetch);
     expect(app.querySelectorAll(".skill-row")).toHaveLength(1);
     expect(app.querySelector(".skills-recommended")?.textContent).toContain("could not be read right now");
   });

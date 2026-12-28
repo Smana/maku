@@ -14,7 +14,7 @@ configured.
 
 ## Broker access for the Skills tab
 
-The **Skills** tab and `maku learning skills` read a repository's skills through the factory, using
+The **Skills** tab and `maku skills` read a repository's skills through the factory, using
 the caller's token: they require `factoryURL` set on the broker. Without `factoryURL`, the tab and
 CLI commands report that skills require the factory.
 

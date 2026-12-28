@@ -86,7 +86,7 @@ Where else you see which skills a run used:
 
 ## See and stop run skills {#see-and-stop-run-skills}
 
-Open **Learning**, choose the repository, then **Skills**. Each skill on the default branch with
+Open **Repositories**, choose the repository, then **Skills**. Each skill on the default branch with
 `maku-roles` lists:
 
 {{< themed-img light="/images/web-ui/skills-1280-light.png" dark="/images/web-ui/skills-1280-dark.png" width="1280" height="800" alt="The Skills tab for one repository: its run skill, the roles it is offered to, how often runs loaded it, and a Stop button." >}}
@@ -123,10 +123,10 @@ and reason.
 From the CLI (`--repo` defaults to `origin`; `--json` supported; `stop` requires `--reason`):
 
 ```bash
-maku learning skills --repo owner/name
-maku learning skill chart-check --repo owner/name
-maku learning skill chart-check stop --reason "Runs the wrong target." --repo owner/name
-maku learning skill chart-check resume --repo owner/name
+maku skills --repo owner/name
+maku skill chart-check --repo owner/name
+maku skill chart-check stop --reason "Runs the wrong target." --repo owner/name
+maku skill chart-check resume --repo owner/name
 ```
 
 The Skills tab reads repository skills through the factory; see

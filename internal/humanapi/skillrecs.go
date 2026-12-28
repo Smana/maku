@@ -353,7 +353,7 @@ func (s *Server) skillStates(ctx context.Context, p authn.Principal, repo string
 
 // skillLinkFor is web/src/skills.ts's skillLink: one skill's detail on the Skills tab.
 func skillLinkFor(repo, name string) string {
-	return "/learning?repo=" + url.QueryEscape(repo) + "&tab=skills&skill=" + url.QueryEscape(name)
+	return "/policies/" + repo + "?tab=skills&skill=" + url.QueryEscape(name)
 }
 
 // cardViewOf renders c for the page: evidence as ids, labels and links; the draft for maintainers

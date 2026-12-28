@@ -18,6 +18,5 @@ export const INTROS = {
   catalog: { text: "The routines this install offers. Set one up on a repository to start it.", docs: `${DOCS}use/automation/routines-web-ui/` },
   routine: { text: "When this routine runs, what it did, and what it cost.", docs: `${DOCS}use/automation/routines-web-ui/` },
   routineEditor: { text: "When this routine runs, what it may do and how much it may spend.", docs: `${DOCS}use/automation/routines-web-ui/` },
-  learning: { text: "What agents remember of your repositories: lessons you taught, and skills they load.", docs: `${DOCS}use/learning/` },
   system: { text: "How this install is set up, and who you are on it.", docs: `${DOCS}install/` },
 } satisfies Record<string, Intro>;

@@ -125,9 +125,10 @@ async function run() {
         { id: "L-12", number: 12, version: 1, state: "active", text: "Run task check before pushing: CI runs the same gate.", class: "", paths: [],
           taughtBy: "human:291847362183", source: "/r/3kq7x2ma", recallCount: 4, lastRecalledAt: null, notRelevantCount: 0, createdAt: "2026-09-30T10:00:00Z" }] },
       { runID: "w4ywisvv", role: "reviewer", outcome: "recalled", at: "2026-10-04T14:20:00Z", lessons: [] }] },
+    rules: { repository: "Smana/maku", canTeach: true },
   };
   const read = (async (url: string) => {
-    const m = /\/(skills|lessons)$/.exec(String(url));
+    const m = /\/(skills|lessons|rules)$/.exec(String(url));
     return new Response(JSON.stringify(m ? setupReads[m[1]] : {}), { status: m ? 200 : 404, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
   const checks = params.get("checks");

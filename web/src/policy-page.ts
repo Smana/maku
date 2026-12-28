@@ -81,7 +81,7 @@ export function policiesTable(ps: PolicyReport[]): HTMLTableElement {
 
 export async function policyPage(app: HTMLElement, name: string, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, name, "/policies", theme, get,
-    { crumbs: [{ label: "Policies", href: "/policies" }, { label: `Policy: ${name}` }], intro: INTROS.policy });
+    { crumbs: [{ label: "Repositories", href: "/policies" }, { label: `Policy: ${name}` }], intro: INTROS.policy });
   main.replaceChildren(loadingSkeleton("Loading the policy"));
   let p: PolicyReport;
   let catalog: PolicyReport[];

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The primary navigation, System utility link, and skip link shared across page headers:
-// Rooms · Projects · Routines · Policies · Learning plus the always-visible System gear icon,
+// Rooms · Projects · Routines · Repositories plus the always-visible System gear icon,
 // driven by a single GET /api/install capability probe on the 16×16 1.5 px icon grid.
 
 import { icon } from "./icons";
 import { cachedCapabilities, fetchInstall, type InstallCapabilities } from "./install-banner";
 
-export type NavSection = "rooms" | "projects" | "routines" | "policies" | "learning" | "system";
+export type NavSection = "rooms" | "projects" | "routines" | "policies" | "system";
 
 // ensureSkipLink prepends a skip-to-main link as the first child of document.body if none exists.
 export function ensureSkipLink(targetId = "main"): void {
@@ -43,7 +43,7 @@ export function ensureSkipTo(id: string, text: string, target: () => HTMLElement
   return a;
 }
 
-function navItem(cls: string, href: string, iconName: "rooms" | "folder" | "clock" | "shield" | "book", text: string, current: boolean, visible: boolean): HTMLAnchorElement {
+function navItem(cls: string, href: string, iconName: "rooms" | "folder" | "clock" | "shield", text: string, current: boolean, visible: boolean): HTMLAnchorElement {
   const a = document.createElement("a");
   a.className = cls;
   a.href = href;
@@ -75,24 +75,19 @@ function applyCapabilities(
   projects: HTMLAnchorElement,
   routines: HTMLAnchorElement,
   policies: HTMLAnchorElement,
-  learning: HTMLAnchorElement,
 ): void {
   if (current !== "projects") projects.hidden = !caps.projects;
   if (current !== "routines") routines.hidden = !caps.routines;
-  const hasPolicies = Boolean(caps.policies || caps.approvalMemory);
-  if (current !== "policies") policies.hidden = !hasPolicies;
-  if (!caps.policies && caps.approvalMemory) policies.href = "/policies/approval-memory";
-  else if (caps.policies) policies.href = "/policies";
-  // Learning holds two tabs with their own switches: Lessons (learning.enabled) and Skills (a
-  // factory). Skills alone still reaches the page, on its own tab, so a stopped skill can be resumed.
-  if (current !== "learning") learning.hidden = !(caps.learning || caps.skills);
-  learning.href = !caps.learning && caps.skills ? "/learning?tab=skills" : "/learning";
+  const hasRepositories = Boolean(caps.policies || caps.approvalMemory || caps.skills);
+  if (current !== "policies") policies.hidden = !hasRepositories;
+  if (!caps.policies && !caps.skills && caps.approvalMemory) policies.href = "/policies/approval-memory";
+  else policies.href = "/policies";
 }
 
-// NavLinks are the five destinations, each hidden while the install does not serve it.
-export type NavLinks = Record<"rooms" | "projects" | "routines" | "policies" | "learning", HTMLAnchorElement>;
+// NavLinks are the four destinations, each hidden while the install does not serve it.
+export type NavLinks = Record<"rooms" | "projects" | "routines" | "policies", HTMLAnchorElement>;
 
-// mountNavLinks builds the five links for nav to place: the active section marked with
+// mountNavLinks builds the four links for nav to place: the active section marked with
 // aria-current="page" and visible even if its probe fails, the optional ones seeded synchronously from
 // sessionStorage when available and reconciled from GET /api/install. nav carries data-pending until
 // the install answers.
@@ -100,11 +95,10 @@ export function mountNavLinks(nav: HTMLElement, current: NavSection, get: typeof
   const rooms = navItem("rooms-link", "/", "rooms", "Rooms", current === "rooms", true);
   const projects = navItem("projects-link", "/projects", "folder", "Projects", current === "projects", current === "projects");
   const routines = navItem("routines-link", "/routines", "clock", "Routines", current === "routines", current === "routines");
-  const policies = navItem("policies-link", "/policies", "shield", "Policies", current === "policies", current === "policies");
-  const learning = navItem("learning-link", "/learning", "book", "Learning", current === "learning", current === "learning");
+  const policies = navItem("policies-link", "/policies", "shield", "Repositories", current === "policies", current === "policies");
 
   const cached = cachedCapabilities(get);
-  if (cached) applyCapabilities(cached, current, projects, routines, policies, learning);
+  if (cached) applyCapabilities(cached, current, projects, routines, policies);
 
   // Until the install answers, the links that depend on it keep their place unseen (app.css): appearing
   // one by one they wrapped the row and dropped the page.
@@ -113,18 +107,18 @@ export function mountNavLinks(nav: HTMLElement, current: NavSection, get: typeof
     nav.removeAttribute("data-pending");
     const caps = info?.capabilities;
     if (!caps) return;
-    applyCapabilities(caps, current, projects, routines, policies, learning);
+    applyCapabilities(caps, current, projects, routines, policies);
   });
-  return { rooms, projects, routines, policies, learning };
+  return { rooms, projects, routines, policies };
 }
 
-// mountPrimaryNav mounts the five in fixed order inside a Primary landmark, for a page's header.
+// mountPrimaryNav mounts the four in fixed order inside a Primary landmark, for a page's header.
 export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typeof fetch = fetch): HTMLElement {
   const nav = document.createElement("nav");
   nav.className = "primary-nav";
   nav.setAttribute("aria-label", "Primary");
-  const { rooms, projects, routines, policies, learning } = mountNavLinks(nav, current, get);
-  nav.append(rooms, projects, routines, policies, learning);
+  const { rooms, projects, routines, policies } = mountNavLinks(nav, current, get);
+  nav.append(rooms, projects, routines, policies);
   host.append(nav);
   return nav;
 }
