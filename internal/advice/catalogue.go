@@ -25,11 +25,12 @@ const (
 	NotDone      = "not_done"
 	HardToReview = "hard_to_review"
 	Other        = "other"
+	Fine         = "fine" // nothing went wrong: the signal was
 	Stopped      = "stopped"
 )
 
 // Answers are the pains a person may give, in the order the question shows them.
-func Answers() []string { return []string{OffCourse, NotDone, HardToReview, Other} }
+func Answers() []string { return []string{OffCourse, NotDone, HardToReview, Other, Fine} }
 
 const (
 	maxLine   = 120
@@ -117,7 +118,7 @@ func (e Entry) validate() error {
 	switch {
 	case !entryID.MatchString(e.ID):
 		return fmt.Errorf("id %q is not 3 to 40 lower-case letters, digits and dashes", e.ID)
-	case e.Pain == Other || e.Pain != Stopped && !slices.Contains(Answers(), e.Pain):
+	case e.Pain == Other || e.Pain == Fine || e.Pain != Stopped && !slices.Contains(Answers(), e.Pain):
 		return fmt.Errorf("pain %q has no tips", e.Pain)
 	case conditions[e.When] == nil:
 		return fmt.Errorf("when %q is not a known condition", e.When)

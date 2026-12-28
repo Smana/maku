@@ -248,6 +248,17 @@ func TestAnAnswerBringsOneTip(t *testing.T) {
 	}
 }
 
+func TestNothingWasWrongEndsTheQuestion(t *testing.T) {
+	st := newFakeAdvice()
+	e := endedRoom(t, st, closedUnmerged())
+	if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"why":"closed"`) {
+		t.Fatalf("the question does not say why: %s", body)
+	}
+	if code, body := doReq(t, e, http.MethodPost, "/api/rooms/"+roomID+"/advice", `{"answer":"fine"}`, header("dev1")); code != http.StatusOK || strings.Contains(body, `"tip"`) || len(st.tips) != 0 {
+		t.Fatalf("fine: %d %s", code, body)
+	}
+}
+
 func TestAStoppedTaskBringsATipAndNoQuestion(t *testing.T) {
 	f := closedUnmerged()
 	f.Phase, f.Reason = "Escalated", "budget-task"

@@ -51,6 +51,7 @@ type adviceTip struct {
 
 type roomAdvice struct {
 	Ask    bool       `json:"ask"`
+	Why    string     `json:"why,omitempty"` // the signal behind the question
 	Answer string     `json:"answer,omitempty"`
 	Tip    *adviceTip `json:"tip,omitempty"`
 }
@@ -134,12 +135,12 @@ func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Tas
 				s.Metrics.AdviceAsked(ctx)
 			}
 		}
-		out.Ask = true
+		out.Ask, out.Why = true, advice.Why(t)
 		return out, nil
 	default:
 		out.Answer = said.Answer
 	}
-	if out.Answer == answerClosed || out.Answer == advice.Other {
+	if out.Answer == answerClosed || out.Answer == advice.Other || out.Answer == advice.Fine {
 		return out, nil
 	}
 	tips, err := s.Advice.Tips(ctx, p.ID)
@@ -225,7 +226,7 @@ func (s *Server) roomAdviceRoute(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "not permitted", http.StatusForbidden)
 			return
 		case in.Answer != answerClosed && !slices.Contains(advice.Answers(), in.Answer):
-			http.Error(w, "answer is off_course, not_done, hard_to_review, other or closed", http.StatusBadRequest)
+			http.Error(w, "answer is off_course, not_done, hard_to_review, other, fine or closed", http.StatusBadRequest)
 			return
 		}
 		if err := s.Advice.AnswerAdvice(ctx, p.ID, room.Name, in.Answer); err != nil {
