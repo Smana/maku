@@ -41,11 +41,11 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
     if (!data.enabled || runs.length === 0) { host.replaceChildren(); return; }
     const box = el("section", { className: "room-skills" });
     box.setAttribute("aria-label", "Run skills");
-    // The same header row as the recalled lessons beside it: a title, then the way to the tab.
-    const header = el("div", { className: "room-lessons-header" });
-    header.append(el("h3", { className: "room-lessons-title", textContent: "Run skills" }));
+    // Header row: a title, then the way to the tab.
+    const header = el("div", { className: "room-tab-header" });
+    header.append(el("h3", { className: "room-tab-title", textContent: "Run skills" }));
     if (data.repository) {
-      header.append(el("a", { className: "room-lessons-manage", textContent: "Manage skills",
+      header.append(el("a", { className: "room-tab-manage", textContent: "Manage skills",
         href: `/policies/${repoPath(data.repository)}?tab=skills` }));
     }
     box.append(header);

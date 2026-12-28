@@ -88,7 +88,7 @@ var table = map[string]Words{
 	"edited_after_label":          {Short: "the issue was edited after it was label…", Long: "the issue was edited after it was labelled", Next: "label the issue `factory/ready` again: the task reads the issue as it is then"},
 	"skill_request_invalid": {Short: "the skill request does not parse",
 		Long: "the issue starts with skill: but its first lines break the request grammar",
-		Next: "fix the first line (skill: generate <one sentence>, optionally lessons: L-3 L-7 on the next) and label the issue again"},
+		Next: "fix the first line (skill: generate <one sentence>) and label the issue again"},
 	"skill_request_not_maintainer": {Short: "only a maintainer may request a skill",
 		Long: "a skill request is acted on only when a maintainer of the repository labels it",
 		Next: "ask a maintainer to label the issue, or remove the skill: line to file an ordinary task"},

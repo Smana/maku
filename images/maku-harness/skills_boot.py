@@ -25,7 +25,7 @@ Repository skills (reviewed by maintainers on the default branch, commit {short}
 {items}
 Before starting work that matches one, call the tool skill_load with its name. Its files are under
 /workspace/skills/<name>/. Follow a loaded skill unless the task, the steering note, the acceptance
-checks or a safety rule says otherwise; where a lesson and a skill disagree, follow the skill.
+checks or a safety rule says otherwise.
 {checkout}
 """
 CHECKOUT_OUT = "The checkout leaves the repository's .agents/skills/ out: skill_load serves the reviewed version."

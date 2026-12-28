@@ -29,7 +29,6 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/harness"
-	"github.com/Smana/maku/internal/lessons"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/version"
 )
@@ -99,9 +98,6 @@ const (
 	// PR provenance footers (Agent-Routine, Agent-Routine-Prompt-SHA, UP13). CREATE only.
 	AnnRoutine          = "agents.ogenki.io/routine"
 	AnnRoutinePromptSHA = "agents.ogenki.io/routine-prompt-sha"
-	// AnnLessons carries the comma-joined recalled lesson IDs (e.g. L-12,L-15) for the run pod
-	// env AGENT_LESSONS and PR provenance footer Agent-Lessons. CREATE only.
-	AnnLessons = "agents.ogenki.io/lessons"
 	// AnnSkillsCheckout "1" keeps .agents/skills/ in a skill-request run's checkout (skills design
 	// D35): the run-controller hands the harness AGENT_SKILLS_CHECKOUT=1. CREATE only.
 	AnnSkillsCheckout = "agents.ogenki.io/skills-checkout"
@@ -207,8 +203,6 @@ type Spec struct {
 	PRDraft bool
 	// Routine and RoutinePromptSHA are written as AnnRoutine / AnnRoutinePromptSHA at CREATE only.
 	Routine, RoutinePromptSHA string
-	// Lessons holds recalled lesson IDs (e.g. L-12, L-15) written as AnnLessons at CREATE only.
-	Lessons []string
 	// SkillsCheckout writes AnnSkillsCheckout "1" at CREATE only: a skill-request run, which writes
 	// .agents/skills/, keeps that directory in its checkout (D35). Every other run leaves it out (D29).
 	SkillsCheckout bool
@@ -246,19 +240,6 @@ func ValidRoutine(name string) bool { return config.ValidRoutineName(name) }
 
 // ValidRoutinePromptSHA reports whether sha is a 12-hex or 64-hex lowercase routine prompt digest.
 func ValidRoutinePromptSHA(sha string) bool { return routinePromptSHA.MatchString(sha) }
-
-// ValidLessons reports whether v is a comma-separated list of strict L-<n> lesson identifiers.
-func ValidLessons(v string) bool {
-	if v == "" {
-		return false
-	}
-	for _, part := range strings.Split(v, ",") {
-		if _, ok := lessons.ParseID(part); !ok {
-			return false
-		}
-	}
-	return true
-}
 
 // ValidTraceparent reports whether tp is a W3C Trace Context version 00 header the harness can
 // parent on: lower-case hex, and neither the trace id nor the parent id all zero, which W3C calls
@@ -343,11 +324,6 @@ func (s Spec) Validate() error {
 	}
 	if s.RoutinePromptSHA != "" && !ValidRoutinePromptSHA(s.RoutinePromptSHA) {
 		errs = append(errs, fmt.Errorf("routinePromptSHA %q is not 12 or 64 lowercase hex digits", s.RoutinePromptSHA))
-	}
-	for _, id := range s.Lessons {
-		if _, ok := lessons.ParseID(id); !ok {
-			errs = append(errs, fmt.Errorf("lesson id %q is not L-<n>", id))
-		}
 	}
 	if s.SourceTag != "" && !sourceTagRE.MatchString(s.SourceTag) {
 		errs = append(errs, fmt.Errorf("sourceTag %q is not a valid DNS-1123 label", s.SourceTag))
@@ -501,9 +477,6 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	if s.RoutinePromptSHA != "" {
 		ann[AnnRoutinePromptSHA] = s.RoutinePromptSHA
 	}
-	if len(s.Lessons) > 0 {
-		ann[AnnLessons] = strings.Join(s.Lessons, ",")
-	}
 	if s.SkillsCheckout {
 		ann[AnnSkillsCheckout] = "1"
 	}
@@ -552,7 +525,6 @@ type Run struct {
 	// provenance annotations.
 	PRDraft                   bool
 	Routine, RoutinePromptSHA string
-	Lessons                   []string
 	// Substrate status fields written by maku-run-controller when running on Agent Substrate.
 	SnapshotTag, ActorUID, Atespace, SandboxClass string
 }
@@ -579,9 +551,6 @@ func FromUnstructured(k runwatch.Kind, u *unstructured.Unstructured) (Run, bool)
 		RoutinePromptSHA: u.GetAnnotations()[AnnRoutinePromptSHA],
 		SnapshotTag:      str("status", "snapshotTag"), ActorUID: str("status", "actorUID"),
 		Atespace: str("status", "atespace"), SandboxClass: str("status", "sandboxClass")}
-	if raw := u.GetAnnotations()[AnnLessons]; raw != "" {
-		r.Lessons = strings.Split(raw, ",")
-	}
 	r.PRDraft, _, _ = unstructured.NestedBool(u.Object, "spec", "prDraft")
 	// The CREATE-only start seq (R48): absent means the room was empty when the run was created.
 	if v, err := strconv.ParseInt(u.GetAnnotations()[AnnStartSeq], 10, 64); err == nil {
@@ -762,7 +731,7 @@ func (c Client) Annotate(ctx context.Context, id string, kv map[string]string) e
 		return err
 	}
 	for _, k := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnChargedSponsor, AnnFactoryVersion, AnnMaxMicroUSD,
-		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnSkills, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnLessons, AnnSkillsCheckout, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
+		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnSkills, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnSkillsCheckout, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
 		if _, ok := kv[k]; ok {
 			return fmt.Errorf("annotate run %s: %s is set at CREATE only", id, k)
 		}

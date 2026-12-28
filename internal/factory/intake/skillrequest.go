@@ -52,7 +52,7 @@ func skillRequestOf(rc *config.Repository, requester, body string, clean func(st
 	if rep.Withheld || sentence == "" || len(sentence) > skillrequest.MaxSentence {
 		return nil, string(r.Kind), ReasonSkillRequestInvalid
 	}
-	return &v1alpha1.TaskSkillRequest{Kind: v1alpha1.SkillRequestGenerate, Sentence: sentence, Lessons: r.Lessons}, string(r.Kind), ""
+	return &v1alpha1.TaskSkillRequest{Kind: v1alpha1.SkillRequestGenerate, Sentence: sentence}, string(r.Kind), ""
 }
 
 func (p *IssuePoller) countSkillRequest(ctx context.Context, kind, outcome string) {

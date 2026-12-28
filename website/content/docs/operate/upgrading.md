@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [Repository lessons are gone](#lessons-removed)
 - [Runs read failed CI job logs](#ci-job-logs)
 - [An ended task's cost settles by default](#final-spend)
 - [The preflight checks RunLore's verification](#verification-preflight)
@@ -122,6 +123,24 @@ a cluster.
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## Repository lessons are gone {#lessons-removed}
+
+**Breaking.** Rules are now lines of the repository's `AGENTS.md`, so your local tools follow them too. `/factory remember`, **Remember this** and `maku teach` (alias `maku learning teach`) open a pull request that adds one.
+
+**Before you upgrade**, print the lessons that are active. Pick the ones that should bind everyone and add them to `AGENTS.md` under `## Rules taught in Maku`:
+
+```bash
+maku learning list --repo owner/name --json | jq -r '.lessons[] | select(.state == "active") | "- " + .text'
+```
+
+- **Rulesets (safe order).** Repositories enforcing Maku's `agent-branches` (`~ALL` excluding `agent/**`, `main`, `revert-*`, `maku/codify-*`, `factory/promote-*`) and `agent-merge` rulesets reject `refs/heads/maku/rules` with HTTP 422 until allowed. Update them in this order: (1) add `refs/heads/maku/rules` to `agent-merge` `ref_name.include`, (2) add `refs/heads/maku/rules` to `agent-branches` `ref_name.exclude`, and (3) mirror both changes in the repository's `.github/rulesets/`.
+- **The chart.** Remove `learning` from your values: `maku-core` refuses to render with it.
+- **The database.** The lesson tables stay in this release, unread, so a rollback finds them. The next minor release drops them.
+- **CRDs and GitOps.** `spec.learning` and `spec.skillRequest.lessons` are removed from the `Task` CRD (including its `XValidation` rule). Existing objects in etcd are pruned on next write; remove those fields from any static or GitOps `Task` manifests.
+- **Local mode.** Under `human.mode: local`, proposing rules uses the broker's factory token and requires `api.systemRepositories.system:broker` in the factory config alongside `api.systemIssuerMode` / `api.systemPrincipals`.
+- **Removed.** The `/api/lessons*` and `/v1/lessons*` routes, `maku learning list|show|edit|stop|resume|codify`, `--without-lessons`, `spec.learning` on a `Task`, the `lessons:` line of a skill request, and the `maku_learning_*` metrics.
+- **CLI and UI.** `maku teach`, `maku skills` and `maku skill` are top-level commands (`maku learning teach|skills|skill` remain as aliases). The primary nav item is now **Repositories** (keeping `/policies` URLs); Skills live on its repository tab, and `/learning` redirects there.
 
 ## Runs read failed CI job logs {#ci-job-logs}
 

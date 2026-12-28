@@ -101,7 +101,7 @@ func (r Maku) resolveRoutineTarget(ctx context.Context, flagRepo string, pos []s
 		if flagRepo == "" && strings.Contains(pos[0], "/") {
 			return "", "", fmt.Errorf("%s: repository and routine name required", usage)
 		}
-		repo, err := r.resolveLessonRepo(ctx, flagRepo)
+		repo, err := r.resolveRepo(ctx, flagRepo)
 		if err != nil {
 			return "", "", err
 		}

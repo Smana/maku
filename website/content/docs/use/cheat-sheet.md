@@ -31,7 +31,7 @@ Start an issue body with these lines and label it `factory/ready` (maintainers o
 
 | First lines | What happens |
 |---|---|
-| `skill: generate <sentence>` (optional next line: `lessons: L-3 L-7`) | Drafts a new run skill in `.agents/skills/` via a pull request and codifies any named lessons on merge |
+| `skill: generate <sentence>` | Drafts a new run skill in `.agents/skills/` via a pull request |
 | `skill: remove <name>` | Opens a pull request deleting `.agents/skills/<name>/` directly (no run, no model) |
 
 ## Comments you write {#comments}
@@ -152,7 +152,6 @@ maku watch <task>                 # follow a room live
 maku routine list                 # bound upkeep routines and yield
 maku repo lint                    # check the factory's files in your checkout
 maku teach "<rule>"              # propose a rule for AGENTS.md (alias: maku learning teach)
-maku learning list                # list repository lessons
 maku skills                       # list repository run skills (alias: maku learning skills)
 maku skill <name> stop --reason "<why>" # stop a skill immediately (alias: maku learning skill)
 maku skill <name> resume          # lift a skill stop

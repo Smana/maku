@@ -75,7 +75,7 @@ func (c Client) skillDo(ctx context.Context, op, method, path string, in any) ([
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, readLessonError(op, resp)
+		return nil, readBrokerError(op, resp)
 	}
 	raw, err := httpx.ReadBody(resp.Body, maxRoomsBody)
 	if err != nil {
@@ -101,16 +101,16 @@ func checkSkill(op, repo, name string) error {
 
 // ListSkills gets GET /api/skills?repo=.
 func (c Client) ListSkills(ctx context.Context, repo string) (SkillList, error) {
-	if err := checkSkill("learning skills", repo, ""); err != nil {
+	if err := checkSkill("skills", repo, ""); err != nil {
 		return SkillList{}, err
 	}
-	raw, err := c.skillDo(ctx, "learning skills", http.MethodGet, "/api/skills?"+url.Values{"repo": {repo}}.Encode(), nil)
+	raw, err := c.skillDo(ctx, "skills", http.MethodGet, "/api/skills?"+url.Values{"repo": {repo}}.Encode(), nil)
 	if err != nil {
 		return SkillList{}, err
 	}
 	var out SkillList
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return SkillList{}, fmt.Errorf("learning skills: %w", err)
+		return SkillList{}, fmt.Errorf("skills: %w", err)
 	}
 	out.raw = raw
 	return out, nil
@@ -118,15 +118,15 @@ func (c Client) ListSkills(ctx context.Context, repo string) (SkillList, error) 
 
 // GetSkill gets GET /api/skills/{owner}/{name}/{skill}, as received.
 func (c Client) GetSkill(ctx context.Context, repo, name string) (json.RawMessage, error) {
-	if err := checkSkill("learning skill", repo, name); err != nil {
+	if err := checkSkill("skill", repo, name); err != nil {
 		return nil, err
 	}
-	return c.skillDo(ctx, "learning skill", http.MethodGet, skillPath(repo, name), nil)
+	return c.skillDo(ctx, "skill", http.MethodGet, skillPath(repo, name), nil)
 }
 
 // ActOnSkill posts POST /api/skills/{owner}/{name}/{skill}/actions.
 func (c Client) ActOnSkill(ctx context.Context, repo, name, action, reason string) (json.RawMessage, error) {
-	op := "learning skill " + action
+	op := "skill " + action
 	if err := checkSkill(op, repo, name); err != nil {
 		return nil, err
 	}

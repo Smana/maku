@@ -126,10 +126,6 @@ func (e *APIError) Is(target error) bool {
 		return e.Reason == wire.ReasonSealed
 	case ErrGrantState:
 		return e.Reason == wire.ReasonGrantState
-	case ErrLearningDisabled:
-		return e.Reason == wire.ReasonLearningDisabled
-	case ErrNoLesson:
-		return e.Reason == wire.ReasonNoLesson
 	}
 	return false
 }
@@ -677,13 +673,12 @@ var ErrHandoffStartsUnserved = errors.New("rooms: the broker serves no handoff s
 // handoff that filed Issue on Repository through the factory App, the ZITADEL sub it was started
 // for, the labels the App applied and when.
 type HandoffStart struct {
-	Handoff        string    `json:"handoff"`
-	Repository     string    `json:"repository"`
-	Issue          int       `json:"issue"`
-	Sub            string    `json:"sub"`
-	Labels         []string  `json:"labels"`
-	WithoutLessons bool      `json:"withoutLessons,omitempty"`
-	StartedAt      time.Time `json:"startedAt"`
+	Handoff    string    `json:"handoff"`
+	Repository string    `json:"repository"`
+	Issue      int       `json:"issue"`
+	Sub        string    `json:"sub"`
+	Labels     []string  `json:"labels"`
+	StartedAt  time.Time `json:"startedAt"`
 }
 
 // HandoffStart reads the broker's record of the web start that filed issue on repository: found is
@@ -719,8 +714,7 @@ func spanReason(r string) string {
 		wire.ReasonNoRoom, wire.ReasonSealed, wire.ReasonRateLimited, wire.ReasonLogUnavailable, wire.ReasonTimedOut,
 		wire.ReasonBadStream, wire.ReasonBadConsume, wire.ReasonNoQueue, wire.ReasonNotLinked, wire.ReasonBadSlackUser, wire.ReasonBadChatUser,
 		wire.ReasonBadGrant, wire.ReasonNoGrant, wire.ReasonGrantState, wire.ReasonBadSub,
-		wire.ReasonBadHandoffStart, wire.ReasonNoHandoffStart,
-		wire.ReasonLearningDisabled, wire.ReasonLessonRefused, wire.ReasonNoLesson:
+		wire.ReasonBadHandoffStart, wire.ReasonNoHandoffStart:
 		return r
 	}
 	return "other"
@@ -809,4 +803,12 @@ func (c *Client) call(ctx context.Context, method, route, path, room, query stri
 		return fmt.Errorf("rooms: %s %s: the reply is not JSON", method, route)
 	}
 	return nil
+}
+
+func splitRepo(repository string) (owner, name string, err error) {
+	owner, name, ok := strings.Cut(repository, "/")
+	if !ok || owner == "" || name == "" || strings.ContainsAny(repository, "?&#% ") || len(repository) > 140 {
+		return "", "", fmt.Errorf("rooms: %q is not a repository", repository)
+	}
+	return owner, name, nil
 }

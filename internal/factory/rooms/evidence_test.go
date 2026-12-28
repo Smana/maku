@@ -27,7 +27,7 @@ func TestTaskEvidence(t *testing.T) {
 			_ = json.Unmarshal(b, &got)
 			_, _ = io.WriteString(w, `{"stored":2}`)
 		})
-		if err := newLessonTestClient(t, mux).TaskEvidence(t.Context(), room, "Smana/maku",
+		if err := newTestClient(t, mux).TaskEvidence(t.Context(), room, "Smana/maku",
 			Evidence{Kind: "ci_failure", PR: 41, Items: []string{"lint", "test"}, Details: map[string]string{"lint": "2 issues"}}); err != nil {
 			t.Fatal(err)
 		}
@@ -47,14 +47,14 @@ func TestTaskEvidence(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("a call was made") })
-			err := newLessonTestClient(t, h).TaskEvidence(t.Context(), c.room, c.repo, Evidence{Kind: "ci_failure", Items: c.items})
+			err := newTestClient(t, h).TaskEvidence(t.Context(), c.room, c.repo, Evidence{Kind: "ci_failure", Items: c.items})
 			if (err != nil) != c.wantErr {
 				t.Fatalf("err %v", err)
 			}
 		})
 	}
 	t.Run("a 400 answer is an error", func(t *testing.T) {
-		c := newLessonTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
+		c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
 		if err := c.TaskEvidence(t.Context(), room, "Smana/maku", Evidence{Kind: "ci_failure", Items: []string{"x"}}); err == nil {
 			t.Fatal("want an error")
 		}
@@ -80,7 +80,7 @@ func TestTaskEvidenceFitsTheBrokersBound(t *testing.T) {
 		items = append(items, it)
 		details[it] = strings.Repeat("&", 200)
 	}
-	if err := newLessonTestClient(t, mux).TaskEvidence(t.Context(), "3buqdlot", "Smana/maku",
+	if err := newTestClient(t, mux).TaskEvidence(t.Context(), "3buqdlot", "Smana/maku",
 		Evidence{Kind: "ci_failure", PR: 4, Items: items, Details: details}); err != nil {
 		t.Fatal(err)
 	}

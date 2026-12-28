@@ -11,6 +11,7 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -29,6 +30,21 @@ type fakeRules struct {
 func (f *fakeRules) Propose(_ context.Context, repository string, rule rulebook.Rule) (rulebook.Result, error) {
 	f.repos, f.rules = append(f.repos, repository), append(f.rules, rule)
 	return rulebook.Result{Status: rulebook.Proposed, File: "AGENTS.md", Text: rule.Text, Number: 57}, f.err
+}
+
+func doneTask(daysAgo time.Duration) *v1alpha1.Task {
+	tk := issueTask("3buqdlot", 7, "fix it")
+	since := metav1.NewTime(now.Add(-daysAgo))
+	tk.Spec.PredictedClass = "docs"
+	tk.Spec.DataClass = "public"
+	tk.Status = v1alpha1.TaskStatus{
+		Phase:        v1alpha1.PhaseDone,
+		PhaseSince:   &since,
+		RoomRef:      "3buqdlot",
+		UsageSettled: true,
+		PullRequest:  &v1alpha1.PullRequestRef{Number: 12, URL: "https://github.com/Smana/cloud-native-ref/pull/12"},
+	}
+	return tk
 }
 
 // ruleRig is an ended task, its issue holding one comment by author.

@@ -45,7 +45,6 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/factory/api"
 	"github.com/Smana/maku/internal/factory/applier"
-	"github.com/Smana/maku/internal/factory/codify"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/configsource"
 	"github.com/Smana/maku/internal/factory/coordination"
@@ -611,11 +610,11 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		return c.gh, true
 	}}
 	rec := &reconciler.Reconciler{Kind: cfg.Runs.Kind, Client: mgr.GetClient(), Ledger: ledgers, Namespace: ns, Cfg: live, Clients: conns.task, Owned: fenced.Owned,
-		Policy: snapshots, Authority: authority, CanWrite: perms.CanWrite, Runs: rc, Rooms: broker, Evidence: broker, Lessons: broker,
+		Policy: snapshots, Authority: authority, CanWrite: perms.CanWrite, Runs: rc, Rooms: broker, Evidence: broker,
 		Triage:  triage.Classify{Clients: conns.class}, // no C7: every task takes the static standard tier (WF9)
 		Metrics: m, RoutineMetrics: m, RoutineBreaker: breaker, Now: time.Now, Nonce: taskid.Random, Log: log,
 		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor, ConfigFiles: configFiles,
-		SkillPins: broker, SkillStops: broker, Skills: skillReader, SkillRequests: broker, SkillMetrics: m}
+		SkillPins: broker, SkillStops: broker, Skills: skillReader, SkillMetrics: m}
 	// D48: a skill draft is offered the trusted sources' skills, read through its repository's
 	// connection, read-only. The reconciler reads skills.trustedSources live: an empty list reads nothing.
 	sources := &skillSourceResolvers{conn: func(repo string) (*forge.GitHub, bool) {
@@ -914,8 +913,6 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	// One service for both doors: per-repository locks serialize in-process; retries handle cross-replica races.
 	rules := &rulebook.Service{Git: conns.rulesGit, Redact: redactor}
 	apiSrv.Rules, rec.Rules = rules, rules // the manager has not started: rec reads it from its first pass
-	codifyGit := func(repo string) (promote.Git, bool) { return conns.writeGit(repo) }
-	apiSrv.Codify = &codify.Service{Git: codifyGit}
 	proposal := func(ctx context.Context, t *factoryv1.Task) (string, error) {
 		text, err := rec.Proposal(ctx, t)
 		if errors.Is(err, reconciler.ErrNoProposal) {
@@ -1104,12 +1101,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	// registered once every runnable is built, and a failure in it is logged, never fatal.
 	live.Subscribe(onPublish(ctx, wired))
 	gate.serve(mgr.GetCache().WaitForCacheSync)
-	var extras []func(context.Context) error
-	if broker != nil {
-		cw := &codify.Watcher{Broker: broker, Git: codifyGit, Log: log}
-		extras = append(extras, cw.Run)
-	}
-	return serveFactory(ops.ctx, log, mgr, down, ns, extras...)
+	return serveFactory(ops.ctx, log, mgr, down, ns)
 }
 
 // opsRun is :9090 serving from the start of runFactory. ctx is the run's: :9090 failing cancels
@@ -1807,7 +1799,7 @@ func handoffStarts(broker *rooms.Client) intake.HandoffStarts {
 			return intake.HandoffStart{}, found, err
 		}
 		return intake.HandoffStart{Handoff: h.Handoff, Repository: h.Repository, Issue: h.Issue, Sub: h.Sub,
-			Labels: h.Labels, WithoutLessons: h.WithoutLessons, StartedAt: h.StartedAt}, true, nil
+			Labels: h.Labels, StartedAt: h.StartedAt}, true, nil
 	}
 }
 

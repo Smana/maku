@@ -2,7 +2,7 @@
 title: "Reference"
 linkTitle: "Reference"
 weight: 60
-description: "Exact facts for lookup: APIs, wire formats, configuration, CRDs (Task, Room, Project, Routine), CLI, Slack, merge policies, learning, components, metrics, alerts, security controls and the Web UI."
+description: "Exact facts for lookup: APIs, wire formats, configuration, CRDs (Task, Room, Project, Routine), CLI, Slack, merge policies, rules and skills, components, metrics, alerts, security controls and the Web UI."
 diataxis: reference
 ---
 
@@ -34,8 +34,8 @@ diataxis: reference
 | [CLI & MCP]({{< relref "/docs/reference/cli.md" >}}) | Every `maku` command and flag (everyday and admin), shell completion, the MCP server on `/mcp` and its tools, prompts and refusal codes, and the `maku-handoff` skill |
 | [Slack App]({{< relref "/docs/reference/slack.md" >}}) | `maku-slack` installation, manifest, config keys, Socket Mode vs Events API proofs, thread flows, intent classifier and refusal messages |
 | [Merge policies]({{< relref "/docs/reference/merge-policies.md" >}}) | `MergePolicy` CRDs, catalog policies, field tiers, binding recipes, decision reasons, rollback and troubleshooting |
-| [Learning reference]({{< relref "/docs/reference/learning.md" >}}) | Repository lessons and run skills: configuration, validation rules, `/factory remember` and `/factory forget`, skill recommendations, HTTP routes, database tables, CLI commands and metrics |
-| [Web UI reference and settings]({{< relref "/docs/reference/web-ui-settings.md" >}}) | Standing action matrices, `/policies`, `/system`, `/routines` and `/learning` pages, room components, forks, themes and error codes |
+| [Run skills reference]({{< relref "/docs/reference/learning.md" >}}) | Run skills: validation rules, recommendations, HTTP routes, database tables, CLI commands and metrics |
+| [Web UI reference and settings]({{< relref "/docs/reference/web-ui-settings.md" >}}) | Standing action matrices, `/policies` (Repositories), `/system` and `/routines` pages, room components, forks, themes and error codes |
 
 ## Components, observability & security
 

@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -43,7 +42,6 @@ import (
 	"github.com/Smana/maku/internal/humanapi"
 	"github.com/Smana/maku/internal/humanapi/ui"
 	"github.com/Smana/maku/internal/intake"
-	"github.com/Smana/maku/internal/lessons"
 	"github.com/Smana/maku/internal/mcpobs"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
@@ -178,16 +176,6 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	}
 	projectCards, err := st.PurgeChatProjectCards(ctx, now)
 	log.Info("purged expired chat project cards", "cards", projectCards)
-	if err != nil {
-		return fmt.Errorf("room-broker retention: %w", err)
-	}
-	dormantLessons, err := st.MarkDormantLessons(ctx, now)
-	log.Info("marked dormant lessons", "lessons", dormantLessons)
-	if err != nil {
-		return fmt.Errorf("room-broker retention: %w", err)
-	}
-	purgedLessons, err := st.PurgeLessons(ctx, now)
-	log.Info("purged expired lessons", "lessons", purgedLessons)
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
@@ -385,12 +373,6 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	api.Screenshots = st     // the images a run's bridge relays from its browser gate (screenshots phase B)
 	api.Metrics = m
 	skillStores(api, st, mgr.GetClient(), ns)
-	if cfg.Learning.Enabled {
-		api.Lessons = st
-		if err := m.WatchLessons(lessonCounts(st, configuredRepositories(cfg))); err != nil {
-			return fmt.Errorf("room-broker: %w", err)
-		}
-	}
 	rw.watch.OnGone(api.Drop)
 	countLiveRuns(rw.watch, m)
 	hub, err := fanoutHub(st, st, m, log)
@@ -421,14 +403,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		}
 	}
 	humans.Screenshots = st // the room's screenshots, to its readers (screenshots phase B)
-	humans.LearningEnabled = cfg.Learning.Enabled
-	humans.LessonRedactor = red
-	if cfg.Learning.Enabled {
-		humans.Lessons = st
-		if cfg.FactoryURL != "" {
-			humans.Codify = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
-		}
-	}
+	humans.Redactor = red
 	humans.Skills = st          // run skill stops and bookkeeping (run skills plan 2)
 	humans.Recommendations = st // the Recommended section and the outcome lines (run skills plan 4)
 	humans.RecPasses = st
@@ -1010,69 +985,6 @@ func coordinationWrites(cfg config.Config) humanapi.CoordinationGateway {
 		return nil
 	}
 	return runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
-}
-
-type lessonLister interface {
-	ListLessons(ctx context.Context, repository string, states []lessons.State) ([]store.Lesson, error)
-}
-
-func configuredRepositories(cfg config.Config) []string {
-	seen := map[string]bool{}
-	add := func(repos ...string) {
-		for _, r := range repos {
-			if r == "" {
-				continue
-			}
-			seen[strings.ToLower(r)] = true
-		}
-	}
-	add(cfg.Human.Intake.Plan.Repositories...)
-	add(cfg.PushRepositories()...)
-	add(cfg.Human.MCP.Start.Except...)
-	for _, w := range cfg.Webhooks {
-		add(w.Repositories...)
-	}
-	for _, sp := range cfg.Human.MCP.Sponsored {
-		add(sp.Repositories...)
-	}
-	if s := cfg.Human.Chat.Providers.Slack; s != nil {
-		add(s.LinkRepository)
-	}
-	out := make([]string, 0, len(seen))
-	for r := range seen {
-		out = append(out, r)
-	}
-	slices.Sort(out)
-	return out
-}
-
-func lessonCounts(l lessonLister, repos []string) func(context.Context) ([]metrics.LessonCount, error) {
-	return func(ctx context.Context) ([]metrics.LessonCount, error) {
-		var out []metrics.LessonCount
-		for _, repo := range repos {
-			ls, err := l.ListLessons(ctx, repo, nil)
-			if err != nil {
-				return nil, err
-			}
-			byState := map[string]int64{}
-			for _, item := range ls {
-				byState[string(item.State)]++
-			}
-			states := make([]string, 0, len(byState))
-			for st := range byState {
-				states = append(states, st)
-			}
-			slices.Sort(states)
-			for _, st := range states {
-				out = append(out, metrics.LessonCount{
-					Repository: repo,
-					State:      st,
-					Count:      byState[st],
-				})
-			}
-		}
-		return out, nil
-	}
 }
 
 // findMore is Find more's model routes (run skills plan 4, D40): nil without

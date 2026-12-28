@@ -3,8 +3,7 @@
 // The rail's lower half, under the run's path: the Evidence fold, one Run setup disclosure and the
 // Links block. Run setup holds how the task was configured, one home per fact: the workflow (its
 // card, profile.ts), the merge policy's detail (policy.ts), the run's id, model and effort, the data
-// class in words, who drives, the skills each run loaded (room-skills.ts) and the lessons recalled
-// (room-lessons.ts). It is closed while a run is on, when the path and the transcript are what a
+// class in words, who drives, and the skills each run loaded (room-skills.ts). It is closed while a run is on, when the path and the transcript are what a
 // reader watches, and open when none is, when how the task was set up is what the next decision
 // (merge, retry, step up) rests on; a reader's own toggle stands until a run starts or ends. Links
 // is fixed: the issue, the PR, the operator's dashboards, a routine without a workflow card. Every
@@ -26,8 +25,8 @@ export interface SetupIn {
 export interface RunSetup {
   el: HTMLElement; // div.rail-setup: evidence, the Run setup disclosure, Links
   // The hosts the page renders into: the Evidence fold above, and inside Run setup the workflow
-  // card, the merge policy fold, the run skills and the recalled lessons.
-  evidence: HTMLElement; profile: HTMLElement; policy: HTMLElement; skills: HTMLElement; lessons: HTMLElement;
+  // card, the merge policy fold, and the run skills.
+  evidence: HTMLElement; profile: HTMLElement; policy: HTMLElement; skills: HTMLElement;
   update(i: SetupIn): void;
 }
 
@@ -135,9 +134,8 @@ export function mountRunSetup(): RunSetup {
   const policy = el("div", { className: "setup-policy" });
   const own = el("div", { className: "workflow-head setup-facts" });
   const skills = el("div", { className: "setup-skills" });
-  const lessons = el("div", { className: "setup-lessons" });
   const body = el("div", { className: "run-setup-body" });
-  body.append(profile, policy, own, skills, lessons);
+  body.append(profile, policy, own, skills);
   setup.append(sum, body);
   const linkBox = el("section", { className: "rail-links" });
   const head = el("h2", { className: "rail-head", textContent: "Links", id: `rail-links-${++mounted}` });
@@ -148,7 +146,7 @@ export function mountRunSetup(): RunSetup {
   let key = "";
   let running: boolean | undefined;
   return {
-    el: root, evidence, profile, policy, skills, lessons,
+    el: root, evidence, profile, policy, skills,
     update(i) {
       // The default follows the run: set when a run starts or ends, never on a refresh.
       if (running !== i.running) {

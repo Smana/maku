@@ -110,24 +110,12 @@ const makuUsage = `usage: maku <command>
                                   The task's owner or a maintainer of its repository only
   approve <room>                  show the pull request's head and evidence, approve that exact head with your
                                   gh login, and follow the task until it is merged or says why it cannot be
-  start [--repository owner/name] [--project <project>] [--workflow <name>] [--plan-first] [--without-lessons] "<request>"
+  start [--repository owner/name] [--project <project>] [--workflow <name>] [--plan-first] "<request>"
                                   plan a task through the broker, print the workflow card and issue, ask File and start?
                                   [y/N], and file and label it with your gh; --workflow is a maintainer's;
                                   --project links each filed issue under that project's umbrella issue
   teach <text> [--repo owner/name] [--json]
                                   propose a rule for AGENTS.md, in a pull request
-  learning list [--state S] [--repo owner/name] [--json]
-                                  list repository lessons
-  learning show <L-n> [--repo owner/name] [--json]
-                                  show one lesson in full
-  learning edit <L-n> [--text T] [--class C] [--paths GLOB]... [--repo owner/name] [--json]
-                                  edit a lesson's text, class, or paths (writes a new version)
-  learning stop <L-n> [--repo owner/name] [--json]
-                                  stop recalling a lesson
-  learning resume <L-n> [--repo owner/name] [--json]
-                                  resume recalling a stopped, suspended or dormant lesson
-  learning codify <L-n> [--repo owner/name] [--json]
-                                  open a pull request adding a lesson to the class steering note
   learning skills [--repo owner/name] [--json]
                                   list the repository's run skills: offered, loaded, last load
   learning skill <name> [stop --reason R | resume] [--repo owner/name] [--json]
@@ -1437,10 +1425,9 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	project := fs.String("project", "", "file the issues under this project: its id, owner/name#N or its umbrella issue's URL")
 	workflow := fs.String("workflow", "", "workflow name to pin (maintainers only)")
 	planFirst := fs.Bool("plan-first", false, "ask for a plan to approve before implementation starts")
-	withoutLessons := fs.Bool("without-lessons", false, "start this task without repository lessons")
 	pos, err := flags(fs, args)
 	if err != nil {
-		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--project <project>] [--workflow <name>] [--plan-first] [--without-lessons]: %w`, err)
+		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--project <project>] [--workflow <name>] [--plan-first]: %w`, err)
 	}
 	planID := strings.TrimSpace(*plan)
 	requestText := strings.TrimSpace(strings.Join(pos, " "))
@@ -1448,7 +1435,7 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 		return errors.New("start: --plan cannot be combined with a request sentence")
 	}
 	if planID == "" && requestText == "" {
-		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--project <project>] [--workflow <name>] [--plan-first] [--without-lessons]: a request sentence or --plan is required`)
+		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--project <project>] [--workflow <name>] [--plan-first]: a request sentence or --plan is required`)
 	}
 	if *repo != "" && !maku.ValidRepository(*repo) {
 		return fmt.Errorf("start: --repository %q is not owner/name", maku.SafeText(*repo))
@@ -1552,29 +1539,6 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	}
 	if !ok {
 		_, err = fmt.Fprintln(r.Out, "Nothing filed.")
-		return err
-	}
-
-	if *withoutLessons {
-		started, serr := c.HandoffStart(ctx, planID, maku.HandoffStartRequest{
-			Hash:           checked.Hash,
-			Workflow:       checkReq.Workflow,
-			Outcome:        checkReq.Outcome,
-			WithoutLessons: true,
-		})
-		if serr != nil {
-			return serr
-		}
-		if len(started.Issues) > 1 {
-			for _, it := range started.Issues {
-				_, _ = fmt.Fprintf(r.Out, "Filed %s\n", maku.SafeText(it.URL))
-				r.printProjectLink(started.Project, it.URL, it.Link)
-			}
-			_, err = fmt.Fprintf(r.Out, "Started %d issues\n", len(started.Issues))
-			return err
-		}
-		r.printProjectLink(started.Project, started.URL, started.Link)
-		_, err = fmt.Fprintf(r.Out, "Filed and started %s\n", maku.SafeText(started.URL))
 		return err
 	}
 

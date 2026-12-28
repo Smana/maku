@@ -1039,10 +1039,9 @@ type HandoffCheckResponse struct {
 
 // HandoffStartRequest is the body of POST /api/handoffs/{id}/start.
 type HandoffStartRequest struct {
-	Hash           string  `json:"hash,omitempty"`
-	Workflow       *string `json:"workflow,omitempty"`
-	Outcome        *string `json:"outcome,omitempty"`
-	WithoutLessons bool    `json:"withoutLessons,omitempty"`
+	Hash     string  `json:"hash,omitempty"`
+	Workflow *string `json:"workflow,omitempty"`
+	Outcome  *string `json:"outcome,omitempty"`
 }
 
 // HandoffStartIssue describes one filed issue in a multi-issue POST /api/handoffs/{id}/start answer.

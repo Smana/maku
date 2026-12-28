@@ -12,7 +12,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -750,14 +749,6 @@ func buildBootstrapRequest(cfg Config, run *v1alpha1.AgentRun, runID string, res
 	if raw := run.Annotations[runwatch.LabelAllowlistAnnotation]; raw != "" {
 		_ = json.Unmarshal([]byte(raw), &labels)
 	}
-	var lessons []string
-	if ls := run.Annotations[runs.AnnLessons]; runs.ValidLessons(ls) {
-		for _, part := range strings.Split(ls, ",") {
-			if p := strings.TrimSpace(part); p != "" {
-				lessons = append(lessons, p)
-			}
-		}
-	}
 	var maxMicroUSD int64
 	if usd, err := strconv.ParseInt(run.Annotations[runs.AnnMaxMicroUSD], 10, 64); err == nil && usd > 0 {
 		maxMicroUSD = usd
@@ -799,7 +790,6 @@ func buildBootstrapRequest(cfg Config, run *v1alpha1.AgentRun, runID string, res
 		SafeOutputs:      safeOutputs(run),
 		LabelAllowlist:   labels,
 		ForgeRead:        forgeAPIDenied(run),
-		Lessons:          lessons,
 		SkillsCheckout:   run.Annotations[runs.AnnSkillsCheckout] == "1",
 		PRDraft:          run.Spec.PRDraft,
 		MaxTokens:        run.Spec.Budget.MaxTokens,

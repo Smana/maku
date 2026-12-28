@@ -265,6 +265,6 @@ A task ends with one of these:
 
 | Reason | Why |
 |---|---|
-| `skill_request_invalid` | The issue starts with `skill:` but its first lines break the request grammar. Fix the first line (`skill: generate <one sentence>`, optionally `lessons: L-3 L-7` on the next) and label the issue again |
+| `skill_request_invalid` | The issue starts with `skill:` but its first lines break the request grammar. Fix the first line (`skill: generate <one sentence>`) and label the issue again |
 | `skill_request_not_maintainer` | A skill request is acted on only when a maintainer of the repository labels it. Ask a maintainer to label the issue, or remove the `skill:` line to file an ordinary task |
 | `skill_request_unsupported` | This factory acts on `skill: generate` and `skill: remove` requests. Use `skill: generate`, or add the skill through a pull request of your own |

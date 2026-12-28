@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Skills tab's Recommended section (run skills design, Recommendations, D37–D44): cards the
-// broker derives from lessons, runs and CI failures, and, on a maintainer's click, one model pass.
+// broker derives from runs and CI failures, and, on a maintainer's click, one model pass.
 // A card's Start a task checks the broker's draft through the hand-off, says what the task may cost and,
 // on one confirm, files it (D38, D43), with GitHub's
 // pre-filled form under local sign-in (D36's fallback); Copy prompt copies a prompt for a local skill
@@ -29,7 +29,6 @@ const repoRE = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
 // One short label per skillrec rule, above a card's title.
 export const SKILL_RULE_LABELS: Record<string, string> = {
-  lessons_class: "Lessons on one class", lessons_paths: "Lessons on the same paths", lesson_recalled: "An often recalled lesson",
   ci_check: "A recurring CI failure", remove_unloaded: "Not loaded in 60 days", remove_worse: "Runs with it do worse", model: "Find more",
 };
 

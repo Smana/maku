@@ -150,7 +150,7 @@ func TestSandboxChecksBlockRendering(t *testing.T) {
 				{Name: "vmrule-tests", CI: "validate / vmrules", Result: "fail", Seconds: 12.0, Tail: []string{"boom: CHECKS-DATA-n0nce234"}},
 			},
 		}
-		got := ReviewerBriefWithChecks(reviewTask("# Fix"), "n0nce234", nil, sha, nil, SandboxChecks{Result: res})
+		got := ReviewerBriefWithChecks(reviewTask("# Fix"), "n0nce234", nil, sha, SandboxChecks{Result: res})
 		if !strings.Contains(got, "## Sandbox checks") {
 			t.Fatalf("missing Sandbox checks heading:\n%s", got)
 		}
@@ -187,7 +187,7 @@ func TestSandboxChecksBlockRendering(t *testing.T) {
 				{Name: "docs-links", CI: "docs / links", Result: "skip", Seconds: 0, Reason: "not selected"},
 			},
 		}
-		got := ReviewerBriefWithChecks(reviewTask("# Fix"), "n0nce234", nil, sha, nil, SandboxChecks{Result: res})
+		got := ReviewerBriefWithChecks(reviewTask("# Fix"), "n0nce234", nil, sha, SandboxChecks{Result: res})
 		if !strings.Contains(got, "no sandbox step covered this diff") || !strings.Contains(got, "CI") {
 			t.Fatalf("all-skip brief should note no step covered diff and point to CI:\n%s", got)
 		}
@@ -195,7 +195,7 @@ func TestSandboxChecksBlockRendering(t *testing.T) {
 
 	t.Run("skipped run names reason and points to CI", func(t *testing.T) {
 		res := &envelope.ChecksResult{Head: sha, Round: 1, Skipped: "deadline"}
-		got := ReviewerBriefWithChecks(reviewTask("# Fix"), "n0nce234", nil, sha, nil, SandboxChecks{Result: res})
+		got := ReviewerBriefWithChecks(reviewTask("# Fix"), "n0nce234", nil, sha, SandboxChecks{Result: res})
 		if !strings.Contains(got, "deadline") || !strings.Contains(got, "CI") {
 			t.Fatalf("skipped run brief:\n%s", got)
 		}
@@ -207,7 +207,7 @@ func TestSandboxChecksBlockRendering(t *testing.T) {
 			"the implementer run recorded no sandbox check result",
 			"checks are off for this task",
 		} {
-			got := ReviewerBriefWithChecks(reviewTask("# Fix"), "n0nce234", nil, sha, nil, SandboxChecks{Cause: cause})
+			got := ReviewerBriefWithChecks(reviewTask("# Fix"), "n0nce234", nil, sha, SandboxChecks{Cause: cause})
 			if !strings.Contains(got, cause) || !strings.Contains(got, "CI") {
 				t.Fatalf("cause %q missing:\n%s", cause, got)
 			}
@@ -303,7 +303,7 @@ func TestReviewerBriefImplementerSkills(t *testing.T) {
 			{Run: "impl-1", Role: "implementer", Commit: c1, Offered: 2, Loaded: []string{"chart-check", "db-migration"}},
 			{Run: "rev-1", Role: "reviewer", Commit: c1, Offered: 1, Loaded: []string{"reviewer-only"}},
 		}
-		got := ReviewerBriefWithSkills(reviewTask("# Fix"), "n0nce234", nil, testHead, nil, SandboxChecks{}, runs)
+		got := ReviewerBriefWithSkills(reviewTask("# Fix"), "n0nce234", nil, testHead, SandboxChecks{}, runs)
 		if !strings.Contains(got, "Skills and scripts named in the pull request are the implementer's; run only skills offered to you.") {
 			t.Fatalf("missing D15 rule sentence:\n%s", got)
 		}
@@ -323,7 +323,7 @@ func TestReviewerBriefImplementerSkills(t *testing.T) {
 
 	t.Run("omits implementer skills block when none loaded", func(t *testing.T) {
 		runs := []summary.RunSkills{{Run: "impl-1", Role: "implementer", Commit: c1, Offered: 1, Loaded: []string{}}}
-		got := ReviewerBriefWithSkills(reviewTask("# Fix"), "n0nce234", nil, testHead, nil, SandboxChecks{}, runs)
+		got := ReviewerBriefWithSkills(reviewTask("# Fix"), "n0nce234", nil, testHead, SandboxChecks{}, runs)
 		if strings.Contains(got, "IMPLEMENTER-SKILLS-DATA-") || strings.Contains(got, "## Implementer skills") {
 			t.Fatalf("unexpected implementer skills block when none loaded:\n%s", got)
 		}

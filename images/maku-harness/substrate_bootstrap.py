@@ -253,10 +253,6 @@ def build_runner_env(
     if req.get("forgeRead"):
         env["FORGE_READ"] = "1"
 
-    lessons = req.get("lessons")
-    if isinstance(lessons, list) and lessons:
-        env["LESSONS"] = ",".join(str(s) for s in lessons)
-
     if req.get("skillsCheckout"):
         env["SKILLS_CHECKOUT"] = "1"
     if req.get("prDraft"):

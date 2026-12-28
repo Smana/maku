@@ -3,13 +3,33 @@
 package app
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
+
+	"github.com/Smana/maku/internal/maku"
 )
+
+func skillApp(t *testing.T, srv *httptest.Server) (Maku, *bytes.Buffer) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := maku.SaveJSON(filepath.Join(dir, "config.json"), &maku.Config{URL: srv.URL, HumanMode: maku.HumanModeLocal}); err != nil {
+		t.Fatal(err)
+	}
+	if err := maku.SaveJSON(filepath.Join(dir, "token.json"), &oauth2.Token{AccessToken: "tok", Expiry: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	return Maku{Dir: dir, HC: srv.Client(), Stream: srv.Client(), Out: &out, Err: &out}, &out
+}
 
 type skillBroker struct {
 	srv    *httptest.Server
@@ -65,7 +85,7 @@ func TestLearningSkills(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newSkillBroker(t)
-			m, out, _ := lessonApp(t, &fakeLessonBroker{srv: b.srv})
+			m, out := skillApp(t, b.srv)
 			if err := m.Run(t.Context(), tc.args); err != nil {
 				t.Fatalf("%v: %v", tc.args, err)
 			}
@@ -86,7 +106,7 @@ func TestLearningSkills(t *testing.T) {
 
 func TestLearningSkillStopNeedsReason(t *testing.T) {
 	b := newSkillBroker(t)
-	m, _, _ := lessonApp(t, &fakeLessonBroker{srv: b.srv})
+	m, _ := skillApp(t, b.srv)
 	err := m.Run(t.Context(), []string{"learning", "skill", "chart-check", "stop", "--repo", "o/n"})
 	if err == nil || !strings.Contains(err.Error(), "--reason") || len(b.paths) != 0 {
 		t.Fatalf("stop without reason = %v, calls %v; want a usage error naming --reason and no call", err, b.paths)
@@ -102,7 +122,7 @@ func TestLearningSkillDetailShowsFilesHistoryAndStop(t *testing.T) {
 			"links":{"file":"https://github.com/o/n/blob/0123456/.agents/skills/chart-check/SKILL.md"}}`))
 	}))
 	t.Cleanup(srv.Close)
-	m, out, _ := lessonApp(t, &fakeLessonBroker{srv: srv})
+	m, out := skillApp(t, srv)
 	if err := m.Run(t.Context(), []string{"learning", "skill", "chart-check", "--repo", "o/n"}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +139,7 @@ func TestLearningSkillsListIsOneRowPerSkill(t *testing.T) {
 		_, _ = w.Write([]byte(`{"enabled":true,"skills":[{"name":"idle","state":"stopped","stoppedBy":"bob","stopReason":"line one\nline two","offered":1,"loaded":0}]}`))
 	}))
 	t.Cleanup(srv.Close)
-	m, out, _ := lessonApp(t, &fakeLessonBroker{srv: srv})
+	m, out := skillApp(t, srv)
 	if err := m.Run(t.Context(), []string{"learning", "skills", "--repo", "o/n"}); err != nil {
 		t.Fatal(err)
 	}

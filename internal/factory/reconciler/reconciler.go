@@ -274,12 +274,8 @@ type Reconciler struct {
 	Rooms RoomLog
 	// Evidence takes task evidence for skill recommendations; nil posts none.
 	Evidence EvidenceSink
-	Lessons  LessonClient
 	// Rules proposes what `/factory remember` teaches; nil reads no such command.
 	Rules RuleProposer
-	// SkillRequests reads the lessons a skill request codifies and marks them on its pull request
-	// (skills design D11); nil reads none.
-	SkillRequests SkillRequestClient
 	// SkillMetrics counts a skill request's pull request opening; nil counts nothing.
 	SkillMetrics skillRequestCounter
 	// SkillRemover opens a `skill: remove` request's pull request (D44); nil refuses the request
@@ -337,19 +333,18 @@ type Reconciler struct {
 	// ConfigFiles tracks last valid default-branch revisions and invalid file states (D6).
 	ConfigFiles *repofiles.Tracker
 
-	oldBroker     sync.Once  // the broker serves no task route: said once per process
-	notServed     onceSet    // tasks whose repository is not served, said once each
-	probes        probeClock // when each task's issue was last probed for a deletion (#644)
-	ledger        mergeLedger
-	wrong         wrongCache
-	audits        sync.Map // what was read of each audit, by auditKey (audit.go)
-	auditStates   sync.Map // the last auditRead of each policy, by auditKey: what audit_pending waits on
-	mon           monitorCache
-	held          heldScans
-	ruleScans     ruleScans
-	prEvidence    prEvidenceCache
-	diffs         diffCache // the diffs of the heads whose tasks wait on a check
-	recallTimeout time.Duration
+	oldBroker   sync.Once  // the broker serves no task route: said once per process
+	notServed   onceSet    // tasks whose repository is not served, said once each
+	probes      probeClock // when each task's issue was last probed for a deletion (#644)
+	ledger      mergeLedger
+	wrong       wrongCache
+	audits      sync.Map // what was read of each audit, by auditKey (audit.go)
+	auditStates sync.Map // the last auditRead of each policy, by auditKey: what audit_pending waits on
+	mon         monitorCache
+	held        heldScans
+	ruleScans   ruleScans
+	prEvidence  prEvidenceCache
+	diffs       diffCache // the diffs of the heads whose tasks wait on a check
 }
 
 // SetupWithManager watches Tasks and the AgentRuns that carry a task label.

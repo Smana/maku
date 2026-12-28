@@ -12,7 +12,6 @@ export interface InstallCapabilities {
   routines?: boolean;
   policies?: boolean;
   approvalMemory?: boolean;
-  learning?: boolean;
   skills?: boolean;
 }
 

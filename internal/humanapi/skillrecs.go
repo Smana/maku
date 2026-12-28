@@ -10,13 +10,11 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/lessons"
 	"github.com/Smana/maku/internal/skillrec"
 	"github.com/Smana/maku/internal/skills"
 	"github.com/Smana/maku/internal/store"
@@ -24,7 +22,6 @@ import (
 
 // RecommendationStore is what the Recommended section reads and writes; *store.Store implements it.
 type RecommendationStore interface {
-	ListLessons(ctx context.Context, repository string, states []lessons.State) ([]store.Lesson, error)
 	TaskEvidenceCounts(ctx context.Context, repository, kind string, since time.Time, limit int) ([]store.EvidenceCount, error)
 	TaskEvidenceRooms(ctx context.Context, repository, kind string, items []string, since time.Time, perItem int) ([]store.EvidenceRoom, error)
 	SkillOutcomes(ctx context.Context, repository string, since time.Time) (map[string]store.SkillOutcome, error)
@@ -37,8 +34,6 @@ type RecommendationStore interface {
 var _ RecommendationStore = (*store.Store)(nil)
 
 const (
-	// maxRecLessons bounds the active lessons the rules read.
-	maxRecLessons = 200
 	// maxRecCIChecks bounds the failing checks the ci_check rule reads.
 	maxRecCIChecks = 50
 	// recModelWindow is how old a stored model card may be and still show.
@@ -80,7 +75,7 @@ type cardView struct {
 // recommendations: GET /api/skills/recommendations?repo=owner/name
 func (s *Server) recommendations(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
-	if !ok || !s.lessonRateLimit(w, r, p) {
+	if !ok || !s.repoRateLimit(w, r, p) {
 		return
 	}
 	if !s.skillsEnabled() || s.Recommendations == nil {
@@ -133,14 +128,10 @@ func (s *Server) cardsFor(ctx context.Context, w http.ResponseWriter, p authn.Pr
 	now := s.now()
 	fail := func(what string, err error) ([]skillrec.Card, bool) {
 		s.log().Warn("recommendations: read failed", "repository", logSafe(repo), "what", what, errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "The recommendations could not be read right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "The recommendations could not be read right now; retry in a moment.")
 		return nil, false
 	}
-	ls, err := s.Recommendations.ListLessons(ctx, repo, []lessons.State{lessons.Active})
-	if err != nil {
-		return fail("lessons", err)
-	}
-	in := skillrec.Inputs{Now: now, Lessons: s.eligibleLessons(ctx, repo, ls)}
+	in := skillrec.Inputs{Now: now}
 	ci, err := s.Recommendations.TaskEvidenceCounts(ctx, repo, store.EvidenceCIFailure, now.Add(-skillrec.CIWindow), maxRecCIChecks)
 	if err != nil {
 		return fail("ci", err)
@@ -156,7 +147,7 @@ func (s *Server) cardsFor(ctx context.Context, w http.ResponseWriter, p authn.Pr
 	if err != nil {
 		return fail("model cards", err)
 	}
-	in.Model = modelCards(rcs, in.Lessons)
+	in.Model = modelCards(rcs)
 	rds, err := s.Recommendations.RecDismissals(ctx, repo)
 	if err != nil {
 		return fail("dismissals", err)
@@ -188,7 +179,7 @@ func (s *Server) ciRuns(ctx context.Context, repo string, ci []store.EvidenceCou
 	}
 	// The route dropped a flagged summary or path; a detector updated since may flag one it
 	// stored: a summary is redacted, a path it changes is dropped.
-	red := s.lessonRedactor()
+	red := s.redactor()
 	out := map[string][]skillrec.CIRun{}
 	for _, r := range rows {
 		paths := r.Paths
@@ -244,52 +235,15 @@ func (s *Server) repoSpellings(ctx context.Context, p authn.Principal) map[strin
 	return out
 }
 
-// eligibleLessons is ls as the rules may read them: active, uncodified, at most maxRecLessons. An
-// internal lesson stays only when the repository reads as non-public, marked Internal so its text
-// is never quoted; an unreadable visibility counts as public (fail closed), as plan 3's skill
-// request does (reconciler/skillrequest.go).
-func (s *Server) eligibleLessons(ctx context.Context, repo string, ls []store.Lesson) []skillrec.Lesson {
-	keepInternal := false
-	if s.Visibility != nil {
-		if public, err := s.Visibility.Public(ctx, repo); err == nil && !public {
-			keepInternal = true
-		}
-	}
-	var out []skillrec.Lesson
-	for _, l := range ls {
-		internal := l.DataClass == "internal"
-		if l.State != lessons.Active || l.CodifyPR != nil || (internal && !keepInternal) {
-			continue
-		}
-		if len(out) >= maxRecLessons {
-			break
-		}
-		out = append(out, skillrec.Lesson{Number: l.Number, Class: l.Class, Paths: l.Paths, RecallCount: l.RecallCount,
-			Internal: internal, Text: l.Text})
-	}
-	return out
-}
-
-// modelCards turns stored model cards into Cards: each lesson id resolved against eligible (so a
-// card shows its lesson's text, and an id no longer eligible, or internal on a public repository, is
-// dropped), room ids kept; a card left with no evidence is dropped.
-func modelCards(rcs []store.RecCard, eligible []skillrec.Lesson) []skillrec.Card {
-	byNum := map[int]skillrec.Lesson{}
-	for _, l := range eligible {
-		byNum[l.Number] = l
-	}
+// modelCards turns stored model cards into Cards: room ids kept; a card left with no evidence is
+// dropped.
+func modelCards(rcs []store.RecCard) []skillrec.Card {
 	var out []skillrec.Card
 	for _, rc := range rcs {
 		c := skillrec.Card{Key: fmt.Sprintf("pass:%d:%d", rc.Pass, rc.Ordinal), Rule: skillrec.RuleModel, Suggestion: rc.Suggestion,
 			Why: rc.Why, Pass: rc.Pass, Ordinal: rc.Ordinal, At: rc.At}
 		for _, id := range rc.Evidence {
-			if n, ok := strings.CutPrefix(id, "L-"); ok {
-				num, err := strconv.Atoi(n)
-				if l, found := byNum[num]; err == nil && found {
-					c.Lessons = append(c.Lessons, l)
-					c.ModelIDs = append(c.ModelIDs, id)
-				}
-			} else if room, ok := strings.CutPrefix(id, "room:"); ok && envelope.ValidID(room) {
+			if room, ok := strings.CutPrefix(id, "room:"); ok && envelope.ValidID(room) {
 				c.Rooms = append(c.Rooms, room)
 				c.ModelIDs = append(c.ModelIDs, id)
 			}
@@ -369,10 +323,6 @@ func (s *Server) cardViewOf(c skillrec.Card, repo, shown string, maintainer bool
 		at := c.At
 		v.At = &at
 	}
-	for _, l := range c.Lessons {
-		id := fmt.Sprintf("L-%d", l.Number)
-		v.Evidence = append(v.Evidence, evidenceView{ID: id, Label: id, Href: "/learning?repo=" + url.QueryEscape(repo) + "#" + id})
-	}
 	for _, r := range c.Rooms {
 		v.Evidence = append(v.Evidence, evidenceView{ID: "room:" + r, Label: "Task " + r, Href: "/r/" + r})
 	}
@@ -399,11 +349,11 @@ func (s *Server) cardViewOf(c skillrec.Card, repo, shown string, maintainer bool
 // dismissRecommendation: POST /api/skills/recommendations/dismiss {"repo","key","evidence"}
 func (s *Server) dismissRecommendation(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
-	if !ok || !s.lessonRateLimit(w, r, p) {
+	if !ok || !s.repoRateLimit(w, r, p) {
 		return
 	}
 	if !s.skillsEnabled() || s.Recommendations == nil {
-		writeLessonError(w, http.StatusNotFound, "recommendations_disabled", "Recommendations need the factory; ask an operator to set the broker's factoryURL.")
+		writeRepoError(w, http.StatusNotFound, "recommendations_disabled", "Recommendations need the factory; ask an operator to set the broker's factoryURL.")
 		return
 	}
 	var in struct {
@@ -411,15 +361,15 @@ func (s *Server) dismissRecommendation(w http.ResponseWriter, r *http.Request) {
 		Key      string   `json:"key"`
 		Evidence []string `json:"evidence"`
 	}
-	if !decodeLessonJSON(w, r, &in) {
+	if !decodeRepoJSON(w, r, &in) {
 		return
 	}
 	if !validDismissal(in.Key, in.Evidence) {
-		writeLessonError(w, http.StatusBadRequest, "bad_recommendation", "Dismiss a card as the page shows it.")
+		writeRepoError(w, http.StatusBadRequest, "bad_recommendation", "Dismiss a card as the page shows it.")
 		return
 	}
 	if len(in.Repo) > 140 || !repositoryRE.MatchString(in.Repo) {
-		writeLessonError(w, http.StatusBadRequest, "bad_repository", "Specify the repository as owner/name.")
+		writeRepoError(w, http.StatusBadRequest, "bad_repository", "Specify the repository as owner/name.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
@@ -428,10 +378,10 @@ func (s *Server) dismissRecommendation(w http.ResponseWriter, r *http.Request) {
 	_, write, login, err := s.skillRepoStanding(ctx, p, in.Repo)
 	switch {
 	case err != nil:
-		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
 		return
 	case !write:
-		writeLessonError(w, http.StatusForbidden, "not_maintainer", "You need write access to this repository to dismiss its recommendations.")
+		writeRepoError(w, http.StatusForbidden, "not_maintainer", "You need write access to this repository to dismiss its recommendations.")
 		return
 	}
 	actor := login
@@ -439,12 +389,12 @@ func (s *Server) dismissRecommendation(w http.ResponseWriter, r *http.Request) {
 		actor = p.ID
 	}
 	if !validSkillActor(actor) {
-		writeLessonError(w, http.StatusForbidden, "bad_actor", "Your account name cannot be recorded as the dismissal's actor; link a GitHub account and try again.")
+		writeRepoError(w, http.StatusForbidden, "bad_actor", "Your account name cannot be recorded as the dismissal's actor; link a GitHub account and try again.")
 		return
 	}
 	if err := s.Recommendations.DismissRecommendation(ctx, store.RecDismissal{Repository: in.Repo, Key: in.Key, Actor: actor, Evidence: in.Evidence}); err != nil {
 		s.log().Warn("recommendations: dismissal failed", "repository", logSafe(in.Repo), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "The dismissal could not be saved right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "The dismissal could not be saved right now; retry in a moment.")
 		return
 	}
 	if s.Metrics != nil {
@@ -512,7 +462,7 @@ const (
 // sent to a model unredacted.
 func (s *Server) findMoreOn() bool {
 	return s.skillsEnabled() && s.Recommendations != nil && s.FindMore != nil && s.FindMore.Model != nil &&
-		s.RecPasses != nil && s.lessonRedactor() != nil
+		s.RecPasses != nil && s.redactor() != nil
 }
 
 // writeStatusJSON writes v as a JSON body with status.
@@ -530,21 +480,21 @@ func writeStatusJSON(w http.ResponseWriter, status int, v any) {
 // The model's text is stored and answered as data only: never logged, counted or put in an error.
 func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
-	if !ok || !s.lessonRateLimit(w, r, p) {
+	if !ok || !s.repoRateLimit(w, r, p) {
 		return
 	}
 	if !s.findMoreOn() {
-		writeLessonError(w, http.StatusNotFound, "find_more_off", "Find more needs human.skillRecommendations in the broker's config.")
+		writeRepoError(w, http.StatusNotFound, "find_more_off", "Find more needs human.skillRecommendations in the broker's config.")
 		return
 	}
 	var in struct {
 		Repo string `json:"repo"`
 	}
-	if !decodeLessonJSON(w, r, &in) {
+	if !decodeRepoJSON(w, r, &in) {
 		return
 	}
 	if len(in.Repo) > 140 || !repositoryRE.MatchString(in.Repo) {
-		writeLessonError(w, http.StatusBadRequest, "bad_repository", "Specify the repository as owner/name.")
+		writeRepoError(w, http.StatusBadRequest, "bad_repository", "Specify the repository as owner/name.")
 		return
 	}
 	// The model's deadline and the reads around it outlast the server's per-route write deadline.
@@ -554,10 +504,10 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 	_, write, login, err := s.skillRepoStanding(ctx, p, in.Repo)
 	switch {
 	case err != nil:
-		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
 		return
 	case !write:
-		writeLessonError(w, http.StatusForbidden, "not_maintainer", "Only a maintainer of this repository may run Find more.")
+		writeRepoError(w, http.StatusForbidden, "not_maintainer", "Only a maintainer of this repository may run Find more.")
 		return
 	}
 	actor := login
@@ -565,7 +515,7 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 		actor = p.ID
 	}
 	if !validSkillActor(actor) {
-		writeLessonError(w, http.StatusForbidden, "bad_actor", "Your account name cannot be recorded as the pass's actor; link a GitHub account and try again.")
+		writeRepoError(w, http.StatusForbidden, "bad_actor", "Your account name cannot be recorded as the pass's actor; link a GitHub account and try again.")
 		return
 	}
 	model := s.FindMore.Model
@@ -573,7 +523,7 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 	if s.Visibility != nil {
 		v, err := s.Visibility.Public(ctx, in.Repo)
 		if err != nil {
-			writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "The repository's visibility could not be read; retry in a moment.")
+			writeRepoError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "The repository's visibility could not be read; retry in a moment.")
 			return
 		}
 		public = v
@@ -612,7 +562,7 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		s.log().Warn("find more: begin failed", "repository", logSafe(in.Repo), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "Find more could not start right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "Find more could not start right now; retry in a moment.")
 		return
 	}
 	mi.Skills = s.findMoreSkills(ctx, p, in.Repo, red)
@@ -639,7 +589,7 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 	status := map[string]int{"ok": http.StatusOK, "empty": http.StatusOK, "timeout": http.StatusGatewayTimeout,
 		"invalid": http.StatusBadGateway, "unavailable": http.StatusServiceUnavailable}[outcome]
 	views := []cardView{}
-	for _, c := range modelCards(stored, mi.Lessons) { // the same evidence, with lesson texts, the next GET shows
+	for _, c := range modelCards(stored) { // the same evidence the next GET shows
 		views = append(views, s.cardViewOf(c, in.Repo, s.repoSpelling(ctx, p, in.Repo), true))
 	}
 	writeStatusJSON(w, status, map[string]any{"outcome": outcome, "cards": views})
@@ -647,7 +597,7 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 
 // redactString is x through the broker's redactor; findMoreOn holds it set.
 func (s *Server) redactString(x string) string {
-	y, _ := s.lessonRedactor().String(x)
+	y, _ := s.redactor().String(x)
 	return y
 }
 
@@ -672,31 +622,12 @@ func passOutcome(err error, n int) string {
 	return "ok"
 }
 
-// findMoreEvidence reads repo's last 90 days for a pass: the active, uncodified, public lessons
-// (an internal one is never sent, on either route: C1), the reviewers' verdicts, the failing
-// checks and the changed directories. Every string goes through red; empty is no lesson, verdict,
-// check or directory to read.
+// findMoreEvidence reads repo's last 90 days for a pass: the reviewers' verdicts, the failing
+// checks and the changed directories. Every string goes through red; empty is no verdict, check or
+// directory to read.
 func (s *Server) findMoreEvidence(ctx context.Context, repo string, red func(string) string) (
 	in skillrec.ModelInput, empty bool, err error) {
 	since := s.now().Add(-findMoreWindow)
-	ls, err := s.Recommendations.ListLessons(ctx, repo, []lessons.State{lessons.Active})
-	if err != nil {
-		return skillrec.ModelInput{}, false, fmt.Errorf("lessons: %w", err)
-	}
-	for _, l := range ls {
-		if l.State != lessons.Active || l.CodifyPR != nil || l.DataClass == "internal" {
-			continue
-		}
-		if len(in.Lessons) >= maxRecLessons {
-			break
-		}
-		paths := make([]string, 0, len(l.Paths))
-		for _, x := range l.Paths {
-			paths = append(paths, red(x))
-		}
-		in.Lessons = append(in.Lessons, skillrec.Lesson{Number: l.Number, Class: red(l.Class), Paths: paths,
-			RecallCount: l.RecallCount, Text: red(l.Text)})
-	}
 	vs, err := s.RecPasses.RecentVerdicts(ctx, repo, since, maxFindMoreVerdicts)
 	if err != nil {
 		return skillrec.ModelInput{}, false, fmt.Errorf("verdicts: %w", err)
@@ -721,7 +652,7 @@ func (s *Server) findMoreEvidence(ctx context.Context, repo string, red func(str
 	if in.Paths, err = counts(store.EvidenceChangedPath, maxFindMorePaths); err != nil {
 		return skillrec.ModelInput{}, false, err
 	}
-	if len(in.Lessons) == 0 && len(in.Verdicts) == 0 && len(in.Checks) == 0 && len(in.Paths) == 0 {
+	if len(in.Verdicts) == 0 && len(in.Checks) == 0 && len(in.Paths) == 0 {
 		return skillrec.ModelInput{}, true, nil
 	}
 	return in, false, nil

@@ -113,22 +113,17 @@ async function run() {
   const loaded = Date.now() - (params.has("quiet") ? 5 * 60_000 : 0);
   const lastAt = Date.parse(events[events.length - 1].ts);
   // The rail's run setup, as the factory's room carries it: a workflow card, the run skills the
-  // implementer loaded (one Stop each), and the lessons recalled for one run of two.
+  // implementer loaded (one Stop each), and rule teaching enabled.
   const profile = { name: "standard", source: "repository", cohort: "", ceilingMicroUSD: 5_100_000, path: ["implementer", "reviewer", "CI", "merge gate"] };
   const runID = status0.run?.id ?? "ikely2yk";
   const setupReads: Record<string, unknown> = {
     skills: { enabled: true, repository: "Smana/maku", viewer: { canStop: true }, runs: [
       { runID, role: "implementer", commit: "a9d9bd3c0f", outcome: "pinned", offered: ["module-interface", "terraform-fmt-validate"],
         refused: {}, loaded: ["module-interface", "terraform-fmt-validate"], stoppedAfterLoad: [], at: "2026-10-04T14:00:01Z" }] },
-    lessons: { enabled: true, repository: "Smana/maku", viewer: { canStop: true, canTeach: true }, runs: [
-      { runID, role: "implementer", outcome: "recalled", at: "2026-10-04T14:00:01Z", lessons: [
-        { id: "L-12", number: 12, version: 1, state: "active", text: "Run task check before pushing: CI runs the same gate.", class: "", paths: [],
-          taughtBy: "human:291847362183", source: "/r/3kq7x2ma", recallCount: 4, lastRecalledAt: null, notRelevantCount: 0, createdAt: "2026-09-30T10:00:00Z" }] },
-      { runID: "w4ywisvv", role: "reviewer", outcome: "recalled", at: "2026-10-04T14:20:00Z", lessons: [] }] },
     rules: { repository: "Smana/maku", canTeach: true },
   };
   const read = (async (url: string) => {
-    const m = /\/(skills|lessons|rules)$/.exec(String(url));
+    const m = /\/(skills|rules)$/.exec(String(url));
     return new Response(JSON.stringify(m ? setupReads[m[1]] : {}), { status: m ? 200 : 404, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
   const checks = params.get("checks");

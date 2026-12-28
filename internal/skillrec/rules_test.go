@@ -3,11 +3,27 @@
 package skillrec
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+func keys(cs []Card) []string {
+	out := make([]string, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, c.Key)
+	}
+	return out
+}
+
+// What remains reads what runs did: failed checks, and skills nobody loads or that do worse.
+func TestTheRulesReadNoLessons(t *testing.T) {
+	if want := []Rule{RuleCICheck, RuleRemoveUnloaded, RuleRemoveWorse, RuleModel}; !slices.Equal(Rules, want) {
+		t.Fatalf("rules %v, want %v", Rules, want)
+	}
+}
 
 func TestCICards(t *testing.T) {
 	cs := CICards([]CIFailure{
@@ -63,12 +79,12 @@ func TestRemovalCards(t *testing.T) {
 }
 
 func TestRecommendOrdersAndCaps(t *testing.T) {
-	var ls []Lesson
-	for n := 1; n <= 40; n++ {
-		ls = append(ls, Lesson{Number: n, RecallCount: 10 + n})
+	var fs []CIFailure
+	for n := 1; n <= 15; n++ {
+		fs = append(fs, CIFailure{Check: fmt.Sprintf("check-%d", n), Count: 3 + n, Rooms: []string{"r1", "r2", "r3"}})
 	}
 	model := []Card{{Key: "pass:7:1", Rule: RuleModel, Pass: 7, Ordinal: 1, Suggestion: "x"}}
-	cs := Recommend(Inputs{Lessons: ls, Model: model, Now: time.Now()})
+	cs := Recommend(Inputs{CIFailures: fs, Model: model, Now: time.Now()})
 	if len(cs) != MaxRuleCards+1 || cs[len(cs)-1].Rule != RuleModel {
 		t.Fatalf("%d cards, last %q", len(cs), cs[len(cs)-1].Rule)
 	}

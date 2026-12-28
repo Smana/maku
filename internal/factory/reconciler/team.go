@@ -209,12 +209,10 @@ func (r *Reconciler) startVerifier(ctx context.Context, cfg *config.Config, t *v
 		if err != nil {
 			return err
 		}
-		ls := r.recallFor(ctx, t, "reviewer")
 		checks := r.sandboxChecksFor(ctx, cfg, t, pr.HeadSHA)
 		implSkills := r.implementerSkillsFor(ctx, t)
-		s.TaskText = ReviewerBriefWithSkills(t, r.Nonce(), sc, pr.HeadSHA, ls, checks, implSkills)
+		s.TaskText = ReviewerBriefWithSkills(t, r.Nonce(), sc, pr.HeadSHA, checks, implSkills)
 		s.ReviewChecks = reviewChecks(t, sc)
-		s.Lessons = lessonIDs(ls)
 	}
 	s.Head = pr.HeadSHA // rides the claim (AnnHead): a replay that records the run knows its head
 	if err := r.startRun(ctx, cfg, t, s, "review"); err != nil {

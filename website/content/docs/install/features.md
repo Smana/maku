@@ -31,11 +31,11 @@ files, before you commit.
 | Slack's intent classifier (free-text replies) | `maku.broker.chat.intents.enabled: true` | off | `maku-gateway.clients.classifier` on a model that does not always reason |
 | Projects: umbrella issues with sub-issues as one view | `global.projects.label: maku/project` (any label) | empty: off | the `Project` CRD from `agent-factory-crds` ([projects]({{< relref "/docs/use/repositories/projects.md" >}})). The factory polls every `maku-factory.config.poll.projects` (60 s); `maku.broker.human.projects.enabled: false` hides the view |
 
-## Learning and skills
+## Rules and skills
 
 | Capability | Turn it on | Default | Also needs |
 |---|---|---|---|
-| Repository lessons (`/factory remember`, **Remember this**, recall in briefs) | `maku.learning.enabled: true` | off | nothing: lessons live in the broker's database ([lessons]({{< relref "/docs/use/learning/lessons.md" >}})) |
+| Taught rules in `AGENTS.md` (`/factory remember`, **Remember this**, `maku teach`) | Always on when the factory App can write to the repository | on | nothing ([teach a rule]({{< relref "/docs/use/learning/lessons.md" >}})); under `human.mode: local`, `localSkills.tokenFile` and `api.systemRepositories.system:broker` |
 | Skill recommendations, **Find more** | `maku.broker.human.skillRecommendations: {}` | off: rule cards only | `maku-gateway.clients.recommender`; `.internal` for private repositories ([skills]({{< relref "/docs/operate/skills.md" >}})) |
 | The skill security scan (`maku/skill-scan`) | `maku-factory.config.skillScan: {enabled: true, image: <maku-skillspector by digest>}` | off | the factory App's `statuses: write` ([GitHub Apps]({{< relref "/docs/install/github-apps.md#the-factory-app" >}})) |
 | Run skills (`.agents/skills/`) | **Repository**: ship the skills; nothing to switch | on | the factory pins them per role ([skills]({{< relref "/docs/use/learning/skills.md" >}})) |

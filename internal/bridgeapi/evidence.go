@@ -46,10 +46,10 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 		Items      []string          `json:"items"`
 		Details    map[string]string `json:"details,omitempty"`
 	}
-	if !decodeLessonBody(w, r, &in) {
+	if !decodeRepoBody(w, r, &in) {
 		return
 	}
-	if !envelope.ValidID(in.RoomID) || !validLessonRepo(in.Repository) ||
+	if !envelope.ValidID(in.RoomID) || !validRepo(in.Repository) ||
 		(in.Kind != store.EvidenceCIFailure && in.Kind != store.EvidenceChangedPath) ||
 		len(in.Items) == 0 || len(in.Items) > store.MaxEvidenceItems || in.PR < 0 || in.PR > math.MaxInt32 || len(in.Details) > store.MaxEvidenceItems {
 		s.evidenceMetric(r.Context(), in.Kind, "refused")

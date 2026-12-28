@@ -1712,10 +1712,9 @@ func webStartable(c planChecked) planChecked {
 // factory/ready labels, and records the start, which the factory's intake confirms the App's label
 // against (broker-confirmed handoff).
 type handoffStartIn struct {
-	Hash           string  `json:"hash,omitempty"`
-	Workflow       *string `json:"workflow,omitempty"`
-	Outcome        *string `json:"outcome,omitempty"`
-	WithoutLessons bool    `json:"withoutLessons,omitempty"`
+	Hash     string  `json:"hash,omitempty"`
+	Workflow *string `json:"workflow,omitempty"`
+	Outcome  *string `json:"outcome,omitempty"`
 }
 type startRefusal struct {
 	err           error
@@ -1749,7 +1748,7 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	var in handoffStartIn
 	if len(strings.TrimSpace(string(raw))) > 0 && mcpwire.DecodeArgs(raw, &in) != nil {
-		writeHandoffRefusal(w, http.StatusBadRequest, "invalid_arguments", "invalid_arguments: only {hash, workflow, outcome, withoutLessons} are taken")
+		writeHandoffRefusal(w, http.StatusBadRequest, "invalid_arguments", "invalid_arguments: only {hash, workflow, outcome} are taken")
 		return
 	}
 	ctx, cancel := mcpContext(r)
@@ -1864,7 +1863,7 @@ func (s *Server) startHandoff(ctx context.Context, p authn.Principal, id string,
 		// The App applied factory/ready, so the factory's intake starts the task only against this record:
 		// who the broker filed the issue for, never a marker in the issue (broker-confirmed handoff).
 		if err := s.HandoffStarts.RecordHandoffStart(ctx, store.HandoffStart{Repository: draft.Repository, Issue: filed.Number,
-			Handoff: id, Principal: p.ID, Sub: p.Sub, Login: login, Labels: labels, WithoutLessons: in.WithoutLessons, StartedAt: now,
+			Handoff: id, Principal: p.ID, Sub: p.Sub, Login: login, Labels: labels, StartedAt: now,
 			ExpiresAt: now.Add(store.HandoffStartTTL)}); err != nil {
 			s.log().Error("handoff start not recorded", "handoff", id, "repository", draft.Repository, "issue", filed.Number, "err", err)
 			return handoffStartResponse{}, startRefused(http.StatusServiceUnavailable, "start_unrecorded", "The issue was filed at "+filed.URL+", but its start could not be recorded: a maintainer can label it factory/ready.")

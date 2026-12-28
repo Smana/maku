@@ -173,6 +173,18 @@ factory App once folded. Folding it in moves the bypass and the status's `integr
 factory App ([Branch protection for the merge
 gate]({{< relref "/docs/concepts/factory.md#branch-protection-for-the-merge-gate" >}})).
 
+### Rulesets for taught rules (`maku/rules`) {#rulesets-for-taught-rules}
+
+When a person proposes a rule via `/factory remember`, **Remember this**, or `maku teach`, the
+factory writes to `refs/heads/maku/rules` using the merger App (or the factory App when folded in).
+Repositories enforcing Maku's `agent-branches` (`~ALL` excluding `agent/**`, `main`, `revert-*`,
+`maku/codify-*`, `factory/promote-*`) and `agent-merge` rulesets reject `refs/heads/maku/rules`
+with HTTP `422` until permitted. Update the rulesets in safe order:
+
+1. Add `refs/heads/maku/rules` to `agent-merge`'s `ref_name.include`.
+2. Add `refs/heads/maku/rules` to `agent-branches`'s `ref_name.exclude`.
+3. Mirror both changes in the repository's `.github/rulesets/`.
+
 ## policy-bot, an optional fourth App
 
 policy-bot is an optional integration, off by default. With `merge.policyBot` and

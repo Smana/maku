@@ -45,9 +45,7 @@ type installCapabilities struct {
 	Routines       bool `json:"routines"`
 	Policies       bool `json:"policies"`
 	ApprovalMemory bool `json:"approvalMemory"`
-	Learning       bool `json:"learning"`
-	// Skills is the run skills' Skills tab: on with a factory, whatever learning.enabled says,
-	// so the header still reaches the tab (and its Resume) when lessons are off.
+	// Skills is the run skills' Skills tab: on with a factory.
 	Skills bool `json:"skills"`
 	// Projects is the Projects view: on while the broker reads Project objects.
 	Projects bool `json:"projects"`
@@ -160,7 +158,6 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 			Routines:       s.Routines != nil,
 			Policies:       s.Policy != nil,
 			ApprovalMemory: s.Grants != nil,
-			Learning:       s.LearningEnabled,
 			Skills:         s.skillsEnabled(),
 			Projects:       s.Projects != nil,
 		},

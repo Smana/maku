@@ -36,7 +36,6 @@ import { mountTranscriptView } from "./transcript-view";
 import { mountCoordinationPanel } from "./coordination";
 import { mountCapabilities } from "./room-capabilities";
 import { fetchRoomRules } from "./rules-api";
-import { mountRoomLessons } from "./room-lessons";
 import { mountRoomSkills } from "./room-skills";
 import { mountRunSetup } from "./run-setup";
 import { mountRunView, mountScrollIndex } from "./runview";
@@ -493,7 +492,6 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     const btn = rememberAction(ev, id, rememberCtx);
     if (btn) tools.prepend(btn);
   };
-  const roomLessons = mountRoomLessons(setup.lessons, id, o.get);
   void fetchRoomRules(id, o.get).then((rules) => {
     Object.assign(rememberCtx, rules);
     for (const sev of steeringEvents.values()) attachRemember(sev);
@@ -508,7 +506,6 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     refreshTimer = undefined;
     const n = ++requested;
     const followEpoch = roomFollow.epoch();
-    void roomLessons.refresh();
     void roomSkills.refresh();
     fetchSummary(id, o.get).then((sum) => {
       if (stopped || n < rendered) return;

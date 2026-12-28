@@ -143,7 +143,7 @@ async function policyTabs(app: HTMLElement, main: HTMLElement, panels: Map<Tab, 
 
 // skillsPanel draws the repository's skills, or the one the address names, when its tab opens.
 function skillsPanel(panel: HTMLElement, repository: string, get: typeof fetch): (skill: string) => void {
-  const notice = el("p", undefined, "lessons-notice");
+  const notice = el("p", undefined, "tab-notice");
   notice.setAttribute("role", "status");
   const content = el("div");
   panel.append(notice, content);

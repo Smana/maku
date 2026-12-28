@@ -14,7 +14,7 @@ import (
 )
 
 // skillPinTimeout bounds the default-branch read and the broker's store together: past it the run
-// starts without skills, as it does without lessons when recall fails.
+// starts without skills.
 const skillPinTimeout = 10 * time.Second
 
 // SkillReader reads the run skills a role is offered on a repository's default branch;

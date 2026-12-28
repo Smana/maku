@@ -63,7 +63,7 @@ function skillHead(heading: HTMLElement, s: SkillView): HTMLElement {
 // learningErrorCard is a failed load of the tab: a card naming what failed, the broker's
 // message, and Retry, in place of the content it could not load.
 export function learningErrorCard(title: string, message: string, onRetry: () => void): HTMLElement {
-  const card = el("section", { className: "lessons-empty lessons-error" });
+  const card = el("section", { className: "tab-empty tab-error" });
   card.append(el("h2", { textContent: title }), renderFetchError(message, onRetry));
   return card;
 }
@@ -325,7 +325,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       return true;
     };
     if (!data.enabled) {
-      const card = el("section", { className: "lessons-off" });
+      const card = el("section", { className: "tab-off" });
       card.append(el("h2", { textContent: "Skills need the factory" }),
         el("p", { textContent: "Run skills are read from the repository's default branch through maku-factory. Ask an operator to set the broker's factoryURL." }));
       host.replaceChildren(card);
@@ -333,7 +333,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
     }
     const list = data.skills ?? [];
     if (list.length === 0) {
-      const empty = el("section", { className: "lessons-empty" });
+      const empty = el("section", { className: "tab-empty" });
       empty.append(el("h2", { textContent: "No run skills yet" }),
         el("p", { textContent: `Add a directory under .agents/skills/ on ${repo}'s default branch whose SKILL.md metadata has maku-roles, for example: maku-roles: "implementer tester".` }));
       host.replaceChildren(slot, empty);

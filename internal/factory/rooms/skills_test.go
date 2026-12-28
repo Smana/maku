@@ -33,7 +33,7 @@ func TestPinSkills(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, `{"commit":"`+pin.Commit+`","outcome":"pinned","offered":["alpha"]}`)
 		})
-		out, err := newLessonTestClient(t, mux).PinSkills(t.Context(), req)
+		out, err := newTestClient(t, mux).PinSkills(t.Context(), req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -43,7 +43,7 @@ func TestPinSkills(t *testing.T) {
 	})
 
 	t.Run("a 400 answer is an error", func(t *testing.T) {
-		c := newLessonTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(wire.Error{Reason: wire.ReasonBadMessage})
 		}))
@@ -55,7 +55,7 @@ func TestPinSkills(t *testing.T) {
 	t.Run("a bad room id is refused before the call", func(t *testing.T) {
 		bad := req
 		bad.RoomID = "no good"
-		if _, err := newLessonTestClient(t, http.NotFoundHandler()).PinSkills(t.Context(), bad); err == nil {
+		if _, err := newTestClient(t, http.NotFoundHandler()).PinSkills(t.Context(), bad); err == nil {
 			t.Fatal("want an error")
 		}
 	})
@@ -95,7 +95,7 @@ func TestStoppedSkills(t *testing.T) {
 				w.WriteHeader(c.status)
 				_, _ = io.WriteString(w, c.body)
 			})
-			got, err := newLessonTestClient(t, mux).StoppedSkills(t.Context(), c.repo)
+			got, err := newTestClient(t, mux).StoppedSkills(t.Context(), c.repo)
 			if c.wantErr {
 				if err == nil {
 					t.Fatalf("want an error, got %v", got)

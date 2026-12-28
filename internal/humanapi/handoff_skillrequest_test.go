@@ -13,13 +13,11 @@ import (
 	"github.com/Smana/maku/internal/fanout"
 )
 
-// webSkillRequests are two skill request issues a maintainer can file through the hand-off over the
-// CLI or MCP (a request without lessons, and one codifying L-3 and L-7).
+// webSkillRequests are skill request issues a maintainer can file through the hand-off over the
+// CLI or MCP.
 var webSkillRequests = []struct{ title, body string }{
 	{"skills: How to change a Helm chart safely",
-		"skill: generate How to change a Helm chart safely\n\n## Goal\n\n> How to change a Helm chart safely\n\n## Requirements\n\n- Add one directory, `.agents/skills/<name>/`, whose `SKILL.md` frontmatter sets `name`, `description` and `maku-roles`.\n- The pull request body has four sections: Request, Lessons used, Already documented, Should load / should not load.\n\n## Scope\n\nTouches: `.agents/skills/<name>/` only.\n\n## Acceptance check\n\n- `.agents/skills/<name>/SKILL.md` exists.\n- Its frontmatter parses.\n- Nothing outside `.agents/skills/` changes."},
-	{"skills: How to change a Helm chart safely",
-		"skill: generate How to change a Helm chart safely\nlessons: L-3 L-7\n\n## Goal\n\n> How to change a Helm chart safely\n\n## Requirements\n\n- Add one directory, `.agents/skills/<name>/`, whose `SKILL.md` frontmatter sets `name`, `description` and `maku-roles`.\n- The pull request body has four sections: Request, Lessons used, Already documented, Should load / should not load.\n- Codify the lessons L-3, L-7.\n\n## Scope\n\nTouches: `.agents/skills/<name>/` only.\n\n## Acceptance check\n\n- `.agents/skills/<name>/SKILL.md` exists.\n- Its frontmatter parses.\n- Nothing outside `.agents/skills/` changes."},
+		"skill: generate How to change a Helm chart safely\n\n## Goal\n\n> How to change a Helm chart safely\n\n## Requirements\n\n- Add one directory, `.agents/skills/<name>/`, whose `SKILL.md` frontmatter sets `name`, `description` and `metadata.maku-roles`.\n- The pull request body has three sections: Request, Already documented, Should load / should not load.\n\n## Scope\n\nTouches: `.agents/skills/<name>/` only.\n\n## Acceptance check\n\n- `.agents/skills/<name>/SKILL.md` exists.\n- Its frontmatter parses.\n- Nothing outside `.agents/skills/` changes."},
 }
 
 // Skills design D15, D36, final review C1: a skill request goes through the real draft
@@ -88,9 +86,9 @@ func TestAnAcceptedScopeAnswerKeepsTheSkillRequestFirst(t *testing.T) {
 			s.IssueStarter = starter
 			s.HandoffStarts = &fakeHandoffStarts{}
 		})
-	unscoped := strings.Replace(webSkillRequests[1].body, "## Scope\n\nTouches: `.agents/skills/<name>/` only.\n\n", "", 1)
+	unscoped := strings.Replace(webSkillRequests[0].body, "## Scope\n\nTouches: `.agents/skills/<name>/` only.\n\n", "", 1)
 	res := call(t, e, viaRoomctl("dev"), "handoff", map[string]any{"repository": "smana/ai-native-ref",
-		"issues": []map[string]any{{"title": webSkillRequests[1].title, "body": unscoped}}})
+		"issues": []map[string]any{{"title": webSkillRequests[0].title, "body": unscoped}}})
 	var first handoffResult
 	if err := json.Unmarshal(res.structured, &first); res.isError || err != nil || first.Ready || first.Question == nil {
 		t.Fatalf("want the floor's scope question, got %s", res.text)
@@ -110,7 +108,7 @@ func TestAnAcceptedScopeAnswerKeepsTheSkillRequestFirst(t *testing.T) {
 	}
 	filed := starter.reqs[0].Body
 	r, isRequest, err := skillrequest.Parse(filed)
-	if err != nil || !isRequest || len(r.Lessons) != 2 || !strings.HasPrefix(strings.TrimSpace(filed), "skill: generate ") {
+	if err != nil || !isRequest || r.Kind != skillrequest.Generate || !strings.HasPrefix(strings.TrimSpace(filed), "skill: generate ") {
 		t.Fatalf("Parse(filed) = %+v %v %v:\n%s", r, isRequest, err, filed)
 	}
 }

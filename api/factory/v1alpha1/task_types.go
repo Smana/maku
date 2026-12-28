@@ -87,7 +87,6 @@ type TaskList struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.kind) || self.kind != 'integration' || (has(self.coordinationParent) && !has(self.coordinationParent.childID) && !has(self.parent) && !has(self.split) && !has(self.scope))",message="an integration task names its parent and no childID (MR10)"
 // +kubebuilder:validation:XValidation:rule="!has(self.coordinationArtifacts) || (has(self.coordinationParent) && !has(self.kind))",message="only a coordination child consumes landed artifacts (MR7)"
 // +kubebuilder:validation:XValidation:rule="(!has(self.kind) && !has(self.coordinationParent)) || self.dataClass == 'public'",message="a coordination family is public only (MR16)"
-// +kubebuilder:validation:XValidation:rule="has(self.learning) == has(oldSelf.learning) && (!has(self.learning) || self.learning == oldSelf.learning)",message="spec.learning is fixed at creation"
 type TaskSpec struct {
 	// Intake is what a planned api task brought from intake (P7): the plan's class and the
 	// planner's suggested profile, and the sponsor's resolved login. Fixed at creation.
@@ -201,21 +200,10 @@ type TaskSpec struct {
 	// source.kind is routine.
 	// +optional
 	Routine *TaskRoutine `json:"routine,omitempty"`
-	// Learning carries per-task learning controls fixed at creation (Q31).
-	// +optional
-	Learning *TaskLearning `json:"learning,omitempty"`
 	// SkillRequest is a maintainer's request for a repository skill, read at intake from the
 	// issue's first lines (skills design D15). Set, the task is of the built-in class skill.
 	// +optional
 	SkillRequest *TaskSkillRequest `json:"skillRequest,omitempty"`
-}
-
-// TaskLearning records per-task learning controls fixed at creation (Q31).
-type TaskLearning struct {
-	// WithoutRecall skips direct prior-lesson recall for this task while keeping the
-	// repository's currently promoted factory variant; it is not the pre-learning baseline.
-	// +optional
-	WithoutRecall bool `json:"withoutRecall,omitempty"`
 }
 
 // SkillRequestGenerate is TaskSkillRequest.Kind for a generated skill (skills design D14).
@@ -233,11 +221,6 @@ type TaskSkillRequest struct {
 	// +kubebuilder:validation:MaxLength=1024
 	// +optional
 	Sentence string `json:"sentence,omitempty"`
-	// Lesson numbers to codify into the skill, for generate.
-	// +kubebuilder:validation:MaxItems=8
-	// +kubebuilder:validation:items:Minimum=1
-	// +optional
-	Lessons []int `json:"lessons,omitempty"`
 	// Name is the skill to remove, for remove.
 	// +kubebuilder:validation:MaxLength=64
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?$`

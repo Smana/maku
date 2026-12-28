@@ -62,11 +62,8 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 			return runs.Spec{}, nil, "", err
 		}
 		nonce := r.Nonce()
-		ls := r.recallFor(ctx, t, "implementer")
-		text, ls = refreshResumedLessons(t, text, ls, nonce)
 		text, refs := withQueued(text, q, nonce)
 		s := r.implementerSpec(cfg, t, text)
-		s.Lessons = lessonIDs(ls)
 		return s, refs, trigger, nil
 	}
 	// The scope is read only for a brief that carries it: a resumed replay quotes its lost run's.
@@ -89,7 +86,6 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 			return runs.Spec{}, nil, "", err
 		}
 		nonce := r.Nonce()
-		ls := r.recallFor(ctx, t, "implementer")
 		sr := r.hydrateSkillRequest(ctx, cfg, t)
 		cont := ""
 		if trigger == "retry" && stopEnds[lastImplementerEnd(t)] {
@@ -101,10 +97,9 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 				cont = continueNotice(t)
 			}
 		}
-		text := resumed(t, trigger) + cont + firstBriefWithRoutine(t, nonce, sc, rp, history, ls, sr)
+		text := resumed(t, trigger) + cont + firstBriefWithRoutine(t, nonce, sc, rp, history, sr)
 		text, refs := forThisRun(text+amendBlock(amends, nonce, reviseCap-len(text)), q, nonce)
 		s := r.implementerSpec(cfg, t, text)
-		s.Lessons = lessonIDs(ls)
 		return s, refs, trigger, nil
 	}
 	// The finished run's handoff and verdict are after its start; brief.Build reads only those,
@@ -132,34 +127,12 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 		judge = judgeBlock(j, r.Nonce(), reviseCap)
 	}
 	items, notes := r.evidence(ctx, cfg, t)
-	ls := r.recallFor(ctx, t, "implementer")
-	text, refs := reviseBrief(t, evs, q, r.Nonce(), sc, evidenceSet{items: items, notes: notes, tail: judge, lessons: ls})
+	text, refs := reviseBrief(t, evs, q, r.Nonce(), sc, evidenceSet{items: items, notes: notes, tail: judge})
 	s := r.implementerSpec(cfg, t, resumed(t, trigger)+text)
 	if revisionTrigger(trigger) { // D15: a revision cannot take the task past its cap
 		s.MaxTokens, s.MaxMicroUSD = runCapTokens(cfg, t, "revision"), runCapMicroUSD(t, "revision")
 	}
-	s.Lessons = lessonIDs(ls)
 	return s, refs, trigger, nil
-}
-
-func lessonIDs(ls []rooms.Lesson) []string {
-	if len(ls) == 0 {
-		return nil
-	}
-	ids := make([]string, 0, len(ls))
-	for _, l := range ls {
-		id := l.ID
-		if id == "" && l.Number > 0 {
-			id = fmt.Sprintf("L-%d", l.Number)
-		}
-		if id != "" {
-			ids = append(ids, id)
-		}
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	return ids
 }
 
 // briefSince is the room seq a revision brief reads after: the start of the run before it. A

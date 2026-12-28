@@ -85,8 +85,7 @@ that need you: `(2) Rooms · Maku`. An install with an unsafe setting shows a ba
 Nothing runs before you press Start. If you change the request after Plan, the plan is marked out of
 date and Start waits for a new one.
 
-**Plan first** makes the scoper propose a plan before any change. **Don't use lessons for this
-task** appears when the repository has lessons. The picker lists every repository the factory
+**Plan first** makes the scoper propose a plan before any change. The picker lists every repository the factory
 serves; a repository it does not serve is not offered. Writing good requests:
 [Write a good task]({{< relref "/docs/use/workflow/writing-a-good-task.md#slack-requests" >}}).
 

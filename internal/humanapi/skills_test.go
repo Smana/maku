@@ -216,7 +216,7 @@ func TestSkillStopNeedsWriteAndReason(t *testing.T) {
 				t.Fatalf("code = %d %s, want %d", code, body, tc.wantCode)
 			}
 			if tc.wantErr != "" {
-				var out lessonError
+				var out repoError
 				if json.Unmarshal([]byte(body), &out) != nil || out.Message != tc.wantErr {
 					t.Fatalf("message = %s, want %q", body, tc.wantErr)
 				}
@@ -334,7 +334,7 @@ func TestSkillErrorsAreSentences(t *testing.T) {
 			} else {
 				code, body = sendJSON(t, e, tc.method, tc.path, as(tc.user, false), tc.body)
 			}
-			var out lessonError
+			var out repoError
 			if code < 400 || json.Unmarshal([]byte(body), &out) != nil || out.Code == "" || !strings.HasSuffix(out.Message, ".") {
 				t.Fatalf("error = %d %s (want {code, message} sentence ending with '.')", code, body)
 			}
@@ -343,14 +343,14 @@ func TestSkillErrorsAreSentences(t *testing.T) {
 
 	sentence := func(t *testing.T, code int, body string) {
 		t.Helper()
-		var out lessonError
+		var out repoError
 		if code < 400 || json.Unmarshal([]byte(body), &out) != nil || out.Code == "" || !strings.HasSuffix(out.Message, ".") {
 			t.Fatalf("error = %d %s (want {code, message} sentence ending with '.')", code, body)
 		}
 	}
 	for _, action := range []string{"", "teleport"} { // a reader's refusal names no action
 		code, body := sendJSON(t, e, http.MethodPost, "/api/skills/Smana/maku/chart-check/actions", as("alice", false), map[string]any{"action": action, "reason": "r"})
-		var out lessonError
+		var out repoError
 		if code != http.StatusForbidden || json.Unmarshal([]byte(body), &out) != nil || out.Message != "You need write access to this repository to stop or resume its skills." {
 			t.Fatalf("a reader's action %q = %d %s", action, code, body)
 		}
@@ -404,7 +404,7 @@ func TestRoomSkillsRejectsInvalidRoomIDBeforeReadOrLog(t *testing.T) {
 		t.Run(bad, func(t *testing.T) {
 			logs.Reset()
 			code, body := get(t, e, "/api/rooms/"+bad+"/skills", as("alice", false))
-			var out lessonError
+			var out repoError
 			if code != http.StatusNotFound || json.Unmarshal([]byte(body), &out) != nil || out.Code != "no_room" || !strings.HasSuffix(out.Message, ".") {
 				t.Fatalf("invalid room %q = %d %s, want 404 no_room", bad, code, body)
 			}

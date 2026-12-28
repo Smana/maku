@@ -50,7 +50,7 @@ describe("the Skills tab", () => {
     for (let i = 1; i < levels.length; i++) expect(levels[i] - levels[i - 1]).toBeLessThanOrEqual(1);
     expect(app.querySelector("h2.skills-heading")?.textContent).toBe("Skills on Smana/maku · 0123456");
     expect(app.querySelector("h2.skills-heading code")?.textContent).toBe("0123456");
-    expect(app.querySelector(".lessons-notice")?.getAttribute("role")).toBe("status");
+    expect(app.querySelector(".tab-notice")?.getAttribute("role")).toBe("status");
   });
 
   it("gives the stop form a visible reason label and a ghost destructive Stop now", async () => {

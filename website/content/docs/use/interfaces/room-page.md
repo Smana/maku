@@ -85,8 +85,8 @@ The right rail has two tabs: **Runs** (default) and **Team**.
   `maintainer review`, `merged`) and merge badge. Hover or focus a node for its detail card; click a
   node for that run's own view (`#run=<id>`, `All runs` or `Esc` to return).
 - **Evidence:** sandbox checks and screenshots for the current head.
-- **Run setup:** Workflow card, Merge policy, run id/model/effort, data class, driver, loaded skills
-  (**Stop offering** for writers) and recalled lessons. Closed while a run is live.
+- **Run setup:** Workflow card, Merge policy, run id/model/effort, data class, driver, and loaded skills
+  (**Stop offering** for writers). Closed while a run is live.
 - **Links:** issue, PR, routine and operator dashboards.
 
 **Team** (`Team (N)`) is human-only discussion isolated from agents — never shown in the transcript,
@@ -139,7 +139,7 @@ The **Session** disclosure under **Guide agent** holds **Run** (start a run), **
 take with a reason, give, interrupt; returns to the factory after 2 min disconnected or 15 min
 idle), **Queued for the next run** (**Edit**, **Remove**, **steer now**), and **Room** (invite
 `@github-login` or `human:<sub>`, close). Messages also offer **Remember this** (human steers →
-[repository lesson]({{< relref "/docs/use/learning/lessons.md" >}})) and **fork here**.
+[rule pull request on `AGENTS.md`]({{< relref "/docs/use/learning/lessons.md" >}})) and **fork here**.
 
 ### A steer drafted by your coding agent {#steer-link}
 

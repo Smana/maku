@@ -22,7 +22,6 @@ import { mergeMode, renderPolicy } from "../src/policy";
 import { renderProfile } from "../src/profile";
 import { mountRailPane } from "../src/railpane";
 import { mountTranscriptView } from "../src/transcript-view";
-import { mountRoomLessons } from "../src/room-lessons";
 import { mountCapabilities } from "../src/room-capabilities";
 import { mountRoomSkills } from "../src/room-skills";
 import { trackPinned } from "../src/pinned";
@@ -66,7 +65,7 @@ export interface PreviewOptions {
   needs?: () => Promise<NeedsPage>; // the needs route's answer; none: the summary's needs, as before a read
   checks?: typeof fetch; // answers the cloud checks' route; none: no panel
   nameOf?: (sub: string) => string; // the name a cloud check's requester reads by
-  get?: typeof fetch; // answers the room's skills and lessons reads; none: the rail shows neither
+  get?: typeof fetch; // answers the room's skills read; none: the rail shows none
 }
 
 export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPage {
@@ -117,7 +116,6 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   transcriptHead.replaceWith(viewToggle.el);
   rail.extras.append(setup.el);
   const skills = mountRoomSkills(setup.skills, o.summary.room, o.get);
-  const lessons = mountRoomLessons(setup.lessons, o.summary.room, o.get);
   const sandbox = document.createElement("div");
   sandbox.className = "banner-unsandboxed";
   sandbox.setAttribute("role", "alert");
@@ -244,7 +242,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       renderEvidence(setup.evidence, summary, (run) => { void runView.select(run, true); });
       renderPolicy(setup.policy, summary);
       renderProfile(setup.profile, summary);
-      if (o.get) { void skills.refresh(); void lessons.refresh(); }
+      if (o.get) void skills.refresh();
       checks.setFindings(summary.capabilities, state.running());
       void checks.refresh("preview");
       stop.setSummary(summary);

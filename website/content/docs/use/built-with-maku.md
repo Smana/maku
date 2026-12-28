@@ -48,17 +48,15 @@ Every implementer run executed `tsc`, `eslint --max-warnings 0`, `vitest` / `hea
 
 ![Slice 2 room timeline in Maku Web UI](/images/showcase/room-bcqwtfsj.png)
 
-### Run Skills (`skill: generate`) and Repository Lessons (`/factory remember`)
+### Run Skills (`skill: generate`) and Taught Rules (`/factory remember`)
 
-A `skill: generate` issue drafted `.agents/skills/crossplane-v2-plugin-conventions/SKILL.md`, which subsequent implementer and reviewer runs loaded automatically — paired with repository lesson `L-1` taught directly from a PR comment:
+A `skill: generate` issue drafted `.agents/skills/crossplane-v2-plugin-conventions/SKILL.md`, which subsequent implementer and reviewer runs loaded automatically — paired with a repository rule taught directly from a PR comment:
 
 ```text
 /factory remember Crossplane v2 uses namespaced composite resources and spec.crossplane.resourceRefs (never v1 Claims or spec.resourceRefs); keep src/trace/ pure TypeScript with zero React or Headlamp imports, and never drop missing or unreadable objects from the trace tree.
 ```
 
 ![Run skill generation room y33t3tce in Maku Web UI](/images/showcase/room-y33t3tce-skill.png)
-
-![Repository lesson L-1 on the Maku Learning page](/images/showcase/learning-page.png)
 
 ### Loopback browser screenshots
 

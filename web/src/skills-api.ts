@@ -3,7 +3,7 @@
 // Client types and fetch helpers for the broker's run-skill routes (/api/skills…, /api/rooms/{id}/skills).
 
 import { api, SignInRequired } from "./api";
-import { LessonError } from "./lessons-api";
+import { BrokerError } from "./broker-error";
 
 export interface SkillView {
   name: string; description: string; roles: string[]; state: "offered" | "refused" | "stopped";
@@ -27,13 +27,13 @@ export interface RoomSkillRun {
 }
 export interface RoomSkillsResponse { enabled: boolean; repository?: string; viewer?: SkillViewer; stopped?: string[]; runs?: RoomSkillRun[] }
 
-async function readError(r: Response): Promise<LessonError> {
+async function readError(r: Response): Promise<BrokerError> {
   try {
     const b = (await r.json()) as { code?: unknown; message?: unknown };
-    return new LessonError(typeof b.code === "string" ? b.code : `http_${r.status}`, r.status,
+    return new BrokerError(typeof b.code === "string" ? b.code : `http_${r.status}`, r.status,
       typeof b.message === "string" && b.message ? b.message : `The request failed (${r.status}).`);
   } catch {
-    return new LessonError(`http_${r.status}`, r.status, `The request failed (${r.status}).`);
+    return new BrokerError(`http_${r.status}`, r.status, `The request failed (${r.status}).`);
   }
 }
 
@@ -145,7 +145,7 @@ export async function findMore(repo: string, get: typeof fetch = fetch): Promise
   if (!r.ok) {
     const message = typeof body.message === "string" && body.message ? body.message
       : FIND_MORE_OUTCOMES[outcome] ?? `The request failed (${r.status}).`;
-    throw new LessonError(typeof body.code === "string" ? body.code : outcome || `http_${r.status}`, r.status, message);
+    throw new BrokerError(typeof body.code === "string" ? body.code : outcome || `http_${r.status}`, r.status, message);
   }
   return { outcome, cards: cardsOf(body.cards) };
 }
