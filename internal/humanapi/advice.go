@@ -47,6 +47,7 @@ type adviceTip struct {
 	State      string    `json:"state"`
 	Kept       bool      `json:"kept"`
 	New        bool      `json:"new"`
+	AtStart    bool      `json:"atStart"` // the next start on the repository shows it
 	At         time.Time `json:"at"`
 }
 
@@ -271,6 +272,7 @@ func (s *Server) adviceList(w http.ResponseWriter, r *http.Request) {
 	}{Tips: []*adviceTip{}, Ask: prefs.Ask, Start: prefs.Start}
 	for _, t := range tips {
 		if v := s.tipView(t); v != nil {
+			v.AtStart = prefs.Start && t.AtStart()
 			out.Tips = append(out.Tips, v)
 		}
 	}
@@ -292,8 +294,8 @@ func (s *Server) adviceAct(w http.ResponseWriter, r *http.Request) {
 	if !adviceBody(w, r, &in) {
 		return
 	}
-	if !slices.Contains([]string{"kept", "used", "dismissed"}, in.Act) || len(in.Repository) > 140 || len(in.Entry) > 40 || len(in.Room) > 8 {
-		http.Error(w, "act is kept, used or dismissed", http.StatusBadRequest)
+	if !slices.Contains([]string{"shown", "kept", "used", "dismissed"}, in.Act) || len(in.Repository) > 140 || len(in.Entry) > 40 || len(in.Room) > 8 {
+		http.Error(w, "act is shown, kept, used or dismissed", http.StatusBadRequest)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
@@ -302,7 +304,7 @@ func (s *Server) adviceAct(w http.ResponseWriter, r *http.Request) {
 	// what the person just kept.
 	var done bool
 	var err error
-	if in.Room != "" && in.Act != "used" {
+	if in.Room != "" && (in.Act == "kept" || in.Act == "dismissed") {
 		done, err = s.persistStoppedAct(ctx, p, in.Room, in.Repository, in.Entry, in.Act)
 	}
 	if err == nil && !done {

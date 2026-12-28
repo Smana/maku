@@ -342,6 +342,27 @@ func TestTheNextStartShowsTheTipOnce(t *testing.T) {
 	}
 }
 
+func TestThePageShowsTheTipBeforeAPlan(t *testing.T) {
+	st := newFakeAdvice()
+	st.offer(store.Tip{Principal: "human:dev1", Repository: "acme/web", Entry: "scope", Pain: "off_course", RoomID: roomID, State: "open", Fresh: true})
+	e := endedRoom(t, st, closedUnmerged())
+	due := func(want bool) {
+		t.Helper()
+		code, body := doReq(t, e, http.MethodGet, "/api/advice", "", header("dev1"))
+		if code != http.StatusOK || strings.Contains(body, `"atStart":true`) != want {
+			t.Fatalf("due at the start, want %v: %d %s", want, code, body)
+		}
+	}
+	due(true)
+	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", store.AdvicePrefs{Ask: true})
+	due(false)
+	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", store.AdvicePrefs{Ask: true, Start: true})
+	if code, body := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"scope","act":"shown"}`, header("dev1")); code != http.StatusNoContent {
+		t.Fatalf("shown: %d %s", code, body)
+	}
+	due(false)
+}
+
 func TestStartTipLine(t *testing.T) {
 	if got := startTipLine(nil); got != "" {
 		t.Fatalf("nil tip: %q", got)

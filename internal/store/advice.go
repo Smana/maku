@@ -128,7 +128,7 @@ func (s *Store) Tips(ctx context.Context, principal string) ([]Tip, error) {
 	return out, nil
 }
 
-// tipActs is what each act writes. "shown" clears kept too so a kept tip without insert never repeats forever.
+// tipActs is what each act writes. "shown" clears kept too, so a kept tip is not shown at every start.
 var tipActs = map[string]string{
 	"shown":     `fresh = false, kept = false, shown = shown + 1`,
 	"kept":      `kept = true, state = 'open'`,
