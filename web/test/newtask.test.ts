@@ -669,13 +669,100 @@ describe("recommendations tip line", () => {
   }
 
   it("the plan shows the tip, and Add completes the request", async () => {
-    const { form, calls } = await plannedWithTip({ repository: "acme/web", entry: "scope", pain: "off_course", line: "Next time, say what to leave alone: a path or a feature.", insert: "Leave alone: " });
+    const { form, calls } = await plannedWithTip({ repository: "acme/web", entry: "scope", pain: "off_course", line: "Next time, say what to leave alone: a path or a feature.", startLine: "Last time this went off course. Say what to leave alone: a path or a feature.", insert: "Leave alone: " });
     expect(form.querySelector(".new-task-tip")!.textContent).toContain("Last time this went off course.");
     form.querySelector<HTMLButtonElement>("[data-act=tip-add]")!.click();
     const text = form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!;
     expect(text.value.endsWith("\nLeave alone: ")).toBe(true);
     expect(document.activeElement).toBe(text);
     expect(calls.at(-1)!.body).toMatchObject({ act: "used", entry: "scope" });
+  });
+
+  const scope = { repository: "acme/web", entry: "scope", pain: "off_course", line: "Next time, say what to leave alone.", startLine: "Last time this went off course. Say what to leave alone.", insert: "Leave alone: " };
+
+  it("Add makes the plan stale, and the form says to plan again", async () => {
+    const { form } = await plannedWithTip(scope);
+    form.querySelector<HTMLButtonElement>("[data-act=tip-add]")!.click();
+    expect(form.querySelector<HTMLElement>("#new-task-stale")!.hidden).toBe(false);
+    expect(form.querySelector<HTMLButtonElement>("[data-act=start-task]")!.disabled).toBe(true);
+  });
+
+  it("another check of the same plan keeps the tip", async () => {
+    let checks = 0;
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true, repository: "acme/web" });
+      if (url.endsWith("/check")) return jsonResp({ id: "h1", hash: `x${++checks}`, canStart: true, linked: true, repository: "acme/web", title: "fix", body: "b", ...(checks === 1 ? { tip: scope } : {}) });
+      return jsonResp({ enabled: false, lessons: [] });
+    });
+    const form = newTaskForm(get as unknown as typeof fetch, ["acme/web"]);
+    document.body.replaceChildren(form);
+    form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!.value = "Fix login";
+    form.querySelector("form")!.requestSubmit();
+    await vi.waitFor(() => expect(form.querySelector(".new-task-tip")).not.toBeNull());
+    form.querySelector<HTMLInputElement>("[name=planFirst]")!.click();
+    await vi.waitFor(() => expect(checks).toBe(2));
+    await settle();
+    expect(form.querySelector(".new-task-tip")).not.toBeNull();
+  });
+
+  it("hiding the tip dismisses nothing", async () => {
+    const { form, calls } = await plannedWithTip(scope);
+    form.querySelector<HTMLButtonElement>("[data-act=tip-hide]")!.click();
+    expect(form.querySelector(".new-task-tip")).toBeNull();
+    expect(calls.filter((c) => c.url === "/api/advice/tips")).toHaveLength(0);
+  });
+
+  const dueTip = { ...scope, state: "open", kept: false, new: true, atStart: true };
+  const due = (over: object = {}) => ({ ask: true, start: true, tips: [{ ...dueTip, ...over }] });
+  const acts = (calls: { url: string; body: unknown }[]) => calls.filter((c) => c.url === "/api/advice/tips").map((c) => (c.body as { act: string }).act);
+  const choose = (form: HTMLElement, name: string) => {
+    const repo = form.querySelector<HTMLSelectElement>("select[name=repository]")!;
+    repo.value = name;
+    repo.dispatchEvent(new Event("change"));
+  };
+
+  it("choosing the repository shows its tip before any plan, and counts it once", async () => {
+    const { form, calls } = await opened({ advice: due(), repos: ["acme/api", "acme/web"] });
+    expect(form.querySelector(".new-task-tip")).toBeNull();
+    choose(form, "acme/web");
+    expect(form.querySelector(".new-task-tip")!.textContent).toContain(scope.startLine);
+    choose(form, "acme/api");
+    expect(form.querySelector(".new-task-tip")).toBeNull();
+    choose(form, "acme/web");
+    expect(form.querySelector(".new-task-tip")).not.toBeNull();
+    expect(acts(calls)).toEqual(["shown"]);
+  });
+
+  it("Add before Plan completes the request, and that plan can start", async () => {
+    const { form, calls } = await opened({ draft: "Fix login", advice: due() });
+    choose(form, "acme/web");
+    form.querySelector<HTMLButtonElement>("[data-act=tip-add]")!.click();
+    expect(form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!.value).toBe("Fix login\nLeave alone: ");
+    expect(form.querySelector(".new-task-tip")).toBeNull();
+    form.querySelector("form")!.requestSubmit();
+    await vi.waitFor(() => expect(form.querySelector<HTMLButtonElement>("[data-act=start-task]")!.disabled).toBe(false));
+    expect(acts(calls)).toEqual(["shown", "used"]);
+  });
+
+  it("a hidden tip, or one planned without, does not come back", async () => {
+    for (const end of ["[data-act=tip-hide]", "[data-act=plan-task]"]) {
+      const { form, calls } = await opened({ draft: "Fix login", advice: due(), repos: ["acme/api", "acme/web"] });
+      choose(form, "acme/web");
+      form.querySelector<HTMLButtonElement>(end)!.click();
+      expect(form.querySelector(".new-task-tip")).toBeNull();
+      await settle();
+      choose(form, "acme/api");
+      choose(form, "acme/web");
+      expect(form.querySelector(".new-task-tip")).toBeNull();
+      expect(acts(calls)).toEqual(["shown"]);
+    }
+  });
+
+  it("a tip that is not due shows nothing", async () => {
+    const { form, calls } = await opened({ advice: due({ atStart: false }) });
+    choose(form, "acme/web");
+    expect(form.querySelector(".new-task-tip")).toBeNull();
+    expect(acts(calls)).toEqual([]);
   });
 
   it("no tip, no line", async () => {
@@ -720,8 +807,11 @@ describe("recommendations tip line", () => {
   it("a draft is never overwritten by a kept tip", async () => {
     const { form } = await opened({
       draft: "Fix the footer",
-      advice: { ask: true, start: true, tips: [{ repository: "acme/web", entry: "scope", insert: "Leave alone: ", state: "open", kept: true }] },
+      advice: { ask: true, start: true, tips: [{ ...dueTip, kept: true }] },
     });
     expect(form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!.value).toBe("Fix the footer");
+    choose(form, "acme/web");
+    expect(form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!.value).toBe("Fix the footer");
+    expect(form.querySelector(".new-task-tip")!.textContent).toContain(scope.startLine);
   });
 });
