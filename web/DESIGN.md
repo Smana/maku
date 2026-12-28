@@ -781,3 +781,6 @@ tips, cleared on open), and keeps the two switches at the bottom of its panel as
 A press that fails leaves the line in place and says so; a press that works moves the focus to the
 line. The question starts with its reason. In **More** the bell shows its name, and the menu scrolls
 when it is taller than the screen.
+
+A routine worth setting up is one line above the Routines list (`.routine-suggestion`), one at a
+time, for who can act on it.

@@ -570,6 +570,8 @@ Errors before a WebSocket upgrade are plain-text HTTP errors.
 | `POST /api/advice/tips` | `{"repository", "entry", "act", "room"?}` → `204`. `act` is `shown`, `kept`, `used` or `dismissed`; `room` materializes an unpersisted `stopped` tip on `kept`/`dismissed` |
 | `POST /api/advice/seen` | `204`. Marks the caller's open tips seen to clear the bell's unread dot without extending retention |
 | `PUT /api/advice/switches` | `{"ask", "start"}` → `204`. Saves the caller's two recommendation switches |
+| `GET /api/routines/suggestions` | `{"suggestions": [{"repository", "routine", "description"?, "probeKind", "count", "refs"?}]}`: routines the caller can set up that would find work now. Relayed to the factory; `404` when recommendations are disabled |
+| `POST /api/routines/{owner}/{name}/{routine}/suggestion/dismiss` | `{}` → `200 {"repository", "routine"}`. Hides that suggestion for everyone on the repository for 90 days. Needs write access |
 | `GET /v1/ws?room=<id>` | The live room, over WebSocket |
 | `POST /mcp` | The [MCP server](#post-mcp) a coding agent reaches, directly or through `maku mcp`, when `human.mcp.enabled`; else `404` |
 | `POST /api/chat/verify` | Edge-event signature verification (`transport: events` only) for non-write callbacks and non-write `block_actions` clicks, so the adapter never holds `signing-secret` ([`/api/chat/verify`](#post-apichatverify)) |
