@@ -389,6 +389,15 @@ func ResolveRoutine(name string, rt RoutineSpec, b RoutineBinding, rc *Repositor
 	return res, "", nil
 }
 
+// HasRoutine reports whether the repository binds name in any mode. A disabled binding counts: someone
+// said no.
+func (r *Repository) HasRoutine(name string) bool {
+	if _, ok := r.ResolvedRoutines[name]; ok {
+		return true
+	}
+	return slices.ContainsFunc(r.Routines, func(b RoutineBinding) bool { return b.Name == name })
+}
+
 // ValidateRoutineSpec validates a standalone Routine object by checking its own shape and running
 // resolveRoutine with synthetic placeholders for parameters supplied by bindings.
 func ValidateRoutineSpec(name string, rt RoutineSpec, c *Config) []string {
