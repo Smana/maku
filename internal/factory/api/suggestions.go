@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -21,6 +22,41 @@ const suggestionQuiet = 90 * 24 * time.Hour
 // RoutineSuggester finds the unbound routines that would have work on a repository.
 type RoutineSuggester interface {
 	Suggest(ctx context.Context, repository string) ([]upkeep.Suggestion, error)
+}
+
+// suggested remembers what this replica offered, so that each suggestion counts once and its end is known.
+type suggested struct {
+	mu   sync.Mutex
+	kind map[[2]string]string // repository and routine, to the kind of check
+}
+
+// offer reports whether g was not on offer yet.
+func (o *suggested) offer(g upkeep.Suggestion) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	k := [2]string{g.Repository, g.Routine}
+	if _, on := o.kind[k]; on {
+		return false
+	}
+	if o.kind == nil {
+		o.kind = map[[2]string]string{}
+	}
+	o.kind[k] = g.ProbeKind
+	return true
+}
+
+// end takes repository's offers that done accepts off, and returns their kinds of check.
+func (o *suggested) end(repository string, done func(routine string) bool) []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var kinds []string
+	for k, kind := range o.kind {
+		if k[0] == repository && done(k[1]) {
+			kinds = append(kinds, kind)
+			delete(o.kind, k)
+		}
+	}
+	return kinds
 }
 
 // routineSuggestions serves GET /v1/routines/suggestions: only for repositories the caller can set a routine
@@ -51,6 +87,9 @@ func (s *Server) routineSuggestions(w http.ResponseWriter, r *http.Request) {
 			if !s.callerCanWrite(r.Context(), p, rc) {
 				return nil
 			}
+			for _, kind := range s.suggested.end(rc.Name, rc.HasRoutine) {
+				s.Metrics.RoutineSuggestion(r.Context(), kind, "set_up")
+			}
 			all, err := s.Suggester.Suggest(r.Context(), rc.Name)
 			if err != nil {
 				s.log().WarnContext(r.Context(), "routine suggestions unavailable", "repository", rc.Name, "error", err)
@@ -60,6 +99,9 @@ func (s *Server) routineSuggestions(w http.ResponseWriter, r *http.Request) {
 				at := stateOf(states, rc.Name, g.Routine).SuggestionDismissedAt
 				if !rc.HasRoutine(g.Routine) && (at == nil || s.Now().Sub(*at) >= suggestionQuiet) {
 					found[i] = append(found[i], g)
+					if s.suggested.offer(g) {
+						s.Metrics.RoutineSuggestion(r.Context(), g.ProbeKind, "offered")
+					}
 				}
 			}
 			return nil
@@ -107,6 +149,9 @@ func (s *Server) dismissSuggestion(w http.ResponseWriter, r *http.Request) {
 		s.log().ErrorContext(r.Context(), "routine suggestion dismiss failed", "repository", rc.Name, "routine", name, "error", err)
 		refuse(w, http.StatusServiceUnavailable, "routine_state_unavailable")
 		return
+	}
+	for _, kind := range s.suggested.end(rc.Name, func(routine string) bool { return routine == name }) {
+		s.Metrics.RoutineSuggestion(r.Context(), kind, "put_off")
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusOK, map[string]string{"repository": rc.Name, "routine": name})

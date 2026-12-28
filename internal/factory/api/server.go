@@ -193,6 +193,7 @@ type Server struct {
 	RoutineTrigger RoutineTrigger
 	// Suggester finds routines a repository could turn on; nil serves no suggestion route (404).
 	Suggester RoutineSuggester
+	suggested suggested
 	// RunLoreRoutines routes an internal principal's finding to the repository's matching
 	// on: runlore routine before the default investigation (D15, R14); nil routes none.
 	RunLoreRoutines RunLoreRoutines

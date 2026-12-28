@@ -273,6 +273,7 @@ went. `maku stages` reads the same records from the `Task` objects.
 | `maku_factory_routine_runs_total` | counter | `repository`, `routine`, `outcome`, `trigger` | Ended routine tasks, by what fired them (`cron`, `manual`, `default_branch_red`, `runlore`) |
 | `maku_factory_routine_usd_total` | counter | `repository`, `routine`, `outcome` | USD the ended routine tasks spent |
 | `maku_factory_routine_skips_total` | counter | `repository`, `routine`, `reason` | Ticks and triggers that filed nothing, by closed reason |
+| `maku_factory_routine_suggestions_total` | counter | `kind`, `result` | Routines suggested to maintainers, by kind of check: `offered`, `set_up` or `put_off`. Each replica counts its own, so read shares |
 | `maku_factory_routine_merge_rate` | gauge | `repository`, `routine` | Rolling merge rate, 0 to 1, the yield breaker reads |
 | `maku_factory_routine_paused` | gauge | `repository`, `routine` | 1 while the routine is paused, by hand or by its breaker |
 | `maku_factory_routine_prompt_reads_total` | counter | `repository`, `routine`, `outcome` | Reads of a repository's own routine prompt and skill |
