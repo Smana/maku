@@ -1193,3 +1193,48 @@ describe("exact-head GitHub approve button (D2/D3)", () => {
     expect(btn.disabled).toBe(false);
   });
 });
+
+describe("where to look first on merge and review cards", () => {
+  const lines = ["Outside the issue's scope: `go.mod`", "Largest change: `cmd/main.go` (+12 −3)", "<img src=x onerror=alert(1)>"];
+  const makeNeed = (kind: "merge" | "review" | "question"): NeedItem => ({
+    kind, id: "12", what: "check PR #12", url: "https://github.com/o/r/pull/12",
+  });
+
+  it("renders .need-look-first with code spans as text for merge and review cards", () => {
+    for (const kind of ["merge", "review"] as const) {
+      const card = needCard(makeNeed(kind), { hands: {}, lookFirst: lines });
+      const box = card.querySelector(".need-look-first");
+      expect(box, kind).not.toBeNull();
+      expect(box!.querySelector(".need-look-first-head")?.textContent).toBe("Where to look first");
+      const items = [...box!.querySelectorAll("li")];
+      expect(items).toHaveLength(3);
+      expect(items[0].querySelector("code")?.textContent).toBe("go.mod");
+      expect(items[1].querySelector("code")?.textContent).toBe("cmd/main.go");
+      expect(items[2].textContent).toBe("<img src=x onerror=alert(1)>");
+      expect(items[2].querySelector("img")).toBeNull();
+    }
+  });
+
+  it("omits .need-look-first when empty or for other card kinds", () => {
+    expect(needCard(makeNeed("merge"), { hands: {} }).querySelector(".need-look-first")).toBeNull();
+    expect(needCard(makeNeed("review"), { hands: {}, lookFirst: [] }).querySelector(".need-look-first")).toBeNull();
+    expect(needCard(makeNeed("question"), { hands: {}, lookFirst: lines }).querySelector(".need-look-first")).toBeNull();
+  });
+
+  it("reads status.pr.lookFirst in mountNeeds and updates when it changes", () => {
+    const { root, needs } = mount();
+    const s = sum([{ kind: "merge", id: "12", what: "merge PR #12", url: "https://github.com/o/r/pull/12" }]);
+    s.status.pr = { number: 12, url: "https://github.com/o/r/pull/12", lookFirst: [lines[0]] };
+    needs.setSummary(s);
+    expect([...root.querySelectorAll(".need-look-first li")].map((li) => li.textContent)).toEqual(["Outside the issue's scope: go.mod"]);
+    s.status.pr = { number: 12, url: "https://github.com/o/r/pull/12", lookFirst: lines.slice(0, 2) };
+    needs.setSummary(s);
+    expect([...root.querySelectorAll(".need-look-first li")].map((li) => li.textContent)).toEqual([
+      "Outside the issue's scope: go.mod",
+      "Largest change: cmd/main.go (+12 −3)",
+    ]);
+    s.status.pr = { number: 12, url: "https://github.com/o/r/pull/12" };
+    needs.setSummary(s);
+    expect(root.querySelector(".need-look-first")).toBeNull();
+  });
+});

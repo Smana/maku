@@ -232,7 +232,7 @@ export interface GitHubApproveCtx {
   get?: typeof fetch;
 }
 
-export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => void; roomActs?: ReadonlySet<string>; plan?: ProposedPlan; githubApprove?: GitHubApproveCtx; left?: number }): HTMLLIElement {
+export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => void; roomActs?: ReadonlySet<string>; plan?: ProposedPlan; lookFirst?: string[]; githubApprove?: GitHubApproveCtx; left?: number }): HTMLLIElement {
   const li = el("li", { className: "need" });
   li.dataset.kind = n.kind;
   const type = n.type || needType(n.kind);
@@ -244,6 +244,17 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
   li.append(el("p", { className: "need-title", textContent: title }), what);
   let performed = false; // a button here does what the item's GitHub comment would
   if (n.why) li.append(el("p", { className: "need-why", textContent: `Why: ${n.why}` }));
+  if ((n.kind === "merge" || n.kind === "review") && ctx.lookFirst?.length) {
+    const box = el("div", { className: "need-look-first" });
+    const list = el("ul");
+    for (const line of ctx.lookFirst) {
+      const item = el("li");
+      item.append(...inlineCode(line));
+      list.append(item);
+    }
+    box.append(el("p", { className: "need-look-first-head", textContent: "Where to look first" }), list);
+    li.append(box);
+  }
   if (n.kind === "plan_review" && ctx.plan?.task) li.append(planFold(ctx.plan));
   const bar = el("div", { className: "need-act" });
   const status = el("p", { className: "need-ack" });
@@ -501,6 +512,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
       release: viewer?.driver ? () => { act(conn, state, { kind: "driver_give", to: "system:factory" }); } : undefined,
       roomActs: enabledActs,
       plan: proposedPlan,
+      lookFirst,
       githubApprove,
       left,
     };
@@ -509,6 +521,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
   let settled: { text: string; until: number }[] = [];
   let listedItems: NeedItem[] | undefined;
   let proposedPlan: ProposedPlan | undefined;
+  let lookFirst: string[] | undefined;
   let left: number | undefined; // what the task may still spend
   let summarisedItems: NeedItem[] = [];
   const cards = new Map<string, HTMLLIElement>();
@@ -612,6 +625,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     const items = (listedItems ?? summarisedItems).map((n) => {
       const key = JSON.stringify([n, !!c.release, !!c.hands.answer, !!c.hands.split, !!c.hands.plan, !!c.hands.retry, !!c.hands.openTeam, actSig, c.left ?? 0,
         n.kind === "plan_review" ? c.plan ?? null : null,
+        n.kind === "merge" || n.kind === "review" ? c.lookFirst ?? null : null,
         n.kind === "merge" ? [!!c.githubApprove, c.githubApprove?.head ?? "", !!c.githubApprove?.blocked] : null]);
       let li = cards.get(key);
       if (!li) cards.set(key, li = needCard(n, c));
@@ -716,6 +730,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     setSummary(s: Summary): void {
       summarisedItems = needsItems(s);
       proposedPlan = s.status.proposedPlan;
+      lookFirst = s.status.pr?.lookFirst;
       left = taskLeft(s);
       prHead = s.status.pr?.head;
       prApprovable = s.status.pr?.approvable;

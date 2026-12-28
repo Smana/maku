@@ -344,6 +344,7 @@ type Reconciler struct {
 	held        heldScans
 	ruleScans   ruleScans
 	prEvidence  prEvidenceCache
+	lookFirsts  lookFirstCache
 	diffs       diffCache // the diffs of the heads whose tasks wait on a check
 }
 
@@ -374,6 +375,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if apierrors.IsNotFound(err) {
 			r.notServed.forget(req.Name) // deleted while its repository was unserved
 			r.prEvidence.forget(req.Name)
+			r.lookFirsts.forget(req.Name)
 		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -395,6 +397,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, err
 	}
 	ended := v1alpha1.TerminalPhase(t.Status.Phase)
+	if ended {
+		r.lookFirsts.forget(t.Name)
+	}
 	// A requested revert, an open revert PR and a merge under watch are the three exceptions to
 	// leaving a terminal task alone (§6.4, MC7): the factory owes the revert its watch, a
 	// maintainer's factory/revert its action, and a monitored merge its verdict, even after the

@@ -1103,7 +1103,7 @@ func (g *GitHub) PullFiles(ctx context.Context, number int) ([]FilePatch, error)
 		}
 		for _, f := range fs {
 			out = append(out, FilePatch{Path: f.GetFilename(), Previous: f.GetPreviousFilename(), Status: f.GetStatus(), Patch: f.GetPatch(),
-				PatchMissing: patchMissing(f)})
+				Additions: f.GetAdditions(), Deletions: f.GetDeletions(), PatchMissing: patchMissing(f)})
 		}
 		if len(out) >= filesCap {
 			break

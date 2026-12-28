@@ -427,6 +427,11 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		if d.Reason == reasonAuditSample {
 			ev = narrate.Audit(t, d.Matched, cfg.MergeGuardrails.Audit(), !adopted && r.approvalMerges(cfg, t, d.Reason))
 		}
+		if !adopted {
+			lines := r.lookFirst(ctx, t, pr.Number, in.Stats, in.DiffRead)
+			r.lookFirsts.set(t.Name, pr.HeadSHA, lines)
+			ev = withLookFirst(ev, formatLookFirst(lines))
+		}
 		narrateOn(t, pr.Number, r.withRecord(cfg, ev, t, d, pr.HeadSHA))
 		return nil
 	case "shadow": // R32: the decision is recorded and narrated; a maintainer merges or closes
@@ -440,7 +445,13 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			narrateOn(t, pr.Number, r.withRecord(cfg, narrate.WouldArmAdopted(t, cl, r.sentence(cfg, t, d.Matched), d.Matched, pr.HeadSHA, d.Paused, d.Capped, d.Rows.Clean, d.Rows.Minimum), t, d, pr.HeadSHA))
 			return nil
 		}
-		narrateOn(t, pr.Number, r.withRecord(cfg, narrate.WouldArm(t, r.sentence(cfg, t, d.Matched), d.Matched, pr.HeadSHA, d.Paused, d.Capped, d.Rows.Clean, d.Rows.Minimum), t, d, pr.HeadSHA))
+		ev := narrate.WouldArm(t, r.sentence(cfg, t, d.Matched), d.Matched, pr.HeadSHA, d.Paused, d.Capped, d.Rows.Clean, d.Rows.Minimum)
+		if !adopted {
+			lines := r.lookFirst(ctx, t, pr.Number, in.Stats, in.DiffRead)
+			r.lookFirsts.set(t.Name, pr.HeadSHA, lines)
+			ev = withLookFirst(ev, formatLookFirst(lines))
+		}
+		narrateOn(t, pr.Number, r.withRecord(cfg, ev, t, d, pr.HeadSHA))
 		return nil
 	}
 	if held, err := r.integrationRecheck(ctx, t, pr.HeadSHA, &d); held || err != nil { // MR9: the decision-to-call race
@@ -1825,7 +1836,7 @@ func (r *Reconciler) listedFiles(ctx context.Context, number int) ([]forge.FileS
 	}
 	out := make([]forge.FileStat, 0, len(fs))
 	for _, f := range fs {
-		out = append(out, forge.FileStat{Path: f.Path, Previous: f.Previous, Status: f.Status})
+		out = append(out, forge.FileStat{Path: f.Path, Previous: f.Previous, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions})
 	}
 	return out, nil
 }

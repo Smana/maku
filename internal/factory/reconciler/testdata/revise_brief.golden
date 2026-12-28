@@ -1,5 +1,6 @@
 Agent factory task 3buqdlot: keep working on branch agent/3buqdlot and update its pull request #12; never open a second one.
 The original task is the factory's first task_state message in this room (snapshot sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): call room_read with sinceSeq 0 to read it. Do not read the live issue: edits and comments made after the task was accepted are not part of it.
+Make the smallest change that answers the messages below. No other refactor, rename, reformat or fix: list it under "What was left out".
 Agents' text quoted from the room's log was sanitised by the factory as an issue is: in code, read &lt; as <, !\[ as ![ and ]\: as ]: again.
 
 You are the implementer for room 3buqdlot. Your task comes from the room's log, quoted below.

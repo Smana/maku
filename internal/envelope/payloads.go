@@ -897,6 +897,12 @@ type RequestFact struct {
 	Acceptance bool `json:"acceptance,omitempty"` // it says how to check the result
 }
 
+// MaxLookFirst and MaxLookFirstBytes bound PRFact.LookFirst.
+const (
+	MaxLookFirst      = 4
+	MaxLookFirstBytes = 512
+)
+
 // PRFact is a GitHub pull request linked to a task.
 type PRFact struct {
 	Number     int      `json:"number"`
@@ -922,6 +928,10 @@ type PRFact struct {
 	HumanCommits bool `json:"humanCommits,omitempty"`
 	// ChangedFiles is how many files it changes, 0 when not known.
 	ChangedFiles int `json:"changedFiles,omitempty"`
+	// LookFirst are up to MaxLookFirst short diff facts computed when handing an awaiting-human
+	// pull request to a person (outside scope, leave-alone path, code without tests, largest
+	// change). File names use backticked code spans with no raw control characters.
+	LookFirst []string `json:"lookFirst,omitempty"`
 }
 
 // Why a shown approval is stale (PRFact.ApprovalStale): it is of an older commit than the head, or
@@ -1027,6 +1037,8 @@ func (f TaskFacts) Validate() error {
 		return errors.New("task facts: the PR's mergedBy is a GitHub login")
 	case f.PR != nil && f.PR.EvidenceComment != "" && !GitHubPRCommentURL(f.PR.EvidenceComment):
 		return errors.New("task facts: the PR's evidenceComment is a github.com pull request comment")
+	case f.PR != nil && len(f.PR.LookFirst) > MaxLookFirst:
+		return fmt.Errorf("task facts: the PR's lookFirst has at most %d lines, got %d", MaxLookFirst, len(f.PR.LookFirst))
 	case f.Origin != "" && !ValidID(f.Origin):
 		return errors.New("task facts: the origin is a room id")
 	case f.ChatAct != nil && (!slices.Contains(ChatActKinds(), f.ChatAct.Kind) || !ValidProof(f.ChatAct.Proof)):
@@ -1043,6 +1055,13 @@ func (f TaskFacts) Validate() error {
 		return errors.New("task facts: routine is not a valid routine name")
 	case f.Routine != "" && f.Source != "routine":
 		return errors.New("task facts: routine requires source routine")
+	}
+	if f.PR != nil {
+		for i, line := range f.PR.LookFirst {
+			if strings.TrimSpace(line) == "" || !plainPartText(line, MaxLookFirstBytes) {
+				return fmt.Errorf("task facts: the PR's lookFirst[%d] is 1..%d bytes of plain single-line text", i, MaxLookFirstBytes)
+			}
+		}
 	}
 	for i, p := range f.Plan {
 		if !ValidPersona(p) {

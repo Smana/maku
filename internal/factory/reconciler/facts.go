@@ -19,6 +19,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/issuebody"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
@@ -252,6 +253,11 @@ func factsKey(f envelope.TaskFacts) string {
 		f.Plan, f.Parent, f.Policy = nil, nil, nil
 		f.Source, f.Routine = "", ""
 		f.Request = nil
+		if f.PR != nil {
+			pr := *f.PR
+			pr.LookFirst = nil
+			f.PR = &pr
+		}
 		if f.Profile != nil {
 			p := *f.Profile
 			p.Description = ""
@@ -377,6 +383,20 @@ func (r *Reconciler) factsForCtx(ctx context.Context, cfg *config.Config, t *v1a
 	if f.PR != nil {
 		if u := r.prEvidence.url(t.Name); u != "" && envelope.GitHubPRCommentURL(u) {
 			f.PR.EvidenceComment = u
+		}
+		if t.Status.Phase == v1alpha1.PhaseAwaitingHuman && !adoptedTask(t) && f.PR.Head != "" {
+			lines, ok := r.lookFirsts.get(t.Name, f.PR.Head)
+			if !ok {
+				if m := r.merger(ctx); m != nil {
+					if _, absent := m.(forge.Absent); !absent {
+						lines = r.lookFirst(ctx, t, f.PR.Number, nil, false)
+						r.lookFirsts.set(t.Name, f.PR.Head, lines)
+					}
+				}
+			}
+			if len(lines) > 0 {
+				f.PR.LookFirst = lines
+			}
 		}
 	}
 	return f
