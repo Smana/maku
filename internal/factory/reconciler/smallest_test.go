@@ -35,3 +35,15 @@ func TestImplementerBriefsAskForTheSmallestChange(t *testing.T) {
 		t.Errorf("long-repo 14 KiB brief should use room pointer and fit resumed: len=%d notice=%d", len(b), len(ResumeNotice(long)))
 	}
 }
+
+// Better defaults B2: both lines are asked for, and unasked work is no reason for changes.
+func TestTheReviewerIsAskedWhereToLook(t *testing.T) {
+	for _, want := range []string{"\"Look first:\"", "\"Not asked for:\"", "never answer changes for them"} {
+		if !strings.Contains(reviewerRules, want) {
+			t.Errorf("missing %q in:\n%s", want, reviewerRules)
+		}
+	}
+	if strings.Contains(reviewerRules, "an approval with no comment is a complete") {
+		t.Error("an approval without a comment is still called complete")
+	}
+}

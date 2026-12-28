@@ -737,8 +737,8 @@ func TestTheReviewersBriefAsksForCorrectnessOnly(t *testing.T) {
 	got := ReviewerBrief(tk, "n0nce234", nil, testHead)
 	for _, want := range []string{
 		"Report only defects that affect correctness",
-		"Style, naming, and scope the task did not ask for are not findings.",
-		"an approval with no comment is a complete answer",
+		"never answer changes for them",
+		"Look first:",
 		"`task docs` passes.",
 	} {
 		if !strings.Contains(got, want) {
