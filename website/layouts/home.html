@@ -37,7 +37,7 @@
         </div>
         <ul class="maku-fact-strip" aria-label="Key capabilities">
           <li><span class="maku-live-dot" aria-hidden="true"></span><strong>Apache-2.0</strong><span>on your cluster</span></li>
-          <li><strong>Any LLM</strong><span>with OpenCode or OpenHands</span></li>
+          <li><strong>OpenHands, OpenCode &amp; Codex</strong><span>bring your own model</span></li>
           <li><strong>Agent Substrate + gateway</strong><span>hard USD caps</span></li>
           <li><strong>GitOps merge gates</strong><span>shadow → live</span></li>
         </ul>
@@ -49,7 +49,7 @@
       </div>
     </section>
 
-    {{- /* Band 2: Architecture schematic, composable stack & four main capabilities */ -}}
+    {{- /* Band 2: Architecture schematic, composable stack & six main capabilities */ -}}
     <section class="maku-band maku-band-tinted" aria-labelledby="controls-title">
       <div class="maku-wrap">
         <div class="maku-band-head">
@@ -71,7 +71,7 @@
           <span class="maku-stack-label">Built on open standards · swap any layer</span>
           <ul class="maku-stack-items">
             <li>Any LLM</li>
-            <li>OpenCode / OpenHands</li>
+            <li>OpenHands / OpenCode / Codex</li>
             <li>Agent Substrate</li>
             <li>agentgateway</li>
             <li>Cilium</li>
@@ -83,19 +83,19 @@
 
         <div class="maku-ledger">
           <div class="maku-ledger-item">
-            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
+            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7"/><path d="M7.5 8l3.5 7.5"/><path d="M16.5 8L13 15.5"/></svg>
             <div>
-              <h3>Open cloud-native stack, every layer replaceable</h3>
-              <p>Bring your own Kubernetes cluster, OIDC identity provider (Okta, Entra ID, Keycloak, ZITADEL), OpenAI-, Anthropic-, or Gemini / Vertex AI model providers (SaaS or self-hosted), and GitOps controller. Data-class routing keeps private repositories strictly on authorized providers, backed by PostgreSQL 16+ RLS and immutable audit triggers.</p>
-              <a href="{{ "docs/concepts/security/" | relURL }}">Threat model &amp; guarantees →</a>
+              <h3>Earned auto-merge with revert breakers</h3>
+              <p>Every change type starts in <code>shadow</code> mode so you keep merging while Maku logs what it would have merged. Promote proven types to <code>live</code> in Git with daily limits and exact-commit approval—and if the default branch goes red, Maku pauses that type and opens a revert pull request.</p>
+              <a href="{{ "docs/use/automation/merge-policies/" | relURL }}">Merge policies →</a>
             </div>
           </div>
 
           <div class="maku-ledger-item">
-            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10h10"/><path d="M7 14h6"/></svg>
+            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
             <div>
-              <h3>Sandboxed runs with hard external budgets</h3>
-              <p>Each agent runs in an Agent Substrate sandbox (gVisor for <code>public</code> repositories, Kata/Cloud Hypervisor microVM for <code>internal</code>; <code>pod</code> mode retained as fallback) behind a default-deny network policy and scoped short-lived GitHub App tokens—a reviewer cannot push and an implementer cannot merge. Per-run, per-person, and per-task USD caps are enforced at the model gateway outside the sandbox. A run nearing its cap gets one wrap-up warning and saves its branch, so a retry continues where it stopped.</p>
+              <h3>Sandboxed runs with hard dollar caps</h3>
+              <p>Agents run inside isolated sandboxes (gVisor for public repos, microVMs for internal) with default-deny egress, short-lived per-role GitHub tokens, OIDC identity, and data-class routing that keeps private code on approved providers. Per-run, per-person, and per-task USD caps stop spend outside the sandbox before a loop burns budget.</p>
               <a href="{{ "docs/install/gateway/" | relURL }}">Model gateway &amp; budgets →</a>
             </div>
           </div>
@@ -104,25 +104,25 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v10H8l-4 4V6z"/><path d="M9 10h6"/><path d="M9 13h4"/></svg>
             <div>
               <h3>Hand work over from your coding agent</h3>
-              <p>Run <code>maku setup</code> once and Claude Code, Codex, OpenCode, Cursor, Copilot, or Gemini connect straight to Maku's MCP server with the handoff skill. Your agent starts a task, waits on it, answers the factory's questions, and cancels it without leaving the editor—or file from Slack, the Web UI, or a GitHub label.</p>
-              <a href="{{ "docs/use/interfaces/cli/" | relURL }}">CLI &amp; MCP handoff →</a>
+              <p>Connect Claude Code, Codex, OpenCode, Cursor, Copilot, or Gemini once with <code>maku setup</code> to hand off tasks, answer questions, and check progress without leaving your editor. You can also start work from Slack, the Web UI, or a GitHub label—always with your approval before anything runs.</p>
+              <a href="{{ "docs/use/interfaces/coding-agents/" | relURL }}">Coding agents &amp; MCP →</a>
             </div>
           </div>
 
           <div class="maku-ledger-item">
-            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7"/><path d="M7.5 8l3.5 7.5"/><path d="M16.5 8L13 15.5"/></svg>
+            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
             <div>
-              <h3>Earned auto-merge with GitOps revert breakers</h3>
-              <p>Every merge policy begins in <code>shadow</code> mode so humans review while Maku logs its verdicts. Promote proven policies to <code>live</code> in GitOps with daily blast-radius caps, reviewer verdicts, and an automatic post-merge revert breaker if the default branch goes red. Everything else waits for you: <code>maku approve</code> approves the exact commit you read and it merges within a minute.</p>
-              <a href="{{ "docs/use/automation/merge-policies/" | relURL }}">Merge policies →</a>
+              <h3>Focused diffs, verified checks, live steering</h3>
+              <p>Tasks aim for the smallest change, automatically run your repository's declared checks before handoff, and flag unasked edits, missing tests, and where to look first on both the pull request and the room card. Every run streams into an append-only, PostgreSQL-audited room where you can steer live, approve gated commands from the raw diff, or fork from any event.</p>
+              <a href="{{ "docs/use/workflow/following-and-steering/" | relURL }}">Following &amp; steering →</a>
             </div>
           </div>
 
           <div class="maku-ledger-item">
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
             <div>
-              <h3>Scheduled upkeep routines on an isolated budget</h3>
-              <p>Bind starter or custom <code>Routine</code> CRDs (<code>dead-links</code>, <code>renovate-red</code>, <code>doc-drift</code>, <code>dead-code</code>, <code>flaky-tests</code>, <code>dup-unifier</code>, <code>kb-gaps</code>) across <code>propose</code>, <code>draft</code>, or <code>pr</code> modes. They run on a schedule or on an event—a red default branch, a RunLore finding—with deterministic probes, open-PR caps, an isolated daily upkeep budget, and a yield breaker.</p>
+              <h3>Scheduled upkeep routines</h3>
+              <p>Turn recurring maintenance—broken links, red Renovate updates, doc drift, dead code, flaky tests, and duplicated helpers—into routines triggered on a schedule or by a red default branch or alert. Each runs inside an open-PR limit, an isolated daily budget, and a yield breaker so noise stops itself.</p>
               <a href="{{ "docs/use/automation/upkeep-routines/" | relURL }}">Upkeep routines →</a>
             </div>
           </div>
@@ -130,47 +130,23 @@
           <div class="maku-ledger-item">
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7"/><path d="M9 11h5"/></svg>
             <div>
-              <h3>Repository lessons, taught once</h3>
-              <p>Tell Maku a repository rule where the correction happens—<code>/factory remember</code> on the issue or PR, <strong>Remember this</strong> in a room, or <code>maku learning</code>—and the next implementer and reviewer runs recall it in their brief. Rooms show which lessons were used, three <strong>Not relevant here</strong> votes suspend one, and a proven lesson is codified into the repository's steering note by pull request.</p>
-              <a href="{{ "docs/use/learning/lessons/" | relURL }}">Repository lessons →</a>
-            </div>
-          </div>
-
-          <div class="maku-ledger-item">
-            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>
-            <div>
-              <h3>Reusable Agent Skills, governed in Git</h3>
-              <p>Share repeatable procedures and verification scripts under <code>.agents/skills/</code> using the open Agent Skills format—written once for both local and factory agents. Maku recommends new skills from recurring CI failures and past runs, drafts them by pull request, scans changes before merge, and pins runs to the default branch with instant stop and 30-day impact tracking.</p>
-              <a href="{{ "docs/use/learning/skills/" | relURL }}">Run skills →</a>
-            </div>
-          </div>
-
-          <div class="maku-ledger-item">
-            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
-            <div>
-              <h3>Built-in observability &amp; cluster tools</h3>
-              <p>The chart ships converged Grafana dashboards, Prometheus alert rules, and 100% OpenTelemetry task and MCP tracing out of the box—plus an opt-in read-only cluster MCP gateway so triager runs can inspect metrics, logs, and cluster state without direct apiserver access.</p>
-              <a href="{{ "docs/install/observability/" | relURL }}">Observability &amp; cluster tools →</a>
-            </div>
-          </div>
-          <div class="maku-ledger-item">
-            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-            <div>
-              <h3>Follow and steer every run, live</h3>
-              <p>Each task gets a room: an append-only log of every tool call, verdict, and cost, readable in the Web UI, the CLI, or Slack. Narrow the room to one run from its rail, steer the agent now or queue a note for its next run, approve gated commands from the raw diff, or fork a room from any event.</p>
-              <a href="{{ "docs/use/workflow/following-and-steering/" | relURL }}">Following and steering →</a>
-            </div>
-          </div>
-
-          <div class="maku-ledger-item">
-            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 10v4.5a2 2 0 0 0 2 2H14"/><path d="M10 6.5h4"/></svg>
-            <div>
-              <h3>Projects that span issues and repositories</h3>
-              <p>Label an umbrella issue and its GitHub sub-issues become one project: every member's task, progress, and anything waiting on you on a single page, filtered to what each viewer may read. Projects group and report—they never start work on their own.</p>
-              <a href="{{ "docs/use/repositories/projects/" | relURL }}">Projects →</a>
+              <h3>Repository rules, skills &amp; recommendations</h3>
+              <p>Teach a rule once from GitHub, a room, or <code>maku teach</code>, and Maku proposes one clean pull request to <code>AGENTS.md</code>—shared by every Maku run and local tool, with zero hidden database memory. Pair rules with scanned, default-branch Agent Skills (with instant stop), plus quiet post-task recommendations that offer next-start tips and turn repeated team friction into pull requests or readiness checks.</p>
+              <a href="{{ "docs/use/learning/" | relURL }}">Rules, skills &amp; recommendations →</a>
             </div>
           </div>
         </div>
+
+        <p class="maku-ledger-note">
+          <span class="maku-ledger-note-label">Also built in:</span>
+          <a href="{{ "docs/install/observability/" | relURL }}">Observability &amp; tracing</a>
+          <span aria-hidden="true">·</span>
+          <a href="{{ "docs/install/cluster-tools/" | relURL }}">Read-only cluster tools</a>
+          <span aria-hidden="true">·</span>
+          <a href="{{ "docs/concepts/security/" | relURL }}">Threat model &amp; RLS</a>
+          <span aria-hidden="true">·</span>
+          <a href="{{ "docs/concepts/compare/" | relURL }}">Compare with other factories</a>
+        </p>
       </div>
     </section>
 

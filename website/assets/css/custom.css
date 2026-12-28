@@ -1171,6 +1171,32 @@ dialog.maku-diagram-zoom::backdrop {
 .maku-ledger-item a:hover {
   text-decoration: underline;
 }
+.maku-ledger-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.625rem;
+  margin: 0;
+  padding-top: 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+.maku-ledger-note-label {
+  font-weight: 600;
+  color: var(--foreground);
+  margin-right: 0.125rem;
+}
+.maku-ledger-note a {
+  display: inline-block;
+  padding-block: 6px;
+  font-weight: 500;
+  color: var(--blue);
+  text-decoration: none;
+}
+.maku-ledger-note a:hover {
+  text-decoration: underline;
+}
 
 /* Band 3: Real Web UI tabbed showcase */
 .maku-tabs {
@@ -1913,6 +1939,7 @@ dialog.maku-diagram-zoom::backdrop {
   }
   .maku-footer-nav a,
   .maku-ledger-item a,
+  .maku-ledger-note a,
   .maku-panel-bar a {
     padding-block: 10px;
   }
