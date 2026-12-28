@@ -264,6 +264,30 @@ func TestAStoppedTaskBringsATipAndNoQuestion(t *testing.T) {
 	}
 }
 
+func TestASecondStoppedTaskKeepsItsOwnTip(t *testing.T) {
+	f := closedUnmerged()
+	f.Phase, f.Reason = "Escalated", "budget-task"
+	st := newFakeAdvice()
+	st.offer(store.Tip{Principal: "human:dev1", Repository: "acme/web", Entry: "smaller", Pain: "stopped", RoomID: "aaaaaaaa", State: "used"})
+	e := endedRoom(t, st, f)
+	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"smaller","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNoContent {
+		t.Fatalf("keep: %d", code)
+	}
+	if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"kept":true`) {
+		t.Fatalf("a reload offers it again: %s", body)
+	}
+}
+
+func TestTheAskSwitchCoversAStoppedTask(t *testing.T) {
+	f := closedUnmerged()
+	f.Phase, f.Reason = "Escalated", "budget-task"
+	st := newFakeAdvice()
+	st.prefs["human:dev1"] = store.AdvicePrefs{Start: true}
+	if _, body := doReq(t, endedRoom(t, st, f), http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); strings.TrimSpace(body) != `{"ask":false}` {
+		t.Fatalf("switched off, still shown: %s", body)
+	}
+}
+
 func TestAGoodTaskBringsNothing(t *testing.T) {
 	f := closedUnmerged()
 	f.Phase = "Merged"

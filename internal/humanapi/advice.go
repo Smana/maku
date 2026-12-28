@@ -108,16 +108,22 @@ func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Tas
 	if err != nil {
 		return roomAdvice{}, err
 	}
+	prefs, err := s.Advice.AdvicePrefs(ctx, p.ID)
+	if err != nil {
+		return roomAdvice{}, err
+	}
 	var out roomAdvice
 	switch {
 	case verdict == advice.Known:
+		if !prefs.Ask {
+			return out, nil
+		}
 		// Compute stopped tips purely on read (idempotent under Ingress/Envoy retries); POST /api/advice/tips
 		// persists the row once the user keeps or dismisses it.
 		out.Answer = advice.Stopped
 	case said.Answer == "":
-		prefs, err := s.Advice.AdvicePrefs(ctx, p.ID)
-		if err != nil || !prefs.Ask {
-			return out, err
+		if !prefs.Ask {
+			return out, nil
 		}
 		if !asked {
 			first, err := s.Advice.AskAdvice(ctx, p.ID, room.Name) // ON CONFLICT DO NOTHING
@@ -290,17 +296,19 @@ func (s *Server) adviceAct(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
 	defer cancel()
-	done, err := s.Advice.ActOnTip(ctx, p.ID, in.Repository, in.Entry, in.Act)
+	// The room comes first: a second stopped task moves the tip to itself, or its page would offer again
+	// what the person just kept.
+	var done bool
+	var err error
+	if in.Room != "" && in.Act != "used" {
+		done, err = s.persistStoppedAct(ctx, p, in.Room, in.Repository, in.Entry, in.Act)
+	}
+	if err == nil && !done {
+		done, err = s.Advice.ActOnTip(ctx, p.ID, in.Repository, in.Entry, in.Act)
+	}
 	if err != nil {
 		s.adviceDown(w, r, err)
 		return
-	}
-	if !done && in.Room != "" && (in.Act == "kept" || in.Act == "dismissed") {
-		done, err = s.persistStoppedAct(ctx, p, in.Room, in.Repository, in.Entry, in.Act)
-		if err != nil {
-			s.adviceDown(w, r, err)
-			return
-		}
 	}
 	if !done {
 		http.Error(w, "no such tip", http.StatusNotFound)

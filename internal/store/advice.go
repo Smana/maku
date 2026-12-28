@@ -149,7 +149,7 @@ func (s *Store) MarkTipsSeen(ctx context.Context, principal string) error {
 func (s *Store) ActOnTip(ctx context.Context, principal, repository, entry, act string) (bool, error) {
 	set, ok := tipActs[act]
 	if !ok {
-		return false, fmt.Errorf("store: act on tip: %q is not an act", act)
+		return false, errors.New("store: act on tip: not an act")
 	}
 	// set is one of the constants above, never input.
 	tag, err := s.pool.Exec(ctx, `UPDATE advice_tips SET `+set+`, updated_at = now()
