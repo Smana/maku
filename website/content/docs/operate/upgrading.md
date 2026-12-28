@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [Declared checks run in every workflow](#declared-checks)
 - [Repository lessons are gone](#lessons-removed)
 - [Runs read failed CI job logs](#ci-job-logs)
 - [An ended task's cost settles by default](#final-spend)
@@ -124,6 +125,30 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## Declared checks run in every workflow {#declared-checks}
+
+A public repository that has `.github/agent-checks.yaml` on its default branch now gets those checks in every
+workflow, `quick` included. Before, a maintainer had to set `checks: true`. Implementer runs of such a
+repository take longer, by the time its checks take. To keep them off, set `checks: false` on the
+implementer stage of the workflow, for example `quick`:
+
+```yaml
+workflows:
+  quick:
+    description: One implementer. For changes a check can verify.
+    budget: standard
+    stepUp: standard
+    stages:
+      - {role: implementer, stall: true, checks: false}
+```
+
+A repository without the file sees one change: with `checks: true`, its runs no longer open the install
+network for nothing. Check declaration state is visible on `kubectl get repository` (the `Checks` column,
+`status.config.checks`: `declared`, `absent`, or `invalid`) and on `/policies/<owner>/<repo>`.
+
+When upgrading from before `PRFact.LookFirst`, upgrade `maku-broker` before `maku-factory` (and upgrade
+`agent-factory-crds` before `maku-factory` for `Repository.status.config.checks`).
+
 ## Repository lessons are gone {#lessons-removed}
 
 **Breaking.** Rules are now lines of the repository's `AGENTS.md`, so your local tools follow them too. `/factory remember`, **Remember this** and `maku teach` (alias `maku learning teach`) open a pull request that adds one.
@@ -141,7 +166,6 @@ maku learning list --repo owner/name --json | jq -r '.lessons[] | select(.state 
 - **Local mode.** Under `human.mode: local`, proposing rules uses the broker's factory token and requires `api.systemRepositories.system:broker` in the factory config alongside `api.systemIssuerMode` / `api.systemPrincipals`.
 - **Removed.** The `/api/lessons*` and `/v1/lessons*` routes, `maku learning list|show|edit|stop|resume|codify`, `--without-lessons`, `spec.learning` on a `Task`, the `lessons:` line of a skill request, and the `maku_learning_*` metrics.
 - **CLI and UI.** `maku teach`, `maku skills` and `maku skill` are top-level commands (`maku learning teach|skills|skill` remain as aliases). The primary nav item is now **Repositories** (keeping `/policies` URLs); Skills live on its repository tab, and `/learning` redirects there.
-
 ## Runs read failed CI job logs {#ci-job-logs}
 
 A run cannot reach the storage GitHub keeps Actions job logs on. `forge_read` with target `checks` now
