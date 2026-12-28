@@ -1594,7 +1594,8 @@ func TestAPartReadsNoParentAtItsMerge(t *testing.T) {
 }
 
 // R39: the merged pull request's provenance is read for the evaluation alone. A task with no profile
-// completes as on main: no commit list, no branch record, whatever their state, and no human_commit.
+// completes whatever the branch record and commit list say, recording no human_commit; its best-effort
+// read goes to Edited for the room's facts alone.
 func TestANoProfileMergeCompletesAsOnMain(t *testing.T) {
 	for name, phase := range map[string]string{"via AwaitingHuman": v1alpha1.PhaseAwaitingHuman, "via AwaitingCI": v1alpha1.PhaseAwaitingCI} {
 		t.Run(name, func(t *testing.T) {
@@ -1616,6 +1617,20 @@ func TestANoProfileMergeCompletesAsOnMain(t *testing.T) {
 				t.Fatalf("no profile, no human_commit: %v", got)
 			}
 		})
+	}
+}
+
+// The room's facts still say that a person changed it, when the read answers, and how large it was.
+func TestANoProfileMergeSaysWhetherAPersonChangedIt(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingHuman)
+	g.f.SetPR(forge.PR{Number: 12, NodeID: "PR_12", State: "MERGED", MergedBy: "Smana", MergeCommitSHA: "m1", MergedAt: now,
+		HeadRef: "agent/3buqdlot", HeadSHA: "a-person-pushed-this", Author: "Smana", ChangedFiles: 14})
+	got := g.reconcile(t, "3buqdlot", 1)
+	if pr := got.Status.PullRequest; got.Status.Phase != v1alpha1.PhaseDone || pr.HumanCommits || !pr.Edited || pr.ChangedFiles != 14 {
+		t.Fatalf("%s %s %+v", got.Status.Phase, got.Status.Reason, pr)
+	}
+	if got := interventions(g.metrics.recorded); len(got) != 0 {
+		t.Fatalf("no profile, no human_commit: %v", got)
 	}
 }
 

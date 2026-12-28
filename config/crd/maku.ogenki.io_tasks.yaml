@@ -2822,6 +2822,11 @@ spec:
                     type: string
                   autoMerged:
                     type: boolean
+                  changedFiles:
+                    description: ChangedFiles is how many files the pull request changed
+                      when it ended.
+                    minimum: 0
+                    type: integer
                   decidedHeadSHA:
                     description: |-
                       The head the merge gate last decided "arm" or "shadow" on. An adopted merge of any other
@@ -2836,6 +2841,11 @@ spec:
                   drill:
                     description: 'Drill: the revert was a maintainer''s drill (AM6);
                       the breaker does not count it.'
+                    type: boolean
+                  edited:
+                    description: |-
+                      Edited is HumanCommits for a merge the evaluation does not count: read at best effort for the
+                      room's facts alone, never for an outcome.
                     type: boolean
                   grant:
                     description: |-

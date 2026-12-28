@@ -1,0 +1,6 @@
+id: why
+pain: hard_to_review
+when: always
+line: "Next time, say which decision you want explained in the pull request."
+insert: "Explain in the pull request: "
+source: https://arxiv.org/abs/2611.10058

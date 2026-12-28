@@ -1,0 +1,6 @@
+id: acceptance-check
+pain: not_done
+when: no_acceptance_check
+line: "Next time, add an acceptance check: a command that must pass."
+insert: "Acceptance check: "
+source: https://maku.build/docs/use/workflow/writing-a-good-task/

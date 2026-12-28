@@ -1,0 +1,6 @@
+id: edge-case
+pain: not_done
+when: always
+line: "Next time, name the case that was missed as a second check."
+insert: "Also check: "
+source: https://maku.build/docs/use/workflow/writing-a-good-task/

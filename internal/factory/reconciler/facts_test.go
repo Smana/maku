@@ -56,6 +56,35 @@ func TestFactsOfATaskWithARunAndAPR(t *testing.T) {
 	}
 }
 
+// What a tip is chosen by: which parts the request had, how large the change was, and whether a person
+// changed it. The request's text stays out.
+func TestFactsCarryWhatATipReads(t *testing.T) {
+	task := awaiting()
+	task.Spec.Text = "# Fix the login page\n\n## Scope\n- Touches: web/login.ts\n"
+	task.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 12, URL: "https://github.com/acme/web/pull/12", ChangedFiles: 14, Edited: true}
+	f := factsOf(task)
+	if f.Request == nil || !f.Request.Scope || f.Request.Acceptance || f.PR.ChangedFiles != 14 || !f.PR.HumanCommits {
+		t.Fatalf("facts %+v, pull request %+v", f.Request, f.PR)
+	}
+	if err := f.Validate(); err != nil {
+		t.Fatalf("invalid: %v", err)
+	}
+	// An escalated task with no PR still carries Request, while an ended task's factsKey strips it so
+	// TestAnUpgradeLeavesAnEndedTasksFactsAlone stays green.
+	noPR := awaiting()
+	noPR.Spec.Text = task.Spec.Text
+	noPR.Status.Phase, noPR.Status.Reason, noPR.Status.PullRequest = v1alpha1.PhaseEscalated, "budget-task", nil
+	fn := factsOf(noPR)
+	if fn.Request == nil || !fn.Request.Scope || fn.Request.Acceptance || fn.PR != nil {
+		t.Fatalf("escalated task without PR: %+v, PR %+v", fn.Request, fn.PR)
+	}
+	bare := fn
+	bare.Request = nil
+	if factsKey(fn) != factsKey(bare) {
+		t.Fatal("ended task factsKey must strip Request")
+	}
+}
+
 // The issue's title is the snapshot's first line ("# title"), bounded; a snapshot without one
 // has none.
 func TestFactsCarryTheIssueTitle(t *testing.T) {
