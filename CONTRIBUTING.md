@@ -1,7 +1,7 @@
 # Contributing
 
-The coding conventions, the package map and the security rules are in [AGENTS.md](AGENTS.md),
-the one guide for humans and agents alike. This page covers the workflow around them.
+The coding conventions and the security rules are in [AGENTS.md](AGENTS.md), the one guide for
+humans and agents alike; the package map is in [Code layout](website/content/docs/reference/components.md#code-layout). This page covers the workflow around them.
 [GOVERNANCE.md](GOVERNANCE.md) says how decisions are made and how to become a maintainer, and
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) how we treat each other.
 
