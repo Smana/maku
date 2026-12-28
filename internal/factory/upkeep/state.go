@@ -80,39 +80,47 @@ type RoutineState struct {
 	LastEventTrigger *EventTriggerRecord    `json:"lastEventTrigger,omitempty"`
 	DefaultBranchRed *DefaultBranchRedState `json:"defaultBranchRed,omitempty"`
 
+	// A person's "not now" to a suggested routine (Suggestion).
+	SuggestionDismissedAt *time.Time `json:"suggestionDismissedAt,omitempty"`
+	SuggestionDismissedBy string     `json:"suggestionDismissedBy,omitempty"`
+
 	extra map[string]json.RawMessage
 }
 
 type routineStateAlias struct {
-	Paused           bool                   `json:"paused,omitempty"`
-	PausedReason     string                 `json:"pausedReason,omitempty"`
-	PausedBy         string                 `json:"pausedBy,omitempty"`
-	PausedAt         *time.Time             `json:"pausedAt,omitempty"`
-	Skips            []SkipRecord           `json:"skips,omitempty"`
-	BreakerState     string                 `json:"breakerState,omitempty"`
-	BreakerReason    string                 `json:"breakerReason,omitempty"`
-	TrippedPromptSHA string                 `json:"trippedPromptSHA,omitempty"`
-	TrippedAt        *time.Time             `json:"trippedAt,omitempty"`
-	BreakerResetAt   *time.Time             `json:"breakerResetAt,omitempty"`
-	BreakerHistory   []BreakerEntry         `json:"breakerHistory,omitempty"`
-	LastEventTrigger *EventTriggerRecord    `json:"lastEventTrigger,omitempty"`
-	DefaultBranchRed *DefaultBranchRedState `json:"defaultBranchRed,omitempty"`
+	Paused                bool                   `json:"paused,omitempty"`
+	PausedReason          string                 `json:"pausedReason,omitempty"`
+	PausedBy              string                 `json:"pausedBy,omitempty"`
+	PausedAt              *time.Time             `json:"pausedAt,omitempty"`
+	Skips                 []SkipRecord           `json:"skips,omitempty"`
+	BreakerState          string                 `json:"breakerState,omitempty"`
+	BreakerReason         string                 `json:"breakerReason,omitempty"`
+	TrippedPromptSHA      string                 `json:"trippedPromptSHA,omitempty"`
+	TrippedAt             *time.Time             `json:"trippedAt,omitempty"`
+	BreakerResetAt        *time.Time             `json:"breakerResetAt,omitempty"`
+	BreakerHistory        []BreakerEntry         `json:"breakerHistory,omitempty"`
+	LastEventTrigger      *EventTriggerRecord    `json:"lastEventTrigger,omitempty"`
+	DefaultBranchRed      *DefaultBranchRedState `json:"defaultBranchRed,omitempty"`
+	SuggestionDismissedAt *time.Time             `json:"suggestionDismissedAt,omitempty"`
+	SuggestionDismissedBy string                 `json:"suggestionDismissedBy,omitempty"`
 }
 
 var knownRoutineStateKeys = map[string]bool{
-	"paused":           true,
-	"pausedReason":     true,
-	"pausedBy":         true,
-	"pausedAt":         true,
-	"skips":            true,
-	"breakerState":     true,
-	"breakerReason":    true,
-	"trippedPromptSHA": true,
-	"trippedAt":        true,
-	"breakerResetAt":   true,
-	"breakerHistory":   true,
-	"lastEventTrigger": true,
-	"defaultBranchRed": true,
+	"paused":                true,
+	"pausedReason":          true,
+	"pausedBy":              true,
+	"pausedAt":              true,
+	"skips":                 true,
+	"breakerState":          true,
+	"breakerReason":         true,
+	"trippedPromptSHA":      true,
+	"trippedAt":             true,
+	"breakerResetAt":        true,
+	"breakerHistory":        true,
+	"lastEventTrigger":      true,
+	"defaultBranchRed":      true,
+	"suggestionDismissedAt": true,
+	"suggestionDismissedBy": true,
 }
 
 // UnmarshalJSON decodes RoutineState while retaining unknown future JSON fields.
@@ -129,19 +137,21 @@ func (s *RoutineState) UnmarshalJSON(data []byte) error {
 		delete(raw, k)
 	}
 	*s = RoutineState{
-		Paused:           alias.Paused,
-		PausedReason:     alias.PausedReason,
-		PausedBy:         alias.PausedBy,
-		PausedAt:         alias.PausedAt,
-		Skips:            alias.Skips,
-		BreakerState:     alias.BreakerState,
-		BreakerReason:    alias.BreakerReason,
-		TrippedPromptSHA: alias.TrippedPromptSHA,
-		TrippedAt:        alias.TrippedAt,
-		BreakerResetAt:   alias.BreakerResetAt,
-		BreakerHistory:   alias.BreakerHistory,
-		LastEventTrigger: alias.LastEventTrigger,
-		DefaultBranchRed: alias.DefaultBranchRed,
+		Paused:                alias.Paused,
+		PausedReason:          alias.PausedReason,
+		PausedBy:              alias.PausedBy,
+		PausedAt:              alias.PausedAt,
+		Skips:                 alias.Skips,
+		BreakerState:          alias.BreakerState,
+		BreakerReason:         alias.BreakerReason,
+		TrippedPromptSHA:      alias.TrippedPromptSHA,
+		TrippedAt:             alias.TrippedAt,
+		BreakerResetAt:        alias.BreakerResetAt,
+		BreakerHistory:        alias.BreakerHistory,
+		LastEventTrigger:      alias.LastEventTrigger,
+		DefaultBranchRed:      alias.DefaultBranchRed,
+		SuggestionDismissedAt: alias.SuggestionDismissedAt,
+		SuggestionDismissedBy: alias.SuggestionDismissedBy,
 	}
 	if len(raw) > 0 {
 		s.extra = raw
@@ -152,19 +162,21 @@ func (s *RoutineState) UnmarshalJSON(data []byte) error {
 // MarshalJSON encodes RoutineState while preserving any unknown future JSON fields.
 func (s RoutineState) MarshalJSON() ([]byte, error) {
 	alias := routineStateAlias{
-		Paused:           s.Paused,
-		PausedReason:     s.PausedReason,
-		PausedBy:         s.PausedBy,
-		PausedAt:         s.PausedAt,
-		Skips:            s.Skips,
-		BreakerState:     s.BreakerState,
-		BreakerReason:    s.BreakerReason,
-		TrippedPromptSHA: s.TrippedPromptSHA,
-		TrippedAt:        s.TrippedAt,
-		BreakerResetAt:   s.BreakerResetAt,
-		BreakerHistory:   s.BreakerHistory,
-		LastEventTrigger: s.LastEventTrigger,
-		DefaultBranchRed: s.DefaultBranchRed,
+		Paused:                s.Paused,
+		PausedReason:          s.PausedReason,
+		PausedBy:              s.PausedBy,
+		PausedAt:              s.PausedAt,
+		Skips:                 s.Skips,
+		BreakerState:          s.BreakerState,
+		BreakerReason:         s.BreakerReason,
+		TrippedPromptSHA:      s.TrippedPromptSHA,
+		TrippedAt:             s.TrippedAt,
+		BreakerResetAt:        s.BreakerResetAt,
+		BreakerHistory:        s.BreakerHistory,
+		LastEventTrigger:      s.LastEventTrigger,
+		DefaultBranchRed:      s.DefaultBranchRed,
+		SuggestionDismissedAt: s.SuggestionDismissedAt,
+		SuggestionDismissedBy: s.SuggestionDismissedBy,
 	}
 	if len(s.extra) == 0 {
 		return json.Marshal(alias)
@@ -200,6 +212,10 @@ func (s RoutineState) clone() RoutineState {
 	if s.BreakerResetAt != nil {
 		t := *s.BreakerResetAt
 		out.BreakerResetAt = &t
+	}
+	if s.SuggestionDismissedAt != nil {
+		t := *s.SuggestionDismissedAt
+		out.SuggestionDismissedAt = &t
 	}
 	if s.LastEventTrigger != nil {
 		cp := *s.LastEventTrigger
@@ -359,6 +375,14 @@ func (s *StateStore) SetPaused(ctx context.Context, repo, routine string, paused
 		st.BreakerHistory = nil
 		t := now
 		st.BreakerResetAt = &t
+		return true
+	})
+}
+
+// DismissSuggestion records that by does not want routine suggested on repo for now.
+func (s *StateStore) DismissSuggestion(ctx context.Context, repo, routine, by string) error {
+	return s.mutate(ctx, repo, routine, func(st *RoutineState, now time.Time) bool {
+		st.SuggestionDismissedAt, st.SuggestionDismissedBy = &now, by
 		return true
 	})
 }
