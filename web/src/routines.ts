@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { mountRoutineSuggestion } from "./routine-suggest";
 import { syncQuery } from "./query";
 import { api, SignInRequired } from "./api";
 import { emptyState, loadingSkeleton, renderFetchError } from "./states";
@@ -469,7 +470,7 @@ function noRoutine(app: HTMLElement, get: typeof fetch, theme?: ThemeController)
 async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeController, search = ""): Promise<void> {
   const main = settingsFrame(app, "Routines", "/routines", theme, get);
   const body = el("div", undefined, "routines-body");
-  main.append(body);
+  main.append(mountRoutineSuggestion(get), body);
 
   const initParams = new URLSearchParams(search);
   let selectedRepo = initParams.get("repo") ?? "";
