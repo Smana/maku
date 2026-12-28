@@ -49,6 +49,8 @@ type installCapabilities struct {
 	Skills bool `json:"skills"`
 	// Projects is the Projects view: on while the broker reads Project objects.
 	Projects bool `json:"projects"`
+	// Recommendations is stage-1 advice: on unless human.recommendations.enabled is false.
+	Recommendations bool `json:"recommendations"`
 }
 
 type installEnvironment struct {
@@ -155,11 +157,12 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		Version:     version.Version,
 		Environment: &env,
 		Capabilities: &installCapabilities{
-			Routines:       s.Routines != nil,
-			Policies:       s.Policy != nil,
-			ApprovalMemory: s.Grants != nil,
-			Skills:         s.skillsEnabled(),
-			Projects:       s.Projects != nil,
+			Routines:        s.Routines != nil,
+			Policies:        s.Policy != nil,
+			ApprovalMemory:  s.Grants != nil,
+			Skills:          s.skillsEnabled(),
+			Projects:        s.Projects != nil,
+			Recommendations: s.Advice != nil,
 		},
 	})
 }

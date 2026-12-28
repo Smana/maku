@@ -178,6 +178,7 @@ type handoffChecked struct {
 	WholePlans      bool             `json:"wholePlans,omitempty"`
 	Issues          []handoffIssue   `json:"issues,omitempty"`
 	Project         *handoffProject  `json:"project,omitempty"`
+	Tip             *adviceTip       `json:"tip,omitempty"`
 }
 
 // newHandoffChecked is the one checked view both handoff_check (MCP) and POST
@@ -1230,9 +1231,11 @@ func (s *Server) handoffCheckTool(ctx context.Context, p authn.Principal, args j
 	if err != nil {
 		return nil, err
 	}
+	out := newHandoffChecked(checked, draft)
+	out.Tip = s.startTip(ctx, p, draft.Repository)
 	return viewResult{
 		text: text,
-		data: newHandoffChecked(checked, draft),
+		data: out,
 	}, nil
 }
 
@@ -1684,8 +1687,10 @@ func (s *Server) handoffCheckRoute(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	checked = webStartable(checked)
+	out := newHandoffChecked(checked, draft)
+	out.Tip = s.startTip(ctx, p, draft.Repository)
 	writeJSON(w, handoffCheckResponse{
-		handoffChecked: newHandoffChecked(checked, draft),
+		handoffChecked: out,
 		ID:             id,
 		Workflow:       wf,
 		Text:           text,

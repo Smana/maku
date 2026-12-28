@@ -32,6 +32,7 @@ import (
 
 	factoryv1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/bridgeapi"
 	"github.com/Smana/maku/internal/config"
@@ -181,6 +182,11 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	}
 	purgedPasses, err := st.PurgeRecPasses(ctx, now)
 	log.Info("purged expired recommendation passes", "passes", purgedPasses)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	purgedTips, err := st.PurgeTips(ctx, now)
+	log.Info("purged expired advice tips", "tips", purgedTips)
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
@@ -434,6 +440,13 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	humans.Policy = policyWorkflow(cfg, st)
 	humans.Handoffs = st
 	humans.Subscriptions = st
+	if rec := cfg.Human.Recommendations; rec.On() {
+		entries, err := advice.Catalogue(rec.DisabledEntries)
+		if err != nil {
+			return err
+		}
+		humans.Advice, humans.AdviceEntries = st, entries
+	}
 	humans.Mentions = st
 	humans.IssueStarter = issueStarterApp(apps.full)
 	humans.HandoffStarts = st

@@ -157,6 +157,9 @@ ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.ya
 # there, so the local branch keeps it, with the recommender route and token; nothing else of human.
 localrec="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set broker.modelGateway.service=model-gateway \
   --set-json broker.human.skillRecommendations='{}')"
+out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set broker.modelGateway.service=model-gateway \
+  --set-json broker.human.skillRecommendations='{}' --set broker.human.recommendations.enabled=false)"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human.recommendations.enabled == false' 'local mode keeps recommendations when set'
 out="$localrec"
 ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human | (.mode == "local" and (.skillRecommendations.url | test("/clients/recommender/v1$")) and (.skillRecommendations.apiKeyFile | test("/recommender$")) and (keys | sort | join(",")) == "mode,skillRecommendations")' 'local mode keeps skillRecommendations, with the recommender route and token'
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience) | join(",")) == "planner=maku-gateway.client.planner,classifier=maku-gateway.client.classifier,recommender=maku-gateway.client.recommender"' 'local mode projects the recommender token'

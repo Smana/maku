@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package humanapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/advice"
+	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/store"
+)
+
+// AdviceStore keeps one person's answers, tips and switches. *store.Store implements it.
+type AdviceStore interface {
+	AskAdvice(ctx context.Context, principal, room string) (bool, error)
+	AdviceAnswer(ctx context.Context, principal, room string) (store.AdviceAnswer, bool, error)
+	AnswerAdvice(ctx context.Context, principal, room, answer string) error
+	OfferTip(ctx context.Context, t store.Tip) (bool, error)
+	Tips(ctx context.Context, principal string) ([]store.Tip, error)
+	ActOnTip(ctx context.Context, principal, repository, entry, act string) (bool, error)
+	MarkTipsSeen(ctx context.Context, principal string) error
+	AdvicePrefs(ctx context.Context, principal string) (store.AdvicePrefs, error)
+	SetAdvicePrefs(ctx context.Context, principal string, p store.AdvicePrefs) error
+}
+
+// answerClosed is the answer of someone who closed the question.
+const answerClosed = "closed"
+
+type adviceTip struct {
+	Repository string    `json:"repository"`
+	Entry      string    `json:"entry"`
+	Pain       string    `json:"pain"`
+	Line       string    `json:"line"`
+	Insert     string    `json:"insert,omitempty"`
+	Source     string    `json:"source"`
+	Room       string    `json:"room,omitempty"`
+	State      string    `json:"state"`
+	Kept       bool      `json:"kept"`
+	New        bool      `json:"new"`
+	At         time.Time `json:"at"`
+}
+
+type roomAdvice struct {
+	Ask    bool       `json:"ask"`
+	Answer string     `json:"answer,omitempty"`
+	Tip    *adviceTip `json:"tip,omitempty"`
+}
+
+// adviceCaller is a person the routes may answer, with the read rate limit applied.
+func (s *Server) adviceCaller(w http.ResponseWriter, r *http.Request) (authn.Principal, bool) {
+	p, ok := s.principal(w, r)
+	if !ok || !s.readAllowed(w, r, p) {
+		return p, false
+	}
+	if p.Sponsored || p.Kind != envelope.ActorHuman || !memberPrincipal.MatchString(p.ID) {
+		http.Error(w, "not permitted", http.StatusForbidden)
+		return p, false
+	}
+	return p, true
+}
+
+// startedBy reports whether p is the one person a task is asked about: its room's owner when that is a
+// person, else who added the label, else the issue's author. An App is nobody.
+func (s *Server) startedBy(ctx context.Context, room *v1alpha1.Room, f *envelope.TaskFacts, p authn.Principal) bool {
+	if strings.HasPrefix(room.Spec.Owner, "human:") {
+		return room.Spec.Owner == p.ID
+	}
+	if f.Issue == nil {
+		return false
+	}
+	who := f.Issue.LabelledBy
+	if !validHumanGitHubLogin(who) {
+		who = f.Issue.Author
+	}
+	return validHumanGitHubLogin(who) && strings.EqualFold(who, s.actorAuthorLogin(ctx, room, p))
+}
+
+// judged is the task of room id as the rules read it, and whether p is who they are about.
+func (s *Server) judged(ctx context.Context, id string, p authn.Principal) (*v1alpha1.Room, advice.Task, bool, error) {
+	room, row, _, err := s.readRoom(ctx, id, p)
+	if err != nil {
+		return nil, advice.Task{}, false, err
+	}
+	fold, err := s.foldOf(ctx, room, row)
+	if err != nil || fold.Facts == nil || room.Spec.Repository == "" {
+		return room, advice.Task{}, false, err
+	}
+	t := advice.Task{Facts: *fold.Facts, Steered: fold.MostSteered()}
+	return room, t, s.startedBy(ctx, room, fold.Facts, p), nil
+}
+
+// adviceOf is what p sees under room's outcome: the question, or the one tip the task brought.
+func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Task, p authn.Principal) (roomAdvice, error) {
+	verdict := advice.Judge(t)
+	if verdict == advice.Nothing {
+		return roomAdvice{}, nil
+	}
+	said, asked, err := s.Advice.AdviceAnswer(ctx, p.ID, room.Name)
+	if err != nil {
+		return roomAdvice{}, err
+	}
+	var out roomAdvice
+	switch {
+	case verdict == advice.Known:
+		// Compute stopped tips purely on read (idempotent under Ingress/Envoy retries); POST /api/advice/tips
+		// persists the row once the user keeps or dismisses it.
+		out.Answer = advice.Stopped
+	case said.Answer == "":
+		prefs, err := s.Advice.AdvicePrefs(ctx, p.ID)
+		if err != nil || !prefs.Ask {
+			return out, err
+		}
+		if !asked {
+			first, err := s.Advice.AskAdvice(ctx, p.ID, room.Name) // ON CONFLICT DO NOTHING
+			if err != nil {
+				return out, err
+			}
+			if first {
+				s.Metrics.AdviceAsked(ctx)
+			}
+		}
+		out.Ask = true
+		return out, nil
+	default:
+		out.Answer = said.Answer
+	}
+	if out.Answer == answerClosed || out.Answer == advice.Other {
+		return out, nil
+	}
+	tips, err := s.Advice.Tips(ctx, p.ID)
+	if err != nil {
+		return roomAdvice{}, err
+	}
+	repository := strings.ToLower(room.Spec.Repository)
+	if said.Entry != "" { // one tip per task: this one, until the person uses or dismisses it
+		for _, tip := range tips {
+			if tip.Repository == repository && tip.Entry == said.Entry && tip.State == "open" {
+				out.Tip = s.tipView(tip)
+			}
+		}
+		return out, nil
+	}
+	var dismissed []string
+	for _, tip := range tips {
+		if tip.Repository == repository && tip.State == "dismissed" {
+			dismissed = append(dismissed, tip.Entry)
+		}
+	}
+	entry, ok := advice.Choose(s.AdviceEntries, out.Answer, t, dismissed)
+	if !ok {
+		return out, nil
+	}
+	if verdict == advice.Known {
+		for _, existing := range tips {
+			if existing.Repository == repository && existing.Entry == entry.ID && existing.RoomID == room.Name {
+				if existing.State == "open" {
+					out.Tip = s.tipView(existing)
+				}
+				return out, nil
+			}
+		}
+		out.Tip = s.tipView(store.Tip{Principal: p.ID, Repository: repository, Entry: entry.ID, Pain: advice.Stopped, RoomID: room.Name, State: "open", Fresh: true, UpdatedAt: s.now()})
+		return out, nil
+	}
+	tip := store.Tip{Principal: p.ID, Repository: repository, Entry: entry.ID, Pain: out.Answer, RoomID: room.Name, State: "open", Fresh: true, UpdatedAt: s.now()}
+	changed, err := s.Advice.OfferTip(ctx, tip)
+	if err != nil {
+		return out, err
+	}
+	if changed {
+		s.Metrics.AdviceTip(ctx, entry.ID, "offered")
+	}
+	out.Tip = s.tipView(tip)
+	return out, nil
+}
+
+// tipView is tip with its entry's words; nil for an entry the install no longer offers.
+func (s *Server) tipView(t store.Tip) *adviceTip {
+	i := slices.IndexFunc(s.AdviceEntries, func(e advice.Entry) bool { return e.ID == t.Entry })
+	if i < 0 {
+		return nil
+	}
+	e := s.AdviceEntries[i]
+	return &adviceTip{Repository: t.Repository, Entry: t.Entry, Pain: t.Pain, Line: e.Line, Insert: e.Insert, Source: e.Source,
+		Room: t.RoomID, State: t.State, Kept: t.Kept, New: t.State == "open" && !t.Seen, At: t.UpdatedAt}
+}
+
+// roomAdviceRoute serves GET and POST /api/rooms/{id}/advice.
+func (s *Server) roomAdviceRoute(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adviceCaller(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
+	defer cancel()
+	room, t, mine, err := s.judged(ctx, r.PathValue("id"), p)
+	if err != nil {
+		http.Error(w, err.Error(), roomStatus(err))
+		return
+	}
+	if r.Method == http.MethodPost {
+		var in struct {
+			Answer string `json:"answer"`
+		}
+		if !adviceBody(w, r, &in) {
+			return
+		}
+		switch {
+		case !mine || advice.Judge(t) != advice.Ask:
+			http.Error(w, "not permitted", http.StatusForbidden)
+			return
+		case in.Answer != answerClosed && !slices.Contains(advice.Answers(), in.Answer):
+			http.Error(w, "answer is off_course, not_done, hard_to_review, other or closed", http.StatusBadRequest)
+			return
+		}
+		if err := s.Advice.AnswerAdvice(ctx, p.ID, room.Name, in.Answer); err != nil {
+			s.adviceDown(w, r, err)
+			return
+		}
+		s.Metrics.AdviceAnswered(ctx, in.Answer)
+	}
+	if !mine {
+		writeJSON(w, roomAdvice{})
+		return
+	}
+	out, err := s.adviceOf(ctx, room, t, p)
+	if err != nil {
+		s.adviceDown(w, r, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+// adviceList serves GET /api/advice: the bell.
+func (s *Server) adviceList(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adviceCaller(w, r)
+	if !ok {
+		return
+	}
+	tips, err := s.Advice.Tips(r.Context(), p.ID)
+	if err != nil {
+		s.adviceDown(w, r, err)
+		return
+	}
+	prefs, err := s.Advice.AdvicePrefs(r.Context(), p.ID)
+	if err != nil {
+		s.adviceDown(w, r, err)
+		return
+	}
+	out := struct {
+		Tips  []*adviceTip `json:"tips"`
+		Ask   bool         `json:"ask"`
+		Start bool         `json:"start"`
+	}{Tips: []*adviceTip{}, Ask: prefs.Ask, Start: prefs.Start}
+	for _, t := range tips {
+		if v := s.tipView(t); v != nil {
+			out.Tips = append(out.Tips, v)
+		}
+	}
+	writeJSON(w, out)
+}
+
+// adviceAct serves POST /api/advice/tips.
+func (s *Server) adviceAct(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adviceCaller(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Repository string `json:"repository"`
+		Entry      string `json:"entry"`
+		Act        string `json:"act"`
+		Room       string `json:"room,omitempty"`
+	}
+	if !adviceBody(w, r, &in) {
+		return
+	}
+	if !slices.Contains([]string{"kept", "used", "dismissed"}, in.Act) || len(in.Repository) > 140 || len(in.Entry) > 40 || len(in.Room) > 8 {
+		http.Error(w, "act is kept, used or dismissed", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
+	defer cancel()
+	done, err := s.Advice.ActOnTip(ctx, p.ID, in.Repository, in.Entry, in.Act)
+	if err != nil {
+		s.adviceDown(w, r, err)
+		return
+	}
+	if !done && in.Room != "" && (in.Act == "kept" || in.Act == "dismissed") {
+		done, err = s.persistStoppedAct(ctx, p, in.Room, in.Repository, in.Entry, in.Act)
+		if err != nil {
+			s.adviceDown(w, r, err)
+			return
+		}
+	}
+	if !done {
+		http.Error(w, "no such tip", http.StatusNotFound)
+		return
+	}
+	s.Metrics.AdviceTip(ctx, in.Entry, in.Act)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// persistStoppedAct materializes a read-only stopped tip when the user explicitly keeps or dismisses it.
+func (s *Server) persistStoppedAct(ctx context.Context, p authn.Principal, roomID, repository, entryID, act string) (bool, error) {
+	room, t, mine, err := s.judged(ctx, roomID, p)
+	if err != nil || !mine || advice.Judge(t) != advice.Known || !strings.EqualFold(room.Spec.Repository, repository) {
+		return false, nil
+	}
+	repo := strings.ToLower(room.Spec.Repository)
+	tips, err := s.Advice.Tips(ctx, p.ID)
+	if err != nil {
+		return false, err
+	}
+	var dismissed []string
+	for _, tip := range tips {
+		if tip.Repository == repo && tip.State == "dismissed" {
+			dismissed = append(dismissed, tip.Entry)
+		}
+	}
+	chosen, ok := advice.Choose(s.AdviceEntries, advice.Stopped, t, dismissed)
+	if !ok || chosen.ID != entryID {
+		return false, nil
+	}
+	if err := s.Advice.AnswerAdvice(ctx, p.ID, room.Name, advice.Stopped); err != nil {
+		return false, err
+	}
+	changed, err := s.Advice.OfferTip(ctx, store.Tip{Principal: p.ID, Repository: repo, Entry: chosen.ID, Pain: advice.Stopped, RoomID: room.Name})
+	if err != nil {
+		return false, err
+	}
+	if changed {
+		s.Metrics.AdviceTip(ctx, chosen.ID, "offered")
+	}
+	return s.Advice.ActOnTip(ctx, p.ID, repo, chosen.ID, act)
+}
+
+// adviceSeen serves POST /api/advice/seen: opening the bell clears the unread dot without changing updated_at.
+func (s *Server) adviceSeen(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adviceCaller(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Advice.MarkTipsSeen(r.Context(), p.ID); err != nil {
+		s.adviceDown(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// adviceSwitches serves PUT /api/advice/switches.
+func (s *Server) adviceSwitches(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adviceCaller(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Ask   bool `json:"ask"`
+		Start bool `json:"start"`
+	}
+	if !adviceBody(w, r, &in) {
+		return
+	}
+	if err := s.Advice.SetAdvicePrefs(r.Context(), p.ID, store.AdvicePrefs{Ask: in.Ask, Start: in.Start}); err != nil {
+		s.adviceDown(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func adviceBody(w http.ResponseWriter, r *http.Request, into any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10))
+	dec.DisallowUnknownFields()
+	var extra struct{}
+	if err := dec.Decode(into); err != nil || !errors.Is(dec.Decode(&extra), io.EOF) {
+		http.Error(w, "the body is not what this route takes", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// adviceDown logs no answer and no person: only that the store failed.
+func (s *Server) adviceDown(w http.ResponseWriter, r *http.Request, err error) {
+	s.log().WarnContext(r.Context(), "recommendations unavailable", errAttr(err))
+	http.Error(w, "recommendations unavailable", http.StatusServiceUnavailable)
+}
+
+// startTip is the tip p sees when they start on repository, counted as shown; nil when there is none. A
+// failure costs the tip, never the start.
+func (s *Server) startTip(ctx context.Context, p authn.Principal, repository string) *adviceTip {
+	if s.Advice == nil || p.Sponsored || p.Kind != envelope.ActorHuman {
+		return nil
+	}
+	prefs, err := s.Advice.AdvicePrefs(ctx, p.ID)
+	if err != nil || !prefs.Start {
+		return nil
+	}
+	tips, err := s.Advice.Tips(ctx, p.ID)
+	if err != nil {
+		return nil
+	}
+	repository = strings.ToLower(repository)
+	slices.SortStableFunc(tips, func(a, b store.Tip) int { // the one they kept comes first
+		switch {
+		case a.Kept == b.Kept:
+			return 0
+		case a.Kept:
+			return -1
+		}
+		return 1
+	})
+	for _, t := range tips {
+		view := s.tipView(t)
+		if t.Repository != repository || !t.AtStart() || view == nil {
+			continue
+		}
+		if ok, err := s.Advice.ActOnTip(ctx, p.ID, repository, t.Entry, "shown"); err != nil || !ok {
+			return nil
+		}
+		s.Metrics.AdviceTip(ctx, t.Entry, "shown")
+		return view
+	}
+	return nil
+}
+
+// startTipLine formats a tip for the MCP start form message, or "" without one.
+func startTipLine(t *adviceTip) string {
+	if t == nil {
+		return ""
+	}
+	words := map[string]string{
+		advice.OffCourse:    "went off course",
+		advice.NotDone:      "was not really done",
+		advice.HardToReview: "was hard to review",
+		advice.Stopped:      "stopped before the end",
+	}[t.Pain]
+	if words == "" {
+		return ""
+	}
+	return "\n\nLast time this " + words + ". " + t.Line
+}

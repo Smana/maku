@@ -210,6 +210,16 @@ func (f *flowState) noteHuman(ev envelope.Event) {
 	}
 }
 
+// MostSteered is the most messages people sent to one run while it was open.
+func (st State) MostSteered() int {
+	most := 0
+	for _, r := range st.flow.runs {
+		steered, _ := st.flow.countHuman(r.from, r.to)
+		most = max(most, steered)
+	}
+	return most
+}
+
 // countHuman counts the kept messages inside a node's window, from..to inclusive and open-ended
 // while to is 0, the same window the node shows (RR2): every run open at a message's seq counts
 // it, none counts one sent while no run is open.

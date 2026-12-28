@@ -73,4 +73,45 @@ func TestMakuStartWithPlanSkipsPlanning(t *testing.T) {
 	if planned || !checked || !filed {
 		t.Fatalf("planned=%v checked=%v filed=%v", planned, checked, filed)
 	}
+	if strings.Contains(out.String(), "Last time this") {
+		t.Fatalf("unexpected tip line without a tip:\n%s", out)
+	}
+}
+
+func TestMakuStartPrintsTipWhenPresent(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && r.URL.Path == "/api/handoffs/p_8f3a/check" {
+			_, _ = w.Write([]byte(`{"repository":"acme/api","title":"Add retry","body":"Add retry to uploader","hash":"h1","tip":{"pain":"off_course","line":"Next time, say what to leave alone: a path or a feature."}}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	dir := t.TempDir()
+	out := &strings.Builder{}
+	r := Maku{
+		Dir: dir,
+		HC:  srv.Client(),
+		Out: out,
+		Err: &strings.Builder{},
+		Ask: func(string) (bool, error) { return false, nil },
+	}
+	if err := r.Run(t.Context(), []string{"configure", "--url", srv.URL, "--issuer", srv.URL, "--client-id", "cli", "--project-id", "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := maku.SaveToken(filepath.Join(dir, "token.json"), &oauth2.Token{
+		AccessToken: "tok-test",
+		TokenType:   "Bearer",
+		Expiry:      time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(t.Context(), []string{"start", "--plan", "p_8f3a"}); err != nil {
+		t.Fatalf("start --plan failed: %v\n%s", err, out)
+	}
+	if want := "Last time this went off course. Next time, say what to leave alone: a path or a feature."; !strings.Contains(out.String(), want) {
+		t.Fatalf("missing tip line %q in:\n%s", want, out)
+	}
 }

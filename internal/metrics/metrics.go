@@ -34,6 +34,8 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+
+	"github.com/Smana/maku/internal/advice"
 )
 
 // scope names the instrumentation scope; WithoutScopeInfo keeps it off the series.
@@ -281,6 +283,11 @@ type Set struct {
 	recPasses        metric.Int64Counter
 	recTokens        metric.Int64Counter
 
+	adviceQuestions metric.Int64Counter
+	adviceAnswers   metric.Int64Counter
+	adviceTips      metric.Int64Counter
+	adviceEntries   map[string]bool
+
 	// slack is the Slack App's two proposal families (CD7, CD25). The broker's Set carries them so their
 	// names, descriptions and label vocabularies have one spelling; only the App records on them, and
 	// it makes its own with NewSlackProposals rather than building a Set, whose room gauges are the
@@ -433,6 +440,21 @@ func New(meter metric.Meter) (*Set, error) {
 	s.mentions, err = meter.Int64Counter("rooms_mentions_total",
 		metric.WithDescription("Team comment @mentions recorded and marked read, by surface and closed outcome."))
 	check(err)
+	s.adviceQuestions, err = meter.Int64Counter("rooms_advice_questions_total",
+		metric.WithDescription("Recommendations questions shown for ended tasks."))
+	check(err)
+	s.adviceAnswers, err = meter.Int64Counter("rooms_advice_answers_total",
+		metric.WithDescription("Recommendations answers submitted, by closed answer."))
+	check(err)
+	s.adviceTips, err = meter.Int64Counter("rooms_advice_tips_total",
+		metric.WithDescription("Recommendations tips by catalogue entry and closed result."))
+	check(err)
+	entries, err := advice.Catalogue(nil)
+	check(err)
+	s.adviceEntries = make(map[string]bool, len(entries))
+	for _, e := range entries {
+		s.adviceEntries[e.ID] = true
+	}
 	s.coordCheckouts, err = meter.Int64Counter("rooms_coordination_checkout_manifests_total",
 		metric.WithDescription("Coordination checkout documents asked for, by outcome."))
 	check(err)
@@ -618,8 +640,38 @@ var (
 	recPassOutcomes = map[string]bool{"ok": true, "empty": true, "rate_limited": true, "private": true,
 		"timeout": true, "invalid": true, "unavailable": true}
 	// recRules are skillrec's four rule names, a model card's included.
-	recRules = map[string]bool{"ci_check": true, "remove_unloaded": true, "remove_worse": true, "model": true}
+	recRules      = map[string]bool{"ci_check": true, "remove_unloaded": true, "remove_worse": true, "model": true}
+	adviceAnswers = map[string]bool{advice.OffCourse: true, advice.NotDone: true, advice.HardToReview: true, advice.Other: true, "closed": true}
+	adviceResults = map[string]bool{"offered": true, "shown": true, "kept": true, "used": true, "dismissed": true}
 )
+
+// AdviceAsked counts one recommendations question asked for an ended task. Safe on a nil *Set.
+func (s *Set) AdviceAsked(ctx context.Context) {
+	if s == nil {
+		return
+	}
+	s.adviceQuestions.Add(ctx, 1)
+}
+
+// AdviceAnswered counts one recommendations answer. Values outside the closed list count as other.
+// Safe on a nil *Set.
+func (s *Set) AdviceAnswered(ctx context.Context, answer string) {
+	if s == nil {
+		return
+	}
+	s.adviceAnswers.Add(ctx, 1, metric.WithAttributes(attribute.String("answer", closed(adviceAnswers, answer))))
+}
+
+// AdviceTip counts one tip outcome (offered, shown, kept, used, dismissed). Values outside the
+// closed entry or result sets count as other. Safe on a nil *Set.
+func (s *Set) AdviceTip(ctx context.Context, entry, result string) {
+	if s == nil {
+		return
+	}
+	s.adviceTips.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("entry", closed(s.adviceEntries, entry)),
+		attribute.String("result", closed(adviceResults, result))))
+}
 
 // KnowledgeCall counts one knowledge tool call: kb_search or kb_get, and ok, clipped, refused,
 // timeout, upstream_error, bad_answer or invalid_arguments.

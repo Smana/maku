@@ -59,6 +59,15 @@
           "type": "object",
           "additionalProperties": true,
           "properties": {
+            "recommendations": {
+              "description": "The question after a task that went badly, and its tips. On unless enabled is false; disabledEntries turns catalogue entries off by id.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "disabledEntries": {"type": "array", "items": {"type": "string"}}
+              }
+            },
             "skillRecommendations": {
               "description": "Find more's route to the model gateway (run skills plan 4, D40): url and apiKeyFile are filled from broker.modelGateway when both are unset.",
               "type": "object",

@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package humanapi
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Smana/maku/internal/advice"
+	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/store"
+)
+
+type fakeAdvice struct {
+	mu      sync.Mutex
+	answers map[string]store.AdviceAnswer // key: principal|room
+	tips    map[string]store.Tip          // key: principal|repo|entry
+	prefs   map[string]store.AdvicePrefs  // key: principal
+}
+
+func newFakeAdvice() *fakeAdvice {
+	return &fakeAdvice{
+		answers: map[string]store.AdviceAnswer{},
+		tips:    map[string]store.Tip{},
+		prefs:   map[string]store.AdvicePrefs{},
+	}
+}
+
+func (f *fakeAdvice) rows() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.answers) + len(f.tips)
+}
+
+func (f *fakeAdvice) offer(t store.Tip) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	repo := strings.ToLower(t.Repository)
+	t.Repository = repo
+	if t.State == "" {
+		t.State = "open"
+	}
+	f.tips[t.Principal+"|"+repo+"|"+t.Entry] = t
+}
+
+func (f *fakeAdvice) AskAdvice(_ context.Context, principal, room string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := principal + "|" + room
+	if _, ok := f.answers[k]; ok {
+		return false, nil
+	}
+	f.answers[k] = store.AdviceAnswer{}
+	return true, nil
+}
+
+func (f *fakeAdvice) AdviceAnswer(_ context.Context, principal, room string) (store.AdviceAnswer, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a, ok := f.answers[principal+"|"+room]
+	return a, ok, nil
+}
+
+func (f *fakeAdvice) AnswerAdvice(_ context.Context, principal, room, answer string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := principal + "|" + room
+	prev := f.answers[k]
+	if prev.Answer != answer {
+		f.answers[k] = store.AdviceAnswer{Answer: answer}
+	}
+	for tk, tip := range f.tips {
+		if tip.Principal == principal && tip.RoomID == room && tip.State == "open" && tip.Pain != answer {
+			if tip.Shown == 0 {
+				delete(f.tips, tk)
+			} else {
+				tip.RoomID, tip.Fresh, tip.Kept, tip.Seen = "", false, false, true
+				f.tips[tk] = tip
+			}
+		}
+	}
+	return nil
+}
+
+func (f *fakeAdvice) OfferTip(_ context.Context, t store.Tip) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	repo := strings.ToLower(t.Repository)
+	k := t.Principal + "|" + repo + "|" + t.Entry
+	prev, exists := f.tips[k]
+	if exists && (prev.State == "dismissed" || prev.RoomID == t.RoomID) {
+		return false, nil
+	}
+	t.Repository, t.State, t.Fresh, t.Seen = repo, "open", true, false
+	t.Shown = prev.Shown
+	t.UpdatedAt = time.Now().UTC()
+	f.tips[k] = t
+	ak := t.Principal + "|" + t.RoomID
+	a := f.answers[ak]
+	a.Entry = t.Entry
+	f.answers[ak] = a
+	return true, nil
+}
+
+func (f *fakeAdvice) Tips(_ context.Context, principal string) ([]store.Tip, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []store.Tip
+	for _, t := range f.tips {
+		if t.Principal == principal {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAdvice) ActOnTip(_ context.Context, principal, repository, entry, act string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := principal + "|" + strings.ToLower(repository) + "|" + entry
+	t, ok := f.tips[k]
+	if !ok || t.State == "dismissed" {
+		return false, nil
+	}
+	switch act {
+	case "shown":
+		t.Fresh, t.Kept = false, false
+		t.Shown++
+	case "kept":
+		t.Kept, t.State = true, "open"
+	case "used":
+		t.State, t.Kept, t.Fresh, t.Seen, t.Shown = "used", false, false, true, 0
+	case "dismissed":
+		t.State, t.Kept, t.Fresh, t.Seen, t.RoomID = "dismissed", false, false, true, ""
+	}
+	t.UpdatedAt = time.Now().UTC()
+	f.tips[k] = t
+	return true, nil
+}
+
+func (f *fakeAdvice) MarkTipsSeen(_ context.Context, principal string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k, t := range f.tips {
+		if t.Principal == principal && t.State == "open" && !t.Seen {
+			t.Seen = true
+			f.tips[k] = t
+		}
+	}
+	return nil
+}
+
+func (f *fakeAdvice) AdvicePrefs(_ context.Context, principal string) (store.AdvicePrefs, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.prefs[principal]
+	if !ok {
+		return store.AdvicePrefs{Ask: true, Start: true}, nil
+	}
+	return p, nil
+}
+
+func (f *fakeAdvice) SetAdvicePrefs(_ context.Context, principal string, p store.AdvicePrefs) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prefs[principal] = p
+	return nil
+}
+
+func mustCatalogue(t *testing.T) []advice.Entry {
+	t.Helper()
+	entries, err := advice.Catalogue(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return entries
+}
+
+func closedUnmerged() envelope.TaskFacts {
+	return envelope.TaskFacts{Phase: "Closed", Source: "issue", Request: &envelope.RequestFact{},
+		Issue: &envelope.IssueFact{Number: 7, URL: "https://github.com/acme/web/issues/7", Author: "someone", LabelledBy: "dev1"},
+		PR:    &envelope.PRFact{Number: 12, URL: "https://github.com/acme/web/pull/12", ChangedFiles: 3}}
+}
+
+func endedRoom(t *testing.T, st AdviceStore, f envelope.TaskFacts) env {
+	t.Helper()
+	r := repoRoom(roomID, "acme/web")
+	r.Spec.Owner = "human:dev1"
+	entries := mustCatalogue(t)
+	return setup(t, func(s *Server, _ *fanout.Hub, v *hubView) {
+		s.Rooms = roomClient(t, r)
+		v.evs = []envelope.Event{{
+			V: 1, Seq: 1, RoomID: roomID, Type: envelope.StateChanged, TS: time.Now().UTC(),
+			Payload: envelope.TaskStatePayload(f),
+		}}
+		if st != nil {
+			s.Advice, s.AdviceEntries = st, entries
+		}
+	})
+}
+
+func TestOnlyWhoStartedTheTaskIsAsked(t *testing.T) {
+	st := newFakeAdvice()
+	e := endedRoom(t, st, closedUnmerged())
+	if code, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); code != http.StatusOK || !strings.Contains(body, `"ask":true`) {
+		t.Fatalf("who started it: %d %s", code, body)
+	}
+	if code, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev2")); code != http.StatusOK || strings.TrimSpace(body) != `{"ask":false}` {
+		t.Fatalf("a teammate: %d %s", code, body)
+	}
+	if code, _ := doReq(t, e, http.MethodPost, "/api/rooms/"+roomID+"/advice", `{"answer":"off_course"}`, header("dev2")); code != http.StatusForbidden {
+		t.Fatalf("a teammate answers: %d", code)
+	}
+}
+
+func TestAnAnswerBringsOneTip(t *testing.T) {
+	st := newFakeAdvice()
+	e := endedRoom(t, st, closedUnmerged())
+	code, body := doReq(t, e, http.MethodPost, "/api/rooms/"+roomID+"/advice", `{"answer":"off_course"}`, header("dev1"))
+	if code != http.StatusOK || !strings.Contains(body, `"entry":"scope"`) || !strings.Contains(body, `"ask":false`) {
+		t.Fatalf("%d %s", code, body)
+	}
+	if code, body := doReq(t, e, http.MethodGet, "/api/advice", "", header("dev1")); code != http.StatusOK || !strings.Contains(body, `"new":true`) {
+		t.Fatalf("bell before seen: %d %s", code, body)
+	}
+	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/seen", "", header("dev1")); code != http.StatusNoContent {
+		t.Fatalf("seen: %d", code)
+	}
+	if code, body := doReq(t, e, http.MethodGet, "/api/advice", "", header("dev1")); code != http.StatusOK || !strings.Contains(body, `"new":false`) {
+		t.Fatalf("bell after seen: %d %s", code, body)
+	}
+	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"scope","act":"dismissed"}`, header("dev1")); code != http.StatusNoContent {
+		t.Fatalf("dismiss: %d", code)
+	}
+	if _, body = doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); strings.Contains(body, `"tip"`) {
+		t.Fatalf("a dismissed tip shows: %s", body)
+	}
+	for _, bad := range []string{`{"answer":"sad"}`, `{"answer":"off_course","who":"dev2"}`} {
+		if code, _ := doReq(t, e, http.MethodPost, "/api/rooms/"+roomID+"/advice", bad, header("dev1")); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+}
+
+func TestAStoppedTaskBringsATipAndNoQuestion(t *testing.T) {
+	f := closedUnmerged()
+	f.Phase, f.Reason = "Escalated", "budget-task"
+	st := newFakeAdvice()
+	e := endedRoom(t, st, f)
+	if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"ask":false`) || !strings.Contains(body, `"entry":"smaller"`) || st.rows() != 0 {
+		t.Fatalf("%s, %d rows (GET on stopped must not write)", body, st.rows())
+	}
+	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"scope","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNotFound {
+		t.Fatalf("unmatched entry for stopped room: %d, want 404", code)
+	}
+	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"smaller","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNoContent || st.rows() == 0 {
+		t.Fatalf("keeping stopped tip: %d, %d rows", code, st.rows())
+	}
+}
+
+func TestAGoodTaskBringsNothing(t *testing.T) {
+	f := closedUnmerged()
+	f.Phase = "Merged"
+	st := newFakeAdvice()
+	e := endedRoom(t, st, f)
+	if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); strings.TrimSpace(body) != `{"ask":false}` || st.rows() != 0 {
+		t.Fatalf("%s, %d rows", body, st.rows())
+	}
+}
+
+func TestAdviceOffServesNothing(t *testing.T) {
+	e := endedRoom(t, nil, closedUnmerged())
+	for _, path := range []string{"/api/advice", "/api/rooms/" + roomID + "/advice"} {
+		if code, _ := doReq(t, e, http.MethodGet, path, "", header("dev1")); code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", path, code)
+		}
+	}
+	if code, body := doReq(t, e, http.MethodGet, "/api/install", "", header("dev1")); code != http.StatusOK || !strings.Contains(body, `"recommendations":false`) {
+		t.Fatalf("install recommendations capability: %d %s", code, body)
+	}
+}
+
+func TestTheNextStartShowsTheTipOnce(t *testing.T) {
+	st := newFakeAdvice()
+	st.offer(store.Tip{Principal: "human:dev1", Repository: "acme/web", Entry: "scope", Pain: "off_course", RoomID: roomID, State: "open", Fresh: true})
+	s := &Server{Advice: st, AdviceEntries: mustCatalogue(t)}
+	p := authn.Principal{ID: "human:dev1", Kind: envelope.ActorHuman}
+	if got := s.startTip(t.Context(), p, "acme/other"); got != nil {
+		t.Fatalf("another repository: %+v", got)
+	}
+	if got := s.startTip(t.Context(), p, "Acme/Web"); got == nil || got.Entry != "scope" {
+		t.Fatalf("the next start: %+v", got)
+	}
+	if got := s.startTip(t.Context(), p, "acme/web"); got != nil {
+		t.Fatalf("shown twice: %+v", got)
+	}
+	p.Sponsored = true
+	if got := s.startTip(t.Context(), p, "acme/web"); got != nil {
+		t.Fatalf("a sponsored caller: %+v", got)
+	}
+}
+
+func TestStartTipLine(t *testing.T) {
+	if got := startTipLine(nil); got != "" {
+		t.Fatalf("nil tip: %q", got)
+	}
+	got := startTipLine(&adviceTip{Pain: advice.OffCourse, Line: "Say what to leave alone."})
+	if got != "\n\nLast time this went off course. Say what to leave alone." {
+		t.Fatalf("got %q", got)
+	}
+}

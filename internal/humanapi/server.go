@@ -37,6 +37,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
@@ -180,6 +181,10 @@ type Server struct {
 	// Subscriptions persists per-principal follow/mute choices on rooms and projects.
 	// Nil refuses subscription writes as unavailable and leaves Following false.
 	Subscriptions SubscriptionStore
+	// Advice persists per-principal recommendations answers, tips and switches. Nil turns off the
+	// routes and reports capabilities.recommendations as false.
+	Advice        AdviceStore
+	AdviceEntries []advice.Entry
 	// Mentions persists per-login unread @mentions from team_comment events and reads recent team
 	// comments. Nil refuses mark-read as unavailable and omits mention inbox items.
 	Mentions MentionStore
@@ -414,6 +419,14 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/rooms", s.listRooms)
 	mux.HandleFunc("PUT /api/subscriptions/{kind}/{id}", s.putSubscription)
 	mux.HandleFunc("DELETE /api/subscriptions/{kind}/{id}", s.deleteSubscription)
+	if s.Advice != nil {
+		mux.HandleFunc("GET /api/rooms/{id}/advice", s.roomAdviceRoute)
+		mux.HandleFunc("POST /api/rooms/{id}/advice", s.roomAdviceRoute)
+		mux.HandleFunc("GET /api/advice", s.adviceList)
+		mux.HandleFunc("POST /api/advice/tips", s.adviceAct)
+		mux.HandleFunc("POST /api/advice/seen", s.adviceSeen)
+		mux.HandleFunc("PUT /api/advice/switches", s.adviceSwitches)
+	}
 	if s.Projects != nil { // human.projects.enabled: off, the pages and the API are a 404
 		mux.Handle("GET /projects", withCSP(index))
 		mux.Handle("GET /projects/{id}", withCSP(index))
