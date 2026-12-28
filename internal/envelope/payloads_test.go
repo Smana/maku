@@ -128,6 +128,51 @@ func TestTaskFactsValidate(t *testing.T) {
 	}
 }
 
+func TestTaskFactsPRLookFirstValidation(t *testing.T) {
+	four := []string{
+		"Outside the issue's scope: `go.mod`",
+		"In a path the issue says to leave alone: `web/a.ts`",
+		"Code changed and no test did",
+		"Largest change: `cmd/main.go` (+12 −3)",
+	}
+	valid := TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, LookFirst: four}}
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("valid 4 lookFirst lines refused: %v", err)
+	}
+	b, err := json.Marshal(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got TaskFacts
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, valid) {
+		t.Fatalf("round trip mismatch:\n got %+v\nwant %+v", got, valid)
+	}
+	for name, lines := range map[string][]string{
+		"more than max lines": append(append([]string(nil), four...), "fifth line"),
+		"blank line":          {"   "},
+		"newline":             {"line1\nline2"},
+		"tab":                 {"line1\tline2"},
+		"control char":        {"line1\x1b[0m"},
+		"over max bytes":      {strings.Repeat("a", MaxLookFirstBytes+1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, LookFirst: lines}}
+			if err := f.Validate(); err == nil || !strings.Contains(err.Error(), "lookFirst") {
+				t.Fatalf("got %v, want lookFirst error", err)
+			}
+		})
+	}
+	bare, _ := json.Marshal(TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL}})
+	if strings.Contains(string(bare), "lookFirst") {
+		t.Fatalf("empty lookFirst not omitted: %s", bare)
+	}
+}
+
 func TestTaskFactsSourceAndRoutine(t *testing.T) {
 	for _, src := range TaskSources() {
 		f := TaskFacts{Phase: "Queued", Source: src}

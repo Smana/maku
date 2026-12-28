@@ -505,6 +505,8 @@ type FilePatch struct {
 	Previous string
 	Status   string
 	Patch    string
+	// Additions and Deletions are GitHub's line counts.
+	Additions, Deletions int
 	// PatchMissing: GitHub omitted the patch although the file changed (a large or binary diff),
 	// so BaseLines is unknown.
 	PatchMissing bool
