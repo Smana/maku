@@ -36,6 +36,9 @@ spec:
     - jsonPath: .status.conditions[?(@.type=="Connected")].status
       name: Connected
       type: string
+    - jsonPath: .status.config.checks
+      name: Checks
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -971,6 +974,15 @@ spec:
                 description: Config holds the newest valid default-branch revisions
                   of factory-managed repository files (D6).
                 properties:
+                  checks:
+                    description: |-
+                      Checks reports whether .github/agent-checks.yaml is declared, absent, or invalid on the
+                      default branch. When invalid, LastValid still holds the fallback revision if one exists.
+                    enum:
+                    - declared
+                    - absent
+                    - invalid
+                    type: string
                   lastValid:
                     description: 'LastValid holds up to 64 entries: fence, steering/<class>.md,
                       upkeep/<name>.md, agent-checks.'

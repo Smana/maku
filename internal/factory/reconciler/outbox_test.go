@@ -112,7 +112,7 @@ func TestTheEndIsPostedOnceAfterAnOutage(t *testing.T) {
 	}
 	// The stop revoked the task's one run, counted once through the outage (F30); the task has no
 	// profile and counts once on the none labels (CP3).
-	if strings.Join(g.metrics.recorded, "|") != "revoked manual|intervention stop none none none|task_tokens 0 standard solo review|task_outcome review none none floor none stopped 0" {
+	if strings.Join(g.metrics.recorded, "|") != "checks_skipped undeclared change 1|revoked manual|intervention stop none none none|task_tokens 0 standard solo review|task_outcome review none none floor none stopped 0" {
 		t.Fatalf("an ended task is drained, then settled once: %q", g.metrics.recorded)
 	}
 }

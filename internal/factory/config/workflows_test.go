@@ -70,7 +70,7 @@ func TestShippedWorkflowsNeverOverride(t *testing.T) {
 loops: {careful: {scope: steering}}
 templates: {solo: {roles: [implementer, reviewer], maxReviewRounds: 2}}
 caps:`, 1))
-	if p := c.HarnessProfiles["standard"]; p.Template != "solo" || !p.Checks || p.Description != "" {
+	if p := c.HarnessProfiles["standard"]; p.Template != "solo" || !p.EffectiveChecks() || p.Description != "" {
 		t.Fatalf("the platform's standard was touched: %+v", p)
 	}
 	if c.ScopeFor("careful") != ScopeSteering || c.Loops["careful"].Judge != "" || c.LoopFor("careful").JudgeModel != "" || c.SearchFor("careful") || c.Loops["careful"].Split != nil {

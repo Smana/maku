@@ -14,7 +14,7 @@ import (
 func central() *config.Config {
 	return &config.Config{HarnessProfiles: map[string]config.HarnessProfile{
 		"plain":        {},
-		"checked":      {Checks: true},
+		"checked":      {Checks: new(true)},
 		"adopted-none": {Template: config.TemplateNone},
 	}, Policies: map[string]config.ServedPolicy{"docs-links": {Generation: 1}, "revert": {Generation: 1}}}
 }

@@ -424,19 +424,27 @@ func TestRepositoryConfigValidAndLastValid(t *testing.T) {
 	unserved := Desired(Inputs{}, nil, []v1alpha1.Repository{repoObj("r", repo, 1)}, nil, nil, now).Repositories["r"]
 	want(t, unserved.Conditions, v1alpha1.ConditionConfigValid, metav1.ConditionUnknown, "NotServed")
 
-	// Served repository with lastValid and no invalid entries: ConfigValid=True.
+	// Served repository with no entries and no invalid checks: Config.Checks=absent.
 	in := repoIn(cfg(config.Repository{Name: repo}))
-	in.ConfigLastValid = func(string) []repofiles.LastValid {
-		return []repofiles.LastValid{{Path: repofiles.ChecksPath, BlobSHA: sha, Commit: commit, ReadAt: readAt}}
-	}
+	in.ConfigLastValid = func(string) []repofiles.LastValid { return nil }
 	in.ConfigInvalid = func(string) []repofiles.InvalidEntry { return nil }
 	got := Desired(in, nil, []v1alpha1.Repository{repoObj("r", repo, 2)}, nil, nil, now).Repositories["r"]
 	want(t, got.Conditions, v1alpha1.ConditionConfigValid, metav1.ConditionTrue, "ConfigValid")
-	if got.Config == nil || len(got.Config.LastValid) != 1 || got.Config.LastValid[0].Commit != commit || !got.Config.LastValid[0].ReadAt.Time.Equal(readAt.Truncate(time.Second)) {
-		t.Fatalf("status.config = %+v, want 1 entry with truncated ReadAt", got.Config)
+	if got.Config == nil || got.Config.Checks != "absent" || len(got.Config.LastValid) != 0 {
+		t.Fatalf("status.config = %+v, want checks=absent with no lastValid", got.Config)
 	}
 
-	// Served repository with invalid entries: ConfigValid=False naming path and first finding.
+	// Served repository with lastValid and no invalid entries: ConfigValid=True, Config.Checks=declared.
+	in.ConfigLastValid = func(string) []repofiles.LastValid {
+		return []repofiles.LastValid{{Path: repofiles.ChecksPath, BlobSHA: sha, Commit: commit, ReadAt: readAt}}
+	}
+	got = Desired(in, nil, []v1alpha1.Repository{repoObj("r", repo, 2)}, nil, nil, now).Repositories["r"]
+	want(t, got.Conditions, v1alpha1.ConditionConfigValid, metav1.ConditionTrue, "ConfigValid")
+	if got.Config == nil || got.Config.Checks != "declared" || len(got.Config.LastValid) != 1 || got.Config.LastValid[0].Commit != commit || !got.Config.LastValid[0].ReadAt.Time.Equal(readAt.Truncate(time.Second)) {
+		t.Fatalf("status.config = %+v, want checks=declared and 1 entry with truncated ReadAt", got.Config)
+	}
+
+	// Served repository with invalid entries: ConfigValid=False naming path and first finding, Config.Checks=invalid.
 	in.ConfigInvalid = func(string) []repofiles.InvalidEntry {
 		return []repofiles.InvalidEntry{
 			{Category: repofiles.FileFence, Path: repopath.OldFile, Message: "not YAML"},
@@ -447,6 +455,9 @@ func TestRepositoryConfigValidAndLastValid(t *testing.T) {
 	c := want(t, got.Conditions, v1alpha1.ConditionConfigValid, metav1.ConditionFalse, "ConfigInvalid")
 	if !strings.Contains(c.Message, repopath.OldFile+": not YAML") || !strings.Contains(c.Message, "+1 more") {
 		t.Fatalf("ConfigValid message = %q, want path + first finding + count", c.Message)
+	}
+	if got.Config == nil || got.Config.Checks != "invalid" || len(got.Config.LastValid) != 1 {
+		t.Fatalf("status.config = %+v, want checks=invalid with fallback lastValid preserved", got.Config)
 	}
 }
 

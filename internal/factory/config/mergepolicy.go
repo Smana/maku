@@ -49,10 +49,11 @@ type StageDef struct {
 	Role string `json:"role"`
 	// When is an optional condition on the stage (e.g. repository.testFirst).
 	// +kubebuilder:validation:MaxLength=63
-	When   string `json:"when,omitempty"`
-	Checks bool   `json:"checks,omitempty"`
-	Search bool   `json:"search,omitempty"`
-	Stall  bool   `json:"stall,omitempty"`
+	When string `json:"when,omitempty"`
+	// Checks runs the repository's declared checks before the run says it is done: on unless false.
+	Checks *bool `json:"checks,omitempty"`
+	Search bool  `json:"search,omitempty"`
+	Stall  bool  `json:"stall,omitempty"`
 	// Judge is evidence (the default completion judge) or a model alias.
 	// +kubebuilder:validation:MaxLength=253
 	Judge string `json:"judge,omitempty"`
@@ -100,8 +101,9 @@ type HarnessProfile struct {
 	// Stages is the workflow's ordered stage list (WR11): mutually exclusive with template, tier and loop.
 	// +kubebuilder:validation:MaxItems=8
 	Stages []StageDef `json:"stages,omitempty"`
-	Checks bool       `json:"checks,omitempty"`
-	Loop   LoopRef    `json:"loop,omitempty"`
+	// Checks runs the repository's declared checks before a run says it is done: on unless false.
+	Checks *bool   `json:"checks,omitempty"`
+	Loop   LoopRef `json:"loop,omitempty"`
 	// Description is the line the scoper's brief shows: when to choose the workflow.
 	// +kubebuilder:validation:MaxLength=120
 	Description string `json:"description,omitempty"`
@@ -131,18 +133,22 @@ func (p HarnessProfile) EffectiveTier() string {
 	return p.Tier
 }
 
-// EffectiveChecks reports whether the workflow runs repository checks.
+// EffectiveChecks reports whether the workflow runs the checks a repository declares: unless its
+// implementer turned them off (better defaults B4).
 func (p HarnessProfile) EffectiveChecks() bool {
 	if len(p.Stages) > 0 {
 		for _, s := range p.Stages {
 			if s.Role == "implementer" {
-				return s.Checks
+				return on(s.Checks)
 			}
 		}
 		return false
 	}
-	return p.Checks
+	return on(p.Checks)
 }
+
+// on is a switch that is on unless it is set to false.
+func on(b *bool) bool { return b == nil || *b }
 
 // Escalation maps a signal group to a workflow; an absent group goes to the human.
 // +kubebuilder:object:generate=true
@@ -286,7 +292,7 @@ func (c *Config) validateMergePolicy(bad func(string, ...any)) {
 		if len(p.Description) > MaxDescription {
 			bad("workflows.%s: description is %d bytes at most", name, MaxDescription)
 		}
-		if p.Template == TemplateNone && (p.Checks || p.Tier != "" || p.Budget != "" || len(p.Stages) > 0 || p.Loop != "" || p.Escalation != nil || p.StepUp != "" || len(p.Effort) > 0 || len(p.Models) > 0) {
+		if p.Template == TemplateNone && (p.Checks != nil || p.Tier != "" || p.Budget != "" || len(p.Stages) > 0 || p.Loop != "" || p.Escalation != nil || p.StepUp != "" || len(p.Effort) > 0 || len(p.Models) > 0) {
 			bad("workflows.%s: template none runs nothing, so it takes no other key", name)
 		}
 		if len(p.Stages) > 0 {

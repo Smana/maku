@@ -45,7 +45,7 @@ func provenBinding(name, mode string) Binding {
 	return Binding{Name: name, Mode: mode, ProofCheck: "Rendered manifest proof", ProofWorkflow: ".github/workflows/rendered-proof.yaml"}
 }
 
-var testProfiles = map[string]HarnessProfile{"solo": {Template: "solo", Tier: "standard"}, "tf": {Checks: true}}
+var testProfiles = map[string]HarnessProfile{"solo": {Template: "solo", Tier: "standard"}, "tf": {Checks: new(true)}}
 
 // A policy that leaves the proof's check and workflow to its bindings is valid alone, and resolving
 // one binding never writes into the policy another shares.

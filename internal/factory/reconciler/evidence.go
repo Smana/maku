@@ -221,7 +221,7 @@ func (r *Reconciler) prEvidenceEnabled(cfg *config.Config, t *v1alpha1.Task) boo
 	if r.prEvidence.inactive(t.Name) {
 		return false
 	}
-	if r.checksOn(cfg, t) && t.Spec.DataClass == "public" {
+	if r.runsChecks(cfg, t) {
 		return true
 	}
 	if t.Status.Profile != nil && t.Status.Profile.Screenshots != nil && t.Status.Profile.Screenshots.Enabled {
@@ -242,7 +242,7 @@ func (r *Reconciler) prEvidenceInput(ctx context.Context, cfg *config.Config, t 
 		RoomRef:   t.Status.RoomRef,
 		RoomsURL:  cfg.RoomsURL,
 	}
-	checksActive := r.checksOn(cfg, t) && t.Spec.DataClass == "public"
+	checksActive := r.runsChecks(cfg, t)
 
 	i := len(t.Status.Runs) - 1
 	for i >= 0 && t.Status.Runs[i].Role != "implementer" {

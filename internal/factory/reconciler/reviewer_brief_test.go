@@ -225,7 +225,8 @@ func TestSandboxChecksBlockRendering(t *testing.T) {
 
 func TestSandboxChecksForReadsOnlyNewestImplementerChain(t *testing.T) {
 	g := newRig(t)
-	g.r.Cfg.Current().HarnessProfiles = map[string]config.HarnessProfile{"checked": {Checks: true}}
+	declares(g, "Smana/cloud-native-ref")
+	g.r.Cfg.Current().HarnessProfiles = map[string]config.HarnessProfile{"checked": {Checks: new(true)}}
 	sha := testHead
 	otherSHA := strings.Repeat("9", 40)
 	tree := strings.Repeat("b", 40)

@@ -409,7 +409,7 @@ func TestServiceFallsBackToTheCentralClasses(t *testing.T) {
 // nothing, which only an adopted class takes.
 func TestServiceNamesTheProfilesAnAdoptedClassTakes(t *testing.T) {
 	cfg := serviceCfg()
-	cfg.HarnessProfiles = map[string]config.HarnessProfile{"plain": {}, "checked": {Checks: true}, "adopted-none": {Template: config.TemplateNone}}
+	cfg.HarnessProfiles = map[string]config.HarnessProfile{"plain": {}, "checked": {Checks: new(true)}, "adopted-none": {Template: config.TemplateNone}}
 	src := &fakeSource{file: policyFile, found: true}
 	s := &Service{Cfg: cfg, Sources: func(string) (Source, bool) { return src, true }, Now: time.Now}
 	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")

@@ -314,7 +314,7 @@ func TestSyncPREvidencePostsEditsAndSkipsUnchanged(t *testing.T) {
 		FactoryLogin:    "ogenki-agent-factory[bot]",
 		RoomsURL:        "https://rooms.example",
 		Repositories:    []config.Repository{{Name: "Smana/cloud-native-ref"}},
-		HarnessProfiles: map[string]config.HarnessProfile{"checked": {Checks: true}},
+		HarnessProfiles: map[string]config.HarnessProfile{"checked": {Checks: new(true)}},
 	}
 
 	r := &Reconciler{
@@ -322,6 +322,7 @@ func TestSyncPREvidencePostsEditsAndSkipsUnchanged(t *testing.T) {
 		Rooms:   log,
 		Metrics: m,
 	}
+	declares(&rig{r: r}, "Smana/cloud-native-ref")
 	tk := &v1alpha1.Task{
 		ObjectMeta: metav1.ObjectMeta{Name: "3buqdlot"},
 		Spec: v1alpha1.TaskSpec{

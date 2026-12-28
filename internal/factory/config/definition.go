@@ -67,7 +67,7 @@ func (c *Config) compile(name string, p HarnessProfile) (Stages, Template, error
 	if p.Loop != "" {
 		oldKeys = append(oldKeys, "loop")
 	}
-	if p.Checks {
+	if p.Checks != nil {
 		oldKeys = append(oldKeys, "checks")
 	}
 	if len(oldKeys) > 0 {
@@ -124,7 +124,7 @@ func (c *Config) compile(name string, p HarnessProfile) (Stages, Template, error
 
 		switch {
 		case s.Role == "scoper":
-			if s.When != "" || s.Checks || s.Search || s.Stall || s.Judge != "" || s.MaxRounds != 0 {
+			if s.When != "" || s.Checks != nil || s.Search || s.Stall || s.Judge != "" || s.MaxRounds != 0 {
 				bad("stages[%d] (scoper): accepts split and gate only", i)
 			}
 			st.Plan = true
@@ -157,7 +157,7 @@ func (c *Config) compile(name string, p HarnessProfile) (Stages, Template, error
 			if s.When != "" && s.When != TestWhenRepositoryTestFirst {
 				bad("stages[%d] (tester): when %q is %s or empty", i, s.When, TestWhenRepositoryTestFirst)
 			}
-			if s.Checks || s.Search || s.Stall || s.Judge != "" || s.MaxRounds != 0 || s.Split != nil || s.Gate != nil {
+			if s.Checks != nil || s.Search || s.Stall || s.Judge != "" || s.MaxRounds != 0 || s.Split != nil || s.Gate != nil {
 				bad("stages[%d] (tester): accepts when only", i)
 			}
 			st.Tests = true
@@ -167,7 +167,7 @@ func (c *Config) compile(name string, p HarnessProfile) (Stages, Template, error
 			if s.When != "" || s.Split != nil || s.Gate != nil {
 				bad("stages[%d] (implementer): does not accept when, split or gate", i)
 			}
-			st.Checks = s.Checks
+			st.Checks = on(s.Checks)
 			st.Search = s.Search
 			st.Stall = s.Stall
 			if s.MaxRounds < 0 || s.MaxRounds > MaxContinuations {
@@ -186,7 +186,7 @@ func (c *Config) compile(name string, p HarnessProfile) (Stages, Template, error
 			}
 
 		case s.Role == "reviewer":
-			if s.When != "" || s.Checks || s.Search || s.Stall || s.Judge != "" || s.Split != nil || s.Gate != nil {
+			if s.When != "" || s.Checks != nil || s.Search || s.Stall || s.Judge != "" || s.Split != nil || s.Gate != nil {
 				bad("stages[%d] (reviewer): accepts maxRounds only", i)
 			}
 			if s.MaxRounds < 0 || s.MaxRounds > MaxStageReviewRounds {
@@ -197,7 +197,7 @@ func (c *Config) compile(name string, p HarnessProfile) (Stages, Template, error
 			tmpl.MaxReviewRounds = s.MaxRounds
 
 		case isCustomRead:
-			if s.When != "" || s.Checks || s.Search || s.Stall || s.Judge != "" || s.Split != nil || s.Gate != nil {
+			if s.When != "" || s.Checks != nil || s.Search || s.Stall || s.Judge != "" || s.Split != nil || s.Gate != nil {
 				bad("stages[%d] (%s): accepts maxRounds only", i, s.Role)
 			}
 			if s.MaxRounds < 0 || s.MaxRounds > MaxStageReviewRounds {

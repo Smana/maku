@@ -806,6 +806,8 @@ spec:
                       maxLength: 8
                       type: string
                     checks:
+                      description: 'Checks runs the repository''s declared checks
+                        before a run says it is done: on unless false.'
                       type: boolean
                     description:
                       description: 'Description is the line the scoper''s brief shows:
@@ -866,6 +868,8 @@ spec:
                               (WR12). Not supported yet: true is refused at load.
                             type: boolean
                           checks:
+                            description: 'Checks runs the repository''s declared checks
+                              before the run says it is done: on unless false.'
                             type: boolean
                           gate:
                             description: GateDef configures an approval gate on a

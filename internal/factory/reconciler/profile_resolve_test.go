@@ -239,6 +239,7 @@ func countProfile(ms []string) int {
 func TestADeletedProfileKeepsTheFrozenOne(t *testing.T) {
 	cf := resolveCfg("apply", 0)
 	g, tk := triagedRig(t, cf, "", testsDecl)
+	declares(g, tk.Spec.Repository)
 	sc := readyScope()
 	sc.Profile = "careful"
 	if err := g.r.resolveProfile(t.Context(), g.r.Cfg.Current(), tk, &sc); err != nil {
@@ -282,7 +283,7 @@ func TestASplitChildKeepsToday(t *testing.T) {
 
 // harnessed gives c's repository a default workflow and one other, applied.
 func harnessed(c *config.Config) {
-	c.HarnessProfiles = map[string]config.HarnessProfile{"review-floor": {}, "review-wide": {Checks: true, Description: "wide"}}
+	c.HarnessProfiles = map[string]config.HarnessProfile{"review-floor": {}, "review-wide": {Checks: new(true), Description: "wide"}}
 	c.Repositories[0].Workflow.Default = "review-floor"
 	c.Evaluation.Mode = config.EvaluationApply
 }

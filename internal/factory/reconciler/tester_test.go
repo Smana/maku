@@ -32,6 +32,7 @@ func testerRigCfg(t *testing.T, edit func(*v1alpha1.Task), cfgEdit func(*config.
 		edit(tk)
 	}
 	g := newRig(t, tk)
+	declares(g, tk.Spec.Repository)
 	g.r.Cfg.Current().Repositories[0].Classes["scripts"] = config.Class{}
 	testFirstCareful(g.r.Cfg.Current())
 	g.r.Cfg.Current().Repositories[0].Merge.ContractCheck = "Test contract 🧪"
@@ -53,7 +54,7 @@ func testFirstCareful(c *config.Config) {
 	if c.Loops == nil {
 		c.Loops = map[string]config.Loop{}
 	}
-	c.HarnessProfiles["careful"] = config.HarnessProfile{Template: "solo", Checks: true}
+	c.HarnessProfiles["careful"] = config.HarnessProfile{Template: "solo", Checks: new(true)}
 	c.Loops["careful"] = config.Loop{Tests: true}
 	c.Repositories[0].Workflow = config.RepositoryWorkflow{Default: "careful", TestFirst: true}
 }

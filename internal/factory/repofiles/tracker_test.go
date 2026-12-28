@@ -98,6 +98,19 @@ func TestTrackerSeedAbsentAndCap(t *testing.T) {
 		t.Fatalf("expected fence lastValid cleared on RecordAbsent")
 	}
 
+	// Absent checks file clears lastValid so deleting .github/agent-checks.yaml turns runsChecks off.
+	var changed int
+	tr.OnChange = func() { changed++ }
+	tr.RecordValid(t.Context(), "Smana/maku", FileChecks, ChecksPath, sha, sha)
+	changed = 0
+	tr.RecordAbsent(t.Context(), "Smana/maku", FileChecks, ChecksPath)
+	if _, ok := tr.LastValid("Smana/maku", ChecksPath); ok || tr.LastValidChecksCommit("Smana/maku") != "" {
+		t.Fatalf("expected checks lastValid cleared on RecordAbsent")
+	}
+	if changed != 1 {
+		t.Fatalf("changes = %d, want 1", changed)
+	}
+
 	// Cap at MaxLastValidEntries.
 	for i := range MaxLastValidEntries + 10 {
 		tr.RecordValid(t.Context(), "Smana/cap", FileSteering, fmt.Sprintf(".github/agent-factory/steering/c%03d.md", i), sha, "")

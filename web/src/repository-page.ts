@@ -406,6 +406,11 @@ function repositoryDetails(r: Report): HTMLElement {
   row("Repository", r.repositoryObject!);
   if (st) row("Namespace", st.namespace);
   row("Policies decided by", policyState(r) === "repository" ? policyFile(r) : "the Repository object");
+  const checks = st?.status.config?.checks;
+  if (checks) {
+    const hasFallback = checks === "invalid" && Boolean(st?.status.config?.lastValid?.some((e) => e.path === ".github/agent-checks.yaml"));
+    row("Checks", hasFallback ? `${checks} (serving last valid revision)` : checks);
+  }
   d.append(el("summary", "Repository and merge settings"), dl);
   const m = st?.status.merge;
   if (m) {

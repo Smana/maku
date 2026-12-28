@@ -192,7 +192,7 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 		Mode:            "auto",
 		CeilingMicroUSD: ceiling,
 	}
-	d := profileDecision{Name: target, Source: "escalation", Reason: g, Checks: p.Checks || v.Checks, TestFirst: p.TestFirst,
+	d := profileDecision{Name: target, Source: "escalation", Reason: g, Checks: p.Checks || v.EffectiveChecks(), TestFirst: p.TestFirst,
 		Recommended: p.Recommended, Why: p.Why, Offered: len(r.profileChoices(cfg, t)) > 0, StepUp: su}
 	// The spec is written before any status change, so a refused write replays the whole step.
 	if err := r.applyProfile(ctx, cfg, t, d); err != nil {
@@ -229,7 +229,7 @@ func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alph
 		By:              by,
 		CeilingMicroUSD: ceiling,
 	}
-	d := profileDecision{Name: target, Source: "escalation", Reason: "manual", Checks: p.Checks || v.Checks, TestFirst: p.TestFirst,
+	d := profileDecision{Name: target, Source: "escalation", Reason: "manual", Checks: p.Checks || v.EffectiveChecks(), TestFirst: p.TestFirst,
 		Recommended: p.Recommended, Why: p.Why, Offered: len(r.profileChoices(cfg, t)) > 0, StepUp: su}
 	if err := r.applyProfile(ctx, cfg, t, d); err != nil {
 		return err

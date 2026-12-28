@@ -340,7 +340,7 @@ func TestMigrateRewritesEveryRemovedField(t *testing.T) {
 	if repo.DefaultWorkflow() != "careful" || !repo.Workflow.TestFirst {
 		t.Fatalf("Repository.Workflow = %+v, want default=careful testFirst=true", repo.Workflow)
 	}
-	if p := got2.Config.HarnessProfiles["plain"]; !p.Checks || p.Escalation == nil || p.Escalation.NotConverged != "careful" {
+	if p := got2.Config.HarnessProfiles["plain"]; !p.EffectiveChecks() || p.Escalation == nil || p.Escalation.NotConverged != "careful" {
 		t.Fatalf("workflows.plain = %+v, want checks=true and escalation.notConverged=careful", p)
 	}
 	if repo.Merge.MaxPerDay != 4 || got2.Config.MergeDefaults == nil || got2.Config.MergeDefaults.MaxPerDay != 3 {

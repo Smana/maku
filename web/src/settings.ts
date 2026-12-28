@@ -83,6 +83,7 @@ export interface PromotionIntent {
 export interface RepositoryStatus {
   namespace: string; generation: number;
   status: { observedGeneration?: number; authority?: string; conditions?: Condition[]; classes?: BindingStatus[];
+    config?: { checks?: "declared" | "absent" | "invalid"; lastValid?: { path: string; blobSHA?: string; commit?: string; readAt?: string }[] };
     merge?: Record<string, unknown>; mergeDefaulted?: string[]; promotions?: PromotionIntent[] };
 }
 export interface Report {

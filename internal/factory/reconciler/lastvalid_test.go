@@ -146,7 +146,7 @@ func TestChecksCommitStampedOnClaim(t *testing.T) {
 	tr.RecordValid(t.Context(), repo, repofiles.FileChecks, repofiles.ChecksPath, strings.Repeat("f", 40), commit)
 	g.r.ConfigFiles = tr
 
-	cfg.HarnessProfiles = map[string]config.HarnessProfile{"checked": {Checks: true}}
+	cfg.HarnessProfiles = map[string]config.HarnessProfile{"checked": {Checks: new(true)}}
 	tk := &v1alpha1.Task{
 		ObjectMeta: metav1.ObjectMeta{Name: "t-checks"},
 		Spec:       v1alpha1.TaskSpec{Repository: repo, DataClass: "public"},
