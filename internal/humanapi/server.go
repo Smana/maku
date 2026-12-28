@@ -287,8 +287,10 @@ type Server struct {
 	// Nil takes config.DefaultRoomActs ([answer, retry]).
 	RoomActs []string
 	// Lessons serves repository lessons when LearningEnabled is true; GET /learning is always served.
-	Lessons         LessonStore
-	Codify          LessonCodifier
+	Lessons LessonStore
+	Codify  LessonCodifier
+	// Rules proposes taught rules through the factory; nil serves none.
+	Rules           RuleProposer
 	LearningEnabled bool
 	LessonRedactor  *redact.Redactor
 	// Skills is the run skills' stop and bookkeeping (run skills plan 2); nil turns the Skills tab off.
@@ -452,6 +454,8 @@ func (s *Server) Routes() http.Handler {
 		}
 	}
 	mux.HandleFunc("GET /api/rooms/{id}/events", s.roomEvents)
+	mux.HandleFunc("GET /api/rooms/{id}/rules", s.roomRules)
+	mux.HandleFunc("POST /api/rules", s.teachRule)
 	mux.HandleFunc("GET /api/lessons", s.listLessons)
 	mux.HandleFunc("POST /api/lessons", s.teachLesson)
 	mux.HandleFunc("PATCH /api/lessons/{owner}/{name}/{number}", s.editLesson)

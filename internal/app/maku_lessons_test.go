@@ -129,14 +129,6 @@ func TestLearningIsDispatched(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := m.Run(t.Context(), []string{"learning", "teach", "--repo", "o/n", "--class", "docs", "--paths", "charts/**", "Check charts."}); err != nil {
-		t.Fatalf("learning teach: %v", err)
-	}
-	if !strings.Contains(out.String(), "L-2") {
-		t.Fatalf("teach output missing L-2:\n%s", out.String())
-	}
-
-	out.Reset()
 	if err := m.Run(t.Context(), []string{"learning", "show", "--repo", "o/n", "L-1"}); err != nil {
 		t.Fatalf("learning show: %v", err)
 	}
@@ -254,11 +246,11 @@ func TestBrokerTextIsSafe(t *testing.T) {
 
 func TestRefusalIsASentence(t *testing.T) {
 	b := newFakeLessonBroker(t)
-	b.postCode = http.StatusForbidden
-	b.postBody = `{"code":"not_permitted","message":"You need write access to o/n to teach a lesson."}`
+	b.actCode = http.StatusForbidden
+	b.actBody = `{"code":"not_permitted","message":"You need write access to o/n to stop a lesson."}`
 	m, _, _ := lessonApp(t, b)
 
-	err := m.Run(t.Context(), []string{"learning", "teach", "--repo", "o/n", "Run checks."})
+	err := m.Run(t.Context(), []string{"learning", "stop", "--repo", "o/n", "L-1"})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -266,7 +258,7 @@ func TestRefusalIsASentence(t *testing.T) {
 	if errors.As(err, &ee) && ee.Code != 1 {
 		t.Fatalf("exit code = %d, want 1", ee.Code)
 	}
-	if !strings.Contains(err.Error(), "You need write access to o/n to teach a lesson.") {
+	if !strings.Contains(err.Error(), "You need write access to o/n to stop a lesson.") {
 		t.Fatalf("error = %q, want server sentence", err.Error())
 	}
 }
@@ -277,7 +269,7 @@ func TestHelpLearning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("help learning: %v", err)
 	}
-	for _, want := range []string{"learning teach", "learning list", "learning show", "learning edit", "learning stop", "learning resume", "learning codify"} {
+	for _, want := range []string{"learning list", "learning show", "learning edit", "learning stop", "learning resume", "learning codify", "learning skills", "learning skill"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help learning missing %q:\n%s", want, out.String())
 		}
@@ -338,14 +330,6 @@ func TestLearningJSONOutput(t *testing.T) {
 	}
 	if strings.TrimSpace(out.String()) != b.listBody {
 		t.Fatalf("list --json = %s, want %s", out.String(), b.listBody)
-	}
-
-	out.Reset()
-	if err := m.Run(t.Context(), []string{"learning", "teach", "--repo", "o/n", "--json", "Check charts."}); err != nil {
-		t.Fatalf("learning teach --json: %v", err)
-	}
-	if strings.TrimSpace(out.String()) != b.postBody {
-		t.Fatalf("teach --json = %s, want %s", out.String(), b.postBody)
 	}
 
 	out.Reset()

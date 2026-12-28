@@ -460,7 +460,7 @@ describe("the room page", () => {
   // /api/install: the scripts here answer them so a fake counts only the calls its test is about.
   const noNeeds = () => Promise.resolve(new Response(JSON.stringify({ apiVersion: "needs/v1", items: [] }), { status: 200 }));
   const isNeeds = (url: string) => String(url).startsWith("/api/needs");
-  const isNav = (url: string) => /^\/api\/(install|routines|policy\/repositories)$/.test(String(url)) || /^\/api\/rooms\/[^/]+\/(lessons|skills|capabilities)$/.test(String(url));
+  const isNav = (url: string) => /^\/api\/(install|routines|policy\/repositories)$/.test(String(url)) || /^\/api\/rooms\/[^/]+\/(lessons|rules|skills|capabilities)$/.test(String(url));
   const noNav = () => Promise.resolve(new Response("", { status: 404 }));
   const lists = (...script: string[][]) => {
     const calls: number[] = [];
@@ -1493,120 +1493,29 @@ describe("the room page", () => {
     expect(app.querySelector(".group-room")?.textContent ?? "").not.toContain("factory/stop");
   });
 
-  it("reads the live policy class for Remember this when roomLessons resolves before fetchSummary", async () => {
-    let resolveSummary!: (r: Response) => void;
-    const summaryPromise = new Promise<Response>((res) => {
-      resolveSummary = res;
-    });
+  it("offers Remember this once the broker says the viewer may teach, and posts the rule", async () => {
     const posts: { url: string; body: unknown }[] = [];
-
-    const get = vi.fn(async (url: string, init?: RequestInit) => {
-      if (init?.method === "POST" && url === "/api/lessons") {
+    const get = (async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST" && url === "/api/rules") {
         posts.push({ url, body: JSON.parse(String(init.body)) });
-        return new Response(
-          JSON.stringify({
-            lesson: {
-              id: "L-1",
-              number: 1,
-              version: 1,
-              state: "active",
-              text: "Run task check.",
-              class: "docs",
-              paths: [],
-              taughtBy: "bob",
-              source: "/r/3kq7x2ma#5",
-              recallCount: 0,
-              lastRecalledAt: null,
-              notRelevantCount: 0,
-              createdAt: "2026-12-01T10:00:00Z",
-              updatedAt: "2026-12-01T10:00:00Z",
-            },
-          }),
-          { status: 201, headers: { "Content-Type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ status: "proposed", message: "Proposed in #57.", number: 57, url: "https://github.com/Smana/maku/pull/57" }), { status: 201 });
       }
-      if (url === "/api/rooms/3kq7x2ma/lessons") {
-        return new Response(
-          JSON.stringify({
-            enabled: true,
-            repository: "Smana/maku",
-            viewer: { canTeach: true, canStop: true, canResume: true },
-            runs: [],
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      if (url.includes("/summary")) {
-        return summaryPromise;
-      }
-      if (isNeeds(url)) return noNeeds();
-      return noNav();
+      if (url === "/api/rooms/3kq7x2ma/rules") return new Response(JSON.stringify({ repository: "Smana/maku", canTeach: true }), { status: 200 });
+      if (url.includes("/summary")) return noSummary;
+      return isNeeds(url) ? noNeeds() : noNav();
     }) as unknown as typeof fetch;
-
     const p = page(get);
     document.body.append(p.app);
     try {
       p.join(snapshot(), 0);
-      p.last().recv({
-        type: "event",
-        event: {
-          v: 1,
-          id: "1",
-          seq: 1,
-          roomId: "3kq7x2ma",
-          actor: { kind: "human", id: "human:b" },
-          type: "message",
-          origin: "web",
-          ts: "2026-12-01T10:00:00Z",
-          redactions: [],
-          payload: { kind: "chat", delivery: "steering", text: "Run task check." },
-        },
-      });
-
-      // Wait for /api/rooms/3kq7x2ma/lessons to resolve BEFORE summary resolves.
+      p.last().recv({ type: "event", event: { v: 1, id: "1", seq: 1, roomId: "3kq7x2ma", actor: { kind: "human", id: "human:b" }, type: "message", origin: "web",
+        ts: "2026-12-01T10:00:00Z", redactions: [], payload: { kind: "chat", delivery: "steering", text: "Run task check." } } });
       await vi.advanceTimersByTimeAsync(0);
-      expect(p.app.querySelector('button[data-act="remember"]')).not.toBeNull();
-
-      // Now summary resolves with status.policy.class = "docs".
-      resolveSummary(
-        new Response(
-          JSON.stringify({
-            apiVersion: "summary/v1",
-            room: "3kq7x2ma",
-            url: "u",
-            status: {
-              phase: "Implementing",
-              run: null,
-              budget: null,
-              pr: null,
-              issue: null,
-              lastVerdict: null,
-              policy: { class: "docs", mode: "live", how: "checks" },
-            },
-            needsYou: [],
-            actions: [],
-            notes: { untrusted: true, items: [] },
-            cursor: "seq:5",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      );
-      await vi.advanceTimersByTimeAsync(0);
-
-      // Click Remember this -> class input must reflect "docs" from summary, not "".
       p.app.querySelector<HTMLButtonElement>('button[data-act="remember"]')!.click();
-      const classInput = p.app.querySelector<HTMLInputElement>('.remember-editor input[name="class"]')!;
-      expect(classInput.value).toBe("docs");
-
       p.app.querySelector<HTMLButtonElement>('button[data-act="remember-confirm"]')!.click();
       await vi.advanceTimersByTimeAsync(0);
-      expect(posts).toHaveLength(1);
-      expect(posts[0].body).toMatchObject({
-        repository: "Smana/maku",
-        class: "docs",
-        roomID: "3kq7x2ma",
-        seq: 1,
-      });
+      expect(posts).toEqual([{ url: "/api/rules", body: { repository: "Smana/maku", text: "Run task check.", roomID: "3kq7x2ma", seq: 1 } }]);
+      expect(p.app.querySelector(".remember-ack")?.textContent).toContain("Proposed in #57.");
     } finally {
       p.app.remove();
     }

@@ -114,8 +114,8 @@ const makuUsage = `usage: maku <command>
                                   plan a task through the broker, print the workflow card and issue, ask File and start?
                                   [y/N], and file and label it with your gh; --workflow is a maintainer's;
                                   --project links each filed issue under that project's umbrella issue
-  learning teach <text> [--class C] [--paths GLOB]... [--repo owner/name] [--json]
-                                  teach a repository lesson (active from the next run)
+  teach <text> [--repo owner/name] [--json]
+                                  propose a rule for AGENTS.md, in a pull request
   learning list [--state S] [--repo owner/name] [--json]
                                   list repository lessons
   learning show <L-n> [--repo owner/name] [--json]
@@ -153,6 +153,10 @@ const makuUsage = `usage: maku <command>
                                   clear operational pause for a routine
   routine history [<repo>] <name> [--repo owner/name] [--json]
                                   show recent routine runs and skip diagnostics
+  skills [--repo owner/name] [--json]
+                                  list the repository's run skills: offered, loaded, last load
+  skill <name> [stop --reason R | resume] [--repo owner/name] [--json]
+                                  show a run skill, or stop or resume it
   skill install [--dir .agents/skills]   write the maku-handoff Agent Skill for local coding agents
   install --print --out DIR [--answers FILE] [--force] [--no-wait]
                                   ask the install's questions (or read them from FILE) and write the values,
@@ -376,7 +380,9 @@ func (r Maku) run(ctx context.Context, args []string) error {
 	case "configure":
 		return r.configure(ctx, cfgPath, args)
 	case "skill":
-		return r.skill(args)
+		if len(args) > 0 && args[0] == "install" {
+			return r.skill(args)
+		}
 	case "policy":
 		return r.policy(ctx, args)
 	case "config":
@@ -401,7 +407,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.version(args)
 	case "help", "-h", "--help":
 		return r.help(args)
-	case "login", "token", "rooms", "projects", "project", "needs", "status", "why", "changes", "checkout", "resume", "coordination", "watch", "follow", "unfollow", "comment", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
+	case "login", "token", "rooms", "projects", "project", "needs", "status", "why", "changes", "checkout", "resume", "coordination", "watch", "follow", "unfollow", "comment", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "teach", "skills", "learning", "fork", "run", "doctor", "mcp":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
 	}
@@ -502,6 +508,12 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.workflow(ctx, c, args)
 	case "routine":
 		return r.routine(ctx, c, args)
+	case "teach":
+		return r.learningTeach(ctx, c, args)
+	case "skills":
+		return r.learningSkills(ctx, c, args)
+	case "skill":
+		return r.learningSkill(ctx, c, args)
 	case "learning":
 		return r.learning(ctx, c, args)
 	case "status":

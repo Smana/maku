@@ -72,26 +72,16 @@ func (r Maku) resolveLessonRepo(ctx context.Context, flagRepo string) (string, e
 }
 
 func (r Maku) learningTeach(ctx context.Context, c maku.Client, args []string) error {
-	fs := flag.NewFlagSet("learning teach", flag.ContinueOnError)
-	class := fs.String("class", "", "task class (optional; default applies to all tasks)")
+	fs := flag.NewFlagSet("teach", flag.ContinueOnError)
 	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
 	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
-	var paths []string
-	fs.Func("paths", "path glob (repeatable)", func(v string) error {
-		v = strings.TrimSpace(v)
-		if v == "" {
-			return errors.New("--paths cannot be empty")
-		}
-		paths = append(paths, v)
-		return nil
-	})
 	pos, err := flags(fs, args)
 	if err != nil {
 		return &maku.ExitError{Code: 2, Err: err}
 	}
 	text := strings.TrimSpace(strings.Join(pos, " "))
 	if text == "" {
-		return &maku.ExitError{Code: 2, Err: errors.New("learning teach <text>: lesson text is required")}
+		return &maku.ExitError{Code: 2, Err: errors.New("teach <text>: the rule's text is required")}
 	}
 	repo, err := r.resolveLessonRepo(ctx, *repoFlag)
 	if err != nil {
@@ -99,27 +89,18 @@ func (r Maku) learningTeach(ctx context.Context, c maku.Client, args []string) e
 	}
 	ctx, cancel := context.WithTimeout(ctx, makuTimeout)
 	defer cancel()
-	res, err := c.TeachLesson(ctx, maku.TeachLessonRequest{
-		Repository: repo,
-		Text:       text,
-		Class:      strings.TrimSpace(*class),
-		Paths:      paths,
-	})
+	res, err := c.ProposeRule(ctx, repo, text)
 	if err != nil {
 		return err
 	}
 	if *asJSON {
 		return writeRawJSON(r.Out, res.Raw())
 	}
-	scope := "all tasks"
-	if res.Lesson.Class != "" {
-		scope = maku.SafeText(res.Lesson.Class) + " tasks"
+	out := maku.SafeText(res.Message)
+	if res.URL != "" {
+		out += "\n" + maku.SafeText(res.URL)
 	}
-	_, err = fmt.Fprintf(r.Out, "Learned %s for %s: %q\n",
-		maku.SafeText(res.Lesson.ID),
-		scope,
-		maku.SafeText(res.Lesson.Text),
-	)
+	_, err = fmt.Fprintln(r.Out, out)
 	return err
 }
 

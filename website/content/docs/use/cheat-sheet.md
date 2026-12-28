@@ -47,8 +47,8 @@ Start an issue body with these lines and label it `factory/ready` (maintainers o
 | `/factory plan skip` | Starts a stopped plan-first task without a plan. A maintainer only |
 | `/factory retry deeper` | Retries on the next workflow up: quick → standard → careful |
 | `/factory fix` | On a `report` issue: files a change task from the findings |
-| `/factory remember <text>` | Teaches the repository a lesson the next implementer and reviewer runs recall ([repository lessons]({{< relref "/docs/use/learning/lessons.md" >}})); needs `write` and `learning.enabled` |
-| `/factory forget L-<n>` | Stops that lesson |
+| `/factory remember <text>` | Proposes a rule for `AGENTS.md` on branch `maku/rules` ([teach a rule]({{< relref "/docs/use/learning/lessons.md" >}})); needs `write` access |
+| `/factory forget` | Replies with a link to `AGENTS.md`: remove a rule by editing the file directly |
 
 ## On the pull request {#pull-request}
 
@@ -83,7 +83,7 @@ Start an issue body with these lines and label it `factory/ready` (maintainers o
 | **Stop**, twice (tick **Discard PR, branch and issue** to throw it away) | The task stops |
 | **approve** / **deny** on a Needs-you card | Decides an agent's approval request |
 | **Retry**, **Run again deeper** | Runs an escalated task again, or one workflow up |
-| **Remember this** on your steering message | A repository lesson |
+| **Remember this** on your steering message | Proposes a rule for `AGENTS.md` in a pull request |
 | `n` `f` `e` `[` `]` `/` `?` | Now, follow, Narrative/Activity, previous/next run, write, help ([shortcuts]({{< relref "/docs/use/interfaces/room-page.md#keys" >}})) |
 
 ## In Slack {#slack}
@@ -151,11 +151,11 @@ maku checkout <task>              # the branch in a worktree beside the repo
 maku watch <task>                 # follow a room live
 maku routine list                 # bound upkeep routines and yield
 maku repo lint                    # check the factory's files in your checkout
-maku learning teach "<rule>"      # teach a repository lesson
+maku teach "<rule>"              # propose a rule for AGENTS.md (alias: maku learning teach)
 maku learning list                # list repository lessons
-maku learning skills              # list repository run skills
-maku learning skill <name> stop --reason "<why>" # stop a skill immediately
-maku learning skill <name> resume # lift a skill stop
+maku skills                       # list repository run skills (alias: maku learning skills)
+maku skill <name> stop --reason "<why>" # stop a skill immediately (alias: maku learning skill)
+maku skill <name> resume          # lift a skill stop
 maku help                         # the everyday commands; maku help <command> for one
 ```
 

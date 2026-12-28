@@ -437,6 +437,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		factoryClient := runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
 		humans.SkillCatalogue = factoryClient
 		humans.Capabilities = factoryClient
+		humans.Rules = factoryClient
 		humans.LocalSkills = localSkillReads(cfg)
 	}
 	api.Capabilities, api.CapabilityClient = st, fconfig.PrincipalFactory

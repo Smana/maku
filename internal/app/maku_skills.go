@@ -15,12 +15,12 @@ import (
 )
 
 func (r Maku) learningSkills(ctx context.Context, c maku.Client, args []string) error {
-	fs := flag.NewFlagSet("learning skills", flag.ContinueOnError)
+	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
 	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
 	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
 	pos, err := flags(fs, args)
 	if err != nil || len(pos) != 0 {
-		return &maku.ExitError{Code: 2, Err: fmt.Errorf("learning skills [--repo owner/name] [--json]: %w", errors.Join(err, errors.New("no arguments")))}
+		return &maku.ExitError{Code: 2, Err: fmt.Errorf("skills [--repo owner/name] [--json]: %w", errors.Join(err, errors.New("no arguments")))}
 	}
 	repo, err := r.resolveLessonRepo(ctx, *repoFlag)
 	if err != nil {
@@ -68,12 +68,12 @@ func (r Maku) learningSkills(ctx context.Context, c maku.Client, args []string) 
 }
 
 func (r Maku) learningSkill(ctx context.Context, c maku.Client, args []string) error {
-	fs := flag.NewFlagSet("learning skill", flag.ContinueOnError)
+	fs := flag.NewFlagSet("skill", flag.ContinueOnError)
 	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
 	reason := fs.String("reason", "", "why the skill is stopped (required for stop)")
 	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
 	pos, err := flags(fs, args)
-	usage := "learning skill <name> [stop --reason R | resume] [--repo owner/name] [--json]"
+	usage := "skill <name> [stop --reason R | resume] [--repo owner/name] [--json]"
 	if err != nil || len(pos) < 1 || len(pos) > 2 {
 		return &maku.ExitError{Code: 2, Err: fmt.Errorf("%s: %w", usage, errors.Join(err, errors.New("one skill name and an optional stop or resume")))}
 	}

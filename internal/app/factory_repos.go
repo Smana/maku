@@ -24,6 +24,7 @@ import (
 	"github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/reconciler"
 	"github.com/Smana/maku/internal/factory/rooms"
+	"github.com/Smana/maku/internal/factory/rulebook"
 	"github.com/Smana/maku/internal/factory/skillremove"
 	"github.com/Smana/maku/internal/factory/triage"
 	"github.com/Smana/maku/internal/ghidentity"
@@ -260,6 +261,16 @@ func (c *repoConns) writeGit(name string) (promote.PolicyGit, bool) {
 		return nil, false
 	}
 	return rc.gh, true
+}
+
+// rulesGit is writeGit for a rule's pull request, which also edits and replaces its own.
+func (c *repoConns) rulesGit(name string) (rulebook.Git, bool) {
+	g, ok := c.writeGit(name)
+	if !ok {
+		return nil, false
+	}
+	out, ok := g.(rulebook.Git)
+	return out, ok
 }
 
 // connectedMerger is m as T when it is a connection: neither nil nor a typed-nil *forge.GitHub,
