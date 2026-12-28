@@ -163,6 +163,22 @@ func (f Factory) CatalogRoutines(ctx context.Context, accessToken string) (json.
 	return raw, err
 }
 
+// RoutineSuggestions forwards GET /v1/routines/suggestions with the caller's token.
+func (f Factory) RoutineSuggestions(ctx context.Context, accessToken string) (json.RawMessage, error) {
+	_, raw, err := f.callRoutines(ctx, http.MethodGet, accessToken, "/v1/routines/suggestions", "", nil)
+	return raw, err
+}
+
+// DismissRoutineSuggestion forwards POST /v1/routines/{owner}/{name}/{routine}/suggestion/dismiss.
+func (f Factory) DismissRoutineSuggestion(ctx context.Context, accessToken, owner, name, routine string) (json.RawMessage, error) {
+	if !validRoutineTarget(owner, name, routine) {
+		return nil, fmt.Errorf("runrequest: invalid routine target")
+	}
+	path := "/v1/routines/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/" + url.PathEscape(routine) + "/suggestion/dismiss"
+	_, raw, err := f.callRoutines(ctx, http.MethodPost, accessToken, path, "", json.RawMessage("{}"))
+	return raw, err
+}
+
 // PreviewRoutine forwards POST /v1/routines/{owner}/{name}/preview with the caller's token.
 func (f Factory) PreviewRoutine(ctx context.Context, accessToken, owner, name string, body json.RawMessage) (json.RawMessage, error) {
 	if accessToken == "" {

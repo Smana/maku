@@ -25,6 +25,8 @@ import (
 type RoutinesGateway interface {
 	ListRoutines(ctx context.Context, accessToken, repo string) (json.RawMessage, error)
 	CatalogRoutines(ctx context.Context, accessToken string) (json.RawMessage, error)
+	RoutineSuggestions(ctx context.Context, accessToken string) (json.RawMessage, error)
+	DismissRoutineSuggestion(ctx context.Context, accessToken, owner, name, routine string) (json.RawMessage, error)
 	RoutineDigest(ctx context.Context, accessToken string, repos []string, window string) (json.RawMessage, error)
 	GetRoutine(ctx context.Context, accessToken, owner, name, routine string) (json.RawMessage, error)
 	PreviewRoutine(ctx context.Context, accessToken, owner, name string, body json.RawMessage) (json.RawMessage, error)
@@ -44,6 +46,8 @@ func (s *Server) routineRoutes(mux *http.ServeMux, index http.Handler) {
 	mux.HandleFunc("GET /api/routines", s.listRoutines)
 	mux.HandleFunc("GET /api/routines/catalog", s.catalogRoutines)
 	mux.HandleFunc("GET /api/routines/digest", s.routineDigest)
+	mux.HandleFunc("GET /api/routines/suggestions", s.routineSuggestions)
+	mux.HandleFunc("POST /api/routines/{owner}/{name}/{routine}/suggestion/dismiss", s.dismissRoutineSuggestion)
 	mux.HandleFunc("POST /api/routines/{owner}/{name}/preview", s.previewRoutine)
 	mux.HandleFunc("GET /api/routines/{owner}/{name}/{routine}", s.getRoutine)
 	mux.HandleFunc("POST /api/routines/{owner}/{name}/{routine}/runs", s.runRoutine)
@@ -187,6 +191,38 @@ func validDigestWindow(window string) bool {
 	numStr := strings.TrimSuffix(window, "d")
 	n, err := strconv.Atoi(numStr)
 	return err == nil && n >= 1 && n <= 30 && strconv.Itoa(n)+"d" == window
+}
+
+// routineSuggestions serves GET /api/routines/suggestions; not found when the install has
+// recommendations off.
+func (s *Server) routineSuggestions(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.policyCaller(w, r)
+	if !ok {
+		return
+	}
+	if s.Routines == nil || s.Advice == nil {
+		refuseJSON(w, http.StatusNotFound, "routines_unavailable")
+		return
+	}
+	raw, err := s.Routines.RoutineSuggestions(r.Context(), p.AccessToken)
+	writeRoutineAnswer(w, http.StatusOK, raw, err)
+}
+
+func (s *Server) dismissRoutineSuggestion(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.routineWriter(w, r)
+	if !ok {
+		return
+	}
+	if s.Routines == nil || s.Advice == nil {
+		refuseJSON(w, http.StatusNotFound, "routines_unavailable")
+		return
+	}
+	owner, name, routine, ok := routinePathParams(w, r)
+	if !ok {
+		return
+	}
+	raw, err := s.Routines.DismissRoutineSuggestion(r.Context(), p.AccessToken, owner, name, routine)
+	writeRoutineAnswer(w, http.StatusOK, raw, err)
 }
 
 func (s *Server) routineDigest(w http.ResponseWriter, r *http.Request) {
