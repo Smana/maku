@@ -1,3 +1,4 @@
+{{- include "ap.refuseLearning" . -}}
 {{- $b := .Values.broker -}}
 {{- $local := include "ap.local" . -}}
 {{- include "ap.validate" . -}}
@@ -106,10 +107,6 @@ data:
     {{- end }}
     {{- with (include "ap.webhooks" . | fromJson).config }}
     webhooks: {{- toYaml . | nindent 6 }}
-    {{- end }}
-    {{- if (.Values.learning | default dict).enabled }}
-    learning:
-      enabled: true
     {{- end }}
     {{- with (include "ap.brokerTracing" . | fromJson).endpoint }}
     # The MCP servers' spans (POST /mcp and :8090), batched to the collector over OTLP/gRPC.

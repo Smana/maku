@@ -95,7 +95,6 @@ func RemovalCards(ss []SkillState, now time.Time) []Card {
 
 // Inputs is everything Recommend reads.
 type Inputs struct {
-	Lessons    []Lesson
 	CIFailures []CIFailure
 	Skills     []SkillState
 	Model      []Card
@@ -105,8 +104,7 @@ type Inputs struct {
 // Recommend is the rule cards in rule order, then by evidence count, at most MaxRuleCards, then the
 // newest pass's model cards as given.
 func Recommend(in Inputs) []Card {
-	cs := LessonCards(in.Lessons)
-	cs = append(cs, CICards(in.CIFailures)...)
+	cs := CICards(in.CIFailures)
 	cs = append(cs, RemovalCards(in.Skills, in.Now)...)
 	order := func(r Rule) int { return slices.Index(Rules, r) }
 	slices.SortStableFunc(cs, func(a, b Card) int {

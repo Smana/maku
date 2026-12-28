@@ -45,11 +45,11 @@ describe("run setup", () => {
     expect(d.open).toBe(false);
     expect(mount(input({ running: false })).el.querySelector<HTMLDetailsElement>("details.run-setup")!.open).toBe(true);
   });
-  it("holds the workflow card, the merge policy, the run, the data class, the driver, the skills and the lessons, in that order", () => {
+  it("holds the workflow card, the merge policy, the run, the data class, the driver and the skills, in that order", () => {
     const s = mount(input({ summary: summary({ profile: { name: "standard", source: "repository", cohort: "" } }) }));
     const body = s.el.querySelector(".run-setup-body")!;
-    expect([...body.children].map((c) => c.classList[0])).toEqual(["setup-workflow", "setup-policy", "workflow-head", "setup-skills", "setup-lessons"]);
-    expect([s.profile, s.policy, s.skills, s.lessons].every((h) => body.contains(h))).toBe(true);
+    expect([...body.children].map((c) => c.classList[0])).toEqual(["setup-workflow", "setup-policy", "workflow-head", "setup-skills"]);
+    expect([s.profile, s.policy, s.skills].every((h) => body.contains(h))).toBe(true);
     expect(s.el.querySelector("details.run-setup > summary")?.textContent).toBe("Run setup · standard");
     expect([...s.el.querySelectorAll(".setup-facts .workflow-label")].map((l) => l.textContent)).toEqual(["Run", "Data", "Driven by"]);
     expect(s.el.firstElementChild).toBe(s.evidence);

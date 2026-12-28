@@ -333,6 +333,14 @@ namespace, port, audiencePrefix, base, tokens}. base is the clients listener's U
 {{- end -}}
 {{- end -}}
 
+{{/* Repository lessons are gone: a leftover learning block is refused here, by name, since the broker's
+strict config loader would only crash-loop on an unknown field. */}}
+{{- define "ap.refuseLearning" -}}
+{{- if and (hasKey .Values "learning") (not (kindIs "invalid" .Values.learning)) -}}
+{{- fail "learning was removed: rules are lines of AGENTS.md (https://maku.build/docs/operate/upgrading/#lessons-removed)" -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The human.slack* blocks human.chat replaced (#847): refused here, by name, since the broker's strict
 config loader would only crash-loop on an unknown field. */}}
 {{- define "ap.refuseSlackBlocks" -}}

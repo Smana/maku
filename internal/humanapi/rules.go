@@ -37,17 +37,17 @@ type ruleAnswer struct {
 // ruleRoom reads the room of a rules request, answering w itself when it cannot.
 func (s *Server) ruleRoom(w http.ResponseWriter, err error) {
 	if errors.Is(err, errNoSuchRoom) {
-		writeLessonError(w, http.StatusNotFound, "no_room", "Open a room you can read and try again.")
+		writeRepoError(w, http.StatusNotFound, "no_room", "Open a room you can read and try again.")
 		return
 	}
-	writeLessonError(w, http.StatusServiceUnavailable, "room_unavailable", "The room could not be read right now; retry in a moment.")
+	writeRepoError(w, http.StatusServiceUnavailable, "room_unavailable", "The room could not be read right now; retry in a moment.")
 }
 
 // roomRules: GET /api/rooms/{id}/rules, whether the viewer may teach a rule from this room, and on
 // which repository. An access check that fails says no.
 func (s *Server) roomRules(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
-	if !ok || !s.lessonRateLimit(w, r, p) {
+	if !ok || !s.repoRateLimit(w, r, p) {
 		return
 	}
 	id := r.PathValue("id")
@@ -82,11 +82,11 @@ func (s *Server) roomRules(w http.ResponseWriter, r *http.Request) {
 // api.systemRepositories[system:broker] for a local-mode broker) and the text again.
 func (s *Server) teachRule(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
-	if !ok || !s.lessonRateLimit(w, r, p) {
+	if !ok || !s.repoRateLimit(w, r, p) {
 		return
 	}
 	if s.Rules == nil {
-		writeLessonError(w, http.StatusNotFound, "no_factory", "This Maku install has no factory to open the pull request.")
+		writeRepoError(w, http.StatusNotFound, "no_factory", "This Maku install has no factory to open the pull request.")
 		return
 	}
 	var in struct {
@@ -95,32 +95,32 @@ func (s *Server) teachRule(w http.ResponseWriter, r *http.Request) {
 		RoomID     string `json:"roomID"`
 		Seq        int64  `json:"seq"`
 	}
-	if !decodeLessonJSON(w, r, &in) {
+	if !decodeRepoJSON(w, r, &in) {
 		return
 	}
 	if len(in.Repository) > 140 || !repositoryRE.MatchString(in.Repository) || in.Seq < 0 {
-		writeLessonError(w, http.StatusBadRequest, "bad_repository", "Specify a repository in owner/name form.")
+		writeRepoError(w, http.StatusBadRequest, "bad_repository", "Specify a repository in owner/name form.")
 		return
 	}
 	switch _, write, _, err := s.skillRepoStanding(r.Context(), p, in.Repository); {
 	case err != nil:
-		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
 		return
 	case !write:
-		writeLessonError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need write access to %s to propose a rule.", in.Repository))
+		writeRepoError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need write access to %s to propose a rule.", in.Repository))
 		return
 	}
 	tok, system, err := s.skillTokenFor(p)
 	switch {
 	case errors.Is(err, errLocalTokenUnconfigured):
-		writeLessonError(w, http.StatusServiceUnavailable, "rules_unconfigured", localRulesMessage)
+		writeRepoError(w, http.StatusServiceUnavailable, "rules_unconfigured", localRulesMessage)
 		return
 	case err != nil:
 		s.log().Warn("rules: the broker's factory token is unreadable", errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "rules_unavailable", "The broker's factory token could not be read right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "rules_unavailable", "The broker's factory token could not be read right now; retry in a moment.")
 		return
 	case !system && tok == "":
-		writeLessonError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need write access to %s to propose a rule.", in.Repository))
+		writeRepoError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need write access to %s to propose a rule.", in.Repository))
 		return
 	}
 	req := runrequest.RuleRequest{Repository: in.Repository, Text: in.Text}
@@ -137,7 +137,7 @@ func (s *Server) teachRule(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !strings.EqualFold(room.Spec.Repository, in.Repository) {
-			writeLessonError(w, http.StatusBadRequest, "room_repository_mismatch", "Propose the rule on the room's own repository.")
+			writeRepoError(w, http.StatusBadRequest, "room_repository_mismatch", "Propose the rule on the room's own repository.")
 			return
 		}
 		req.RoomID, req.Seq = in.RoomID, in.Seq
@@ -149,20 +149,20 @@ func (s *Server) teachRule(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var refused *runrequest.RuleRefusedError
 		if system && errors.As(err, &refused) && refused.Status == http.StatusUnauthorized {
-			writeLessonError(w, http.StatusServiceUnavailable, "rules_unavailable", "The factory did not accept the broker's token; "+
+			writeRepoError(w, http.StatusServiceUnavailable, "rules_unavailable", "The factory did not accept the broker's token; "+
 				"check the factory's api.systemIssuerMode and api.systemPrincipals, and that it can reach the Kubernetes API.")
 			return
 		}
 		if system && errors.As(err, &refused) && refused.Status == http.StatusForbidden {
-			writeLessonError(w, http.StatusServiceUnavailable, "rules_unconfigured", localRulesMessage)
+			writeRepoError(w, http.StatusServiceUnavailable, "rules_unconfigured", localRulesMessage)
 			return
 		}
 		if errors.As(err, &refused) && refused.Message != "" {
-			writeLessonError(w, refused.Status, refused.Reason, refused.Message)
+			writeRepoError(w, refused.Status, refused.Reason, refused.Message)
 			return
 		}
 		s.log().Warn("propose rule failed", "repository", logSafe(in.Repository), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "rules_unavailable", "The rule could not be proposed right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "rules_unavailable", "The rule could not be proposed right now; retry in a moment.")
 		return
 	}
 	writeJSON(w, ruleAnswer{Result: res, Message: res.Sentence()})

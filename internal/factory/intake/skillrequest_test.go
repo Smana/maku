@@ -31,7 +31,7 @@ func TestAMaintainersSkillRequestBecomesASkillTask(t *testing.T) {
 	f := forgetest.NewFake()
 	labelled(f, 7, "Smana")
 	f.SetIssue(forge.Issue{Number: 7, Title: "Skill request: chart changes",
-		Body: "skill: generate How to change a chart safely\nlessons: L-3 L-7\n\nFiled from /learning."})
+		Body: "skill: generate How to change a chart safely\n\nFiled from the repository's Skills tab."})
 	p, c := poller(t, f)
 	if err := p.Poll(t.Context()); err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestAMaintainersSkillRequestBecomesASkillTask(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("%d tasks", len(got))
 	}
-	want := &v1alpha1.TaskSkillRequest{Kind: "generate", Sentence: "How to change a chart safely", Lessons: []int{3, 7}}
+	want := &v1alpha1.TaskSkillRequest{Kind: "generate", Sentence: "How to change a chart safely"}
 	if !reflect.DeepEqual(got[0].Spec.SkillRequest, want) {
 		t.Fatalf("SkillRequest = %+v, want %+v", got[0].Spec.SkillRequest, want)
 	}

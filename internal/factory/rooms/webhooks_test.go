@@ -18,17 +18,17 @@ func TestWebhookSubscribers(t *testing.T) {
 		})
 		return mux
 	}
-	got, err := newLessonTestClient(t, serve(200, `{"subscribers":[{"name":"runlore","events":["room.merged"],"repositories":["Smana/maku"]}]}`)).WebhookSubscribers(t.Context())
+	got, err := newTestClient(t, serve(200, `{"subscribers":[{"name":"runlore","events":["room.merged"],"repositories":["Smana/maku"]}]}`)).WebhookSubscribers(t.Context())
 	if err != nil || len(got) != 1 || got[0].Name != "runlore" || got[0].Events[0] != "room.merged" || got[0].Repositories[0] != "Smana/maku" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if got, err := newLessonTestClient(t, serve(200, `{"subscribers":[]}`)).WebhookSubscribers(t.Context()); err != nil || len(got) != 0 {
+	if got, err := newTestClient(t, serve(200, `{"subscribers":[]}`)).WebhookSubscribers(t.Context()); err != nil || len(got) != 0 {
 		t.Fatalf("none configured: %+v %v", got, err)
 	}
-	if _, err := newLessonTestClient(t, serve(200, `{}`)).WebhookSubscribers(t.Context()); err == nil {
+	if _, err := newTestClient(t, serve(200, `{}`)).WebhookSubscribers(t.Context()); err == nil {
 		t.Fatal("an answer with no list read as no subscriber")
 	}
-	if _, err := newLessonTestClient(t, http.NewServeMux()).WebhookSubscribers(t.Context()); !errors.Is(err, ErrNoRoute) {
+	if _, err := newTestClient(t, http.NewServeMux()).WebhookSubscribers(t.Context()); !errors.Is(err, ErrNoRoute) {
 		t.Fatalf("an older broker: %v", err)
 	}
 }

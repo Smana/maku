@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Smana/maku/internal/factory/codify"
 	"github.com/Smana/maku/internal/factory/forge"
-	"github.com/Smana/maku/internal/factory/promote"
+	"github.com/Smana/maku/internal/factory/rulebook"
 	"github.com/Smana/maku/internal/httpx"
+	"github.com/Smana/maku/internal/redact"
 )
 
 func TestRepoBranchesContentsAndPullRequests(t *testing.T) {
@@ -174,7 +174,7 @@ func TestRepoBranchesContentsAndPullRequests(t *testing.T) {
 	}
 }
 
-func TestForgeCodifyServiceAgainstStub(t *testing.T) {
+func TestForgeRulebookServiceAgainstStub(t *testing.T) {
 	_, ts := newStubServer(t)
 	roots := x509.NewCertPool()
 	roots.AddCert(ts.Certificate())
@@ -194,28 +194,35 @@ func TestForgeCodifyServiceAgainstStub(t *testing.T) {
 		t.Fatalf("FenceFile = %q %q %v %v", name, body, found, err)
 	}
 
-	svc := &codify.Service{Git: func(repo string) (promote.Git, bool) {
-		if repo == "owner/repo" {
-			return g, true
-		}
-		return nil, false
-	}}
-
-	res, err := svc.Open(t.Context(), "owner/repo", "docs", "L-12", "Run `task docs` before handoff.", codify.Meta{RecallCount: 10})
+	red, err := redact.New()
 	if err != nil {
-		t.Fatalf("codify.Open: %v", err)
+		t.Fatal(err)
 	}
-	if !res.Created || res.Number != 1 {
-		t.Fatalf("first Open = %+v, want Created=true Number=1", res)
+	svc := &rulebook.Service{
+		Git: func(repo string) (rulebook.Git, bool) {
+			if repo == "owner/repo" {
+				return g, true
+			}
+			return nil, false
+		},
+		Redact: red,
 	}
 
-	// Second call reuses the open PR idempotently.
-	again, err := svc.Open(t.Context(), "owner/repo", "docs", "L-12", "Run `task docs` before handoff.")
+	res, err := svc.Propose(t.Context(), "owner/repo", rulebook.Rule{Text: "Run `task docs` before handoff."})
 	if err != nil {
-		t.Fatalf("second codify.Open: %v", err)
+		t.Fatalf("rulebook.Propose: %v", err)
 	}
-	if again.Created || again.Number != 1 {
-		t.Fatalf("second Open = %+v, want Created=false Number=1", again)
+	if res.Status != rulebook.Proposed || res.Number != 1 || res.File != "AGENTS.md" {
+		t.Fatalf("first Propose = %+v, want status=%q number=1 file=AGENTS.md", res, rulebook.Proposed)
+	}
+
+	// Second call with the same rule reports already_proposed without opening a duplicate PR.
+	again, err := svc.Propose(t.Context(), "owner/repo", rulebook.Rule{Text: "Run `task docs` before handoff."})
+	if err != nil {
+		t.Fatalf("second rulebook.Propose: %v", err)
+	}
+	if again.Status != rulebook.AlreadyProposed || again.Number != 1 {
+		t.Fatalf("second Propose = %+v, want status=%q number=1", again, rulebook.AlreadyProposed)
 	}
 
 	// GraphQL PullRequest reports OPEN before merge and MERGED after stub merge.
@@ -223,7 +230,7 @@ func TestForgeCodifyServiceAgainstStub(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PullRequest before merge: %v", err)
 	}
-	if pr.State != "OPEN" || pr.HeadRef != "maku/codify-docs-L-12" {
+	if pr.State != "OPEN" || pr.HeadRef != rulebook.Branch {
 		t.Fatalf("PR before merge = %+v", pr)
 	}
 
@@ -240,12 +247,12 @@ func TestForgeCodifyServiceAgainstStub(t *testing.T) {
 		t.Fatalf("PR state after merge = %q, want MERGED", prAfter.State)
 	}
 
-	text, _, found, err := g.BranchFile(t.Context(), ".github/maku/steering/docs.md", "main")
+	text, _, found, err := g.BranchFile(t.Context(), "AGENTS.md", "main")
 	if err != nil || !found {
 		t.Fatalf("BranchFile after merge: found=%v err=%v", found, err)
 	}
-	if text != "# Steering: docs\n\n## Verify\n- Run `task docs` before handoff. (codified from L-12)\n" {
-		t.Fatalf("main steering note = %q", text)
+	if text != "## Rules taught in Maku\n\n- Run `task docs` before handoff.\n" {
+		t.Fatalf("main AGENTS.md = %q", text)
 	}
 }
 

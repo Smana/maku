@@ -96,19 +96,13 @@ func FirstBrief(t *v1alpha1.Task, nonce string) string { return firstBrief(t, no
 // FirstBriefWithRoutine builds the first implementer brief with an optional scope and hydrated
 // repo-owned routine prompt / Agent Skill.
 func FirstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp RoutinePrompt) string {
-	return firstBriefWithRoutine(t, nonce, sc, rp, nil, nil, nil)
+	return firstBriefWithRoutine(t, nonce, sc, rp, nil, nil)
 }
 
 // FirstBriefWithRoutineHistory builds the first implementer brief with an optional scope, hydrated
 // routine prompt / Agent Skill, and bounded cross-run rejection history.
 func FirstBriefWithRoutineHistory(t *v1alpha1.Task, nonce string, sc *Scoped, rp RoutinePrompt, history []upkeep.HistoryItem) string {
-	return firstBriefWithRoutine(t, nonce, sc, rp, history, nil, nil)
-}
-
-// FirstBriefWithRoutineHistoryLessons builds the first implementer brief with an optional scope,
-// hydrated routine prompt / Agent Skill, bounded cross-run rejection history, and recalled lessons.
-func FirstBriefWithRoutineHistoryLessons(t *v1alpha1.Task, nonce string, sc *Scoped, rp RoutinePrompt, history []upkeep.HistoryItem, ls []rooms.Lesson) string {
-	return firstBriefWithRoutine(t, nonce, sc, rp, history, ls, nil)
+	return firstBriefWithRoutine(t, nonce, sc, rp, history, nil)
 }
 
 // ReviseBrief is reviseBrief with no scope and no evidence.
@@ -116,19 +110,14 @@ func ReviseBrief(t *v1alpha1.Task, evs []envelope.Event, queued []rooms.Queued, 
 	return reviseBrief(t, evs, queued, nonce, nil, evidenceSet{})
 }
 
-// ReviseBriefWithLessons is ReviseBrief with recalled repository lessons.
-func ReviseBriefWithLessons(t *v1alpha1.Task, evs []envelope.Event, queued []rooms.Queued, nonce string, ls []rooms.Lesson) (string, []int64) {
-	return reviseBrief(t, evs, queued, nonce, nil, evidenceSet{lessons: ls})
-}
-
 func firstBrief(t *v1alpha1.Task, nonce string, sc *Scoped) string {
-	return firstBriefWithRoutine(t, nonce, sc, RoutinePrompt{}, nil, nil, nil)
+	return firstBriefWithRoutine(t, nonce, sc, RoutinePrompt{}, nil, nil)
 }
 
 // firstBriefWithRoutine is the first implementer run's task.text (sc, when set, is the scope: SC9):
-// the factory's trusted preamble, then optional steering/lessons/scope/routine-prompt/history/contract blocks,
+// the factory's trusted preamble, then optional steering/scope/routine-prompt/history/contract blocks,
 // then the snapshot fenced as data with its provenance.
-func firstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp RoutinePrompt, history []upkeep.HistoryItem, ls []rooms.Lesson, sr *SkillRequestContext) string {
+func firstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp RoutinePrompt, history []upkeep.HistoryItem, sr *SkillRequestContext) string {
 	fence := "TASK-DATA-" + nonce
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are the implementer for agent factory task %s in %s.\n", t.Name, t.Spec.Repository)
@@ -154,17 +143,17 @@ func firstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp Routin
 	}
 	fmt.Fprintf(&b, "%s\n", brief.ProgressInstruction)
 	b.WriteString(prBodyFor(t, sr))
-	steer, lessonsB, scope := steeringBlock(t, nonce), lessonsBlock(ls, nonce), scopeBlock(sc, nonce)
+	steer, scope := steeringBlock(t, nonce), scopeBlock(sc, nonce)
 	issueScope := ""
 	if sc == nil && t.Spec.Parent == nil { // a part's brief has never carried the issue's scope
 		issueScope = issueScopeBlock(t, nonce)
 	}
 	tail := contractBlock(t.Status.Contract, nonce) + overlapEvidenceBlock(t.Status.Overlap)
 	// The skill request's block takes what the other blocks leave, so the brief stays under firstCap.
-	skill := skillRequestBlock(sr, nonce, firstCap-b.Len()-len(steer)-len(lessonsB)-len(scope)-len(issueScope)-len(tail)-len(snapshotPointer(t)))
-	otherExtra := steer + lessonsB + skill + scope + issueScope
+	skill := skillRequestBlock(sr, nonce, firstCap-b.Len()-len(steer)-len(scope)-len(issueScope)-len(tail)-len(snapshotPointer(t)))
+	otherExtra := steer + skill + scope + issueScope
 	if t.Spec.Parent != nil { // a part's scope first: the judge reads the part's checks before the whole issue's (loop_policy.acceptance)
-		otherExtra = scope + steer + lessonsB + skill
+		otherExtra = scope + steer + skill
 	}
 	otherExtra += tail
 	avail := firstCap - b.Len() - len(otherExtra) - len(snapshotPointer(t))
@@ -231,13 +220,10 @@ func steeringBlock(t *v1alpha1.Task, nonce string) string {
 		t.Spec.Repository, s.SHA, fence, strings.TrimRight(s.Text, "\n"), fence)
 }
 
-const lessonsIntro = "Repository lessons, taught by this repository's maintainers. Follow them unless the task, the steering note, the acceptance checks or a safety rule says otherwise."
-
 // briefFencePrefixes lists every top-level nonce-fenced block a factory brief can contain so
-// scanResumedBrief skips fenced payloads and never touches untrusted text inside them.
+// untrusted text inside them is never confused with top-level instructions.
 var briefFencePrefixes = []string{
 	"STEERING-",
-	"LESSONS-",
 	"SKILL-REQUEST-",
 	"SCOPE-DATA-",
 	"ISSUE-SCOPE-DATA-",
@@ -254,132 +240,6 @@ var briefFencePrefixes = []string{
 	"QUEUED-DATA-",
 	"JUDGE-DATA-",
 	"OVERLAP-DATA-",
-}
-
-// lessonsBlock renders recalled repository lessons inside a per-brief LESSONS-<nonce> fence, right
-// after the steering note. "" when ls is empty.
-func lessonsBlock(ls []rooms.Lesson, nonce string) string {
-	if len(ls) == 0 {
-		return ""
-	}
-	fence := "LESSONS-" + nonce
-	defang := func(s string) string {
-		s = strings.ReplaceAll(s, fence, sanitize.FenceLookalike)
-		if nonce != "" {
-			s = strings.ReplaceAll(s, nonce, "⟦nonce⟧")
-		}
-		return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", " "), "\n", " ")
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n%s\n\n", fence, lessonsIntro)
-	for _, l := range ls {
-		id := l.ID
-		if id == "" {
-			id = fmt.Sprintf("L-%d", l.Number)
-		}
-		cond := ""
-		if len(l.Paths) > 0 {
-			ps := make([]string, len(l.Paths))
-			for i, p := range l.Paths {
-				ps[i] = "`" + defang(p) + "`"
-			}
-			cond = " (when touching " + strings.Join(ps, ", ") + ")"
-		}
-		fmt.Fprintf(&b, "- %s%s: %s\n", defang(id), cond, defang(l.Text))
-	}
-	fmt.Fprintf(&b, "%s\n\n", fence)
-	return b.String()
-}
-
-// refreshResumedLessons synchronises a replayed implementer brief's top-level LESSONS-<nonce>
-// block with the freshly recalled lessons ls: replacing any existing block in place, stripping it
-// when ls is empty, or inserting a fresh block (after STEERING- if present, else right after
-// ResumeNotice) when the lost brief had none. The returned slice is the exact set of lessons kept
-// within AgentRun's 16 KiB task.text limit, so Spec.Lessons always matches the brief.
-func refreshResumedLessons(t *v1alpha1.Task, text string, ls []rooms.Lesson, nonce string) (string, []rooms.Lesson) {
-	lStart, lEnd, hasLessons, afterSteer, hasSteer := scanResumedBrief(text)
-	if !hasLessons && len(ls) == 0 {
-		return text, nil
-	}
-	if hasLessons {
-		baseLen := len(text) - (lEnd - lStart)
-		block, fitted := fitLessonsBlock(baseLen, ls, nonce)
-		return text[:lStart] + block + text[lEnd:], fitted
-	}
-	block, fitted := fitLessonsBlock(len(text), ls, nonce)
-	if block == "" {
-		return text, nil
-	}
-	insertAt := 0
-	if hasSteer {
-		insertAt = afterSteer
-	} else if notice := ResumeNotice(t); strings.HasPrefix(text, notice) {
-		insertAt = len(notice)
-	}
-	return text[:insertAt] + block + text[insertAt:], fitted
-}
-
-func fitLessonsBlock(baseLen int, ls []rooms.Lesson, nonce string) (string, []rooms.Lesson) {
-	for n := len(ls); n > 0; n-- {
-		block := lessonsBlock(ls[:n], nonce)
-		if baseLen+len(block) <= taskTextCap {
-			return block, ls[:n]
-		}
-	}
-	return "", nil
-}
-
-// scanResumedBrief locates the first top-level factory LESSONS-<nonce> block and the end of any
-// top-level STEERING-<nonce> block in text, skipping over all paired factory fences so untrusted
-// data inside TASK-DATA-, ROOM-DATA-, QUEUED-DATA-, etc. is never matched.
-func scanResumedBrief(text string) (lessonsStart, lessonsEnd int, hasLessons bool, afterSteer int, hasSteer bool) {
-	for pos := 0; pos < len(text); {
-		lineStart := pos
-		line, nextPos := nextBriefLine(text, pos)
-		prefix, ok := isBriefFenceLine(line)
-		if !ok {
-			pos = nextPos
-			continue
-		}
-		closeNext, found := findClosingFenceLine(text, nextPos, line)
-		if !found {
-			pos = nextPos
-			continue
-		}
-		blockEnd := closeNext
-		if blockEnd < len(text) && text[blockEnd] == '\n' {
-			blockEnd++
-		}
-		switch {
-		case prefix == "LESSONS-" && !hasLessons:
-			intro, _ := nextBriefLine(text, nextPos)
-			if intro == lessonsIntro {
-				lessonsStart, lessonsEnd, hasLessons = lineStart, blockEnd, true
-			}
-		case prefix == "STEERING-" && !hasSteer:
-			afterSteer, hasSteer = blockEnd, true
-		}
-		pos = blockEnd
-	}
-	return lessonsStart, lessonsEnd, hasLessons, afterSteer, hasSteer
-}
-
-func nextBriefLine(text string, pos int) (line string, nextPos int) {
-	if i := strings.IndexByte(text[pos:], '\n'); i >= 0 {
-		return text[pos : pos+i], pos + i + 1
-	}
-	return text[pos:], len(text)
-}
-
-func findClosingFenceLine(text string, from int, fence string) (int, bool) {
-	for pos := from; pos < len(text); {
-		line, nextPos := nextBriefLine(text, pos)
-		if line == fence {
-			return nextPos, true
-		}
-		pos = nextPos
-	}
-	return 0, false
 }
 
 func isBriefFenceLine(line string) (string, bool) {
@@ -1006,7 +866,7 @@ func reviseBrief(t *v1alpha1.Task, evs []envelope.Event, queued []rooms.Queued, 
 	b.WriteString("Agents' text quoted from the room's log was sanitised by the factory as an issue is: in code, read " +
 		`&lt; as <, !\[ as ![ and ]\: as ]: again.` + "\n\n")
 	log, _ := brief.Build(t.Status.RoomRef, "implementer", cleanLog(evs, nonce), nil, nonce)
-	steer, scope := steeringBlock(t, nonce)+lessonsBlock(ev.lessons, nonce), scopeBlock(sc, nonce)
+	steer, scope := steeringBlock(t, nonce), scopeBlock(sc, nonce)
 	contract := contractBlock(t.Status.Contract, nonce) // F3-R6: every implementer brief of a task with a contract
 	// A skill request's revision keeps the skill's rules and its pull request body (final review M6).
 	steer += contract + overlapEvidenceBlock(t.Status.Overlap) + skillRevisionBlock(t)
@@ -1192,10 +1052,9 @@ type evidenceItem struct{ source, where, text string }
 // per source the factory could not read. The zero value adds nothing, which is the brief's own bytes
 // with brief.ciEvidence off.
 type evidenceSet struct {
-	items   []evidenceItem
-	notes   []string
-	tail    string // the step's judge note: kept whole within reviseCap
-	lessons []rooms.Lesson
+	items []evidenceItem
+	notes []string
+	tail  string // the step's judge note: kept whole within reviseCap
 }
 
 // evidenceHow is the trusted line before the evidence block: it names the fence once and the rule
@@ -1391,31 +1250,25 @@ func scopeDefang(nonce string) func(string) string {
 // snapshot. It never carries the implementer's handoff: the reviewer judges the diff against the
 // checks, not the story told about it. sc, when set, is the task's scope (SC9).
 func ReviewerBrief(t *v1alpha1.Task, nonce string, sc *Scoped, sha string) string {
-	return ReviewerBriefWithLessons(t, nonce, sc, sha, nil)
+	return ReviewerBriefWithChecks(t, nonce, sc, sha, SandboxChecks{})
 }
 
-// ReviewerBriefWithLessons is ReviewerBrief with recalled repository lessons placed right after
-// the steering note.
-func ReviewerBriefWithLessons(t *v1alpha1.Task, nonce string, sc *Scoped, sha string, ls []rooms.Lesson) string {
-	return ReviewerBriefWithChecks(t, nonce, sc, sha, ls, SandboxChecks{})
-}
-
-// ReviewerBriefWithChecks is ReviewerBriefWithLessons with the implementer's sandbox check result
+// ReviewerBriefWithChecks is ReviewerBrief with the implementer's sandbox check result
 // (or the reason none matches sha) quoted as fenced data.
-func ReviewerBriefWithChecks(t *v1alpha1.Task, nonce string, sc *Scoped, sha string, ls []rooms.Lesson, checks SandboxChecks) string {
-	return ReviewerBriefWithSkills(t, nonce, sc, sha, ls, checks, nil)
+func ReviewerBriefWithChecks(t *v1alpha1.Task, nonce string, sc *Scoped, sha string, checks SandboxChecks) string {
+	return ReviewerBriefWithSkills(t, nonce, sc, sha, checks, nil)
 }
 
 // ReviewerBriefWithSkills is ReviewerBriefWithChecks with the implementer's loaded skills (D15,
 // from D13's fold) listed as fenced data so the reviewer does not mistake them for its own.
-func ReviewerBriefWithSkills(t *v1alpha1.Task, nonce string, sc *Scoped, sha string, ls []rooms.Lesson, checks SandboxChecks, implSkills []summary.RunSkills) string {
+func ReviewerBriefWithSkills(t *v1alpha1.Task, nonce string, sc *Scoped, sha string, checks SandboxChecks, implSkills []summary.RunSkills) string {
 	pr := ""
 	if t.Status.PullRequest != nil {
 		pr = t.Status.PullRequest.URL
 	}
 	head := fmt.Sprintf("You are the reviewer for agent factory task %s in %s: a read-only run on the pull request %s, "+
 		"on branch agent/%s, at head %s.\n", t.Name, t.Spec.Repository, pr, t.Name, sha) + reviewerRules
-	return fit(head, reviewerChecks(t, nonce, sc)+sandboxChecksBlock(checks, sha, nonce)+implementerSkillsBlock(implSkills, nonce)+steeringBlock(t, nonce)+lessonsBlock(ls, nonce), snapshotBlock(t, "TASK-DATA-"+nonce), t)
+	return fit(head, reviewerChecks(t, nonce, sc)+sandboxChecksBlock(checks, sha, nonce)+implementerSkillsBlock(implSkills, nonce)+steeringBlock(t, nonce), snapshotBlock(t, "TASK-DATA-"+nonce), t)
 }
 
 // implementerSkillsBlock lists the skills the implementer loaded (D15, from D13's summary/v1 fold)

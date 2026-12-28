@@ -77,8 +77,7 @@ func (f *fakeRuns) Create(_ context.Context, s runs.Spec) error {
 	}
 	f.specs[s.RunID] = s
 	f.runs[s.RunID] = runs.Run{ID: s.RunID, TaskID: s.TaskID, Role: s.Role, Principal: s.Principal, ChargedTo: s.ChargedTo, RoomRef: s.RoomRef,
-		Phase: "Pending", MaxTokens: s.MaxTokens, StartSeq: s.StartSeq, Head: s.Head, Created: created, TaskText: s.TaskText,
-		Lessons: slices.Clone(s.Lessons)}
+		Phase: "Pending", MaxTokens: s.MaxTokens, StartSeq: s.StartSeq, Head: s.Head, Created: created, TaskText: s.TaskText}
 	return nil
 }
 

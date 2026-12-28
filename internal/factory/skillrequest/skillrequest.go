@@ -11,7 +11,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -29,7 +28,6 @@ const (
 // Bounds of a request.
 const (
 	MaxSentence = 1024 // bytes of a generate request's sentence
-	MaxLessons  = 8    // lessons one generate request may codify, the recall cap
 	MaxName     = 64   // a skill name, the Agent Skills standard's bound
 )
 
@@ -40,7 +38,6 @@ type Source struct{ Repository, Path, Ref string }
 type Request struct {
 	Kind     Kind
 	Sentence string
-	Lessons  []int
 	Source   Source
 	Roles    []string
 	Name     string
@@ -50,11 +47,10 @@ type Request struct {
 var ErrInvalid = errors.New("skill request")
 
 var (
-	nameRE   = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-	repoRE   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
-	refRE    = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
-	lessonRE = regexp.MustCompile(`^L-([1-9][0-9]{0,8})$`)
-	roles    = []string{"implementer", "tester", "reviewer"}
+	nameRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	repoRE = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
+	refRE  = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
+	roles  = []string{"implementer", "tester", "reviewer"}
 )
 
 func invalid(format string, a ...any) error {
@@ -85,7 +81,7 @@ func Parse(body string) (r Request, isRequest bool, err error) {
 	}
 	switch Kind(fields[0]) {
 	case Generate:
-		r, err = parseGenerate(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(head), fields[0])), second)
+		r, err = parseGenerate(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(head), fields[0])))
 	case Import:
 		r, err = parseImport(fields[1:], second)
 	case Remove:
@@ -100,7 +96,7 @@ func Parse(body string) (r Request, isRequest bool, err error) {
 	return r, true, nil
 }
 
-func parseGenerate(sentence, second string) (Request, error) {
+func parseGenerate(sentence string) (Request, error) {
 	sentence = strings.Join(strings.Fields(sentence), " ")
 	switch {
 	case sentence == "":
@@ -108,25 +104,7 @@ func parseGenerate(sentence, second string) (Request, error) {
 	case len(sentence) > MaxSentence || !utf8.ValidString(sentence):
 		return Request{}, invalid("the sentence is at most %d bytes of UTF-8", MaxSentence)
 	}
-	r := Request{Kind: Generate, Sentence: sentence}
-	rest, ok := strings.CutPrefix(second, "lessons:")
-	if !ok {
-		return r, nil
-	}
-	for _, f := range strings.Fields(rest) {
-		m := lessonRE.FindStringSubmatch(f)
-		if m == nil {
-			return Request{}, invalid("%q is not a lesson id such as L-3", f)
-		}
-		n, _ := strconv.Atoi(m[1]) // at most nine digits: fits an int
-		if !slices.Contains(r.Lessons, n) {
-			r.Lessons = append(r.Lessons, n)
-		}
-	}
-	if len(r.Lessons) == 0 || len(r.Lessons) > MaxLessons {
-		return Request{}, invalid("lessons: names 1 to %d lessons", MaxLessons)
-	}
-	return r, nil
+	return Request{Kind: Generate, Sentence: sentence}, nil
 }
 
 func parseImport(fields []string, second string) (Request, error) {

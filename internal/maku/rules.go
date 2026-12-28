@@ -54,7 +54,7 @@ func (c Client) ProposeRule(ctx context.Context, repository, text string) (RuleR
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return out, readLessonError(op, resp)
+		return out, readBrokerError(op, resp)
 	}
 	raw, err := httpx.ReadBody(resp.Body, maxRoomsBody)
 	if err != nil {

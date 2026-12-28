@@ -223,11 +223,11 @@ func (s *Server) skillToken(w http.ResponseWriter, p authn.Principal) (tok strin
 	tok, system, err := s.skillTokenFor(p)
 	switch {
 	case errors.Is(err, errLocalTokenUnconfigured):
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unconfigured", localSkillsMessage)
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unconfigured", localSkillsMessage)
 		return "", system, false
 	case err != nil:
 		s.log().Warn("skills: the broker's factory token is unreadable", errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The broker's factory token could not be read right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The broker's factory token could not be read right now; retry in a moment.")
 		return "", system, false
 	}
 	return tok, system, true
@@ -239,31 +239,31 @@ func writeNotHuman(w http.ResponseWriter, system bool, err error) {
 	var ref runrequest.ErrRefused
 	if system && errors.As(err, &ref) && ref.Status == http.StatusUnauthorized {
 		// The factory could not vouch for the token at all (its issuer mode, or its Kubernetes API).
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The factory did not accept the broker's token; "+
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The factory did not accept the broker's token; "+
 			"check the factory's api.systemIssuerMode and api.systemPrincipals, and that it can reach the Kubernetes API.")
 		return
 	}
 	if system {
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unconfigured", localSkillsMessage)
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unconfigured", localSkillsMessage)
 		return
 	}
-	writeLessonError(w, http.StatusForbidden, "human_only", notHumanMessage)
+	writeRepoError(w, http.StatusForbidden, "human_only", notHumanMessage)
 }
 
 // skillStanding checks repo's shape and that the caller reads it, and says whether they may stop.
 // It writes the refusal and returns ok=false when they may not read it.
 func (s *Server) skillStanding(w http.ResponseWriter, r *http.Request, p authn.Principal, repo string) (skillViewer, bool) {
 	if len(repo) > 140 || !repositoryRE.MatchString(repo) {
-		writeLessonError(w, http.StatusBadRequest, "bad_repository", "Specify the repository as owner/name.")
+		writeRepoError(w, http.StatusBadRequest, "bad_repository", "Specify the repository as owner/name.")
 		return skillViewer{}, false
 	}
 	read, write, _, err := s.skillRepoStanding(r.Context(), p, repo)
 	switch {
 	case err != nil:
-		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
 		return skillViewer{}, false
 	case !read:
-		writeLessonError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need read access to %s to see its skills.", repo))
+		writeRepoError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need read access to %s to see its skills.", repo))
 		return skillViewer{}, false
 	}
 	return skillViewer{CanStop: write, CanResume: write}, true
@@ -274,13 +274,13 @@ func (s *Server) skillBookkeeping(ctx context.Context, w http.ResponseWriter, re
 	stops, err := s.Skills.StoppedSkills(ctx, repo)
 	if err != nil {
 		s.log().Warn("stopped skills failed", "repository", logSafe(repo), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skills' state could not be read right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skills' state could not be read right now; retry in a moment.")
 		return nil, nil, false
 	}
 	usage, err := s.Skills.SkillUsage(ctx, repo)
 	if err != nil {
 		s.log().Warn("skill usage failed", "repository", logSafe(repo), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skills' use could not be read right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skills' use could not be read right now; retry in a moment.")
 		return nil, nil, false
 	}
 	return stops, usage, true
@@ -304,7 +304,7 @@ func (s *Server) outcomeUses(ctx context.Context, repo string, now time.Time) (m
 // listSkills: GET /api/skills?repo=owner/name
 func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
-	if !ok || !s.lessonRateLimit(w, r, p) {
+	if !ok || !s.repoRateLimit(w, r, p) {
 		return
 	}
 	if !s.skillsEnabled() {
@@ -325,14 +325,14 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 	list, err := s.SkillCatalogue.Skills(ctx, tok, repo)
 	switch {
 	case notOnFactory(err):
-		writeLessonError(w, http.StatusNotFound, "not_served", fmt.Sprintf("The factory does not serve %s; choose a repository it serves.", repo))
+		writeRepoError(w, http.StatusNotFound, "not_served", fmt.Sprintf("The factory does not serve %s; choose a repository it serves.", repo))
 		return
 	case notHumanToFactory(err):
 		writeNotHuman(w, system, err)
 		return
 	case err != nil:
 		s.log().Warn("skill listing failed", "repository", logSafe(repo), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The repository's skills could not be read from GitHub right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The repository's skills could not be read from GitHub right now; retry in a moment.")
 		return
 	}
 	stops, usage, ok := s.skillBookkeeping(ctx, w, repo)
@@ -366,16 +366,16 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 // skillDetail: GET /api/skills/{owner}/{name}/{skill}
 func (s *Server) skillDetail(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
-	if !ok || !s.lessonRateLimit(w, r, p) {
+	if !ok || !s.repoRateLimit(w, r, p) {
 		return
 	}
 	if !s.skillsEnabled() {
-		writeLessonError(w, http.StatusNotFound, "skills_disabled", "Skills need the factory; ask an operator to set the broker's factoryURL.")
+		writeRepoError(w, http.StatusNotFound, "skills_disabled", "Skills need the factory; ask an operator to set the broker's factoryURL.")
 		return
 	}
 	repo, name := r.PathValue("owner")+"/"+r.PathValue("name"), r.PathValue("skill")
 	if !skills.ValidName(name) {
-		writeLessonError(w, http.StatusBadRequest, "bad_skill", "Specify a skill by its directory name.")
+		writeRepoError(w, http.StatusBadRequest, "bad_skill", "Specify a skill by its directory name.")
 		return
 	}
 	viewer, ok := s.skillStanding(w, r, p, repo)
@@ -396,7 +396,7 @@ func (s *Server) skillDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil && !notOnFactory(err) {
 		s.log().Warn("skill read failed", "repository", logSafe(repo), "skill", logSafe(name), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skill could not be read from GitHub right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skill could not be read from GitHub right now; retry in a moment.")
 		return
 	}
 	stops, usage, ok := s.skillBookkeeping(ctx, w, repo)
@@ -405,7 +405,7 @@ func (s *Server) skillDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	stop := stopFor(stops, name)
 	if !onBranch && stop == nil {
-		writeLessonError(w, http.StatusNotFound, "no_skill", fmt.Sprintf("%s has no run skill named %s on its default branch; open one from the Skills list.", repo, name))
+		writeRepoError(w, http.StatusNotFound, "no_skill", fmt.Sprintf("%s has no run skill named %s on its default branch; open one from the Skills list.", repo, name))
 		return
 	}
 	if !onBranch {
@@ -414,13 +414,13 @@ func (s *Server) skillDetail(w http.ResponseWriter, r *http.Request) {
 	runs, err := s.Skills.SkillLoadRuns(ctx, repo, name, maxSkillLoadRuns)
 	if err != nil {
 		s.log().Warn("skill load runs failed", "repository", logSafe(repo), "skill", logSafe(name), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skill's runs could not be read right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skill's runs could not be read right now; retry in a moment.")
 		return
 	}
 	hist, err := s.Skills.SkillStopHistory(ctx, repo, name)
 	if err != nil {
 		s.log().Warn("skill stop history failed", "repository", logSafe(repo), "skill", logSafe(name), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skill's stop history could not be read right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skill's stop history could not be read right now; retry in a moment.")
 		return
 	}
 	type runView struct {
@@ -464,49 +464,49 @@ func (s *Server) skillDetail(w http.ResponseWriter, r *http.Request) {
 // actOnSkill: POST /api/skills/{owner}/{name}/{skill}/actions {"action":"stop"|"resume","reason":"…"}
 func (s *Server) actOnSkill(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
-	if !ok || !s.lessonRateLimit(w, r, p) {
+	if !ok || !s.repoRateLimit(w, r, p) {
 		return
 	}
 	if !s.skillsEnabled() {
-		writeLessonError(w, http.StatusNotFound, "skills_disabled", "Skills need the factory; ask an operator to set the broker's factoryURL.")
+		writeRepoError(w, http.StatusNotFound, "skills_disabled", "Skills need the factory; ask an operator to set the broker's factoryURL.")
 		return
 	}
 	repo, name := r.PathValue("owner")+"/"+r.PathValue("name"), r.PathValue("skill")
 	if len(repo) > 140 || !repositoryRE.MatchString(repo) || !skills.ValidName(name) {
-		writeLessonError(w, http.StatusBadRequest, "bad_skill", "Specify a valid repository and skill name.")
+		writeRepoError(w, http.StatusBadRequest, "bad_skill", "Specify a valid repository and skill name.")
 		return
 	}
 	var in struct {
 		Action string `json:"action"`
 		Reason string `json:"reason"`
 	}
-	if !decodeLessonJSON(w, r, &in) {
+	if !decodeRepoJSON(w, r, &in) {
 		return
 	}
 	_, write, login, err := s.skillRepoStanding(r.Context(), p, repo)
 	switch {
 	case err != nil:
-		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
 		return
 	case !write:
-		writeLessonError(w, http.StatusForbidden, "not_permitted", "You need write access to this repository to stop or resume its skills.")
+		writeRepoError(w, http.StatusForbidden, "not_permitted", "You need write access to this repository to stop or resume its skills.")
 		return
 	}
 	if in.Action != "stop" && in.Action != "resume" {
-		writeLessonError(w, http.StatusBadRequest, "bad_action", "Choose stop or resume as the skill action.")
+		writeRepoError(w, http.StatusBadRequest, "bad_action", "Choose stop or resume as the skill action.")
 		return
 	}
 	in.Reason = strings.Join(strings.Fields(in.Reason), " ") // one line on every surface; also trims
 	if in.Action == "stop" && in.Reason == "" {
-		writeLessonError(w, http.StatusBadRequest, "reason_required", "Give a reason for stopping the skill; it is shown to everyone who sees it stopped.")
+		writeRepoError(w, http.StatusBadRequest, "reason_required", "Give a reason for stopping the skill; it is shown to everyone who sees it stopped.")
 		return
 	}
 	reason := in.Reason
-	if red := s.lessonRedactor(); red != nil {
+	if red := s.redactor(); red != nil {
 		reason, _ = red.String(reason) // a reason is free text: redact it before it is stored and shown
 	}
 	if len(reason) > maxSkillReason { // the redacted text is what is stored
-		writeLessonError(w, http.StatusBadRequest, "reason_too_long", "Keep the reason to 500 bytes or fewer.")
+		writeRepoError(w, http.StatusBadRequest, "reason_too_long", "Keep the reason to 500 bytes or fewer.")
 		return
 	}
 	actor := login
@@ -514,21 +514,21 @@ func (s *Server) actOnSkill(w http.ResponseWriter, r *http.Request) {
 		actor = p.ID
 	}
 	if !validSkillActor(actor) {
-		writeLessonError(w, http.StatusForbidden, "bad_actor", "Your account name cannot be recorded as the skill's actor; link a GitHub account and try again.")
+		writeRepoError(w, http.StatusForbidden, "bad_actor", "Your account name cannot be recorded as the skill's actor; link a GitHub account and try again.")
 		return
 	}
 	st, err := s.Skills.ActOnSkill(r.Context(), store.SkillStopAction{Repository: repo, Name: name, Action: in.Action, Actor: actor, Reason: reason})
 	switch {
 	case errors.Is(err, store.ErrSkillBadTransition):
 		state := map[string]string{"stop": "already stopped", "resume": "not stopped"}[in.Action]
-		writeLessonError(w, http.StatusConflict, "bad_transition", fmt.Sprintf("The skill %s is %s; reload the page to see its state.", name, state))
+		writeRepoError(w, http.StatusConflict, "bad_transition", fmt.Sprintf("The skill %s is %s; reload the page to see its state.", name, state))
 		return
 	case errors.Is(err, store.ErrSkillReasonRequired):
-		writeLessonError(w, http.StatusBadRequest, "reason_required", "Give a reason for stopping the skill; it is shown to everyone who sees it stopped.")
+		writeRepoError(w, http.StatusBadRequest, "reason_required", "Give a reason for stopping the skill; it is shown to everyone who sees it stopped.")
 		return
 	case err != nil:
 		s.log().Warn("skill action failed", "repository", logSafe(repo), "skill", logSafe(name), "action", logSafe(in.Action), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skill action could not be saved right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The skill action could not be saved right now; retry in a moment.")
 		return
 	}
 	if s.Metrics != nil {
@@ -542,7 +542,7 @@ func (s *Server) actOnSkill(w http.ResponseWriter, r *http.Request) {
 // roomSkills: GET /api/rooms/{id}/skills
 func (s *Server) roomSkills(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
-	if !ok || !s.lessonRateLimit(w, r, p) {
+	if !ok || !s.repoRateLimit(w, r, p) {
 		return
 	}
 	if !s.skillsEnabled() {
@@ -551,7 +551,7 @@ func (s *Server) roomSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if !envelope.ValidID(id) {
-		writeLessonError(w, http.StatusNotFound, "no_room", "Open a room you can read to see its skills.")
+		writeRepoError(w, http.StatusNotFound, "no_room", "Open a room you can read to see its skills.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
@@ -559,17 +559,17 @@ func (s *Server) roomSkills(w http.ResponseWriter, r *http.Request) {
 	room, _, _, err := s.readRoom(ctx, id, p)
 	if err != nil {
 		if errors.Is(err, errNoSuchRoom) {
-			writeLessonError(w, http.StatusNotFound, "no_room", "Open a room you can read to see its skills.")
+			writeRepoError(w, http.StatusNotFound, "no_room", "Open a room you can read to see its skills.")
 			return
 		}
 		s.log().Warn("room read failed", "room", logSafe(id), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "room_unavailable", "The room could not be read right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "room_unavailable", "The room could not be read right now; retry in a moment.")
 		return
 	}
 	runs, err := s.Skills.RoomSkills(ctx, id)
 	if err != nil {
 		s.log().Warn("room skills failed", "room", logSafe(id), errAttr(err))
-		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The room's skills could not be read right now; retry in a moment.")
+		writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The room's skills could not be read right now; retry in a moment.")
 		return
 	}
 	viewer, stopped := skillViewer{}, []string{}
@@ -582,7 +582,7 @@ func (s *Server) roomSkills(w http.ResponseWriter, r *http.Request) {
 		stops, err := s.Skills.StoppedSkills(ctx, repo)
 		if err != nil {
 			s.log().Warn("stopped skills failed", "repository", logSafe(repo), errAttr(err))
-			writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The room's skills could not be read right now; retry in a moment.")
+			writeRepoError(w, http.StatusServiceUnavailable, "skills_unavailable", "The room's skills could not be read right now; retry in a moment.")
 			return
 		}
 		for n := range stops {

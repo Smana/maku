@@ -38,7 +38,7 @@ func TestSkillClient(t *testing.T) {
 		seen[2] != `POST /api/skills/o/n/chart-check/actions? {"action":"stop","reason":"wrong"}` {
 		t.Fatalf("ActOnSkill: %v %q", err, seen)
 	}
-	var le *LessonError
+	var le *BrokerError
 	if _, err := c.ActOnSkill(t.Context(), "o/denied", "chart-check", "stop", "r"); !errors.As(err, &le) || le.Message != "You need write access to o/denied to stop a skill." {
 		t.Fatalf("403: %v", err)
 	}

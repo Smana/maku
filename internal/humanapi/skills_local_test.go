@@ -118,7 +118,7 @@ func TestSkillsLocalModeRefusals(t *testing.T) {
 			tokens := recordTokens(e, tc.factory)
 			for _, path := range skillReadPaths {
 				code, body := get(t, e, path, as("local", true))
-				var out lessonError
+				var out repoError
 				if code != tc.code || json.Unmarshal([]byte(body), &out) != nil || out.Code != tc.reason || !strings.HasSuffix(out.Message, ".") {
 					t.Fatalf("%s = %d %s, want %d %s with a sentence", path, code, body, tc.code, tc.reason)
 				}

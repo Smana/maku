@@ -245,10 +245,6 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	if sha := r.Annotations[runs.AnnRoutinePromptSHA]; runs.ValidRoutinePromptSHA(sha) {
 		env = append(env, corev1.EnvVar{Name: "AGENT_ROUTINE_PROMPT_SHA", Value: sha})
 	}
-	ls := r.Annotations[runs.AnnLessons]
-	if runs.ValidLessons(ls) {
-		env = append(env, corev1.EnvVar{Name: "AGENT_LESSONS", Value: ls})
-	}
 	if r.Annotations[runs.AnnSkillsCheckout] == "1" { // D35: a skill request's checkout keeps .agents/skills/
 		env = append(env, corev1.EnvVar{Name: "AGENT_SKILLS_CHECKOUT", Value: "1"})
 	}
@@ -421,9 +417,6 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 		vols = append(vols, vol)
 	}
 	om := meta(r, runID, r.Name)
-	if runs.ValidLessons(ls) {
-		om.Annotations[runs.AnnLessons] = ls
-	}
 	// v5 Q16: the opt-in browser, after the room's sidecars. The harness keeps its proxy env, whose
 	// NO_PROXY already bypasses 127.0.0.1; the sidecar gets none.
 	if screenshotsOn(r) {

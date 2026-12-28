@@ -8,11 +8,33 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/Smana/maku/internal/maku"
 )
+
+func (r Maku) resolveRepo(ctx context.Context, flagRepo string) (string, error) {
+	repo := strings.TrimSpace(flagRepo)
+	if repo != "" {
+		if !maku.ValidRepository(repo) {
+			return "", &maku.ExitError{Code: 2, Err: fmt.Errorf("invalid --repo %q (expected owner/name)", maku.SafeText(repo))}
+		}
+		return repo, nil
+	}
+	dir := r.Cwd
+	if dir == "" {
+		dir = "."
+	}
+	out, err := maku.RunGit(ctx, dir, "remote", "get-url", "origin")
+	if err == nil {
+		if parsed := maku.RepositoryFromRemote(out); parsed != "" {
+			return parsed, nil
+		}
+	}
+	return "", &maku.ExitError{Code: 2, Err: errors.New("pass --repo owner/name")}
+}
 
 func (r Maku) learningSkills(ctx context.Context, c maku.Client, args []string) error {
 	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
@@ -22,7 +44,7 @@ func (r Maku) learningSkills(ctx context.Context, c maku.Client, args []string) 
 	if err != nil || len(pos) != 0 {
 		return &maku.ExitError{Code: 2, Err: fmt.Errorf("skills [--repo owner/name] [--json]: %w", errors.Join(err, errors.New("no arguments")))}
 	}
-	repo, err := r.resolveLessonRepo(ctx, *repoFlag)
+	repo, err := r.resolveRepo(ctx, *repoFlag)
 	if err != nil {
 		return err
 	}
@@ -87,7 +109,7 @@ func (r Maku) learningSkill(ctx context.Context, c maku.Client, args []string) e
 	if action == "stop" && *reason == "" {
 		return &maku.ExitError{Code: 2, Err: fmt.Errorf("%s: stop needs --reason, shown to everyone who sees the skill stopped", usage)}
 	}
-	repo, err := r.resolveLessonRepo(ctx, *repoFlag)
+	repo, err := r.resolveRepo(ctx, *repoFlag)
 	if err != nil {
 		return err
 	}
@@ -113,7 +135,7 @@ func (r Maku) learningSkill(ctx context.Context, c maku.Client, args []string) e
 			} `json:"skill"`
 		}
 		if err := json.Unmarshal(raw, &out); err != nil {
-			return fmt.Errorf("learning skill %s: %w", action, err)
+			return fmt.Errorf("skill %s: %w", action, err)
 		}
 		_, err := fmt.Fprintf(r.Out, "%s %s\n", maku.SafeText(out.Skill.Name), maku.SafeText(out.Skill.State))
 		return err
@@ -132,7 +154,7 @@ func (r Maku) learningSkill(ctx context.Context, c maku.Client, args []string) e
 		} `json:"links"`
 	}
 	if err := json.Unmarshal(raw, &d); err != nil {
-		return fmt.Errorf("learning skill: %w", err)
+		return fmt.Errorf("skill: %w", err)
 	}
 	sk := d.Skill
 	out := fmt.Sprintf("%s (%s): %s\noffered %d · loaded %d\n", maku.OneLine(sk.Name), maku.OneLine(sk.State), maku.OneLine(sk.Description), sk.Offered, sk.Loaded)

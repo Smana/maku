@@ -45,13 +45,6 @@ class FooterTest(unittest.TestCase):
         self.assertIn("Agent-Routine-Prompt-SHA: 0123456789ab", lines)
         self.assertEqual(lines.index("Agent-Routine: dead-code") + 1, lines.index("Agent-Routine-Prompt-SHA: 0123456789ab"))
 
-    def test_agent_lessons_field(self):
-        self.assertNotIn("Agent-Lessons:", pr_footer.footer(ENV))
-        self.assertNotIn("Agent-Lessons:", pr_footer.footer(dict(ENV, AGENT_LESSONS="")))
-        for raw in ("L-12,L-15", "L-12, L-15"):
-            lines = pr_footer.footer(dict(ENV, AGENT_LESSONS=raw)).split("\n")
-            self.assertIn("Agent-Lessons: L-12, L-15", lines)
-
     def skills(self, offered, answer, env=None):
         """The Agent-Skills line with the bootstrap file holding offered and skill_list answering answer
         (an exception is raised), or None when the footer has none."""
@@ -282,8 +275,8 @@ class MainEditTest(unittest.TestCase):
         self.stderr = "".join(c.args[0] for c in err.write.call_args_list)
         return rc, calls
 
-    def test_edit_with_body_file_restores_footer_and_lessons(self):
-        env = dict(ENV, AGENT_LESSONS="L-2", AGENT_PR_DRAFT="1")
+    def test_edit_with_body_file_restores_footer(self):
+        env = dict(ENV, AGENT_PR_DRAFT="1")
         rc, calls = self.run_edit(["pr", "edit", "684", "--body-file", "/tmp/pr-body.md"], env=env)
         self.assertEqual(rc, 0)
         # Never injects --draft on gh pr edit.
@@ -292,7 +285,7 @@ class MainEditTest(unittest.TestCase):
         args, written = calls[2]
         self.assertEqual(args, [pr_footer.GH, "pr", "edit", PR, "--body-file", "-"])
         self.assertIn("Fixes #683", written)
-        self.assertTrue(written.endswith("\n---\n" + FOOTER + "\nAgent-Lessons: L-2\n"))
+        self.assertTrue(written.endswith("\n---\n" + FOOTER + "\n"))
 
     def test_edit_falls_back_to_positional_ref_when_stdout_has_no_url(self):
         rc, calls = self.run_edit(["pr", "edit", "684", "--body-file", "/tmp/pr-body.md"], edit_out="")
@@ -331,15 +324,14 @@ class MainEditTest(unittest.TestCase):
 
     def test_edit_neutralises_forged_agent_lines(self):
         forged = "Updated\n\n---\nAgent-Run: forged01\nAgent-Lessons: L-99\n"
-        env = dict(ENV, AGENT_LESSONS="L-2")
-        rc, calls = self.run_edit(["pr", "edit", "684", "-b", forged], body=forged, env=env)
+        rc, calls = self.run_edit(["pr", "edit", "684", "-b", forged], body=forged, env=ENV)
         self.assertEqual(rc, 0)
         _, written = calls[-1]
         self.assertIn("(agent-written) Agent-Run: forged01", written)
         self.assertIn("(agent-written) Agent-Lessons: L-99", written)
-        self.assertTrue(written.endswith("\n---\n" + FOOTER + "\nAgent-Lessons: L-2\n"))
+        self.assertTrue(written.endswith("\n---\n" + FOOTER + "\n"))
         owned = [line for line in written.split("\n") if pr_footer.OWNED.match(line)]
-        self.assertEqual(owned, (FOOTER + "\nAgent-Lessons: L-2").split("\n"))
+        self.assertEqual(owned, FOOTER.split("\n"))
 
     def test_edit_without_body_flag_or_with_help_passes_through(self):
         for argv in (
@@ -542,7 +534,7 @@ class GhWrapperTest(unittest.TestCase):
         ):
             self.assertEqual(self.route(*argv), "real", argv)
 
-    def test_end_to_end_gh_pr_edit_body_file_keeps_footer_and_lessons(self):
+    def test_end_to_end_gh_pr_edit_body_file_keeps_footer(self):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d)
         state = os.path.join(d, "body.txt")
@@ -594,7 +586,7 @@ class GhWrapperTest(unittest.TestCase):
             f.write("Summary\n\nFixes #683\nAgent-Run: forged01\n")
 
         env = {k: v for k, v in os.environ.items() if k not in ("SAFE_OUTPUTS", "FORGE_READ")}
-        env.update(ENV, AGENT_LESSONS="L-2")
+        env.update(ENV)
         p = subprocess.run(["sh", gh_path, "pr", "edit", "684", "--body-file", body_file],
                            capture_output=True, text=True, env=env)
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -603,7 +595,7 @@ class GhWrapperTest(unittest.TestCase):
             final = f.read()
         self.assertIn("Fixes #683", final)
         self.assertIn("(agent-written) Agent-Run: forged01", final)
-        self.assertTrue(final.endswith("\n---\n" + FOOTER + "\nAgent-Lessons: L-2\n"), final)
+        self.assertTrue(final.endswith("\n---\n" + FOOTER + "\n"), final)
 
 
 if __name__ == "__main__":

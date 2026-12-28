@@ -29,9 +29,9 @@ describe("mountRoomSkills", () => {
     const flag = host.querySelector(".room-skills-flag");
     expect(flag?.querySelector("strong")?.textContent).toBe("Stopped after load:");
     expect(flag?.textContent).toContain("Stopped after load: chart-check. This run keeps the text it loaded");
-    // Run skills has the lessons block's header: a title, and the way to the Skills tab.
-    expect(host.querySelector(".room-lessons-header h3.room-lessons-title")?.textContent).toBe("Run skills"); // under Run setup's h2
-    const manage = host.querySelector<HTMLAnchorElement>(".room-lessons-header a.room-lessons-manage");
+    // Run skills has the room tab block's header: a title, and the way to the Skills tab.
+    expect(host.querySelector(".room-tab-header h3.room-tab-title")?.textContent).toBe("Run skills"); // under Run setup's h2
+    const manage = host.querySelector<HTMLAnchorElement>(".room-tab-header a.room-tab-manage");
     expect(manage?.textContent).toBe("Manage skills");
     expect(manage?.getAttribute("href")).toBe("/policies/Smana/maku?tab=skills");
     // One Stop per distinct skill not already stopped: "release" once, across both runs; none for chart-check.
@@ -128,13 +128,13 @@ describe("mountRoomSkills", () => {
       const panel = mountRoomSkills(host, "bbbbbbbb", get as unknown as typeof fetch);
       await panel.refresh();
       const stopBtn = host.querySelector<HTMLButtonElement>('button[data-act="stop-skill"]')!;
-      const manageLink = host.querySelector<HTMLAnchorElement>("a.room-lessons-manage")!;
+      const manageLink = host.querySelector<HTMLAnchorElement>("a.room-tab-manage")!;
       stopBtn.focus();
       expect(document.activeElement).toBe(stopBtn);
 
       await panel.refresh();
       expect(host.querySelector('button[data-act="stop-skill"]')).toBe(stopBtn);
-      expect(host.querySelector("a.room-lessons-manage")).toBe(manageLink);
+      expect(host.querySelector("a.room-tab-manage")).toBe(manageLink);
       expect(document.activeElement).toBe(stopBtn);
 
       body = { ...room, runs: [{ ...room.runs[1], runID: "eeeeeeee" }] };

@@ -44,4 +44,4 @@ Slack phrase, tool and command on one page. Then the feature guides:
 [Interfaces]({{< relref "/docs/use/interfaces/_index.md" >}}),
 [Repositories]({{< relref "/docs/use/repositories/_index.md" >}}),
 [Policies & upkeep]({{< relref "/docs/use/automation/_index.md" >}}) and
-[Lessons & skills]({{< relref "/docs/use/learning/_index.md" >}}).
+[Rules & skills]({{< relref "/docs/use/learning/_index.md" >}}).

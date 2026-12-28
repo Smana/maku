@@ -20,7 +20,7 @@ describe("a kept draft", () => {
   };
   const broker = () => vi.fn(async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true, repository: "o/r" })
     : url.endsWith("/check") ? jsonResp({ id: "h1", hash: "x", canStart: true, linked: true, repository: "o/r", title: "fix: the link", body: "b" })
-    : url.endsWith("/start") ? jsonResp({ issue: 7, url: "https://github.com/o/r/issues/7", repository: "o/r" }) : jsonResp({ enabled: false, lessons: [] }));
+    : jsonResp({ issue: 7, url: "https://github.com/o/r/issues/7", repository: "o/r" }));
 
   it("comes back with its text, repository and project after a reload", () => {
     const get = broker() as unknown as typeof fetch;
@@ -81,8 +81,7 @@ describe("newTaskForm", () => {
     expect([plan.textContent, plan.getAttribute("aria-busy"), plan.disabled]).toEqual(["Planning…", "true", true]);
     const step = async (r: Response) => { const n = get.mock.calls.length; answer(r); await vi.waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(n)); };
     await step(jsonResp({ id: "h1", ready: true, workflow: "standard", repository: "o/r" }));
-    await step(jsonResp({ id: "h1", hash: "x", canStart: true, linked: true, repository: "o/r", title: "t", body: "b" }));
-    answer(jsonResp({ enabled: false, lessons: [] }));
+    answer(jsonResp({ id: "h1", hash: "x", canStart: true, linked: true, repository: "o/r", title: "t", body: "b" }));
     const start = await vi.waitFor(() => { const b = root.querySelector<HTMLButtonElement>('[data-act="start-task"]'); expect(b).not.toBeNull(); return b!; });
     await vi.waitFor(() => expect(plan.textContent).toBe("Plan"));
     start.click();
@@ -184,11 +183,10 @@ describe("newTaskForm", () => {
     form.dispatchEvent(new Event("submit", { cancelable: true }));
 
     await vi.waitFor(() => expect(root.querySelector(".workflow-card")).not.toBeNull());
-    // Nothing has been filed yet: only plan, check, and lessons check were called.
+    // Nothing has been filed yet: only plan and check were called.
     expect(calls.map((c) => c.url)).toEqual([
       "/api/handoffs",
       "/api/handoffs/h1234567890/check",
-      "/api/lessons?repo=Smana%2Fmaku",
     ]);
 
     const card = root.querySelector(".workflow-card")!;
@@ -439,90 +437,6 @@ describe("newTaskForm repository picker", () => {
   });
 });
 
-describe("newTaskForm withoutLessons checkbox", () => {
-  const checkedBase = {
-    id: "h-lessons",
-    hash: "sha256:" + "f".repeat(64),
-    canStart: true,
-    linked: true,
-    workflow: "standard",
-    repository: "Smana/maku",
-    title: "fix: issue",
-    body: "## What is wrong\nBroken.",
-    plan: {
-      repository: "Smana/maku",
-      budget: { ceilingUSD: 3.0 },
-      issues: [{ title: "fix: issue", body: "## What is wrong\nBroken." }],
-    },
-  };
-
-  it("hides the checkbox when the repository has no active lessons", async () => {
-    const get = vi.fn(async (url: string) => {
-      if (url === "/api/handoffs") return jsonResp({ id: "h-lessons", ready: true });
-      if (url === "/api/handoffs/h-lessons/check") return jsonResp(checkedBase);
-      if (url.startsWith("/api/lessons")) {
-        return jsonResp({
-          enabled: true,
-          repository: "smana/maku",
-          viewer: { canTeach: true, canStop: true, canResume: true },
-          lessons: [{ id: "L-1", number: 1, state: "stopped", text: "Old rule" }],
-        });
-      }
-      return jsonResp({}, 404);
-    });
-
-    const root = newTaskForm(get as unknown as typeof fetch, ["Smana/maku"]);
-    (root.querySelector('textarea[name="text"]') as HTMLTextAreaElement).value = "fix issue";
-    (root.querySelector("form.new-task-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
-
-    await vi.waitFor(() => expect(root.querySelector(".workflow-card")).not.toBeNull());
-    expect(root.querySelector('input[name="withoutLessons"]')).toBeNull();
-    expect(root.textContent).not.toContain("Don't use lessons for this task");
-  });
-
-  it("shows the checkbox when an active lesson exists and sends withoutLessons: true on start", async () => {
-    const startBodies: Record<string, unknown>[] = [];
-    const get = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "/api/handoffs") return jsonResp({ id: "h-lessons", ready: true });
-      if (url === "/api/handoffs/h-lessons/check") return jsonResp(checkedBase);
-      if (url.startsWith("/api/lessons")) {
-        return jsonResp({
-          enabled: true,
-          repository: "smana/maku",
-          viewer: { canTeach: true, canStop: true, canResume: true },
-          lessons: [{ id: "L-1", number: 1, state: "active", text: "Run task check." }],
-        });
-      }
-      if (url === "/api/handoffs/h-lessons/start") {
-        startBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-        return jsonResp({
-          repository: "Smana/maku",
-          issue: 77,
-          url: "https://github.com/Smana/maku/issues/77",
-          labels: ["factory/ready"],
-          viewer: "dev",
-        }, 201);
-      }
-      return jsonResp({}, 404);
-    });
-
-    const root = newTaskForm(get as unknown as typeof fetch, ["Smana/maku"]);
-    (root.querySelector('textarea[name="text"]') as HTMLTextAreaElement).value = "fix issue";
-    (root.querySelector("form.new-task-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
-
-    await vi.waitFor(() => expect(root.querySelector('input[name="withoutLessons"]')).not.toBeNull());
-    const cb = root.querySelector<HTMLInputElement>('input[name="withoutLessons"]')!;
-    expect(cb.checked).toBe(false);
-    expect(root.textContent).toContain("Don't use lessons for this task");
-    cb.checked = true;
-    cb.dispatchEvent(new Event("change"));
-
-    (root.querySelector('button[data-act="start-task"]') as HTMLButtonElement).click();
-    await vi.waitFor(() => expect(startBodies).toHaveLength(1));
-    expect(startBodies[0].withoutLessons).toBe(true);
-  });
-});
-
 describe("New task into a project", () => {
   const project = { id: "k3f7a2qz", title: "<b>SSO</b> for tenants", url: "https://github.com/acme/platform/issues/412", repository: "acme/platform", issue: 412 };
   const checked = (extra: Record<string, unknown> = {}) => ({
@@ -653,7 +567,7 @@ describe("New task into a project", () => {
 describe("from the request to its room", () => {
   const broker = () => vi.fn(async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true, repository: "o/r" })
     : url.endsWith("/check") ? jsonResp({ id: "h1", hash: "x", canStart: true, linked: true, repository: "o/r", title: "fix: the link", body: "b" })
-    : url.endsWith("/start") ? jsonResp({ issue: 7, url: "https://github.com/o/r/issues/7", repository: "O/r" }) : jsonResp({ enabled: false, lessons: [] }));
+    : jsonResp({ issue: 7, url: "https://github.com/o/r/issues/7", repository: "O/r" }));
   const planned = async (busyWith?: (root: HTMLElement) => void) => {
     const get = broker();
     const root = newTaskForm(get as unknown as typeof fetch, ["o/r"]);

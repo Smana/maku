@@ -214,7 +214,7 @@ describe("Skills tab", () => {
       expect(cancel.disabled).toBe(false);
       expect(go.textContent).toBe("Stop now");
       expect(go.hasAttribute("aria-busy")).toBe(false);
-      expect(app.querySelector(".lessons-notice")?.textContent).toBe("Stop failed.");
+      expect(app.querySelector(".tab-notice")?.textContent).toBe("Stop failed.");
     } finally {
       app.remove();
     }

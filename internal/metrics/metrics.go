@@ -99,9 +99,6 @@ func MakuName(name string) string {
 		// maku_slack_thread_answers_total{question} byte for byte. Its request counter and build
 		// info are slack_app_*, served as maku_slack_app_* (v4 step 8, R5).
 		return "maku_" + name
-	case strings.HasPrefix(name, "learning_"):
-		// The learning control plane's instruments are learning_*, served as maku_learning_* (A19).
-		return "maku_" + name
 	case strings.HasPrefix(name, "mcp_"):
 		// Both MCP servers' family is mcp_*, served as maku_mcp_*: the series the direct-connection
 		// design names, which a rooms_mcp_* instrument would have served as maku_rooms_mcp_*.
@@ -276,16 +273,13 @@ type Set struct {
 	// (v4 D8), by the closed reason authn.RolesClaim* names.
 	rolesClaimRefused metric.Int64Counter
 
-	learningActions       metric.Int64Counter
-	learningRecalls       metric.Int64Counter
-	learningRecallOmitted metric.Int64Counter
-	skillPins             metric.Int64Counter
-	skillLoads            metric.Int64Counter
-	skillStopActions      metric.Int64Counter
-	taskEvidence          metric.Int64Counter
-	recDismissals         metric.Int64Counter
-	recPasses             metric.Int64Counter
-	recTokens             metric.Int64Counter
+	skillPins        metric.Int64Counter
+	skillLoads       metric.Int64Counter
+	skillStopActions metric.Int64Counter
+	taskEvidence     metric.Int64Counter
+	recDismissals    metric.Int64Counter
+	recPasses        metric.Int64Counter
+	recTokens        metric.Int64Counter
 
 	// slack is the Slack App's two proposal families (CD7, CD25). The broker's Set carries them so their
 	// names, descriptions and label vocabularies have one spelling; only the App records on them, and
@@ -467,15 +461,6 @@ func New(meter metric.Meter) (*Set, error) {
 		metric.WithDescription("Runs rooms_run_info left out: its cap was full of live runs."))
 	check(err)
 	check(s.registerRunInfo())
-	s.learningActions, err = meter.Int64Counter("learning_actions_total",
-		metric.WithDescription("Repository lesson actions taken, by repository and action."))
-	check(err)
-	s.learningRecalls, err = meter.Int64Counter("learning_recalls_total",
-		metric.WithDescription("Repository lesson recall outcomes, by repository and outcome."))
-	check(err)
-	s.learningRecallOmitted, err = meter.Int64Counter("learning_recall_omitted_total",
-		metric.WithDescription("Active repository lessons omitted by the recall cap, by repository."))
-	check(err)
 	s.skillPins, err = meter.Int64Counter("rooms_skill_pins_total",
 		metric.WithDescription("Run skill pins stored, by outcome: pinned, empty or unavailable (skills for task runs)."))
 	check(err)
@@ -622,14 +607,9 @@ var (
 	knowledgeToolNames  = map[string]bool{"kb_search": true, "kb_get": true}
 	knowledgeOutcomes   = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
 		"upstream_error": true, "bad_answer": true, "invalid_arguments": true}
-	lessonStates = map[string]bool{"active": true, "proposed": true, "stopped": true, "suspended": true,
-		"dormant": true, "codified": true, "dismissed": true}
-	lessonActions = map[string]bool{"teach": true, "accept": true, "edit": true, "stop": true, "resume": true,
-		"not_relevant": true, "dismiss": true, "codify": true, "suspend": true, "dormant": true}
-	lessonRecallOutcomes = map[string]bool{"served": true, "empty": true, "skipped": true, "unavailable": true}
-	skillPinOutcomes     = map[string]bool{"pinned": true, "empty": true, "unavailable": true}
-	skillLoadOutcomes    = map[string]bool{"served": true, "stopped": true, "unknown": true, "error": true}
-	skillStopActions     = map[string]bool{"stop": true, "resume": true}
+	skillPinOutcomes  = map[string]bool{"pinned": true, "empty": true, "unavailable": true}
+	skillLoadOutcomes = map[string]bool{"served": true, "stopped": true, "unknown": true, "error": true}
+	skillStopActions  = map[string]bool{"stop": true, "resume": true}
 
 	taskEvidenceKinds    = map[string]bool{"ci_failure": true, "changed_path": true}
 	taskEvidenceOutcomes = map[string]bool{"stored": true, "refused": true}
@@ -637,9 +617,8 @@ var (
 	// recPassOutcomes are Find more's request outcomes.
 	recPassOutcomes = map[string]bool{"ok": true, "empty": true, "rate_limited": true, "private": true,
 		"timeout": true, "invalid": true, "unavailable": true}
-	// recRules are skillrec's seven rule names, a model card's included.
-	recRules = map[string]bool{"lessons_class": true, "lessons_paths": true, "lesson_recalled": true,
-		"ci_check": true, "remove_unloaded": true, "remove_worse": true, "model": true}
+	// recRules are skillrec's four rule names, a model card's included.
+	recRules = map[string]bool{"ci_check": true, "remove_unloaded": true, "remove_worse": true, "model": true}
 )
 
 // KnowledgeCall counts one knowledge tool call: kb_search or kb_get, and ok, clipped, refused,
@@ -1176,51 +1155,6 @@ func (p *SlackProposals) ProjectCard(ctx context.Context, outcome string) {
 	))
 }
 
-// LessonCount is one repository and state observation for learning_lessons.
-type LessonCount struct {
-	Repository string
-	State      string
-	Count      int64
-}
-
-// WatchLessons exposes learning_lessons{repository, state} (served as maku_learning_lessons)
-// from counts, which is queried at each scrape.
-func (s *Set) WatchLessons(counts func(context.Context) ([]LessonCount, error)) error {
-	gauge, err := s.meter.Int64ObservableGauge("learning_lessons",
-		metric.WithDescription("Repository lessons, by repository and state."))
-	if err != nil {
-		return fmt.Errorf("metrics: learning_lessons: %w", err)
-	}
-	_, err = s.meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
-		if counts == nil {
-			return nil
-		}
-		rows, err := counts(ctx)
-		if err != nil {
-			return err
-		}
-		for _, row := range rows {
-			o.ObserveInt64(gauge, row.Count, metric.WithAttributes(
-				attribute.String("repository", strings.ToLower(row.Repository)),
-				attribute.String("state", closed(lessonStates, row.State)),
-			))
-		}
-		return nil
-	}, gauge)
-	if err != nil {
-		return fmt.Errorf("metrics: learning_lessons callback: %w", err)
-	}
-	return nil
-}
-
-// LearningAction counts one typed lesson action on repository.
-func (s *Set) LearningAction(ctx context.Context, repository, action string) {
-	s.learningActions.Add(ctx, 1, metric.WithAttributes(
-		attribute.String("repository", strings.ToLower(repository)),
-		attribute.String("action", closed(lessonActions, action)),
-	))
-}
-
 // SkillPin counts one run's pin as the broker stored it. No skill or repository label.
 func (s *Set) SkillPin(ctx context.Context, outcome string) {
 	s.skillPins.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(skillPinOutcomes, outcome))))
@@ -1234,21 +1168,6 @@ func (s *Set) SkillLoad(ctx context.Context, outcome string) {
 // SkillStopAction counts one stop or resume of a run skill. No skill or repository label.
 func (s *Set) SkillStopAction(ctx context.Context, action string) {
 	s.skillStopActions.Add(ctx, 1, metric.WithAttributes(attribute.String("action", closed(skillStopActions, action))))
-}
-
-// LearningRecall counts one recall outcome (served, empty, skipped, or unavailable) and any
-// active lessons omitted by the recall cap for repository.
-func (s *Set) LearningRecall(ctx context.Context, repository, outcome string, omitted int) {
-	repo := strings.ToLower(repository)
-	s.learningRecalls.Add(ctx, 1, metric.WithAttributes(
-		attribute.String("repository", repo),
-		attribute.String("outcome", closed(lessonRecallOutcomes, outcome)),
-	))
-	if omitted > 0 {
-		s.learningRecallOmitted.Add(ctx, int64(omitted), metric.WithAttributes(
-			attribute.String("repository", repo),
-		))
-	}
 }
 
 // RecommendationDismissal counts one maintainer's dismissal of a skill recommendation, by its rule.

@@ -184,11 +184,11 @@ Starter and custom `Routine` CRDs (`dead-links`, `renovate-red`, `doc-drift`, `d
 
 {{< /status-ledger >}}
 
-{{< status-ledger title="Learning & Skills" variant="capabilities" >}}
+{{< status-ledger title="Rules & Skills" variant="capabilities" >}}
 
-{{< status-row title="Repository lessons, taught first & codify" state="live" tag="opt-in" >}}
-Teach rules via `/factory remember`, **Remember this**, `/learning`, or `maku learning`; implementer and reviewer briefs recall up to eight lessons, three **Not relevant here** votes suspend one, and **Codify** opens a steering-note PR.
-{{< status-refs >}}[Repository lessons]({{< relref "/docs/use/learning/lessons.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
+{{< status-row title="Taught rules in AGENTS.md" state="live" tag="v0.68.0" >}}
+Propose one-line rules via `/factory remember`, **Remember this**, or `maku teach`; the factory opens or extends one `maku/rules` pull request adding them to `## Rules taught in Maku` in `AGENTS.md` (or `CLAUDE.md`) so both Maku runs and local tools follow them once merged.
+{{< status-refs >}}[Teach a rule]({{< relref "/docs/use/learning/lessons.md" >}}) · [ADR-0066]({{< relref "/docs/decisions/0066-rules-live-in-the-repository.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Run skills, recommendations & SkillSpector scans" state="live" tag="v0.60.0" >}}
@@ -252,9 +252,9 @@ Automate inline review-comment fixes and conflict resolution, support cloud-to-l
 {{< status-refs >}}[Roles]({{< relref "/docs/concepts/roles.md" >}}) · [Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Harnesses, learning reach & closing the SRE loop" tag="Ecosystem" >}}
-Enable OpenCode on Gemini/Vertex ([issue #798](https://github.com/Smana/maku/issues/798)), propose lessons from maintainer corrections across Slack and MCP, wire RunLore post-merge verification ([issue #886](https://github.com/Smana/maku/issues/886)), and add server-side CI log reading ([issue #804](https://github.com/Smana/maku/issues/804)).
-{{< status-refs >}}[OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
+{{< status-row title="Harnesses & closing the SRE loop" tag="Ecosystem" >}}
+Enable OpenCode on Gemini/Vertex ([issue #798](https://github.com/Smana/maku/issues/798)), wire RunLore post-merge verification ([issue #886](https://github.com/Smana/maku/issues/886)), and add server-side CI log reading ([issue #804](https://github.com/Smana/maku/issues/804)).
+{{< status-refs >}}[OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}) · [ADR-0066]({{< relref "/docs/decisions/0066-rules-live-in-the-repository.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Forgejo forge support" tag="Ecosystem" >}}

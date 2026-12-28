@@ -31,6 +31,24 @@ import (
 	"github.com/Smana/maku/internal/wire"
 )
 
+func newTestClient(t *testing.T, handler http.Handler) *Client {
+	t.Helper()
+	srv := httptest.NewTLSServer(handler)
+	t.Cleanup(srv.Close)
+
+	tok := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tok, []byte("sys-tok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	c, err := New(srv.URL, tok, httpx.New(5*time.Second, roots), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 // broker is the system API of internal/bridgeapi (roomEvents, roomMessage) as it answers: the
 // events reply is {"events","lastSeq"}, a message is strictly {kind, text, clientSeq}, and a
 // refusal is wire.Error.

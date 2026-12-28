@@ -2,10 +2,10 @@
 title: Architecture decisions
 linkTitle: Decisions
 weight: 70
-description: "Maku's architecture decision records (0041–0065) — what was chosen, what was rejected, and what would reopen each decision."
+description: "Maku's architecture decision records (0041–0066) — what was chosen, what was rejected, and what would reopen each decision."
 ---
 
-These architecture decision records originated in [cloud-native-ref](https://cnref.ogenki.io/docs/decisions/) and [ai-native-ref](https://airef.ogenki.io/docs/decisions/) and moved here keeping their original numbers. Next Maku ADR: **0065**.
+These architecture decision records originated in [cloud-native-ref](https://cnref.ogenki.io/docs/decisions/) and [ai-native-ref](https://airef.ogenki.io/docs/decisions/) and moved here keeping their original numbers. Next Maku ADR: **0067**.
 
 Model-serving and host-deployment ADRs (`0003`, `0004`, `0021`, `0046`, `0050`, `0054`, `0057`) stay on [airef.ogenki.io](https://airef.ogenki.io/docs/decisions/). Host infrastructure decisions (Flux, Cilium, OpenBao, cloud IAM) stay on [cnref.ogenki.io](https://cnref.ogenki.io/docs/decisions/).
 
@@ -30,6 +30,7 @@ Because ADRs are immutable historical records, the entries below preserve their 
 | [0060]({{< relref "/docs/decisions/0060-conversational-intake.md" >}}) | A request in plain words becomes a governed plan before any issue is filed, through one planner for every channel | Accepted | 2026-11-05 |
 | [0061]({{< relref "/docs/decisions/0061-agents-write-through-safe-outputs.md" >}}) | Agent runs hold a read-only GitHub token and write only through outputs the factory validates and applies | Proposed | 2026-11-07 |
 | [0062]({{< relref "/docs/decisions/0062-agent-runtime-remains-agent-sandbox.md" >}}) | Keep agent-sandbox and OpenHands; defer both kagent and Agent Substrate | Partly superseded: direct Agent Substrate is now the default runtime (gVisor for `public`, microVM for `internal`; `pod` mode fallback); kagent stays dropped | 2026-11-11 |
-| [0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) | Lessons are taught first; evaluation-gated self-evolution is withdrawn | Accepted | 2026-12-01 |
+| [0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) | Lessons are taught first; evaluation-gated self-evolution is withdrawn | Superseded by [0066]({{< relref "/docs/decisions/0066-rules-live-in-the-repository.md" >}}) | 2026-12-01 |
 | [0064]({{< relref "/docs/decisions/0064-skills-for-task-runs.md" >}}) | Run skills are pinned from the default branch, loaded through the broker, and changed only by human pull requests | Accepted | 2026-12-06 |
 | [0065]({{< relref "/docs/decisions/0065-harnesses-that-are-not-open-source.md" >}}) | A harness that is not open source may be added by a user, never shipped by Maku | Accepted | 2026-12-22 |
+| [0066]({{< relref "/docs/decisions/0066-rules-live-in-the-repository.md" >}}) | Taught rules live in the repository's AGENTS.md | Accepted | 2026-12-27 |

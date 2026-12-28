@@ -1022,20 +1022,11 @@ go run ./tests/loadconfig run-controller-gateway "$tmp/rc-prices.yaml" || fail=1
 # a Repository with spec.runtime.services is refused at pod admission (seen live on gcp-0).
 out="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" --set runController.images.postgres.tag=$digest)"
 ykind ValidatingAdmissionPolicy 'select(.metadata.name == "maku-maku-run-pods") | (.spec.variables[] | select(.name == "images") | .expression) | contains("docker.io/library/postgres")' 'a pinned postgres service image joins the run-pod policy allow-list'
-# Learning: no maku-learning* workload; learning.enabled defaults to false (absent from broker-config)
-# and emits learning: {enabled: true} only when learning.enabled=true. charts/maku-factory keeps the
-# ADR-0063 schema refusal on learning.*.
+# Repository lessons are gone: a leftover learning.enabled fails the render, by name, with the upgrade note.
 out="$q"
-ynone 'select(.metadata.name // "" | test("^maku-learning"))' 'learning: default render has no maku-learning* objects'
-ynone 'select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | select(has("learning"))' 'default: broker-config omits learning'
-out="$p"
-ynone 'select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | select(has("learning"))' 'production default: broker-config omits learning'
-lc="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" --set learning.enabled=true)"
-out="$lc"
-ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .learning.enabled == true' 'learning.enabled=true emits learning.enabled in broker-config'
-brokercfg "$lc" >"$tmp/learning-enabled.yaml"
-go run ./tests/loadconfig broker "$tmp/learning-enabled.yaml" || fail=1
-bad '/learning' --set learning.unknown=true
+ynone 'select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | select(has("learning"))' 'broker-config has no learning'
+bad 'learning was removed' --set learning.enabled=true
+bad 'learning was removed' --set learning.enabled=false
 # The Projects view: human.projects is absent by default in both modes; broker.human.projects.enabled
 # turns it on in either; under the umbrella chart global.projects.label does, and an explicit false wins.
 pjhas='select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human | select(has("projects"))'

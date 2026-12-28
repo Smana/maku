@@ -3,9 +3,7 @@
 package skillrec
 
 import (
-	"cmp"
 	"fmt"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -14,12 +12,8 @@ import (
 
 // Title bounds (T4-7), in bytes: a card's title says what was learnt, its Detail the counts.
 const (
-	maxLessonTitle = 120 // a recalled lesson's first line
-	maxGroupTitle  = 160 // a group's title, its lessons included
-	maxGroupQuote  = 40  // one lesson in a group's title
-	groupQuotes    = 3   // lessons a group's title names
-	maxCheckTitle  = 60  // a check's name in a title
-	maxSummary     = 120 // a check's failure summary in a title
+	maxCheckTitle = 60  // a check's name in a title
+	maxSummary    = 120 // a check's failure summary in a title
 )
 
 // plain is s as a title's text: hidden and control characters gone, whitespace collapsed, cut to n
@@ -40,88 +34,6 @@ func cutBytes(s string, n int) string {
 		cut--
 	}
 	return strings.TrimSpace(s[:cut]) + "…"
-}
-
-// firstLine is s up to its first non-empty line's end; U+2028 and U+2029 count as line ends.
-func firstLine(s string) string {
-	s, _ = sanitize.Hidden(s)
-	for l := range strings.SplitSeq(s, "\n") {
-		if strings.TrimSpace(l) != "" {
-			return l
-		}
-	}
-	return ""
-}
-
-// lessonTitle is l's first line, plain and cut to n bytes; an internal lesson's text is never in it.
-func lessonTitle(l Lesson, n int) string {
-	if l.Internal {
-		return fmt.Sprintf("Lesson L-%d (internal: text not quoted)", l.Number)
-	}
-	return plain(firstLine(l.Text), n)
-}
-
-// recalls is g's recall counts summed.
-func recalls(g []Lesson) int {
-	n := 0
-	for _, l := range g {
-		n += l.RecallCount
-	}
-	return n
-}
-
-// groupTitle is "<N> lessons on <named>: " and the first groupQuotes public lessons of shown, each
-// cut to maxGroupQuote bytes, the whole cut to maxGroupTitle.
-func groupTitle(n int, named string, shown []Lesson) string {
-	var texts []string
-	for _, l := range shown {
-		if len(texts) == groupQuotes {
-			break
-		}
-		if t := lessonTitle(l, maxGroupQuote); !l.Internal && t != "" {
-			texts = append(texts, t)
-		}
-	}
-	s := fmt.Sprintf("%d lessons on %s", n, named)
-	if len(texts) > 0 {
-		s += ": " + strings.Join(texts, ", ")
-	}
-	return cutBytes(s, maxGroupTitle)
-}
-
-// groupDetail is a group card's counts.
-func groupDetail(g []Lesson) string {
-	if r := recalls(g); r > 0 {
-		return fmt.Sprintf("%d lessons · recalled in %d runs · make them a skill", len(g), r)
-	}
-	return fmt.Sprintf("%d lessons · make them a skill", len(g))
-}
-
-// pathName is the path a path group's title names: its lowest-numbered public lesson's shortest
-// path, plain, in a code span; "the same paths" when no public lesson has one. An internal lesson's
-// path is never named.
-func pathName(g []Lesson) string {
-	var pub []Lesson
-	for _, l := range g {
-		if !l.Internal && len(l.Paths) > 0 {
-			pub = append(pub, l)
-		}
-	}
-	if len(pub) == 0 {
-		return "the same paths"
-	}
-	low := slices.MinFunc(pub, func(a, b Lesson) int { return cmp.Compare(a.Number, b.Number) })
-	var p string
-	for _, x := range low.Paths {
-		x = strings.Trim(x, "/")
-		if x != "" && (p == "" || len(x) < len(p)) {
-			p = x
-		}
-	}
-	if p == "" {
-		return "the same paths"
-	}
-	return strings.ReplaceAll(plain(p, maxGroupQuote), "`", "")
 }
 
 // commonSummary is runs' most frequent non-empty summary; on a tie, the one that appears first, the

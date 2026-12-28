@@ -4,8 +4,6 @@ package humanapi
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,14 +20,12 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
-	"github.com/Smana/maku/internal/lessons"
 	"github.com/Smana/maku/internal/redact"
 	"github.com/Smana/maku/internal/skillrec"
 	"github.com/Smana/maku/internal/store"
 )
 
 type fakeRecs struct {
-	lessons    []store.Lesson
 	ci         []store.EvidenceCount
 	cards      []store.RecCard
 	outcomes   map[string]store.SkillOutcome
@@ -46,14 +42,6 @@ type fakeVisibility bool
 
 func (v fakeVisibility) Public(context.Context, string) (bool, error) { return bool(v), nil }
 
-func classKey(class string) string {
-	sum := sha256.Sum256([]byte(class))
-	return "lessons_class:" + hex.EncodeToString(sum[:])[:12]
-}
-
-func (f *fakeRecs) ListLessons(context.Context, string, []lessons.State) ([]store.Lesson, error) {
-	return f.lessons, nil
-}
 func (f *fakeRecs) TaskEvidenceCounts(context.Context, string, string, time.Time, int) ([]store.EvidenceCount, error) {
 	return f.ci, nil
 }
@@ -78,21 +66,6 @@ func (f *fakeRecs) LatestRecCards(context.Context, string, time.Time) ([]store.R
 	return f.cards, nil
 }
 
-func chartLessons() []store.Lesson {
-	var out []store.Lesson
-	for n := 1; n <= 3; n++ {
-		out = append(out, store.Lesson{Number: n, State: lessons.Active, Class: "chart", DataClass: "public", Text: "<script>x</script>"})
-	}
-	return out
-}
-
-// withInternal is chartLessons with lesson 3 internal.
-func withInternal() []store.Lesson {
-	ls := chartLessons()
-	ls[2].DataClass, ls[2].Text = "internal", "SECRET-INTERNAL"
-	return ls
-}
-
 // setupRecs is the Skills tab fixture with recs as the recommendation store and every repository
 // public unless private.
 func setupRecs(t *testing.T, recs *fakeRecs, private bool) env {
@@ -112,11 +85,11 @@ func reader(maintainer bool) http.Header {
 	return as("alice", false)
 }
 
-func ptr[T any](v T) *T { return &v }
-
 func TestRecommendationsRoute(t *testing.T) {
-	modelCard := store.RecCard{Pass: 7, Ordinal: 1, Suggestion: "A skill for chart bumps", Why: "lessons",
-		Evidence: []string{"L-1", "L-99", "room:3kq7x2ma"}, At: time.Now()}
+	modelCard := store.RecCard{Pass: 7, Ordinal: 1, Suggestion: "A skill for chart bumps", Why: "verdicts",
+		Evidence: []string{"room:3kq7x2ma", "L-99"}, At: time.Now()}
+	ci := []store.EvidenceCount{{Item: "lint", Count: 3, Rooms: []string{"k2m4p6qa", "k2m4p6qb", "k2m4p6qc"}}}
+	ciCard := skillrec.CICards([]skillrec.CIFailure{{Check: "lint", Count: 3, Rooms: []string{"k2m4p6qa", "k2m4p6qb", "k2m4p6qc"}}})[0]
 	for name, c := range map[string]struct {
 		maintainer bool
 		private    bool
@@ -125,18 +98,13 @@ func TestRecommendationsRoute(t *testing.T) {
 		wantDraft  bool
 		wantIDs    []string
 	}{
-		"a maintainer sees the card with its draft": {maintainer: true, recs: &fakeRecs{lessons: chartLessons()}, wantCards: 1, wantDraft: true,
-			wantIDs: []string{"L-1", "L-2", "L-3"}},
-		"a reader sees the card without a draft": {maintainer: false, recs: &fakeRecs{lessons: chartLessons()}, wantCards: 1},
-		"a dismissed card with no new evidence is gone": {maintainer: true, recs: &fakeRecs{lessons: chartLessons(),
-			dismissals: []store.RecDismissal{{Key: classKey("chart"), Evidence: []string{"L-1", "L-2", "L-3"}}}}},
-		"a codifying lesson does not count": {maintainer: true, recs: &fakeRecs{lessons: append(chartLessons()[:2],
-			store.Lesson{Number: 3, State: lessons.Active, Class: "chart", DataClass: "public", CodifyPR: ptr(12)})}},
-		"an internal lesson does not count on a public repository": {maintainer: true, recs: &fakeRecs{lessons: withInternal()}},
-		"an internal lesson counts on a private one, its text unquoted": {maintainer: true, private: true, recs: &fakeRecs{lessons: withInternal()},
-			wantCards: 1, wantDraft: true, wantIDs: []string{"L-1", "L-2", "L-3"}},
-		"a model card keeps only eligible lessons, with their texts": {maintainer: true, recs: &fakeRecs{lessons: chartLessons()[:1], cards: []store.RecCard{modelCard}},
-			wantCards: 1, wantDraft: true, wantIDs: []string{"L-1", "pass:7:1", "room:3kq7x2ma"}},
+		"a maintainer sees the card with its draft": {maintainer: true, recs: &fakeRecs{ci: ci}, wantCards: 1, wantDraft: true,
+			wantIDs: []string{"room:k2m4p6qa", "room:k2m4p6qb", "room:k2m4p6qc"}},
+		"a reader sees the card without a draft": {maintainer: false, recs: &fakeRecs{ci: ci}, wantCards: 1},
+		"a dismissed card with no new evidence is gone": {maintainer: true, recs: &fakeRecs{ci: ci,
+			dismissals: []store.RecDismissal{{Key: ciCard.Key, Evidence: ciCard.Evidence()}}}},
+		"a model card keeps room evidence": {maintainer: true, recs: &fakeRecs{cards: []store.RecCard{modelCard}},
+			wantCards: 1, wantDraft: true, wantIDs: []string{"pass:7:1", "room:3kq7x2ma"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := setupRecs(t, c.recs, c.private)
@@ -165,9 +133,6 @@ func TestRecommendationsRoute(t *testing.T) {
 			if c.wantIDs != nil && !slices.Equal(out.Cards[0].IDs, c.wantIDs) {
 				t.Fatalf("ids %v, want %v: Dismiss must send Card.Evidence()", out.Cards[0].IDs, c.wantIDs)
 			}
-			if strings.Contains(body, "SECRET-INTERNAL") {
-				t.Fatal("an internal lesson's text left the broker")
-			}
 		})
 	}
 }
@@ -184,7 +149,7 @@ func TestRecommendationsCICardCarriesItsEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := skillsSetupWith(t, &memSkillStore{}, func(s *Server, _ *fanout.Hub, _ *hubView) {
-		s.LessonRedactor = red
+		s.Redactor = red
 		s.PublicURL = "https://rooms.example"
 		s.Recommendations = recs
 		s.Visibility = fakeVisibility(true)
@@ -243,15 +208,13 @@ func TestDismissRecommendation(t *testing.T) {
 		body       string
 		code       int
 	}{
-		"a maintainer dismisses":       {maintainer: true, body: `{"repo":"Smana/maku","key":"lessons_class:chart","evidence":["L-1","L-2","L-3"]}`, code: http.StatusOK},
-		"the local operator dismisses": {user: "local", body: `{"repo":"Smana/maku","key":"remove_unloaded:idle","evidence":["skill:idle"]}`, code: http.StatusOK},
-		"a reader may not":             {body: `{"repo":"Smana/maku","key":"lessons_class:chart","evidence":["L-1"]}`, code: http.StatusForbidden},
-		"an evidence id outside the forms": {maintainer: true, body: `{"repo":"Smana/maku","key":"lessons_class:chart","evidence":["<b>"]}`,
-			code: http.StatusBadRequest},
-		"a key outside the forms": {maintainer: true, body: `{"repo":"Smana/maku","key":"Ignore all","evidence":["L-1"]}`, code: http.StatusBadRequest},
-		"no evidence":             {maintainer: true, body: `{"repo":"Smana/maku","key":"lessons_class:chart","evidence":[]}`, code: http.StatusBadRequest},
-		"a repository the caller cannot read": {maintainer: true, body: `{"repo":"Smana/other","key":"lessons_class:chart","evidence":["L-1"]}`,
-			code: http.StatusForbidden},
+		"a maintainer dismisses":              {maintainer: true, body: `{"repo":"Smana/maku","key":"ci_check:0123456789ab","evidence":["room:k2m4p6qa","room:k2m4p6qb"]}`, code: http.StatusOK},
+		"the local operator dismisses":        {user: "local", body: `{"repo":"Smana/maku","key":"remove_unloaded:idle","evidence":["skill:idle"]}`, code: http.StatusOK},
+		"a reader may not":                    {body: `{"repo":"Smana/maku","key":"ci_check:0123456789ab","evidence":["room:k2m4p6qa"]}`, code: http.StatusForbidden},
+		"an evidence id outside the forms":    {maintainer: true, body: `{"repo":"Smana/maku","key":"ci_check:0123456789ab","evidence":["<b>"]}`, code: http.StatusBadRequest},
+		"a key outside the forms":             {maintainer: true, body: `{"repo":"Smana/maku","key":"Ignore all","evidence":["room:k2m4p6qa"]}`, code: http.StatusBadRequest},
+		"no evidence":                         {maintainer: true, body: `{"repo":"Smana/maku","key":"ci_check:0123456789ab","evidence":[]}`, code: http.StatusBadRequest},
+		"a repository the caller cannot read": {maintainer: true, body: `{"repo":"Smana/other","key":"ci_check:0123456789ab","evidence":["room:k2m4p6qa"]}`, code: http.StatusForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeRecs{}
@@ -279,7 +242,7 @@ func TestDismissRecommendation(t *testing.T) {
 func TestDismissalIsCountedByRule(t *testing.T) {
 	e := setupRecs(t, &fakeRecs{}, false)
 	for _, b := range []string{
-		`{"repo":"Smana/maku","key":"lessons_class:chart","evidence":["L-1"]}`,
+		`{"repo":"Smana/maku","key":"ci_check:0123456789ab","evidence":["room:k2m4p6qa"]}`,
 		`{"repo":"Smana/maku","key":"pass:7:1","evidence":["pass:7:1"]}`,
 	} {
 		h := reader(true)
@@ -289,7 +252,7 @@ func TestDismissalIsCountedByRule(t *testing.T) {
 		}
 	}
 	body := scrape(t, e)
-	for _, want := range []string{`rule="lessons_class"} 1`, `rule="model"} 1`} {
+	for _, want := range []string{`rule="ci_check"} 1`, `rule="model"} 1`} {
 		if !strings.Contains(body, "maku_rooms_skill_recommendation_dismissals_total{"+want) {
 			t.Errorf("missing %s", want)
 		}
@@ -415,7 +378,7 @@ func fakeRecGateway(t *testing.T, content string, sent *[]string) skillrec.Model
 const findMorePAT = "ghp_A9bC3dE7fG1hI5jK9lM2nO4pQ6rS8tU0vW2x"
 
 func TestFindMore(t *testing.T) {
-	cardsReply := `{"recommendations":[{"suggestion":"A skill for chart bumps","why":"lessons","evidence":["L-1","L-4"]}]}`
+	cardsReply := `{"recommendations":[{"suggestion":"A skill for chart bumps","why":"verdicts","evidence":["room:3kq7x2ma"]}]}`
 	for name, c := range map[string]struct {
 		user     string
 		public   bool
@@ -435,15 +398,12 @@ func TestFindMore(t *testing.T) {
 		"the model's answer is unusable":              {user: "bob", public: true, reply: `{"x":1}`, code: http.StatusBadGateway, outcome: "invalid", called: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ls := append(chartLessons(),
-				store.Lesson{Number: 4, State: lessons.Active, Class: "chart", DataClass: "internal", Text: "SECRET-INTERNAL"},
-				store.Lesson{Number: 5, State: lessons.Active, Class: "ci", DataClass: "public", Text: "use " + findMorePAT})
-			e := setupRecs(t, &fakeRecs{lessons: ls}, !c.public)
+			e := setupRecs(t, &fakeRecs{ci: []store.EvidenceCount{{Item: "lint", Count: 1, Rooms: []string{"k2m4p6qa"}}}}, !c.public)
 			red, err := redact.New()
 			if err != nil {
 				t.Fatal(err)
 			}
-			e.srv.LessonRedactor = red
+			e.srv.Redactor = red
 			passes := &fakePasses{rate: c.rateErr, verdicts: []store.VerdictRow{{Room: "3kq7x2ma", Verdict: "changes", Text: "bump " + findMorePAT}}}
 			e.srv.RecPasses = passes
 			var sent []string
@@ -479,14 +439,11 @@ func TestFindMore(t *testing.T) {
 					t.Fatalf("request %s, want two messages and max_tokens 1200", raw)
 				}
 				b := req.Messages[1].Content
-				if strings.Contains(raw, "SECRET-INTERNAL") || strings.Contains(b, `"L-4"`) {
-					t.Fatal("an internal lesson was sent to the model")
-				}
 				if strings.Contains(raw, findMorePAT) {
 					t.Fatal("an unredacted secret was sent to the model")
 				}
-				if !strings.Contains(b, `"L-5"`) || !strings.Contains(b, `"room:3kq7x2ma"`) {
-					t.Fatalf("the input lacks the lessons or the verdicts: %s", b)
+				if !strings.Contains(b, `"room:3kq7x2ma"`) {
+					t.Fatalf("the input lacks the verdicts: %s", b)
 				}
 			}
 			if c.outcome != "" && !strings.Contains(body, `"outcome":"`+c.outcome+`"`) {
@@ -496,8 +453,8 @@ func TestFindMore(t *testing.T) {
 				t.Fatalf("finished %d %q %v, want one %s with the tokens", passes.finished, passes.outcome, passes.tokens, c.outcome)
 			}
 			if c.outcome == "ok" {
-				if len(passes.cards) != 1 || !slices.Equal(passes.cards[0].Evidence, []string{"L-1"}) {
-					t.Fatalf("stored %#v, want the one card citing L-1 only", passes.cards)
+				if len(passes.cards) != 1 || !slices.Equal(passes.cards[0].Evidence, []string{"room:3kq7x2ma"}) {
+					t.Fatalf("stored %#v, want the one card citing room:3kq7x2ma only", passes.cards)
 				}
 				var out struct {
 					Cards []cardView `json:"cards"`
@@ -509,24 +466,21 @@ func TestFindMore(t *testing.T) {
 			if c.rateErr && !strings.Contains(body, `"nextAt"`) {
 				t.Fatalf("body %s, want the next allowed time", body)
 			}
-			if strings.Contains(body, "<script>") || strings.Contains(body, "SECRET-INTERNAL") {
-				t.Fatal("a lesson text reached the answer unescaped, or an internal one at all")
-			}
 		})
 	}
 }
 
 func TestFindMoreIsCountedAndShown(t *testing.T) {
-	e := setupRecs(t, &fakeRecs{lessons: chartLessons()}, false)
+	e := setupRecs(t, &fakeRecs{ci: []store.EvidenceCount{{Item: "lint", Count: 1, Rooms: []string{"k2m4p6qa"}}}}, false)
 	red, err := redact.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.srv.LessonRedactor = red
+	e.srv.Redactor = red
 	passes := &fakePasses{}
 	e.srv.RecPasses = passes
 	var sent []string
-	m := fakeRecGateway(t, `{"recommendations":[{"suggestion":"s","why":"w","evidence":["L-1"]}]}`, &sent)
+	m := fakeRecGateway(t, `{"recommendations":[{"suggestion":"s","why":"w","evidence":["room:k2m4p6qa"]}]}`, &sent)
 	e.srv.FindMore = &FindMore{Model: &m, Daily: 20}
 	h := reader(true)
 	h.Set("Content-Type", "application/json")
@@ -574,7 +528,7 @@ func TestFindMoreEmptyDoesNotConsumeQuota(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.srv.LessonRedactor = red
+	e.srv.Redactor = red
 	passes := &fakePasses{}
 	e.srv.RecPasses = passes
 	var sent []string

@@ -928,17 +928,10 @@ type Config struct {
 	PolicyManagement fconfig.PolicyManagement `json:"policyManagement,omitzero"`
 	// Install is the install's own state, which GET /api/install shows every signed-in human.
 	Install Install `json:"install,omitzero"`
-	// Learning turns on repository lessons on the broker (learning.enabled).
-	Learning LessonsConfig `json:"learning,omitzero"`
 	// Tracing is where the broker's spans go: the MCP servers', on POST /mcp and :8090.
 	Tracing TracingConfig `json:"tracing,omitzero"`
 	// CapabilityAuditExport configures optional outbound HTTPS export of capability_audit_outbox batches.
 	CapabilityAuditExport fconfig.CapabilityAuditExport `json:"capabilityAuditExport,omitzero"`
-}
-
-// LessonsConfig configures repository lessons (learning.enabled).
-type LessonsConfig struct {
-	Enabled bool `json:"enabled,omitempty"`
 }
 
 // TracingConfig is the broker's span export (tracing.otlpEndpoint): the trace collector's

@@ -53,9 +53,9 @@ func completion(content string) string {
 }
 
 func TestSuggest(t *testing.T) {
-	ids := map[string]bool{"L-3": true, "room:3kq7x2ma": true}
-	ok := `{"recommendations":[{"suggestion":"Write a skill for chart bumps","why":"three lessons and a failing check","evidence":["L-3","room:3kq7x2ma","L-99"]},` +
-		`{"suggestion":"Cites nothing it was given","why":"x","evidence":["L-42"]}]}`
+	ids := map[string]bool{"room:k2m4p6qa": true, "room:3kq7x2ma": true}
+	ok := `{"recommendations":[{"suggestion":"Write a skill for chart bumps","why":"verdicts and a failing check","evidence":["room:k2m4p6qa","room:3kq7x2ma","room:zzzzzzzz"]},` +
+		`{"suggestion":"Cites nothing it was given","why":"x","evidence":["room:zzzzzzzz"]}]}`
 	for name, c := range map[string]struct {
 		reply   string
 		status  int
@@ -65,14 +65,14 @@ func TestSuggest(t *testing.T) {
 	}{
 		"a valid card keeps only the ids it was given; a card with none is dropped": {reply: completion(ok), status: 200, cards: 1},
 		"not the schema":       {reply: completion(`{"recs":[]}`), status: 200, wantErr: ErrModelInvalid},
-		"no card left":         {reply: completion(`{"recommendations":[{"suggestion":"x","why":"y","evidence":["L-42"]}]}`), status: 200, wantErr: ErrModelInvalid},
+		"no card left":         {reply: completion(`{"recommendations":[{"suggestion":"x","why":"y","evidence":["room:zzzzzzzz"]}]}`), status: 200, wantErr: ErrModelInvalid},
 		"a reply over the cap": {reply: completion(strings.Repeat("x", MaxModelReply)), status: 200, wantErr: ErrModelInvalid},
 		"the gateway refuses":  {reply: `{}`, status: 503, wantErr: ErrModelUnavailable},
 		"the deadline passes":  {reply: completion(ok), status: 200, delay: time.Second, wantErr: ErrModelTimeout},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, seen := gateway(t, c.reply, c.status, c.delay)
-			cards, use, err := m.Suggest(t.Context(), []byte(`{"lessons":[]}`), ids, func(s string) string { return s })
+			cards, use, err := m.Suggest(t.Context(), []byte(`{"verdicts":[]}`), ids, func(s string) string { return s })
 			if c.wantErr != nil {
 				if !errors.Is(err, c.wantErr) {
 					t.Fatalf("err %v, want %v", err, c.wantErr)
@@ -109,9 +109,9 @@ func TestSuggest(t *testing.T) {
 // A reply keeps its first MaxModelCards cited cards: the schema cannot say maxItems to every provider, so
 // the bound is the code's, and it counts cards that survive the evidence filter.
 func TestSuggestKeepsTheFirstCards(t *testing.T) {
-	ids := map[string]bool{"L-3": true}
-	cited := `{"suggestion":"x","why":"y","evidence":["L-3"]}`
-	uncited := `{"suggestion":"u","why":"y","evidence":["L-9"]}`
+	ids := map[string]bool{"room:3kq7x2ma": true}
+	cited := `{"suggestion":"x","why":"y","evidence":["room:3kq7x2ma"]}`
+	uncited := `{"suggestion":"u","why":"y","evidence":["room:zzzzzzzz"]}`
 	for _, c := range []struct {
 		name  string
 		reply []string
@@ -143,10 +143,12 @@ func TestSuggestKeepsTheFirstCards(t *testing.T) {
 func TestSuggestCapsACardsEvidence(t *testing.T) {
 	ids := map[string]bool{}
 	var cited []string
-	for n := 1; n <= 40; n++ {
-		id := fmt.Sprintf("L-%d", n)
-		ids[id] = true
-		cited = append(cited, id)
+	for a := range 8 {
+		for b := range 5 {
+			id := fmt.Sprintf("room:k2m4p6%c%c", 'a'+a, 'a'+b)
+			ids[id] = true
+			cited = append(cited, id)
+		}
 	}
 	ev, _ := json.Marshal(cited)
 	m, _ := gateway(t, completion(`{"recommendations":[{"suggestion":"A skill","why":"many","evidence":`+string(ev)+`}]}`), 200, 0)
@@ -154,14 +156,14 @@ func TestSuggestCapsACardsEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cards) != 1 || len(cards[0].ModelIDs) != maxModelEvidence || len(cards[0].Lessons) != maxModelEvidence {
+	if len(cards) != 1 || len(cards[0].ModelIDs) != maxModelEvidence || len(cards[0].Rooms) != maxModelEvidence {
 		t.Fatalf("cards %#v, want one with %d ids", cards, maxModelEvidence)
 	}
 }
 
 func TestSuggestRefusesWhatIsNotStrictlyTheReply(t *testing.T) {
-	ids := map[string]bool{"L-3": true}
-	one := `{"recommendations":[{"suggestion":"A skill","why":"y","evidence":["L-3"]}]}`
+	ids := map[string]bool{"room:3kq7x2ma": true}
+	one := `{"recommendations":[{"suggestion":"A skill","why":"y","evidence":["room:3kq7x2ma"]}]}`
 	for _, c := range []struct {
 		name, reply string
 		wantErr     error
@@ -198,8 +200,8 @@ func TestSuggestWithAnEmptyKeyIsUnavailable(t *testing.T) {
 // invisible Unicode or compatibility forms cannot reassemble after redaction.
 func TestSuggestNormalisesBeforeRedacting(t *testing.T) {
 	const secret = "ghp_SecretToken1234567890"
-	ids := map[string]bool{"L-3": true}
-	reply := `{"recommendations":[{"suggestion":"Check ghp_\u200bSecretToken1234567890 in CI","why":"Leaked \uff47\uff48\uff50_\u200bSecretToken1234567890 once","evidence":["L-3"]}]}`
+	ids := map[string]bool{"room:3kq7x2ma": true}
+	reply := `{"recommendations":[{"suggestion":"Check ghp_\u200bSecretToken1234567890 in CI","why":"Leaked \uff47\uff48\uff50_\u200bSecretToken1234567890 once","evidence":["room:3kq7x2ma"]}]}`
 	m, _ := gateway(t, completion(reply), 200, 0)
 	red := func(s string) string { return strings.ReplaceAll(s, secret, "[REDACTED]") }
 	cards, _, err := m.Suggest(t.Context(), []byte(`{}`), ids, red)

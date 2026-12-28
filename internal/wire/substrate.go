@@ -72,7 +72,6 @@ type BootstrapRequest struct {
 	SafeOutputs      []string      `json:"safeOutputs,omitempty"`
 	LabelAllowlist   []string      `json:"labelAllowlist,omitempty"`
 	ForgeRead        bool          `json:"forgeRead,omitempty"`
-	Lessons          []string      `json:"lessons,omitempty"`
 	SkillsCheckout   bool          `json:"skillsCheckout,omitempty"`
 	PRDraft          bool          `json:"prDraft,omitempty"`
 	Routine          string        `json:"routine,omitempty"`

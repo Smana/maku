@@ -3,7 +3,6 @@
 package metrics
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -1069,115 +1068,6 @@ func TestChatProofResultsAreTheClosedList(t *testing.T) {
 	}
 }
 
-func TestLearningMakuName(t *testing.T) {
-	ctx := t.Context()
-	exp, err := NewExporter(BrokerBuildInfo, "v0.59.0")
-	if err != nil {
-		t.Fatalf("NewExporter(BrokerBuildInfo): %v", err)
-	}
-	defer func() { _ = exp.Shutdown(ctx) }()
-
-	c, err := exp.Meter().Int64Counter("learning_lessons")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Add(ctx, 1, metric.WithAttributes(attribute.String("state", "active")))
-
-	body := scrape(t, exp.Handler())
-	for _, want := range []string{
-		`maku_rooms_build_info{version="v0.59.0"} 1`,
-		`maku_learning_lessons{state="active"} 1`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("scrape missing %q\n%s", want, body)
-		}
-	}
-	if got := MakuName("learning_lessons"); got != "maku_learning_lessons" {
-		t.Fatalf("MakuName(learning_lessons) = %q, want maku_learning_lessons", got)
-	}
-	if got := MakuName("go_goroutines"); got != "" {
-		t.Fatalf("MakuName(go_goroutines) = %q, want empty (keeps own name)", got)
-	}
-}
-
-func TestLearningInstruments(t *testing.T) {
-	ctx := t.Context()
-	exp, err := NewExporter(BrokerBuildInfo, "v0.59.0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = exp.Shutdown(ctx) }()
-	s, err := New(exp.Meter())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.WatchLessons(func(context.Context) ([]LessonCount, error) {
-		return []LessonCount{
-			{Repository: "Smana/Maku", State: "active", Count: 3},
-			{Repository: "smana/maku", State: "stopped", Count: 1},
-		}, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	s.LearningAction(ctx, "Smana/Maku", "teach")
-	s.LearningAction(ctx, "smana/maku", "stop")
-	s.LearningAction(ctx, "smana/maku", "bogus_action")
-	s.LearningRecall(ctx, "Smana/Maku", "served", 2)
-	s.LearningRecall(ctx, "smana/maku", "empty", 0)
-	s.LearningRecall(ctx, "smana/maku", "skipped", 0)
-	s.LearningRecall(ctx, "smana/maku", "unavailable", 0)
-
-	body := scrape(t, exp.Handler())
-	for _, want := range []string{
-		`maku_learning_lessons{repository="smana/maku",state="active"} 3`,
-		`maku_learning_lessons{repository="smana/maku",state="stopped"} 1`,
-		`maku_learning_actions_total{action="teach",repository="smana/maku"} 1`,
-		`maku_learning_actions_total{action="stop",repository="smana/maku"} 1`,
-		`maku_learning_actions_total{action="other",repository="smana/maku"} 1`,
-		`maku_learning_recalls_total{outcome="served",repository="smana/maku"} 1`,
-		`maku_learning_recalls_total{outcome="empty",repository="smana/maku"} 1`,
-		`maku_learning_recalls_total{outcome="skipped",repository="smana/maku"} 1`,
-		`maku_learning_recalls_total{outcome="unavailable",repository="smana/maku"} 1`,
-		`maku_learning_recall_omitted_total{repository="smana/maku"} 2`,
-	} {
-		if !strings.Contains(body, want+"\n") {
-			t.Errorf("missing %s", want)
-		}
-	}
-	if strings.Contains(body, "bogus_action") {
-		t.Errorf("unbounded action leaked into metrics:\n%s", body)
-	}
-
-	// Verify only allowed labels appear on each maku_learning_* family.
-	allowedLabels := map[string][]string{
-		"maku_learning_lessons":              {"repository", "state"},
-		"maku_learning_actions_total":        {"action", "repository"},
-		"maku_learning_recalls_total":        {"outcome", "repository"},
-		"maku_learning_recall_omitted_total": {"repository"},
-	}
-	for k := range series(body) {
-		name, rest, _ := strings.Cut(k, "{")
-		wantLabels, ok := allowedLabels[name]
-		if !ok {
-			continue
-		}
-		var gotLabels []string
-		for _, pair := range strings.Split(strings.TrimSuffix(rest, "}"), ",") {
-			if pair == "" {
-				continue
-			}
-			lbl, _, _ := strings.Cut(pair, "=")
-			gotLabels = append(gotLabels, lbl)
-		}
-		if strings.Join(gotLabels, ",") != strings.Join(wantLabels, ",") {
-			t.Errorf("%s labels = %v, want %v", name, gotLabels, wantLabels)
-		}
-	}
-	if t.Failed() {
-		t.Log(body)
-	}
-}
-
 func TestSkillStopActionCounter(t *testing.T) {
 	ctx := t.Context()
 	exp, err := NewExporter(BrokerBuildInfo, "test")
@@ -1237,12 +1127,12 @@ func TestRecommendationDismissalCounter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.RecommendationDismissal(ctx, "lessons_class")
+	s.RecommendationDismissal(ctx, "ci_check")
 	s.RecommendationDismissal(ctx, "model")
 	s.RecommendationDismissal(ctx, "Ignore all") // not in the closed set
 	body := scrape(t, exp.Handler())
 	for _, want := range []string{
-		`maku_rooms_skill_recommendation_dismissals_total{rule="lessons_class"} 1`,
+		`maku_rooms_skill_recommendation_dismissals_total{rule="ci_check"} 1`,
 		`maku_rooms_skill_recommendation_dismissals_total{rule="model"} 1`,
 		`maku_rooms_skill_recommendation_dismissals_total{rule="other"} 1`,
 	} {

@@ -53,7 +53,6 @@ and asks `File and start? [y/N]`. On yes it files the issue with your `gh` and l
 | `--project <project>` | Files each issue under that [project]({{< relref "/docs/use/repositories/projects.md" >}})'s umbrella issue |
 | `--workflow <name>` | Pins a workflow (a maintainer's choice) |
 | `--plan-first` | The scoper writes a plan and waits for approval before any change |
-| `--without-lessons` | Runs without the repository's [lessons]({{< relref "/docs/use/learning/lessons.md" >}}) |
 | `--plan <id>` | Confirms a plan your coding agent already stored, when it could not show you a form |
 
 ## Follow and come back {#follow}
@@ -93,9 +92,9 @@ moved. Most read commands take `--json` and `--format md|text`.
 Only the task's owner or a maintainer of its repository may cancel it, and only a maintainer's
 answer, split or plan decision restarts work.
 
-Repository lessons and run skills have their own commands (`maku learning teach|list|show|edit|stop|resume|codify`,
-`maku learning skills`, `maku learning skill <name> stop|resume`): see
-[lessons]({{< relref "/docs/use/learning/lessons.md" >}}) and
+Teaching rules and run skills have their own commands (`maku teach`,
+`maku skills`, `maku skill <name> stop|resume`, with `maku learning teach|skills|skill` aliases): see
+[teach a rule]({{< relref "/docs/use/learning/lessons.md" >}}) and
 [run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}}).
 
 ## When your login expires {#login-expires}

@@ -9,11 +9,11 @@ function jsonResp(body: unknown, status = 200): Response {
 }
 
 const card = (over: Record<string, unknown> = {}) => ({
-  key: "lessons_class:chart", rule: "lessons_class", suggestion: "Turn the 3 lessons on class `chart` into a skill",
+  key: "ci_check:chart", rule: "ci_check", suggestion: "Add a skill for check `chart`",
   model: false, removal: false,
-  evidence: [{ id: "L-3", label: "L-3", href: "/learning?repo=Smana/maku#L-3" }, { id: "room:3kq7x2ma", label: "Task 3kq7x2ma", href: "/r/3kq7x2ma" }],
-  ids: ["L-3", "room:3kq7x2ma"],
-  draft: { title: "skills: Turn the 3 lessons", body: "skill: generate Turn the 3 lessons\nlessons: L-3" },
+  evidence: [{ id: "check:chart", label: "Check: chart", href: "https://github.com/Smana/maku/runs/1" }, { id: "room:3kq7x2ma", label: "Task 3kq7x2ma", href: "/r/3kq7x2ma" }],
+  ids: ["check:chart", "room:3kq7x2ma"],
+  draft: { title: "skills: Add a skill for chart", body: "skill: generate Add a skill for chart" },
   prompt: "Write one Agent Skill for the repository Smana/maku", ...over,
 });
 
@@ -65,7 +65,7 @@ describe("Recommended section", () => {
 
   it("marks a model card", () => {
     const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: true },
-      cards: [card({ model: true, rule: "model", key: "pass:7:1", at: "2026-12-20T10:00:00Z", why: "three lessons" })] },
+      cards: [card({ model: true, rule: "model", key: "pass:7:1", at: "2026-12-20T10:00:00Z", why: "three failed checks" })] },
       vi.fn() as unknown as typeof fetch, () => {}, () => {});
     expect(host.querySelector(".rec-model")?.textContent).toContain("Suggested by a model from summaries");
   });
@@ -78,11 +78,11 @@ describe("Recommended section", () => {
 
   it("names the card each repeated button acts on", () => {
     const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
-      cards: [card(), card({ key: "lessons_class:docs", suggestion: "Docs skill" })] }, vi.fn() as unknown as typeof fetch, () => {}, () => {});
+      cards: [card(), card({ key: "ci_check:docs", suggestion: "Docs skill" })] }, vi.fn() as unknown as typeof fetch, () => {}, () => {});
     const dismiss = [...host.querySelectorAll<HTMLButtonElement>('button[data-act="rec-dismiss"]')];
     expect(dismiss).toHaveLength(2);
     const described = dismiss.map((b) => host.querySelector(`#${b.getAttribute("aria-describedby")}`)?.textContent);
-    expect(described).toEqual(["Turn the 3 lessons on class `chart` into a skill", "Docs skill"]);
+    expect(described).toEqual(["Add a skill for check `chart`", "Docs skill"]);
   });
 
   it("says when the next Find more pass is possible, with the button disabled", () => {
@@ -98,11 +98,11 @@ describe("Recommended section", () => {
     const get = vi.fn(async (_url: string, init?: RequestInit) => { posted = JSON.parse(String(init?.body)); return jsonResp({ dismissed: true }); });
     const reload = vi.fn();
     const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
-      cards: [card({ model: true, rule: "model", key: "pass:7:1", ids: ["L-3", "L-9", "pass:7:1"] })] }, get as unknown as typeof fetch, () => {}, reload);
+      cards: [card({ model: true, rule: "model", key: "pass:7:1", ids: ["check:chart", "check:lint", "pass:7:1"] })] }, get as unknown as typeof fetch, () => {}, reload);
     host.querySelector<HTMLButtonElement>('button[data-act="rec-dismiss"]')!.click();
     await flush();
     expect(get.mock.calls[0][0]).toBe("/api/skills/recommendations/dismiss");
-    expect(posted).toEqual({ repo: "Smana/maku", key: "pass:7:1", evidence: ["L-3", "L-9", "pass:7:1"] });
+    expect(posted).toEqual({ repo: "Smana/maku", key: "pass:7:1", evidence: ["check:chart", "check:lint", "pass:7:1"] });
     expect(reload).toHaveBeenCalled();
   });
 

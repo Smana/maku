@@ -482,7 +482,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 /* Every form control is a full target; the header's and the log's small ones extend theirs below. */
 :is(.settings, .controls, .needs, .composer, .fork, .new-room) :is(button, select, textarea, input:not([type="checkbox"], [type="radio"])) { min-height: var(--hit); box-sizing: border-box; }
 /* So is a link that stands alone, in a cell or a row; one inside a sentence is as tall as its line. */
-.settings td > a:only-child, .settings td > div > a:first-child, .settings p > a:only-child, .room-lessons-manage, .rail-links li > a, .approval > a.approval-call, .grants-filter > a {
+.settings td > a:only-child, .settings td > div > a:first-child, .settings p > a:only-child, .room-tab-manage, .rail-links li > a, .approval > a.approval-call, .grants-filter > a {
   display: inline-flex; align-items: center; min-height: var(--hit); }
 .icon { width: 14px; height: 14px; flex: none; vertical-align: -2px; }
 a.mode-badge, a.state-pill { position: relative; }
@@ -1652,7 +1652,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-extras { display: grid; gap: 16px; margin-top: 16px; }
 .rail-extras:empty, .rail-setup[hidden] { display: none; }
 .rail-setup { display: grid; gap: 16px; }
-.setup-evidence:empty, .setup-workflow:empty, .setup-policy:empty, .setup-skills:empty, .setup-lessons:empty { display: none; }
+.setup-evidence:empty, .setup-workflow:empty, .setup-policy:empty, .setup-skills:empty { display: none; }
 .run-setup, .rail-links { border-top: 1px solid var(--border); padding-top: 12px; }
 .run-setup > summary {
   display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; cursor: pointer; list-style: none;
@@ -1665,7 +1665,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .run-setup .hint, .setup-gloss { color: var(--muted-foreground); }
 .run-setup .run-id { font: var(--text-small)/var(--leading-small) var(--font-mono); }
 /* The rail is 360 px: the setup's facts stack their name over the value once a name would crowd
-   it, and the skills' and lessons' boxes lose the card they wear in the transcript. */
+   it, and the skills' boxes lose the card they wear in the transcript. */
 .rail .workflow-head { grid-template-columns: 6.5rem minmax(0, 1fr); column-gap: 12px; } /* one label column for both grids */
 .rail .room-skills-run { padding: 0; border: 0; background: transparent; }
 .rail .room-skills-run + .room-skills-run { border-top: 1px solid var(--border); padding-top: 8px; }
@@ -2148,9 +2148,9 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
 .rule-preview { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; margin-top: 10px; background: var(--surface-raised); }
 .approval-memory { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
 
-/* Unified primary navigation in the page header: Rooms · Projects · Routines · Policies · Learning + System gear. */
+/* Unified primary navigation in the page header: Rooms · Projects · Routines · Repositories + System gear. */
 .primary-nav { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.page-header .rooms-link, .page-header .projects-link, .page-header .routines-link, .page-header .policies-link, .page-header .learning-link {
+.page-header .rooms-link, .page-header .projects-link, .page-header .routines-link, .page-header .policies-link {
   margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 6px;
   min-height: var(--hit); box-sizing: border-box;
   padding: 6px 10px 6px 8px; border-radius: var(--radius-row); color: var(--brand-header-foreground); text-decoration: none;
@@ -2167,11 +2167,11 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
   transition-property: background-color, border-color, color; transition-duration: 150ms; transition-timing-function: ease-out;
 }
 .page-header .header-actions .rooms-link, .page-header .header-actions .projects-link, .page-header .header-actions .routines-link,
-.page-header .header-actions .policies-link, .page-header .header-actions .learning-link { margin-left: 0; }
-.page-header .rooms-link:hover, .page-header .projects-link:hover, .page-header .routines-link:hover, .page-header .policies-link:hover, .page-header .learning-link:hover, .page-header .system-link:hover {
+.page-header .header-actions .policies-link { margin-left: 0; }
+.page-header .rooms-link:hover, .page-header .projects-link:hover, .page-header .routines-link:hover, .page-header .policies-link:hover, .page-header .system-link:hover {
   background: color-mix(in srgb, var(--brand-header-foreground) 10%, transparent);
 }
-.page-header .rooms-link:focus-visible, .page-header .projects-link:focus-visible, .page-header .routines-link:focus-visible, .page-header .policies-link:focus-visible, .page-header .learning-link:focus-visible, .page-header .system-link:focus-visible {
+.page-header .rooms-link:focus-visible, .page-header .projects-link:focus-visible, .page-header .routines-link:focus-visible, .page-header .policies-link:focus-visible, .page-header .system-link:focus-visible {
   outline: 2px solid var(--ring); outline-offset: 2px;
 }
 .page-header .primary-nav a[aria-current="page"], .page-header .system-link[aria-current="page"] {
@@ -2627,70 +2627,28 @@ main:not(.settings) > .empty-state { margin: 16px 0; }
   background: var(--surface-raised); font-size: var(--text-small); overflow-x: auto;
 }
 
-/* Learning (/learning), room recalled lessons, and inline "Remember this" editor. */
-.lessons-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 12px 0; }
-.lessons-controls select, .lessons-controls input, .lessons-controls button { min-height: var(--hit); box-sizing: border-box; }
-.lessons-controls :is(select, input) { max-width: 100%; min-width: 0; }
-.lessons-repo-manual { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-/* The picker's labels sit beside their fields in muted small ink, as .controls' do. */
-.lessons-controls label.field { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.lessons-controls label.field > span { color: var(--muted-foreground); font-size: var(--text-small); }
-.lessons-notice, .room-lessons-notice, .room-skills-notice { margin: 8px 0; font-size: var(--text-small); color: var(--muted-foreground); }
-.lessons-notice[data-tone="bad"], .room-skills-notice[data-tone="bad"], .room-lessons-notice { color: var(--destructive-text); }
-.lessons-notice[data-tone="ok"], .room-skills-notice[data-tone="ok"] { color: var(--success-text); }
-.lessons-notice:empty, .room-lessons-notice:empty, .room-skills-notice:empty { display: none; }
-.lessons-off, .lessons-empty, .lessons-teach-form {
+/* Skills tab, room skills block, and inline "Remember this" editor. */
+.tab-notice, .room-skills-notice { margin: 8px 0; font-size: var(--text-small); color: var(--muted-foreground); }
+.tab-notice[data-tone="bad"], .room-skills-notice[data-tone="bad"] { color: var(--destructive-text); }
+.tab-notice[data-tone="ok"], .room-skills-notice[data-tone="ok"] { color: var(--success-text); }
+.tab-notice:empty, .room-skills-notice:empty { display: none; }
+.tab-off, .tab-empty {
   display: grid; gap: 10px; padding: var(--space-4); border: 1px solid var(--border);
   border-radius: var(--radius-md); background: var(--card); margin-bottom: 12px;
 }
-/* A lesson is a row of its list: the rule, one line of facts, then its acts. */
-.lesson-row { padding: 12px 0; border-bottom: 1px solid var(--border); scroll-margin-top: var(--space-4); }
-.lesson-row:is([data-state="suspended"], [data-state="proposed"]) { padding-left: 12px; border-left: 3px solid var(--warning-border); }
-.lesson-view { display: grid; gap: 6px; }
-.lesson-facts { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); overflow-wrap: anywhere; }
-.lessons-fold > summary { min-height: var(--hit); display: flex; align-items: center; font-weight: 700; cursor: pointer; }
-.lesson-said { margin: 0; font-size: var(--text-small); color: var(--success-text); }
-.lesson-said:empty, .lesson-refused:empty { display: none; }
-.lesson-refused { margin: 0; color: var(--destructive-text); }
-.lesson-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px 12px; }
-.lesson-head, .lesson-example-head, .room-lesson-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.lesson-id { font-family: var(--font-mono); font-size: var(--text-small); font-weight: 700; }
-.lesson-attention { font-size: var(--text-small); color: var(--warning-foreground); }
-.lessons-cap-notice {
-  margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--warning-border);
-  border-radius: var(--radius-control); background: color-mix(in srgb, var(--warning) 12%, var(--card));
-  font-size: var(--text-small); color: var(--warning-foreground);
-}
-.lesson-votes { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); overflow-wrap: anywhere; }
-.lesson-edit-form {
-  margin-top: 8px; display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--border);
-  border-radius: var(--radius-control); background: var(--surface-raised);
-}
-.lesson-pr-link {
-  display: inline-flex; align-items: center; min-height: var(--hit); padding: 0 10px;
-  font-size: var(--text-small); font-weight: 500; color: var(--link);
-}
-.lesson-text, .room-lesson-text { margin: 0; overflow-wrap: anywhere; }
-.lesson-actions, .room-lesson-actions, .remember-actions, .skill-actions, .room-skills-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.lesson-actions button, .room-lesson-actions button, .lessons-teach-form button, .remember-actions button,
-.skill-actions button, .room-skills-actions button, .skill-stop-form button { min-height: var(--hit); }
+.remember-actions, .skill-actions, .room-skills-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.remember-actions button, .skill-actions button, .room-skills-actions button, .skill-stop-form button { min-height: var(--hit); }
 /* A secondary act (the rail's "Stop offering <skill>"): a ghost in muted ink, its hairline on hover,
    never the band's pink Stop, which stops the task. */
 button.secondary { background: transparent; border-color: transparent; color: var(--muted-foreground); font-size: var(--text-small); }
 button.secondary:hover { color: var(--foreground); }
 /* A card's own gap sets its rhythm: no inherited heading or paragraph margins inside it (scoped
    under .settings so it outweighs .settings h2's 28 px). */
-.settings :is(.lessons-off, .lessons-empty, .lessons-teach-form, .skill-row) > * { margin: 0; }
-.lesson-example { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-raised); }
-.lesson-example-code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
-.room-lessons { margin-top: 8px; }
-.room-lessons-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 4px; font-size: var(--text-small); }
-.room-lessons-title { font: inherit; font-weight: 700; margin: 0; color: var(--foreground); } /* an h3 that reads as the line it was */
-.room-lessons-manage, .room-lessons-omitted, .decision-rule-link, .workflow-routine-link { font-size: var(--text-small); }
+.settings :is(.tab-off, .tab-empty, .skill-row) > * { margin: 0; }
+.room-tab-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 4px; font-size: var(--text-small); }
+.room-tab-title { font: inherit; font-weight: 700; margin: 0; color: var(--foreground); } /* an h3 that reads as the line it was */
+.room-tab-manage, .decision-rule-link, .workflow-routine-link { font-size: var(--text-small); }
 .policy-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; font-size: var(--text-small); }
-.room-lessons-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
-.room-lesson-item { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--card); }
-.room-lesson-meta, .room-lesson-scope, .room-lessons-status { font-size: var(--text-small); color: var(--muted-foreground); margin: 0; }
 .remember-this { font-size: var(--text-small); padding: 0 6px; }
 .remember-editor { display: grid; gap: 8px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--card); }
 .remember-field { display: grid; gap: 4px; font-size: var(--text-small); }
@@ -2709,7 +2667,7 @@ button.secondary:hover { color: var(--foreground); }
 .skill-head > h2, .skill-head > h3 { margin: 0; }
 .skill-row h3 a { display: inline-flex; align-items: center; min-height: var(--hit); }
 .skill-state { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
-/* The Recommended section above the list: the lessons cards' surface, one card per suggestion. */
+/* The Recommended section above the list: card surfaces, one card per suggestion. */
 .skills-recommended { display: grid; gap: 12px; margin: 0 0 32px; }
 .skills-recommended:empty { display: none; }
 .settings .skills-recommended > h2 { margin: 0; }
@@ -2811,7 +2769,7 @@ button.secondary:hover { color: var(--foreground); }
 .skill-stop-form label.field { display: grid; gap: 8px; flex: 1 1 100%; }
 .skill-stop-form label.field > span { font-size: var(--text-small); color: var(--muted-foreground); }
 .skill-stop-form textarea { display: block; width: 100%; max-width: 40rem; box-sizing: border-box; }
-/* The room page's run skills: the recalled lessons' header row and run boxes. */
+/* The room page's run skills: header row and run boxes. */
 .room-skills { margin-top: 8px; display: grid; gap: 8px; }
 .room-skills p { margin: 0; font-size: var(--text-small); }
 .room-skills-run { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--card); }

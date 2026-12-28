@@ -63,7 +63,7 @@ Three budget layers back each other up (example figures from the reference deplo
 
 ![Metering and layered budgets. run cap: runUSD, e.g. $0.51 · $2.55 · $6.80; task cap: taskUSD, e.g. $1.02 · $5.10 · $13.60; daily caps: factoryDailyUSD · humanDailyUSD · upkeepDailyUSD; per-run reference-token ceiling; fleet & per-provider daily ceilings; 3 · gateway local cap: raw tokens/hour per run sub](/images/diagrams/docs-concepts-routing-and-cost-metering-and-layered-budgets-2.svg)
 
-## Efficiency lessons from live runs {#efficiency}
+## Efficiency findings from live runs {#efficiency}
 
 ### Prompt caching is the largest lever {#caching}
 

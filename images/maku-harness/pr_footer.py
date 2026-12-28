@@ -27,7 +27,7 @@ PR_URL = re.compile(r"https://github\.com/[^/\s]+/[^/\s]+/pull/[0-9]+")
 FIELDS = (("Agent-Room", "ROOM_ID"), ("Agent-Run", "RUN_ID"), ("Agent-Role", "ROLE"),
           ("Agent-Task", "TASK_ID"), ("Agent-Task-URL", "TASK_URL"), ("Agent-Model", "MODEL"),
           ("Agent-Routine", "AGENT_ROUTINE"), ("Agent-Routine-Prompt-SHA", "AGENT_ROUTINE_PROMPT_SHA"),
-          ("Agent-Lessons", "AGENT_LESSONS"), ("Agent-Skills", "AGENT_SKILLS"))
+          ("Agent-Skills", "AGENT_SKILLS"))
 # The run's offered skills, as the bootstrap wrote them (skills for task runs): name@short, comma
 # separated. Agent-Skills keeps only those skill_list marks loaded.
 SKILLS_FILE = "/workspace/.agent-skills"
@@ -133,8 +133,6 @@ def value(env: dict, var: str) -> str:
         url = urlsplit(v)
         if url.scheme != "https" or url.netloc != "github.com":
             return ""
-    if var == "AGENT_LESSONS":
-        return ", ".join(part.strip() for part in v.split(",") if part.strip())
     return v
 
 

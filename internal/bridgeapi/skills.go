@@ -55,10 +55,10 @@ func (s *Server) pinSkills(w http.ResponseWriter, r *http.Request) {
 		Role       string     `json:"role"`
 		Pin        skills.Pin `json:"pin"`
 	}
-	if !decodeLessonBody(w, r, &in) {
+	if !decodeRepoBody(w, r, &in) {
 		return
 	}
-	if !envelope.ValidID(in.RoomID) || !envelope.ValidID(in.RunID) || !validLessonRepo(in.Repository) ||
+	if !envelope.ValidID(in.RoomID) || !envelope.ValidID(in.RunID) || !validRepo(in.Repository) ||
 		!slices.Contains(skills.RunRoles, in.Role) || in.Pin.Validate() != nil {
 		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
 		return
@@ -110,7 +110,7 @@ func (s *Server) stoppedSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	repo := r.URL.Query().Get("repository")
-	if !validLessonRepo(repo) {
+	if !validRepo(repo) {
 		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
 		return
 	}

@@ -40,8 +40,7 @@ description (at most 20 per role, first by name). When work matches a skill, the
 commands with the run's usual permissions. A skill grants no tool, permission or network access,
 and `allowed-tools` is ignored.
 
-A loaded skill ranks below the task, steering note, acceptance checks and safety rules, and above
-repository lessons.
+A loaded skill ranks below the task, steering note, acceptance checks and safety rules.
 
 ## Authoring effective skills
 

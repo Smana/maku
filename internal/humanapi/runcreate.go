@@ -47,8 +47,7 @@ var runCreateSchema = json.RawMessage(`{"type":"object","additionalProperties":f
 	`"on_behalf_of":{"type":"string","pattern":"` + onBehalfPattern + `"},"ref":{"type":"string","maxLength":256},` +
 	`"idempotency_key":{"type":"string","minLength":1,"maxLength":128},` +
 	`"plan":{"type":"object"},"plan_hash":{"type":"string","pattern":"` + hashRE.String() + `"},` +
-	`"handoff":{"type":"string","minLength":1,"maxLength":128},` +
-	`"without_recall":{"type":"boolean"}}}`)
+	`"handoff":{"type":"string","minLength":1,"maxLength":128}}}`)
 
 // onBehalfPattern is validOnBehalf as a JSON Schema pattern (the tools' on_behalf_of).
 const onBehalfPattern = `^(slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}|chat:(slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}|(teams|matrix):[A-Za-z0-9._=@+-]{1,128}/[A-Za-z0-9._=@+-]{1,128}))$`
@@ -79,8 +78,6 @@ type runCreateArgs struct {
 	// handoffCheck, and carries no plan of its own. PlanHash may ride beside it, binding the plan the
 	// person was shown to the one stored.
 	Handoff string `json:"handoff"`
-	// WithoutRecall skips direct prior-lesson recall while keeping the repository's current variant.
-	WithoutRecall bool `json:"without_recall"`
 }
 
 // slackFiles is how many issues one run_create call files: a task is one issue's work, and a plan of
@@ -313,7 +310,7 @@ func (s *Server) fileTasksWith(ctx context.Context, p authn.Principal, args json
 		DataClass: a.DataClass, MaxCostUSD: a.MaxCost, OnBehalfOf: a.OnBehalfOf, Ref: a.Ref,
 		AccessToken: p.AccessToken, IdempotencyKey: p.ID + ":" + key,
 		Class: planned.Class, Suggested: planned.suggested(), Profile: planned.Profile, StepUpShown: stepUpShown,
-		Outcome: planned.Outcome, WithoutRecall: a.WithoutRecall})
+		Outcome: planned.Outcome})
 	var refused runrequest.ErrRefused
 	if errors.As(err, &refused) {
 		return runrequest.TaskResult{}, nil, toolError("rejected: " + refused.Reason)
@@ -455,7 +452,7 @@ func (s *Server) createWholePlan(ctx context.Context, p authn.Principal, rawArgs
 			DataClass: a.DataClass, MaxCostUSD: a.MaxCost, OnBehalfOf: a.OnBehalfOf, Ref: a.Ref,
 			AccessToken: p.AccessToken, IdempotencyKey: p.ID + ":" + key,
 			Class: d.task.Class, Suggested: d.task.suggested(), Profile: d.task.Profile, StepUpShown: stepUpShown,
-			Outcome: d.task.Outcome, DependsOn: deps, WithoutRecall: a.WithoutRecall,
+			Outcome: d.task.Outcome, DependsOn: deps,
 		})
 		var refused runrequest.ErrRefused
 		if errors.As(err, &refused) {

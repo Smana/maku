@@ -39,7 +39,7 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | **Needs you** | Items waiting on a viewer: a pending approval, a driver hold, an escalated question, or a human merge |
 | **Summary** | Deterministic fold (`summary/v1`) of a room's log rendered by the web UI and `maku status` |
 | **Progress note** | A run's one-line status update (`room_progress`, [API]({{< relref "/docs/reference/api.md" >}}), ≤ 280 characters, at most once a minute) |
-| **Lesson** | A repository rule a maintainer taught once (`L-<n>`, `/factory remember`), recalled into the next implementer and reviewer runs' briefs ([Repository lessons]({{< relref "/docs/use/learning/lessons.md" >}})) |
+| **Taught rule** | A one-line repository rule a person proposed (`/factory remember`, **Remember this**, or `maku teach`), opened on branch `maku/rules` to add to `## Rules taught in Maku` in `AGENTS.md` (or `CLAUDE.md` when absent) ([Teach a rule]({{< relref "/docs/use/learning/lessons.md" >}})) |
 | **Run skill** | An Agent Skill under `.agents/skills/<name>/SKILL.md` pinned from the default branch at run creation, opted in via `metadata.maku-roles`, loaded on demand through `skill_load`, and stoppable immediately by a maintainer ([Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}})) |
 
 ### Workflow, cost and merge
