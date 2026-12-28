@@ -73,7 +73,7 @@ operator, as the database owner, from the `atlas-db-migrations` ConfigMap.
 
 The recommendations catalogue lives in `internal/advice/catalogue/`, one YAML file per entry in
 file order (prefix with a two-digit number such as `90-`). Each file declares `id`, `pain`,
-`when`, `line` (at most 120 plain characters), optional `insert` (at most 60 plain characters)
+`when`, `line` (at most 120 plain characters), `insert`, the words it adds to a request (at most 60 plain characters),
 and an `https://` `source`. Verify with `go test ./internal/advice`.
 
 ## Releases

@@ -998,8 +998,7 @@ type HandoffResponse struct {
 	Project *HandoffProject `json:"project,omitempty"`
 	// Tip is one thing to try, from the last task that went badly on this repository.
 	Tip *struct {
-		Pain string `json:"pain"`
-		Line string `json:"line"`
+		StartLine string `json:"startLine"`
 	} `json:"tip,omitempty"`
 }
 
@@ -1042,8 +1041,7 @@ type HandoffCheckResponse struct {
 	Project *HandoffProject `json:"project,omitempty"`
 	// Tip is one thing to try, from the last task that went badly on this repository.
 	Tip *struct {
-		Pain string `json:"pain"`
-		Line string `json:"line"`
+		StartLine string `json:"startLine"`
 	} `json:"tip,omitempty"`
 }
 
@@ -1162,19 +1160,12 @@ func (c Client) HandoffStart(ctx context.Context, id string, req HandoffStartReq
 	return out, err
 }
 
-var painWords = map[string]string{
-	"off_course":     "went off course",
-	"not_done":       "was not really done",
-	"hard_to_review": "was hard to review",
-	"stopped":        "stopped before the end",
-}
-
 // HandoffTip is the tip's one line for a terminal or a form, "" without one.
 func HandoffTip(checked HandoffCheckResponse) string {
-	if checked.Tip == nil || painWords[checked.Tip.Pain] == "" {
+	if checked.Tip == nil {
 		return ""
 	}
-	return fmt.Sprintf("Last time this %s. %s", painWords[checked.Tip.Pain], SafeText(checked.Tip.Line))
+	return SafeText(checked.Tip.StartLine)
 }
 
 // HandoffCard builds the workflow card for a checked handoff response.

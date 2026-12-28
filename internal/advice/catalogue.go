@@ -37,7 +37,8 @@ const (
 	maxInsert = 60
 )
 
-// Entry is one tip of the catalogue.
+// Entry is one tip of the catalogue. Insert is the words it adds to a request: without them, keeping or
+// using the tip would change nothing.
 type Entry struct {
 	ID     string `yaml:"id"`
 	Pain   string `yaml:"pain"`
@@ -124,8 +125,8 @@ func (e Entry) validate() error {
 		return fmt.Errorf("when %q is not a known condition", e.When)
 	case e.Line == "" || len([]rune(e.Line)) > maxLine || !plain(e.Line):
 		return fmt.Errorf("line is one plain line of 1 to %d characters", maxLine)
-	case len([]rune(e.Insert)) > maxInsert || !plain(e.Insert):
-		return fmt.Errorf("insert is one plain line of at most %d characters", maxInsert)
+	case e.Insert == "" || len([]rune(e.Insert)) > maxInsert || !plain(e.Insert):
+		return fmt.Errorf("insert is one plain line of 1 to %d characters", maxInsert)
 	case err != nil || u.Scheme != "https" || u.Host == "":
 		return fmt.Errorf("source %q is not an https address", e.Source)
 	}

@@ -33,19 +33,19 @@ func TestTheBuiltInCatalogueIsValid(t *testing.T) {
 	if _, err := Catalogue([]string{"typo"}); err == nil {
 		t.Error("an unknown id is accepted")
 	}
-	extra := fstest.MapFS{"90-local.yaml": {Data: []byte("id: local-tip\npain: not_done\nwhen: always\nline: Check the local case.\nsource: https://example.com/local\n")}}
+	extra := fstest.MapFS{"90-local.yaml": {Data: []byte("id: local-tip\npain: not_done\nwhen: always\nline: Check the local case.\ninsert: \"Local case: \"\nsource: https://example.com/local\n")}}
 	withExtra, err := CatalogueFrom(extra, nil)
 	if err != nil || len(withExtra) != len(all)+1 {
 		t.Errorf("with overlay: %d of %d entries, %v", len(withExtra), len(all)+1, err)
 	}
-	dup := fstest.MapFS{"90-dup.yaml": {Data: []byte("id: scope\npain: off_course\nwhen: always\nline: Duplicate.\nsource: https://example.com/dup\n")}}
+	dup := fstest.MapFS{"90-dup.yaml": {Data: []byte("id: scope\npain: off_course\nwhen: always\nline: Duplicate.\ninsert: \"Again: \"\nsource: https://example.com/dup\n")}}
 	if _, err := CatalogueFrom(dup, nil); err == nil {
 		t.Error("an overlay reusing a built-in id is accepted")
 	}
 }
 
 func TestAnEntryIsRefused(t *testing.T) {
-	const good = "id: a-tip\npain: not_done\nwhen: always\nline: Try this.\nsource: https://example.com/a\n"
+	const good = "id: a-tip\npain: not_done\nwhen: always\nline: Try this.\ninsert: \"Try: \"\nsource: https://example.com/a\n"
 	for name, change := range map[string][2]string{
 		"an unknown field":     {"line:", "extra: x\nline:"},
 		"an unknown pain":      {"not_done", "sad"},
@@ -53,6 +53,7 @@ func TestAnEntryIsRefused(t *testing.T) {
 		"nothing went wrong":   {"not_done", "fine"},
 		"an unknown condition": {"always", "sometimes"},
 		"a line too long":      {"Try this.", strings.Repeat("a", 121)},
+		"no words to add":      {"insert: \"Try: \"\n", ""},
 		"markup in a line":     {"Try this.", "Try <b>this</b>."},
 		"a source not https":   {"https://", "http://"},
 	} {

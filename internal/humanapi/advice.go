@@ -40,7 +40,8 @@ type adviceTip struct {
 	Entry      string    `json:"entry"`
 	Pain       string    `json:"pain"`
 	Line       string    `json:"line"`
-	Insert     string    `json:"insert,omitempty"`
+	StartLine  string    `json:"startLine"` // the same advice, as the next start says it
+	Insert     string    `json:"insert"`
 	Source     string    `json:"source"`
 	Room       string    `json:"room,omitempty"`
 	State      string    `json:"state"`
@@ -197,7 +198,7 @@ func (s *Server) tipView(t store.Tip) *adviceTip {
 		return nil
 	}
 	e := s.AdviceEntries[i]
-	return &adviceTip{Repository: t.Repository, Entry: t.Entry, Pain: t.Pain, Line: e.Line, Insert: e.Insert, Source: e.Source,
+	return &adviceTip{Repository: t.Repository, Entry: t.Entry, Pain: t.Pain, Line: e.Line, StartLine: startLine(t.Pain, e.Line), Insert: e.Insert, Source: e.Source,
 		Room: t.RoomID, State: t.State, Kept: t.Kept, New: t.State == "open" && !t.Seen, At: t.UpdatedAt}
 }
 
@@ -441,19 +442,25 @@ func (s *Server) startTip(ctx context.Context, p authn.Principal, repository str
 	return nil
 }
 
+var painWords = map[string]string{
+	advice.OffCourse:    "went off course",
+	advice.NotDone:      "was not really done",
+	advice.HardToReview: "was hard to review",
+	advice.Stopped:      "stopped before the end",
+}
+
+// startLine is an entry's line at the next start: that is now, so "Next time, " goes.
+func startLine(pain, line string) string {
+	if rest, ok := strings.CutPrefix(line, "Next time, "); ok && rest != "" {
+		line = strings.ToUpper(rest[:1]) + rest[1:]
+	}
+	return "Last time this " + painWords[pain] + ". " + line
+}
+
 // startTipLine formats a tip for the MCP start form message, or "" without one.
 func startTipLine(t *adviceTip) string {
 	if t == nil {
 		return ""
 	}
-	words := map[string]string{
-		advice.OffCourse:    "went off course",
-		advice.NotDone:      "was not really done",
-		advice.HardToReview: "was hard to review",
-		advice.Stopped:      "stopped before the end",
-	}[t.Pain]
-	if words == "" {
-		return ""
-	}
-	return "\n\nLast time this " + words + ". " + t.Line
+	return "\n\n" + t.StartLine
 }

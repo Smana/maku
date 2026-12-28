@@ -14,6 +14,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -345,8 +346,26 @@ func TestStartTipLine(t *testing.T) {
 	if got := startTipLine(nil); got != "" {
 		t.Fatalf("nil tip: %q", got)
 	}
-	got := startTipLine(&adviceTip{Pain: advice.OffCourse, Line: "Say what to leave alone."})
-	if got != "\n\nLast time this went off course. Say what to leave alone." {
-		t.Fatalf("got %q", got)
+	s := &Server{AdviceEntries: mustCatalogue(t)}
+	got := startTipLine(s.tipView(store.Tip{Entry: "scope", Pain: advice.OffCourse, State: "open"}))
+	if want := "\n\nLast time this went off course. Say what to leave alone: a path or a feature."; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	for _, e := range s.AdviceEntries {
+		if v := s.tipView(store.Tip{Entry: e.ID, Pain: e.Pain, State: "open"}); strings.Contains(v.StartLine, "ext time") {
+			t.Errorf("%s speaks of next time at the start: %q", e.ID, v.StartLine)
+		}
+	}
+}
+
+func TestThePlanFirstTipAsksForAPlan(t *testing.T) {
+	for _, e := range mustCatalogue(t) {
+		want := ""
+		if e.ID == "plan-first" {
+			want = intake.OutcomePlanFirst
+		}
+		if got := intake.InferOutcome("Fix the login page\n" + e.Insert); got != want {
+			t.Errorf("%s: %q asks for %q, want %q", e.ID, e.Insert, got, want)
+		}
 	}
 }

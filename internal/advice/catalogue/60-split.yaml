@@ -2,4 +2,5 @@ id: split
 pain: hard_to_review
 when: large_change
 line: "Next time, hand over one part at a time."
+insert: "Only this part: "
 source: https://arxiv.org/abs/2611.10058
