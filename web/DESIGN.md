@@ -781,3 +781,6 @@ person's own tips only: **Open**, then **History**.
 A press that fails leaves the item in place and says so inline in `--destructive-text`; a press
 that works moves the focus to the status line. The question starts with its reason. In **More** the
 bell shows its name, and the menu scrolls when it is taller than the screen.
+
+A routine worth setting up is one line above the Routines list (`.routine-suggestion`), one at a
+time, for who can act on it.
