@@ -142,6 +142,9 @@ func firstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp Routin
 		fmt.Fprintf(&b, "Source: %s %s.\n", t.Spec.Source.Kind, t.Spec.Source.Ref)
 	}
 	fmt.Fprintf(&b, "%s\n", brief.ProgressInstruction)
+	if sr == nil { // a skill request writes one new file: its own rules bound it
+		b.WriteString(smallestChange("that passes the acceptance checks"))
+	}
 	b.WriteString(prBodyFor(t, sr))
 	steer, scope := steeringBlock(t, nonce), scopeBlock(sc, nonce)
 	issueScope := ""
@@ -161,17 +164,25 @@ func firstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp Routin
 	return fit(b.String(), extra, snapshotBlock(t, fence), t)
 }
 
+// smallestChange bounds a change to what was asked (better defaults B1): what else the agent notices
+// goes to the pull request body's last section.
+func smallestChange(that string) string {
+	return "Make the smallest change " + that + ". No other refactor, rename, reformat or fix: list it under \"What was left out\".\n"
+}
+
 // prBodyInstruction is the pull request body's contract (developer review gap 6): four headings a
 // tech lead reads in a fixed order. The factory appends how to try the change (applier.prBody).
 const prBodyInstruction = "Write the pull request body under four headings, in this order: \"## What changed\", \"## Why\", " +
-	"\"## How it was verified\" (the commands you ran and their result, and which checks you could not run and why), " +
-	"\"## What was left out\". The factory adds how to try the change below them.\n"
+	"\"## How it was verified\" (the commands you ran, their result, and the checks you could not run and why), " +
+	"\"## What was left out\". The factory adds how to try it.\n"
 
 // fit is a first brief: head, then extra (the steering note, the scope), then the snapshot, which
-// becomes a pointer to the room's copy when the three exceed firstCap. With no extra it is today's
-// brief, whatever its length (scoper plan S8).
+// becomes a pointer to the room's copy when the three exceed firstCap. With no extra it may be longer
+// (scoper plan S8), up to what a resumed run's notice leaves of taskTextCap — resumeBrief() prepends
+// ResumeNotice onto the lost claim's exact TaskText without rebuilding it (implement.go:1369-1384).
 func fit(head, extra, snap string, t *v1alpha1.Task) string {
-	if extra != "" && len(head)+len(extra)+len(snap) > firstCap {
+	n := len(head) + len(extra) + len(snap)
+	if n > firstCap && extra != "" || n+len(ResumeNotice(t)) > taskTextCap {
 		snap = snapshotPointer(t)
 	}
 	return head + extra + snap
@@ -859,6 +870,9 @@ func reviseBrief(t *v1alpha1.Task, evs []envelope.Event, queued []rooms.Queued, 
 	fmt.Fprintf(&b, "The original task is the factory's first task_state message in this room (snapshot sha256 %s): "+
 		"call room_read with sinceSeq 0 to read it. Do not read the live issue: edits and comments made after "+
 		"the task was accepted are not part of it.\n", t.Spec.Source.ContentSHA256)
+	if skillRevisionBlock(t) == "" {
+		b.WriteString(smallestChange("that answers the messages below"))
+	}
 	if len(queued) > 0 {
 		b.WriteString("The messages queued for this run, maintainers' review requests among them, follow the room's log " +
 			queuedHow(fence))

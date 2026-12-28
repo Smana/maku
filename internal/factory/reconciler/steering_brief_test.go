@@ -21,10 +21,15 @@ func steered(tk *v1alpha1.Task) *v1alpha1.Task {
 	return tk
 }
 
-// "Briefs per mode", off: today's brief, byte for byte. The goldens are origin/main's output (before
-// steering existed) for the same fixed tasks; a scope-off task must still equal them.
+// "Briefs per mode", off: the plain brief, byte for byte, for the same fixed tasks; a scope-off task must
+// equal them. After a wanted change to a brief: UPDATE_GOLDEN=1 go test -run TestOffBriefsAreTodays.
 func TestOffBriefsAreTodays(t *testing.T) {
-	golden := func(name string) string {
+	golden := func(name, got string) string {
+		if os.Getenv("UPDATE_GOLDEN") != "" {
+			if err := os.WriteFile("testdata/"+name, []byte(got), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -34,17 +39,17 @@ func TestOffBriefsAreTodays(t *testing.T) {
 	for _, mode := range []string{"", "off"} {
 		first := issueTask("3buqdlot", 7, "# Fix the link")
 		first.Spec.ScopeMode = mode
-		if FirstBrief(first, "n0nce234") != golden("first_brief.golden") {
+		if b := FirstBrief(first, "n0nce234"); b != golden("first_brief.golden", b) {
 			t.Errorf("mode %q changed the first brief", mode)
 		}
 		big := issueTask("3buqdlot", 7, strings.Repeat("s", 14336))
 		big.Spec.ScopeMode = mode
-		if FirstBrief(big, "n0nce234") != golden("first_brief_big.golden") {
+		if b := FirstBrief(big, "n0nce234"); b != golden("first_brief_big.golden", b) {
 			t.Errorf("mode %q changed the big first brief", mode)
 		}
 		rev := reviseTask()
 		rev.Spec.ScopeMode = mode
-		if b, _ := ReviseBrief(rev, worstLog(), nil, "n0nce234"); b != golden("revise_brief.golden") {
+		if b, _ := ReviseBrief(rev, worstLog(), nil, "n0nce234"); b != golden("revise_brief.golden", b) {
 			t.Errorf("mode %q changed the revision brief", mode)
 		}
 	}
