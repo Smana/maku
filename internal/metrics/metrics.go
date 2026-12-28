@@ -641,7 +641,7 @@ var (
 		"timeout": true, "invalid": true, "unavailable": true}
 	// recRules are skillrec's four rule names, a model card's included.
 	recRules      = map[string]bool{"ci_check": true, "remove_unloaded": true, "remove_worse": true, "model": true}
-	adviceAnswers = map[string]bool{advice.OffCourse: true, advice.NotDone: true, advice.HardToReview: true, advice.Other: true, "closed": true}
+	adviceAnswers = map[string]bool{advice.OffCourse: true, advice.NotDone: true, advice.HardToReview: true, advice.Other: true, advice.Fine: true, "closed": true}
 	adviceResults = map[string]bool{"offered": true, "shown": true, "kept": true, "used": true, "dismissed": true}
 )
 

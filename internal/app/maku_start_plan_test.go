@@ -82,7 +82,7 @@ func TestMakuStartPrintsTipWhenPresent(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodPost && r.URL.Path == "/api/handoffs/p_8f3a/check" {
-			_, _ = w.Write([]byte(`{"repository":"acme/api","title":"Add retry","body":"Add retry to uploader","hash":"h1","tip":{"pain":"off_course","line":"Next time, say what to leave alone: a path or a feature."}}`))
+			_, _ = w.Write([]byte(`{"repository":"acme/api","title":"Add retry","body":"Add retry to uploader","hash":"h1","tip":{"startLine":"Last time this went off course. Say what to leave alone: a path or a feature."}}`))
 			return
 		}
 		http.NotFound(w, r)
@@ -111,7 +111,7 @@ func TestMakuStartPrintsTipWhenPresent(t *testing.T) {
 	if err := r.Run(t.Context(), []string{"start", "--plan", "p_8f3a"}); err != nil {
 		t.Fatalf("start --plan failed: %v\n%s", err, out)
 	}
-	if want := "Last time this went off course. Next time, say what to leave alone: a path or a feature."; !strings.Contains(out.String(), want) {
+	if want := "Last time this went off course. Say what to leave alone: a path or a feature."; !strings.Contains(out.String(), want) {
 		t.Fatalf("missing tip line %q in:\n%s", want, out)
 	}
 }

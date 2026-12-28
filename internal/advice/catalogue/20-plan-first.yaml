@@ -1,5 +1,6 @@
 id: plan-first
 pain: off_course
 when: large_change
-line: "Next time, ask for a plan first: add the plan-first label."
+line: "Next time, ask for a plan first."
+insert: "Plan first."
 source: https://maku.build/docs/use/workflow/writing-a-good-task/

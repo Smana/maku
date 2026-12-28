@@ -35,8 +35,41 @@ var writtenByNobody = []string{"routine", "schedule", "adopt", "runlore"}
 // stoppedReasons are the reasons a task ended on before it was finished.
 var stoppedReasons = []string{"budget-task", "budget-run", "stalled", "stuck", "agent_stuck"}
 
+// handedBackReasons are the reasons Maku gave a task back to a person with the work not done.
+var handedBackReasons = []string{"not_met", "ci_red", "review_rounds_exhausted"}
+
 // ended are the phases a task stays in.
 var ended = []string{"Merged", "Done", "Reverted", "Escalated", "Closed"}
+
+// Why a person is asked: the first signal that holds, as the page words it.
+const (
+	WhyClosed       = "closed"
+	WhyReverted     = "reverted"
+	WhyHandedBack   = "handed_back"
+	WhyChangesAsked = "changes_asked"
+	WhyHumanCommits = "human_commits"
+	WhySteered      = "steered"
+)
+
+// Why is the signal that someone had to redo t's work, "" when none holds.
+func Why(t Task) string {
+	f := t.Facts
+	switch {
+	case f.Phase == "Closed" && f.PR != nil:
+		return WhyClosed
+	case f.Phase == "Reverted":
+		return WhyReverted
+	case f.Phase == "Escalated" && slices.Contains(handedBackReasons, f.Reason):
+		return WhyHandedBack
+	case slices.ContainsFunc(f.Runs, func(r envelope.RunFact) bool { return r.Trigger == "human" }):
+		return WhyChangesAsked
+	case f.PR != nil && f.PR.HumanCommits:
+		return WhyHumanCommits
+	case t.Steered >= steeredRun:
+		return WhySteered
+	}
+	return ""
+}
 
 // Judge says what to do about t. A task someone stopped by hand, or that had nothing to do, is Nothing.
 func Judge(t Task) Outcome {
@@ -47,10 +80,7 @@ func Judge(t Task) Outcome {
 	if slices.Contains(stoppedReasons, f.Reason) {
 		return Known
 	}
-	redone := f.Phase == "Closed" && f.PR != nil || f.Phase == "Reverted" ||
-		f.PR != nil && f.PR.HumanCommits || t.Steered >= steeredRun ||
-		slices.ContainsFunc(f.Runs, func(r envelope.RunFact) bool { return r.Trigger == "human" })
-	if redone {
+	if Why(t) != "" {
 		return Ask
 	}
 	return Nothing

@@ -33,25 +33,27 @@ func TestTheBuiltInCatalogueIsValid(t *testing.T) {
 	if _, err := Catalogue([]string{"typo"}); err == nil {
 		t.Error("an unknown id is accepted")
 	}
-	extra := fstest.MapFS{"90-local.yaml": {Data: []byte("id: local-tip\npain: not_done\nwhen: always\nline: Check the local case.\nsource: https://example.com/local\n")}}
+	extra := fstest.MapFS{"90-local.yaml": {Data: []byte("id: local-tip\npain: not_done\nwhen: always\nline: Check the local case.\ninsert: \"Local case: \"\nsource: https://example.com/local\n")}}
 	withExtra, err := CatalogueFrom(extra, nil)
 	if err != nil || len(withExtra) != len(all)+1 {
 		t.Errorf("with overlay: %d of %d entries, %v", len(withExtra), len(all)+1, err)
 	}
-	dup := fstest.MapFS{"90-dup.yaml": {Data: []byte("id: scope\npain: off_course\nwhen: always\nline: Duplicate.\nsource: https://example.com/dup\n")}}
+	dup := fstest.MapFS{"90-dup.yaml": {Data: []byte("id: scope\npain: off_course\nwhen: always\nline: Duplicate.\ninsert: \"Again: \"\nsource: https://example.com/dup\n")}}
 	if _, err := CatalogueFrom(dup, nil); err == nil {
 		t.Error("an overlay reusing a built-in id is accepted")
 	}
 }
 
 func TestAnEntryIsRefused(t *testing.T) {
-	const good = "id: a-tip\npain: not_done\nwhen: always\nline: Try this.\nsource: https://example.com/a\n"
+	const good = "id: a-tip\npain: not_done\nwhen: always\nline: Try this.\ninsert: \"Try: \"\nsource: https://example.com/a\n"
 	for name, change := range map[string][2]string{
 		"an unknown field":     {"line:", "extra: x\nline:"},
 		"an unknown pain":      {"not_done", "sad"},
 		"a pain with no tips":  {"not_done", "other"},
+		"nothing went wrong":   {"not_done", "fine"},
 		"an unknown condition": {"always", "sometimes"},
 		"a line too long":      {"Try this.", strings.Repeat("a", 121)},
+		"no words to add":      {"insert: \"Try: \"\n", ""},
 		"markup in a line":     {"Try this.", "Try <b>this</b>."},
 		"a source not https":   {"https://", "http://"},
 	} {
@@ -82,6 +84,10 @@ func TestJudge(t *testing.T) {
 		"a person pushed commits":       {Task{Facts: envelope.TaskFacts{Phase: "Merged", PR: pr(true)}}, Ask},
 		"one message to a run":          {Task{Facts: envelope.TaskFacts{Phase: "Merged", PR: pr(false)}, Steered: 1}, Nothing},
 		"two messages to one run":       {Task{Facts: envelope.TaskFacts{Phase: "Merged", PR: pr(false)}, Steered: 2}, Ask},
+		"handed back, not met":          {Task{Facts: envelope.TaskFacts{Phase: "Escalated", Reason: "not_met"}}, Ask},
+		"handed back, checks red":       {Task{Facts: envelope.TaskFacts{Phase: "Escalated", Reason: "ci_red", PR: pr(false)}}, Ask},
+		"handed back, review rounds":    {Task{Facts: envelope.TaskFacts{Phase: "Escalated", Reason: "review_rounds_exhausted", PR: pr(false)}}, Ask},
+		"a conflict is nobody's fault":  {Task{Facts: envelope.TaskFacts{Phase: "Escalated", Reason: "not_mergeable", PR: pr(false)}}, Nothing},
 		"stopped on its budget":         {Task{Facts: envelope.TaskFacts{Phase: "Escalated", Reason: "budget-task", PR: pr(true)}}, Known},
 		"a routine someone had to redo": {Task{Facts: envelope.TaskFacts{Phase: "Closed", Source: "routine", PR: pr(true)}}, Nothing},
 		"an adopted dependency update":  {Task{Facts: envelope.TaskFacts{Phase: "Closed", Source: "adopt", PR: pr(true)}}, Nothing},
@@ -123,5 +129,22 @@ func TestChoose(t *testing.T) {
 				t.Errorf("Choose = %q %v, want %q", got.ID, ok, tc.want)
 			}
 		})
+	}
+}
+
+func TestWhyNamesTheFirstSignal(t *testing.T) {
+	pr := &envelope.PRFact{Number: 12, HumanCommits: true}
+	for want, task := range map[string]Task{
+		WhyClosed:       {Facts: envelope.TaskFacts{Phase: "Closed", PR: pr}, Steered: 3},
+		WhyReverted:     {Facts: envelope.TaskFacts{Phase: "Reverted", PR: pr}},
+		WhyHandedBack:   {Facts: envelope.TaskFacts{Phase: "Escalated", Reason: "not_met"}},
+		WhyChangesAsked: {Facts: envelope.TaskFacts{Phase: "Merged", PR: pr, Runs: []envelope.RunFact{{Trigger: "human"}}}},
+		WhyHumanCommits: {Facts: envelope.TaskFacts{Phase: "Merged", PR: pr}},
+		WhySteered:      {Facts: envelope.TaskFacts{Phase: "Merged"}, Steered: 2},
+		"":              {Facts: envelope.TaskFacts{Phase: "Merged"}},
+	} {
+		if got := Why(task); got != want {
+			t.Errorf("Why = %q, want %q", got, want)
+		}
 	}
 }
