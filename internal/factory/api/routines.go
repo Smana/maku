@@ -40,6 +40,7 @@ type RoutineStateStore interface {
 	Get(ctx context.Context, repo, routine string) (upkeep.RoutineState, error)
 	List(ctx context.Context) (map[string]map[string]upkeep.RoutineState, error)
 	SetPaused(ctx context.Context, repo, routine string, paused bool, reason, by string) error
+	DismissSuggestion(ctx context.Context, repo, routine, by string) error
 }
 
 // RoutineBindingsStore persists opt-in UI routine bindings in agent-factory-routine-bindings.

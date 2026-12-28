@@ -189,6 +189,8 @@ type Server struct {
 	RoutineBindings RoutineBindingsStore
 	// RoutineTrigger starts manual upkeep routine tasks via the scheduler without an import cycle.
 	RoutineTrigger RoutineTrigger
+	// Suggester finds routines a repository could turn on; nil serves no suggestion route (404).
+	Suggester RoutineSuggester
 	// RunLoreRoutines routes an internal principal's finding to the repository's matching
 	// on: runlore routine before the default investigation (D15, R14); nil routes none.
 	RunLoreRoutines RunLoreRoutines
@@ -313,6 +315,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/routines", s.listRoutines)
 	mux.HandleFunc("GET /v1/routines/catalog", s.routineCatalog)
 	mux.HandleFunc("GET /v1/routines/digest", s.routineDigest)
+	mux.HandleFunc("GET /v1/routines/suggestions", s.routineSuggestions)
+	mux.HandleFunc("POST /v1/routines/{owner}/{name}/{routine}/suggestion/dismiss", s.dismissSuggestion)
 	mux.HandleFunc("POST /v1/routines/{owner}/{name}/preview", s.previewRoutine)
 	mux.HandleFunc("GET /v1/routines/{owner}/{name}/{routine}", s.getRoutine)
 	mux.HandleFunc("POST /v1/routines/{owner}/{name}/{routine}/runs", s.runRoutine)
