@@ -85,6 +85,11 @@ const maxRoutinesPerRepo = 16
 
 var routineRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$`)
 
+// routineSuggestionKinds are the checks that can suggest a routine (config.Probe…).
+func routineSuggestionKinds() []string {
+	return []string{"renovate-red", "issues", "dead-links"}
+}
+
 func routineSkipReasons() []string {
 	return []string{
 		"kill_switch", "not_owned", "disabled", "paused_manual", "breaker_paused",
@@ -338,6 +343,7 @@ type Set struct {
 	rolesClaimRefused  metric.Int64Counter
 	routineRuns        metric.Int64Counter
 	routineSkips       metric.Int64Counter
+	routineSuggested   metric.Int64Counter
 	routinePromptReads metric.Int64Counter
 	unservedReplies    metric.Int64Counter
 	configChecks       metric.Int64Counter
@@ -828,6 +834,9 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	check(err)
 	s.routineSkips, err = meter.Int64Counter("agent_factory_routine_skips_total",
 		metric.WithDescription("Skipped upkeep routine ticks, by repository, routine and reason."))
+	check(err)
+	s.routineSuggested, err = meter.Int64Counter("agent_factory_routine_suggestions_total",
+		metric.WithDescription("Upkeep routines suggested to a repository's maintainers, by kind of check and result: offered, set_up or put_off."))
 	check(err)
 	s.routinePromptReads, err = meter.Int64Counter("agent_factory_routine_prompt_reads_total",
 		metric.WithDescription("Repo-owned routine prompt and Agent Skill reads, by repository, routine and outcome."))
@@ -2216,6 +2225,17 @@ func (s *Set) RoutineSkip(ctx context.Context, repository, routine, reason strin
 		attribute.String("repository", s.repository(repository)),
 		attribute.String("routine", s.routine(repository, routine)),
 		attribute.String("reason", oneOf(reason, routineSkipReasons())),
+	))
+}
+
+// RoutineSuggestion records what became of a suggested routine, by its kind of check. Nil-safe.
+func (s *Set) RoutineSuggestion(ctx context.Context, kind, result string) {
+	if s == nil {
+		return
+	}
+	s.routineSuggested.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("kind", oneOf(kind, routineSuggestionKinds())),
+		attribute.String("result", oneOf(result, []string{"offered", "set_up", "put_off"})),
 	))
 }
 
