@@ -38,7 +38,7 @@ Without Maku, the arrow from the gap issue to an entry is a person. Everything e
 | RunLore verifies the fix and drafts a `kb-entries` entry | **Not proven** | Verification is not wired: RunLore never received the merge event and no class declared a verification window. With no verification, no entry, and nothing to recall |
 | The `kb-gaps` routine files a task from a real gap | Proven, run incomplete | One untrusted task for the oldest gap, its input trust recorded (`runlore=none`); it opened a pull request and then ran out of its run budget, escalating `budget-run` |
 
-Other findings from the runs: RunLore re-files closed gaps; `investigate` task ids repeat across incidents of the same alert; and the `kb-gaps` skip set sees routine and label tasks only, not a task filed for the same gap through the API.
+Other findings from the runs: RunLore re-files closed gaps; `investigate` task ids repeated across incidents of the same alert (fixed: each incident's task and room id now carry its UTC hour); and the `kb-gaps` skip set sees routine and label tasks only, not a task filed for the same gap through the API.
 
 ## What stays human
 

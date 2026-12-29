@@ -140,7 +140,9 @@ Keep these isolation constraints in mind:
 ## Trusted sources
 
 **`skills.trustedSources`** (factory config) lists up to 8 public repositories whose skills a
-drafting run may adapt ([Adapt a trusted source]({{< relref "/docs/use/learning/skill-authoring.md#adapt-a-trusted-source" >}})).
+drafting run (`skill: generate`) may adapt and whose skills a maintainer may import directly via
+`skill: import` (including trusted import recommendation cards on the Suggestions tab; see
+[Adapt a trusted source]({{< relref "/docs/use/learning/skill-authoring.md#adapt-a-trusted-source" >}})).
 Configure it under `config:` in `maku-factory`:
 
 ```yaml

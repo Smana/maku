@@ -11,7 +11,7 @@ description: "Maku's shipped capabilities by domain (proven live vs. awaiting li
 Maku is a standalone, Apache-2.0 software factory for Kubernetes. **Proven live** means demonstrated end to end on a real Kubernetes cluster and recorded in a runbook; **Awaiting live proof** means shipped in a release, awaiting field validation or switched off by default. Detail: [release notes](https://github.com/Smana/maku/releases) and [reference runbooks](https://github.com/Smana/ai-native-ref/tree/main/docs/runbooks/agent-factory).
 
 {{< status-strip >}}
-<li><span class="maku-status-dot maku-status-dot-live" aria-hidden="true"></span><strong>v0.66.0</strong><span>latest tag · <a href="https://github.com/Smana/maku/releases/tag/v0.66.0">Release notes</a> · <a href="{{< relref "/docs/operate/upgrading.md" >}}">Upgrading</a></span></li>
+<li><span class="maku-status-dot maku-status-dot-live" aria-hidden="true"></span><strong>v0.67.0-rc.4</strong><span>latest tag · <a href="https://github.com/Smana/maku/releases/tag/v0.67.0-rc.4">Release notes</a> · <a href="{{< relref "/docs/operate/upgrading.md" >}}">Upgrading</a></span></li>
 <li><strong>Agent Substrate</strong><span>default sandbox (gVisor / microVM)</span></li>
 <li><strong>v1alpha1</strong><span>CRD APIs</span></li>
 <li><strong>shadow</strong><span>default merge gate</span></li>
@@ -51,9 +51,9 @@ Opt-in `maku-browser` Playwright sidecar behind `maku-browser-gate` (loopback-on
 {{< status-refs >}}[Browser verification]({{< relref "/docs/use/repositories/browser-verification.md" >}}) · [Services]({{< relref "/docs/use/repositories/make-a-repository-ready.md#services" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Sandbox checks once per head & one-way toolchain egress" state="live" tag="v0.61.0" >}}
-Implementers run diff-selected `.github/agent-checks.yaml` steps once per pushed head and publish results through `room_checks`; install-only egress allow-lists and default-branch `prefetch` close before the agent starts.
-{{< status-refs >}}[Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}){{< /status-refs >}}
+{{< status-row title="Declared sandbox checks in every workflow & failed CI log reads" state="live" tag="v0.67.0-rc.4" >}}
+Implementers run diff-selected `.github/agent-checks.yaml` steps once per pushed head in every workflow (unless `checks: false` is set on the stage), expose declaration state on `Repository.status.config.checks`, and read failed GitHub Actions job logs server-side via `forge_read` (`checks`); install-only egress allow-lists and default-branch `prefetch` close before the agent starts.
+{{< status-refs >}}[Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}) · [Hardening]({{< relref "/docs/concepts/hardening.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Untrusted-input hardening (audit & enforced safe outputs)" state="live" tag="opt-in" >}}
@@ -80,13 +80,13 @@ Claude Code and OpenCode connect directly to the broker's `/mcp` with OAuth (or 
 {{< status-refs >}}[CLI & MCP reference]({{< relref "/docs/reference/cli.md#the-mcp-server" >}}) · [API reference]({{< relref "/docs/reference/api.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Slack App (Events API, Socket Mode & push approvals)" state="live" >}}
-Provider-agnostic chat core (`internal/chat`) with App Home, DM intake, thread re-plans, signed confirm and push-approval cards, and webhook narration. Events API is proven live; Socket Mode ships as the default transport.
-{{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}){{< /status-refs >}}
+{{< status-row title="Slack App (Events API, Socket Mode & push approvals)" state="live" tag="v0.67.0-rc.4" >}}
+Provider-agnostic chat core (`internal/chat`) with App Home, DM intake, thread re-plans, signed confirm and push-approval cards, webhook narration, once-daily recommendation DMs, and an opt-in Monday channel line linking to open repository suggestions. Events API is proven live; Socket Mode ships as the default transport.
+{{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}) · [Recommendations]({{< relref "/docs/use/recommendations.md#slack-and-weekly-digest" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Web UI & CLI developer workflow" state="live" tag="v0.66.0" >}}
-Responsive **Rooms** (grouped list, mobile navigation, Cloud checks rows, live follow), **Projects**, **Routines** (schedule view), **Repositories** (policies, evidence, approval memory, and run skills), and **System** views under CSP, paired with `.github/maku.yaml`, `maku-core` charts, `maku approve`, `maku why`, `maku repo lint`, auto-rebase on PR conflicts, and `maku resume --local`.
+{{< status-row title="Web UI & CLI developer workflow" state="live" tag="v0.67.0-rc.4" >}}
+Responsive **Rooms** (grouped list, mobile navigation, Cloud checks rows, live follow), **Projects**, **Routines** (schedule view), **Repositories** (policies, decisions, edit, **Skills**, and **Suggestions** tabs, plus approval memory), and **System** views under CSP, paired with `.github/maku.yaml`, `maku-core` charts, `maku approve`, `maku teach`, `maku skills`, `maku why`, `maku repo check`, `maku repo lint`, auto-rebase on PR conflicts, and `maku resume --local`.
 {{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}) · [Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -95,8 +95,8 @@ MCP rate limits return as structured tool results, and `maku start --plan <id>` 
 {{< status-refs >}}[API reference]({{< relref "/docs/reference/api.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Recommendations, stage 1 (tips & bell)" state="shipped" tag="experimental" >}}
-One optional question under an ended task where someone had to redo work, one tip from the built-in catalogue, one line at the next start (web, `maku start` and MCP), and a header bell once you have a tip. On by default with no model calls; turn off via `human.recommendations.enabled: false`.
+{{< status-row title="Recommendations & repository Suggestions tab" state="shipped" tag="v0.67.0-rc.4" >}}
+One optional question under an ended task where someone had to redo work, one next-start tip (Web, `maku start`, MCP) and header bell, plus each repository's **Suggestions** tab gathering repeated-problem fixes (with 30-day before/after counts), day-one setup checks (`maku repo check`), skill suggestions (including trusted `skill: import`), and upkeep routine suggestions — nothing changes until someone presses a button. Includes once-daily Slack DM questions and an opt-in Monday channel line; turn off via `human.recommendations.enabled: false`.
 {{< status-refs >}}[Recommendations]({{< relref "/docs/use/recommendations.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -153,8 +153,8 @@ Rooms open with a Now band, **Narrative** / **Activity** views, and per-run rail
 {{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}) · [Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Pull request evidence comments" state="live" tag="v0.62.1" >}}
-One Evidence comment per head stays in sync on the pull request with reviewer verdicts, sandbox checks, CI durations, and browser screenshots, folded into `summary/v1`.
+{{< status-row title="Pull request evidence comments & focused handoffs" state="live" tag="v0.67.0-rc.4" >}}
+One Evidence comment per head stays in sync on the pull request with reviewer verdicts, where to look first, unasked edits, sandbox checks, CI durations, and browser screenshots, folded into `summary/v1`.
 {{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -168,7 +168,7 @@ GitHub umbrella issues mirror into `/projects` with per-viewer access filtering,
 {{< status-ledger title="Governance & Merge Policies" variant="capabilities" >}}
 
 {{< status-row title="Earned auto-merge, revert breaker & exact-head approve-to-merge" state="live" >}}
-Live `MergePolicy` classes merge within daily blast-radius caps and trip a post-merge revert breaker on default-branch regressions; all other PRs merge immediately on exact-head maintainer approval (`maku approve` or GitHub review).
+Live `MergePolicy` classes merge within daily blast-radius caps and trip a post-merge revert breaker on default-branch regressions; all other PRs merge on exact-head maintainer approval (`maku approve` or GitHub review) after a two-minute `approval_settling` wait so GitHub push events land first.
 {{< status-refs >}}[Merging]({{< relref "/docs/use/workflow/merging.md" >}}) · [Auto-merge drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/12-live-auto-merge-drill.md){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -191,13 +191,13 @@ Starter and custom `Routine` CRDs (`dead-links`, `renovate-red`, `doc-drift`, `d
 
 {{< status-ledger title="Rules & Skills" variant="capabilities" >}}
 
-{{< status-row title="Taught rules in AGENTS.md" state="live" tag="v0.68.0" >}}
-Propose one-line rules via `/factory remember`, **Remember this**, or `maku teach`; the factory opens or extends one `maku/rules` pull request adding them to `## Rules taught in Maku` in `AGENTS.md` (or `CLAUDE.md`) so both Maku runs and local tools follow them once merged.
+{{< status-row title="Taught rules in AGENTS.md" state="live" tag="v0.67.0-rc.4" >}}
+Every run follows the repository's merged `AGENTS.md` (or `CLAUDE.md`, up to 32 KiB) on the default branch. Propose one-line rules via `/factory remember`, **Remember this**, or `maku teach`; the factory opens or extends one `maku/rules` pull request adding them to `## Rules taught in Maku` so both Maku runs and local tools follow them once merged.
 {{< status-refs >}}[Teach a rule]({{< relref "/docs/use/learning/lessons.md" >}}) · [ADR-0066]({{< relref "/docs/decisions/0066-rules-live-in-the-repository.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Run skills, recommendations & SkillSpector scans" state="live" tag="v0.60.0" >}}
-`.agents/skills/` playbooks pin to the default branch at run start, track 30-day outcomes on each repository's **Skills** tab, generate recommendations (`skill: generate`, `skill: remove`), and run zero-network SkillSpector security scans (`maku/skill-scan`).
+{{< status-row title="Run skills, recommendations & SkillSpector scans" state="live" tag="v0.67.0-rc.4" >}}
+`.agents/skills/` playbooks pin to the default branch at run start, track 30-day outcomes on each repository's **Skills** tab, surface `skill: generate`, trusted `skill: import`, and `skill: remove` cards (with 90-day dismissals) on the **Suggestions** tab, and run zero-network SkillSpector security scans (`maku/skill-scan`).
 {{< status-refs >}}[Run skills]({{< relref "/docs/use/learning/skills.md" >}}) · [Author & recommend]({{< relref "/docs/use/learning/skill-authoring.md" >}}) · [Security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -258,7 +258,7 @@ Automate inline review-comment fixes and conflict resolution, support cloud-to-l
 {{< /status-row >}}
 
 {{< status-row title="Harnesses & closing the SRE loop" tag="Ecosystem" >}}
-Enable OpenCode on Gemini/Vertex ([issue #798](https://github.com/Smana/maku/issues/798)), wire RunLore post-merge verification ([issue #886](https://github.com/Smana/maku/issues/886)), and add server-side CI log reading ([issue #804](https://github.com/Smana/maku/issues/804)).
+Enable OpenCode on Gemini/Vertex ([issue #798](https://github.com/Smana/maku/issues/798)) and wire RunLore post-merge verification ([issue #886](https://github.com/Smana/maku/issues/886)).
 {{< status-refs >}}[OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}) · [ADR-0066]({{< relref "/docs/decisions/0066-rules-live-in-the-repository.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -287,13 +287,13 @@ Sharp edges to know before adopting.
 `handoff({text})` on a private repository requires `privateCode.acknowledged` and an `internal` planner route (plus `global.slack.allowPrivateRepos` from Slack); otherwise use `handoff({issues})` or file the issue directly.
 {{< /status-row >}}
 
-{{< status-row title="GitHub Actions logs in the completion judge" state="limit" >}}
-A completion judge can quote a CI log only when the sandbox's egress allow-list reaches GitHub's Actions log host.
-{{< status-refs >}}[Tracking issue](https://github.com/Smana/maku/issues/804){{< /status-refs >}}
+{{< status-row title="GitHub Actions logs without `forge_read`" state="limit" >}}
+Without `forge_read` enabled (`broker.hardening.forgeRead.audience`), runs cannot read failed GitHub Actions job logs because GitHub hosts logs outside the sandbox's egress allow-list. Enabling `forge_read` serves failed job logs (`checks`) server-side to every run with zero extra egress.
+{{< status-refs >}}[Hardening]({{< relref "/docs/concepts/hardening.md#hardening-reads-filtered" >}}) · [Upgrading]({{< relref "/docs/operate/upgrading.md#ci-job-logs" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Late cost settlement and approval-binding edges" state="limit" >}}
-Some final costs settle after task status is written, and a few approval-binding edge cases remain.
+Ended task costs settle by default (`facts.finalSpend`) and approvals settle for two minutes (`approval_settling`), though a few late-settlement and approval-binding edge cases remain.
 {{< status-refs >}}[Late settlement](https://github.com/Smana/maku/issues/279) · [Approval binding](https://github.com/Smana/maku/issues/280) · [Binding edges](https://github.com/Smana/maku/issues/304){{< /status-refs >}}
 {{< /status-row >}}
 

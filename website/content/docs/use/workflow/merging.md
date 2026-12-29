@@ -48,7 +48,9 @@ The hand-off comment carries a reason. The ones you will meet:
 | `skill_path`, `gate_path`, `human_commit_in_pr` | A run skill, a protected gate file, or a person's own commit on the agent's branch | Read it; a maintainer with the ruleset bypass merges it by hand. An approval does not merge these |
 
 A pull request that conflicts with main does not come to you first: the factory starts a rebase
-run, counted as one of the task's CI fix runs. Every reason: [Merge policies reference › Reasons]({{< relref "/docs/reference/merge-policies.md#reasons" >}}).
+run, counted as one of the task's CI fix runs. When a CI check fails, a run reads its failed GitHub
+Actions job logs through `forge_read` so it can diagnose failures without direct access to GitHub's
+log storage. Every reason: [Merge policies reference › Reasons]({{< relref "/docs/reference/merge-policies.md#reasons" >}}).
 
 ## Approve the exact head {#approve-the-exact-head}
 
@@ -89,7 +91,7 @@ policy are checked again on the new head. Anything else reads `approval_stale`. 
 | Part | What it tells you |
 |---|---|
 | **The body** | Four headings: **What changed**, **Why**, **How it was verified** (the commands run, and what could not run) and **What was left out**. Where the factory publishes the pull request, **Try it** adds the `maku checkout` line and the room's link |
-| **The reviewer's comment** | `Agent review: approved` or changes requested, naming the commit it checked, and screenshot links when there are any |
+| **The reviewer's comment** | `Agent review: approved` or changes requested, naming the commit it checked, a `Look first:` line naming the highest-risk file or function (also shown on the room's Needs-you card), a `Not asked for:` line when the diff goes beyond the task, and screenshot links when there are any |
 | **The Evidence comment** | One comment per head, kept in sync: the sandbox check steps, their time and the CI check each stands for, plus screenshot counts linking to the room. Evidence, not a gate |
 | **`maku/merge-gate`** | The gate's decision on this head |
 | **`maku/config`** | Whether the factory's own files still parse: `.github/maku.yaml`, `.github/agent-checks.yaml`, steering notes, upkeep prompts. Posted when the diff touches one (or on every head, so a ruleset can require it); a failure comments the file and line |
@@ -118,7 +120,7 @@ The task records how its pull request merged:
 The room's **Run setup** holds a **Merge policy** fold: the task's policy and its mode (`live`,
 `shadow` or `disabled`), its conditions, what it takes to merge and, once there is one, the gate's
 decision. The Now band repeats the mode and who merges. Policies change by pull request; the
-**Policies** pages show their evidence ([The Policies pages]({{< relref "/docs/use/automation/policies-pages.md" >}})).
+**Repositories** pages show their evidence ([The Policies pages]({{< relref "/docs/use/automation/policies-pages.md" >}})).
 
 ## Undo a merge {#revert}
 

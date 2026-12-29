@@ -32,9 +32,9 @@ database-enforced immutable room logs.
 
 ## Prerequisites
 
-- A Kubernetes 1.30+ cluster with a CNI that enforces `NetworkPolicy` and **Agent Substrate** worker
-  pools (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`), or nodes providing the
-  `gvisor` `RuntimeClass` for `pod` mode fallback ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})).
+- A Kubernetes 1.37+ cluster with **Agent Substrate** worker pools (gVisor for `public`, Kata/Cloud
+  Hypervisor microVM for `internal`), or a Kubernetes 1.30+ cluster with a NetworkPolicy-enforcing
+  CNI and `gvisor` `RuntimeClass` nodes for `pod` mode fallback ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})).
 - Gateway API CRDs (v1.2+) or an `IngressClass`, plus an OIDC issuer (Okta, Entra ID, Keycloak or
   ZITADEL) for signing humans in ([identity]({{< relref "/docs/install/identity.md" >}})).
 - A GitHub organization or account (GitHub Cloud or GHES 3.14+) and a model provider API key or Workload Identity binding

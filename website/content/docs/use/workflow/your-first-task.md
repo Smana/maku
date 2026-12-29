@@ -176,7 +176,7 @@ Whichever path you took, the factory:
 
 1. **Snapshotted the issue** when labelled (later edits need `factory/ready` again).
 2. **Triaged it** into a workflow and a budget ([chapter 4]({{< relref "/docs/use/workflow/writing-a-good-task.md#classes" >}})).
-3. **Ran the implementer** on `agent/<task>`: it ran the checks your repository declares in `.github/agent-checks.yaml`, if any, in the sandbox before it pushed.
+3. **Ran the implementer** on `agent/<task>`: following the default branch's merged `AGENTS.md`, it made the smallest change for the acceptance checks (listing extras under `## What was left out`) and ran the checks declared in `.github/agent-checks.yaml`, if any, before pushing.
 4. **Ran the reviewer**, which checked the pull request against your acceptance check.
 5. **Handed it to you** for the final approval, unless a live merge policy let it merge on its own.
 

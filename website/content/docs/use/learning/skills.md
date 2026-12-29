@@ -134,7 +134,7 @@ for broker and local-mode configuration.
 
 ## Recommendations and the security scan
 
-Where task history shows a skill would help, the tab opens with a recommendation: see
+Where task history shows a skill would help, Maku lists it on the repository's **Suggestions** tab (`?tab=suggestions`): see
 [Author, draft and recommend skills]({{< relref "/docs/use/learning/skill-authoring.md" >}}).
 Pull requests changing `.agents/skills/` are scanned: see
 [The skill security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}}).
@@ -170,6 +170,6 @@ skills change only by a maintainer's merge.
 
 - Normal run checkouts omit `.agents/skills/`, so runs read only the reviewed copy via `skill_load`;
   skill-drafting runs keep `.agents/skills/` so they can inspect existing skills.
-- Both harnesses' built-in skill loaders stay off; skills reach runs only through `skill_load`.
+- Each harness's built-in skill loader stays off; skills reach runs only through `skill_load`.
 - A running task keeps the pin from its start; new runs see newly merged skills.
 - Only task runs are offered skills; `POST /v1/runs` requests are not.

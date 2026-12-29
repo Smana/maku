@@ -52,7 +52,7 @@ For listening ports, container images, release signing, Kubernetes resources and
 | `Task` CRD | `charts/maku-factory`, shipped with the factory | One issue's state machine, from `Received` to `Done` ([reference]({{< relref "/docs/reference/task-crd.md" >}})) |
 | `Project`, `Routine` CRDs | `maku.ogenki.io/v1alpha1`, in the factory's namespace | An umbrella issue mirrored with its sub-issues ([reference]({{< relref "/docs/reference/project-crd.md" >}})); a reusable upkeep routine a `Repository` binds ([reference]({{< relref "/docs/reference/routine-crd.md" >}})) |
 | Fan-out | Postgres `LISTEN`/`NOTIFY` on channel `rooms_events`, one listener connection per replica | Every append notifies `"<room> <last_seq>"` in its own transaction, so only committed events are announced. Each replica reads a notified room once for all its viewers, and polls every second while its listener is down ([connection budget](#connection-budget)) |
-| Web UI | Embedded in the broker (`web/`, TypeScript), behind oauth2-proxy | Start a task, watch a room, post, steer, approve, fork, invite and close; Projects, Routines, Repositories (policies, skills), and System pages |
+| Web UI | Embedded in the broker (`web/`, TypeScript), behind oauth2-proxy | Start a task, watch a room, post, steer, approve, fork, invite and close; Projects, Routines, Repositories (policies, skills, suggestions), recommendations bell, and System pages |
 | `/mcp` | `POST /mcp` on the broker's `:8080` | The MCP server for coding agents: `handoff`, `start`, `wait`, `answer`, `cancel`, `task`, `inbox`, `notes`, `steer`, and the `maku-handoff` skill over MCP. Agents connect directly with OAuth, or through `maku mcp` ([CLI & MCP]({{< relref "/docs/reference/cli.md#the-mcp-server" >}})) |
 | `maku` | A CLI on a developer's machine | Start, follow, answer, cancel, approve a head, post, queue and fork from a terminal; `maku mcp` relays a coding agent's MCP messages. It never steers or decides an approval card |
 
@@ -183,7 +183,7 @@ the same configuration. Only leader-only work stays leader-only.
 | Live: applies on the next decision | Startup: needs a rollout |
 |---|---|
 | The catalogue: `control`, `defaults`, `tiers`, `templates`, `caps`, `budgets`, `facts`, `brief`, `resume`, `scoper`, `loops`, `workflows`, `mergeGuardrails`, `meter.prices`, `triage.controlPercent` | `policyManagement`, `coordination`, `hardening`, `api` (including `api.systemIssuerMode`), `skillScan`, `skills.trustedSources`, `runs`, `sandbox`, `demo`, `broker`, `github`, `factory` |
-| `repositories`: adding or removing one, and each one's settings, classes and merge rules | `intake`, `meter.url`, `meter.query`, `meter.logsURL`, `meter.throttleQuery`, `meter.throttle`, `runs`, `poll`, `tracing`, `factoryLogin`, `agentsLogin`, `roomsURL`, `runlore.listen`, `triage.classifierURL` |
+| `repositories`: adding or removing one, and each one's settings, classes and merge rules | `intake`, `meter.url`, `meter.query`, `meter.logsURL`, `meter.throttleQuery`, `meter.throttle`, `poll`, `tracing`, `factoryLogin`, `agentsLogin`, `roomsURL`, `runlore.listen`, `triage.classifierURL` |
 
 ### What happens when a change is refused, and at startup
 

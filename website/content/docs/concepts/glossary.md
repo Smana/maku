@@ -41,6 +41,7 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | **Progress note** | A run's one-line status update (`room_progress`, [API]({{< relref "/docs/reference/api.md" >}}), ≤ 280 characters, at most once a minute) |
 | **Taught rule** | A one-line repository rule a person proposed (`/factory remember`, **Remember this**, or `maku teach`), opened on branch `maku/rules` to add to `## Rules taught in Maku` in `AGENTS.md` (or `CLAUDE.md` when absent) ([Teach a rule]({{< relref "/docs/use/learning/lessons.md" >}})) |
 | **Run skill** | An Agent Skill under `.agents/skills/<name>/SKILL.md` pinned from the default branch at run creation, opted in via `metadata.maku-roles`, loaded on demand through `skill_load`, and stoppable immediately by a maintainer ([Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}})) |
+| **Recommendations** | Tips and repository fixes Maku surfaces from finished tasks: the optional post-task question, one-line tips in the bell, and each repository's **Suggestions** tab (repeated problems, setup checks, skills, and upkeep routines) |
 
 ### Workflow, cost and merge
 
@@ -126,7 +127,7 @@ The broker projects `status.phase` from the log and the room's runs every 15 s.
 | Actor | Creates | Reads | Writes into the log |
 |---|---|---|---|
 | The factory | `Room` CRs and every `AgentRun` | `GET /v1/rooms/{id}/events`, `GET /v1/rooms/{id}/queue` | Task snapshot (`task_state`), task facts (`POST /v1/rooms/{id}/task`), queued PR reviews (`POST /v1/rooms/{id}/queue`) |
-| A run | nothing | `room_read`, `skill_load` | Harness events via the bridge; `room_post`, `room_handoff`, `room_verdict` |
+| A run | nothing | `room_read`, `skill_load`, `forge_read` | Harness events via the bridge; `room_post`, `room_handoff`, `room_verdict` |
 | A human | rooms from the UI, forks | the web UI, `maku` | Messages, driver actions, approval decisions |
 | The broker | human-requested and forked `Room`s; **never** an `AgentRun` | everything | Lifecycle events, seals, limits, verdict outcomes |
 

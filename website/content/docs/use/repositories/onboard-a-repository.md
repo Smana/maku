@@ -116,11 +116,11 @@ Once the `Repository` resource has reconciled and the factory has run a fence pa
 maku repo check acme/my-service --namespace maku
 ```
 
-`maku repo check` reads `.github/maku.yaml` and the readiness files ([Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}})) on the default branch via `gh`, checks that Maku can merge there (`merge-target`), checks the `Repository`'s `Accepted` and `BindingsValid` conditions in the cluster, and queries the factory pod's `/preflight?repository=acme/my-service` endpoint for the repository's `apps`, `merge-gate`, and `private-code` checks. In `.github/agent-checks.yaml`, individual steps may declare optional `paths` regular expressions so only diff-relevant steps run, and step scripts may exit `77` to report `skip` with their last non-empty output line as the reason:
+`maku repo check` reads `.github/maku.yaml` and the readiness files (`.github/agent-checks.yaml`, `mise.toml`, `AGENTS.md`, and an acceptance-check issue template under `.github/ISSUE_TEMPLATE/` — [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}})) on the default branch via `gh`, checks that Maku can merge there (`merge-target`), checks the `Repository`'s `Accepted` and `BindingsValid` conditions in the cluster, and queries the factory pod's `/preflight?repository=acme/my-service` endpoint for the repository's `apps`, `merge-gate`, and `private-code` checks. In `.github/agent-checks.yaml`, individual steps may declare optional `paths` regular expressions so only diff-relevant steps run, and step scripts may exit `77` to report `skip` with their last non-empty output line as the reason:
 
 ```text
 PASS  fence          .github/maku.yaml names agent-factory
-PASS  readiness      .github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch
+PASS  readiness      .github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch (with an acceptance check issue template)
 PASS  merge-target   main, on GitHub Actions checks
 PASS  repository     Accepted
 PASS  apps           all served repositories have both App installations

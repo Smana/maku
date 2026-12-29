@@ -89,8 +89,10 @@ Pods, `get` on `pods/log`, and `get` on HTTPRoutes and Ingresses ([CLI]({{< relr
 Before a change to a repository's factory files merges, `maku repo lint` checks them offline (the same lint the `maku/config` status posts), and editors validate them against the JSON Schemas the docs site serves ([editor schemas]({{< relref "/docs/reference/config.md#editor-schemas-and-offline-lint" >}})).
 
 For one repository, `maku repo check owner/name` asks the factory for its `apps`, `merge-gate` and
-`private-code` rows alone (`GET /preflight?repository=owner/name`), and adds the repository's fence
-and its `Repository`'s conditions; `maku repo add` writes the files those rows check
+`private-code` rows alone (`GET /preflight?repository=owner/name`), and adds the repository's fence,
+its `Repository`'s conditions, its merge target, and the day-one setup checks (`.github/agent-checks.yaml`,
+`AGENTS.md`, an issue template under `.github/ISSUE_TEMPLATE/` with an acceptance check, plus
+`mise.toml`); `maku repo add` writes the onboarding files
 ([CLI]({{< relref "/docs/use/interfaces/cli.md" >}})).
 
 ## Private code surfaces

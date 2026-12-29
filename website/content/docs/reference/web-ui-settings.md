@@ -13,7 +13,7 @@ Standing permissions, **Repositories** (`/policies`), **System** (`/system`), an
 - [Repositories and System](#settings)
 - [Routines](#routines)
 - [Skills tab](#skills-tab)
-- [Suggestions tab](#suggestions-tab)
+- [Suggestions tab and header bell](#suggestions-tab)
 - [Theme](#theme)
 - [Forks](#forks)
 - [Install banner unsafe codes](#install-banner-unsafe-codes)
@@ -56,9 +56,9 @@ Reading the table:
 
 ## Repositories and System {#settings}
 
-Every page header carries the primary navigation (`Rooms`, `Routines`, `Repositories`,
-driven by a single `GET /api/install` capability probe) and an always-visible **System** gear link
-(`/system`) beside the theme toggle. With `policyManagement.stage: manage` (the default), `human.approvalMemory`, or `skills`
+Every page header carries the primary navigation (`Rooms`, `Projects`, `Routines`, `Repositories`,
+driven by a single `GET /api/install` capability probe), the always-visible **System** gear link
+(`/system`), the **Recommendations** bell (shown whenever the caller has tips or repeating-problem lines and `human.recommendations` is on), and the theme toggle. With `policyManagement.stage: manage` (the default), `human.approvalMemory`, or `skills`
 on, **Repositories** opens `/policies` (jumping directly to `/policies/approval-memory` only when approval memory alone is on);
 off, those routes return `404`. `/system` is always served regardless of policy configuration. Legacy
 `/settings`, `/settings/merge-policies*`, `/settings/evidence`, `/settings/approval-memory`, and `/learning`
@@ -66,9 +66,9 @@ bookmarks redirect client-side to `/system` and `/policies*`.
 
 | Page | Shows |
 |---|---|
-| `/system` | The **Environment** panel printing broker and factory Maku versions (flagging version skew), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices from `GET /api/install` ([light](/images/web-ui/settings-env-1280-light.png), [dark](/images/web-ui/settings-env-1280-dark.png)), followed by **Accounts**: who you are signed in as, whether your GitHub account is linked, and links to `/link/github` and `/link/slack` |
+| `/system` | The **Environment** panel printing broker and factory Maku versions (flagging version skew), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices from `GET /api/install` ([light](/images/web-ui/settings-env-1280-light.png), [dark](/images/web-ui/settings-env-1280-dark.png)), followed by **Accounts** (who you are signed in as, whether your GitHub account is linked, and links to `/link/github` and `/link/slack`) and, when `human.recommendations` is on, **Recommendations** switches (toggling the post-task question and the start-form tip via `PUT /api/advice/switches`) |
 | `/policies` | One row per repository, the one whose policy is closest to going live first and any that cannot be read last: live and shadow policies, pull requests merged on their own and after approval over 30 days, and the next step of the closest policy. Reports are read four at a time and each row fills in alone (`…` until then). A row opens to its policies: mode, agreed decisions with a bar (`4 of 20`), wrong calls, rollback drill and next step; policies with nothing counted fold under **No evidence yet (N)**. A refused binding shows as a word on the row and in full inside it. The policy catalog below links each reusable policy by what it allows and how many repositories use it |
-| `/policies/<owner>/<name>` | One line when the repository is **Connected and valid**, else a chip per problem in words, a refused binding's field and fix, and the hardening readiness with who can see more. **Repository and merge settings** folds what serves it. Then a row per policy, the closest to going live first: what it merges in plain words, mode, progress, next step. It opens to the rest: raw patterns behind **Show raw file patterns**, statistics under **How sure is this?**, what blocks its promotion, each command with **Copy**. `#class-<policy>` opens one. Folds below say once what holds for every policy: the modes, **Workflows (N)**, **Protected paths (N)**, the factory's guardrails, how confidence is calculated ([light](/images/web-ui/policy-repository-1280-light.png), [dark](/images/web-ui/policy-repository-1280-dark.png)) |
+| `/policies/<owner>/<name>` | A repository's five tabs — **Policies** (default), **Decisions** (`?tab=decisions`), **Edit** (`?tab=edit`), **Skills** (`?tab=skills`), and **Suggestions** (`?tab=suggestions`). On **Policies**: one line when the repository is **Connected and valid**, else a chip per problem in words, a refused binding's field and fix, and the hardening readiness with who can see more. **Repository and merge settings** folds what serves it. Then a row per policy, the closest to going live first: what it merges in plain words, mode, progress, next step. It opens to the rest: raw patterns behind **Show raw file patterns**, statistics under **How sure is this?**, what blocks its promotion, each command with **Copy**. `#class-<policy>` opens one. Folds below say once what holds for every policy: the modes, **Workflows (N)**, **Protected paths (N)**, the factory's guardrails, how confidence is calculated ([light](/images/web-ui/policy-repository-1280-light.png), [dark](/images/web-ui/policy-repository-1280-dark.png)) |
 | `/policies/<owner>/<name>?tab=decisions` | The recent decisions, read when the tab opens, one row per pull request and ten at a time: its latest outcome (the others folded, with a link to everything recorded), policy (linked to its card), deciding criterion with measured files and lines (plus **Create approval rule** on human-held decisions), and age; and a field to open one pull request's timeline |
 | `/policies/<owner>/<name>?tab=edit` | First, what saving does here: YAML to commit under central authority, nothing where the repository's file holds the bindings. The editor uses an **Off / Shadow / Live** radio group (Off writes `disabled`), opens essential fields, and folds valid optional fields into **Shape and checks** and **Expert**. **Backtest the last 30 days** links each changed or unknown pull request with before and after. `#binding-<policy>` opens one binding |
 | `/policies/<owner>/<name>/decisions/<pr>` | The pull request's decision timeline, with **Create approval rule** links for human-held decisions |
@@ -201,7 +201,7 @@ On `/policies/<owner>/<name>`, the **Skills** tab (`?tab=skills`) serves run ski
 | **Skills** (`/policies/<owner>/<name>?tab=skills`) | The default-branch skills list (`<repo> · <short sha>`). Each skill row displays its state pill (`Offered`, `Not offered` with refusal reason, or `Stopped` with actor/time/reason), offered/loaded/last-load counts, file count and `SKILL.md` size, `Never loaded` badge, optional 30-day outcome line (counts only, no score or cost), optional `Imported from <repo> at <sha>` provenance, and maintainer **Stop** (inline form requiring a reason up to 500 bytes, redacted) / **Resume** buttons. Stopped names removed from the default branch stay listed so maintainers can resume them |
 | **Skill detail** (`/policies/<owner>/<name>?tab=skills&skill=<name>`) | Breadcrumb back to **All skills**, status card (state, offered/loaded/last-load counts, 30-day outcome line, **Stop** or **Resume**, and **Edit on GitHub** / **History on GitHub** links), rendered `SKILL.md` instructions (front matter split into a fact panel; HTML disabled, safe web links only), supporting files with byte sizes, **Runs that loaded it** (up to 50 room links), and **Stops and resumes** audit history |
 
-## Suggestions tab {#suggestions-tab}
+## Suggestions tab and header bell {#suggestions-tab}
 
 The **Suggestions** tab (`/policies/<owner>/<name>?tab=suggestions`) is there when recommendations or skills are on. Each section is read when the tab opens, and shown in this order; a section with nothing to say is not shown, and one that cannot be read says so with a **Retry**. What each suggestion is for: [Suggestions for the whole repository]({{< relref "/docs/use/recommendations.md#repository-suggestions" >}}).
 
@@ -220,6 +220,13 @@ The **Skills** section shows cards computed by deterministic rules (`A recurring
 | **Start a task to write it** / **Import it with a pull request** / **Draft removal pull request** | Maintainers, when the card carries a draft | Files the drafted issue via `/api/handoffs` so a task (or the `skill: import` or `skill: remove` handler) opens the pull request; under local sign-in or non-maintainer writer standing, opens a pre-filled GitHub new-issue form instead |
 | **Copy prompt** | Any reader | Copies a prompt for authoring the skill locally; falls back to a selected read-only textarea if clipboard access is unavailable |
 | **Dismiss** | Maintainers | Calls `POST /api/skills/recommendations/dismiss`; hides the card from everyone on the repository for 90 days |
+
+### Header bell {#header-bell}
+
+When `human.recommendations` is on and `GET /api/advice` returns at least one item for the signed-in caller, the header shows a **Recommendations** bell beside the **System** gear link (with an unread dot while any item is unseen; opening the panel calls `POST /api/advice/seen`). The panel holds:
+
+- **Problems that repeat** — up to three lines for repositories where three or more tasks hit the same pain in the last 30 days with the caller's own task among them, each linking to `/policies/<owner>/<name>?tab=suggestions` with a personal **Hide** button (90 days via `POST /api/advice/tips`).
+- **Open** and **History** tips — personal tips grouped by repository (visible only to the caller), with **Keep** / **Hide** actions and the two personal recommendation switches (**ask after a bad task**, **show a tip at start**, synced with `/system` via `PUT /api/advice/switches`).
 
 ## Theme
 

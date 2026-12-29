@@ -107,7 +107,7 @@ kubectl logs -n agent-system job/retention-check          # one "purged expired 
 kubectl delete job -n agent-system retention-check
 ```
 
-The same job deletes the intent samples of channels that opted in, once each is past the `retentionDays` the broker stamped on it (30 by default), and logs one `purged expired intent samples` line. A sample is a person's reply, redacted: nothing else the platform stores holds thread text.
+The same job deletes the intent samples of channels that opted in, once each is past the `retentionDays` the broker stamped on it (30 by default), and logs one `purged expired intent samples` line. A sample is a person's reply, redacted: nothing else the platform stores holds thread text. It also prunes `advice_answers` with their expired rooms, `advice_tips` and `skill_rec_passes` older than 90 days, and dismissed `advice_fixes` older than 90 days.
 
 Each room's purge runs under its own `statement_timeout` of 10 minutes (`SET LOCAL`, the purge
 transaction only), not the broker's 15 s. Keep the CronJob's `activeDeadlineSeconds`, if it sets

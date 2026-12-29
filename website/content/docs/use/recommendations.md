@@ -68,8 +68,10 @@ tip, only **Noted.** and **Change**.
 
 ## Suggestions for the whole repository {#repository-suggestions}
 
-A repository's page (**Repositories**, then the repository) has a **Suggestions** tab. It is read when
-you open it, and nothing changes until someone presses a button.
+A repository's page (**Repositories**, then the repository, at `/policies/<owner>/<name>?tab=suggestions`)
+has a **Suggestions** tab. It is read when you open it, and nothing changes until someone presses a button.
+
+{{< themed-img light="/images/web-ui/suggestions-1280-light.png" dark="/images/web-ui/suggestions-1280-dark.png" width="1280" height="800" alt="A repository's Suggestions tab: repeated problems, setup checks, skill suggestions, and upkeep routines, each with its action and Dismiss button." >}}
 
 | Suggestion | Shown when | Who sees it | Pressing its button |
 |---|---|---|---|

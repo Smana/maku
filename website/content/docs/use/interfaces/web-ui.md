@@ -33,8 +33,8 @@ Every page carries the same header:
 | **Rooms** | `/`: every room you can read, and **New task** | Always |
 | **Projects** | `/projects`: features grouped under an umbrella issue | When projects are on |
 | **Routines** | `/routines`: scheduled and triggered upkeep | When routines are on |
-| **Repositories** | `/policies`: merge policies, their evidence, approval memory, and run skills | When policies, approval memory, or skills are on |
-| Bell icon | Opens your open and past [recommendations]({{< relref "/docs/use/recommendations.md" >}}) tips and two switches | Once you have at least one tip |
+| **Repositories** | `/policies`: merge policies, their evidence, approval memory, run skills, and suggestions | When policies, approval memory, or skills are on |
+| Bell icon | Opens your open and past [recommendations]({{< relref "/docs/use/recommendations.md" >}}) tips, repeated-problem lines linking to `?tab=suggestions`, and two switches | Once you have a tip or a repeated problem of yours |
 | System gear | `/system`: versions, environment, linked accounts, recommendation switches | Always |
 
 On a phone, a bar at the foot of the page holds **Rooms** (with how many things need you),
@@ -123,13 +123,16 @@ Up to two tabs, for repository maintainers and reviewers:
 | **Repositories** | One row per repository, the policy nearest to live first: live and shadow policies, pull requests merged on their own and after approval, the next step. A row opens to each policy's evidence. A repository's own page has five tabs: its policies in plain words (**Policies**), its recent decisions (**Decisions**), policy edits (**Edit**), [run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}}) (**Skills**), and [what Maku suggests]({{< relref "/docs/use/recommendations.md#repository-suggestions" >}}) (**Suggestions**) |
 | **Approval memory** | Saved approval rules: preview, create, renew, revoke, export |
 
-{{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="971" alt="One repository's page on its Policies tab, beside Decisions and Edit: each policy in plain words with its mode, progress and next step." >}}
+{{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="971" alt="One repository's page on its Policies tab, beside Decisions, Edit, Skills and Suggestions: each policy in plain words with its mode, progress and next step." >}}
 
 How to read and act on policies: [The Policies pages]({{< relref "/docs/use/automation/policies-pages.md" >}}).
-On the **Skills** tab, you see the default branch's run skills with how often runs were offered and
-loaded each, stop or resume a skill, and draft recommended skills. When an install enables only
-skills, **Repositories** lists repositories and opens straight onto **Skills**; old `/learning`
-bookmarks redirect to the repository's **Skills** tab.
+On the **Skills** tab (`?tab=skills`), you inspect the default branch's run skills, see how often
+runs were offered and loaded each, and stop or resume a skill. On the **Suggestions** tab
+(`?tab=suggestions`), you see repeated-problem fixes, day-one setup checks, skill suggestions, and
+upkeep routines, with 90-day repository-wide dismissals for maintainers
+([Recommendations]({{< relref "/docs/use/recommendations.md#repository-suggestions" >}})). When an
+install enables only skills, **Repositories** lists repositories and opens straight onto **Skills**;
+old `/learning` bookmarks redirect to the repository's **Skills** tab.
 
 ## System {#settings-and-environment}
 
@@ -137,7 +140,8 @@ bookmarks redirect to the repository's **Skills** tab.
 
 The gear opens `/system`: the broker's and the factory's versions (with a warning when they differ),
 the factory's name and namespace, the sign-in mode, the default harness, the merge policy stage,
-the hardening mode, whether routines can be saved from the UI, and install notices. **Accounts**
+the hardening mode, whether routines can be saved from the UI, install notices, and the two
+recommendation switches (so you can turn them on or off before any tip exists). **Accounts**
 links `/link/github` and `/link/slack`.
 
 {{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="800" alt="The System page: broker and factory versions, the install's environment and the linked accounts." >}}

@@ -12,7 +12,8 @@ A task's agent works in a sandbox. Before it pushes, it runs your repository's o
 pull request you read has already been built and tested. Three files on the default branch make that
 possible. Without them, a run still opens a pull request, but nothing in the sandbox tested it.
 
-`maku repo check owner/name` warns when any of the three is missing.
+`maku repo check owner/name` warns when any of the three — or an acceptance-check issue template under
+`.github/ISSUE_TEMPLATE/` (the readiness checks shared with the repository's **Suggestions** tab) — is missing.
 
 ## What the sandbox gives a run
 
@@ -63,9 +64,9 @@ golangci-lint = "2.14.0"
 ### `.github/agent-checks.yaml`: what the sandbox runs when an implementer finishes {#agent-checks}
 
 The fast subset of your CI. The sandbox reads it from the default branch only, so a branch cannot change
-what it is held to. The harness runs the steps the diff selects once per implementer head, hands a
-failure back once in the same pod, publishes the result to the room and the pull request's Evidence
-comment, and quotes it in the reviewer's brief.
+what it is held to. Every workflow (`quick`, `standard`, `careful`) runs the steps the diff selects once
+per implementer head, hands a failure back once in the same pod, publishes the result to the room and the
+pull request's Evidence comment, and quotes it in the reviewer's brief.
 
 ```yaml
 version: 1
@@ -153,7 +154,7 @@ every head, so a ruleset can require it.
 Once merged, ask your platform team to run `maku repo check acme/my-service`:
 
 ```text
-PASS  readiness      .github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch
+PASS  readiness      .github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch (with an acceptance check issue template)
 ```
 
 A missing file prints `WARN  readiness      missing on the default branch: …` and the fix for the first one.

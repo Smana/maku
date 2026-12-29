@@ -25,13 +25,13 @@
           <div class="maku-window">
             <div class="maku-chrome" aria-hidden="true">
               <span class="maku-chrome-glyph">&gt;_</span>
-              <span class="maku-chrome-title">issue #32 → PR #33 · Smana/maku-agent-ready-demo</span>
-              <span class="maku-chrome-meta">1:05 · agents at 15×</span>
+              <span class="maku-chrome-title">coding agent → PR #44 · Smana/maku-agent-ready-demo</span>
+              <span class="maku-chrome-meta">0:49 · live cluster capture</span>
             </div>
-            <video controls muted playsinline preload="metadata" poster="{{ "media/maku-run.jpg" | relURL }}" width="1600" height="1000" aria-label="Screencast: Maku turning issue #32 into PR #33 on Smana/maku-agent-ready-demo (1:05, agents at 15x speed)">
+            <video controls muted playsinline preload="metadata" poster="{{ "media/maku-run.jpg" | relURL }}" width="1600" height="1000" aria-label="Screencast: handing off a task from a coding agent via MCP to Maku, watching the implementer and reviewer finish PR #44 on Smana/maku-agent-ready-demo, inspecting merge policies, and reviewing repository suggestions (0:49)">
               <source src="{{ "media/maku-run.mp4" | relURL }}" type="video/mp4" />
               <track kind="captions" src="{{ "media/maku-run.en.vtt" | relURL }}" srclang="en" label="English" default />
-              <a href="{{ "media/maku-run.mp4" | relURL }}">Download the screencast (MP4, 1:05)</a>
+              <a href="{{ "media/maku-run.mp4" | relURL }}">Download the screencast (MP4, 0:49)</a>
             </video>
           </div>
         </div>
@@ -86,7 +86,7 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7"/><path d="M7.5 8l3.5 7.5"/><path d="M16.5 8L13 15.5"/></svg>
             <div>
               <h3>Earned auto-merge with revert breakers</h3>
-              <p>Every change type starts in <code>shadow</code> mode so you keep merging while Maku logs what it would have merged. Promote proven types to <code>live</code> in Git with daily limits and exact-commit approval—and if the default branch goes red, Maku pauses that type and opens a revert pull request.</p>
+              <p>Every change type starts in <code>shadow</code> mode so you keep merging while Maku logs what it would have merged. Promote proven types to <code>live</code> in Git with daily limits and exact-head approval—and if the default branch goes red, Maku pauses that type and opens a revert pull request.</p>
               <a href="{{ "docs/use/automation/merge-policies/" | relURL }}">Merge policies →</a>
             </div>
           </div>
@@ -95,7 +95,7 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
             <div>
               <h3>Sandboxed runs with hard dollar caps</h3>
-              <p>Agents run inside isolated sandboxes (gVisor for public repos, microVMs for internal) with default-deny egress, short-lived per-role GitHub tokens, OIDC identity, and data-class routing that keeps private code on approved providers. Per-run, per-person, and per-task USD caps stop spend outside the sandbox before a loop burns budget.</p>
+              <p>Agents run inside isolated sandboxes (gVisor for public repositories, microVMs for internal) with default-deny egress, short-lived per-role GitHub tokens, OIDC identity, and data-class routing that keeps private code on approved providers. Per-run, per-task, per-person, and daily USD caps stop spend at the gateway before a loop burns budget.</p>
               <a href="{{ "docs/install/gateway/" | relURL }}">Model gateway &amp; budgets →</a>
             </div>
           </div>
@@ -113,7 +113,7 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
             <div>
               <h3>Focused diffs, verified checks, live steering</h3>
-              <p>Tasks aim for the smallest change, automatically run your repository's declared checks before handoff, and flag unasked edits, missing tests, and where to look first on both the pull request and the room card. Every run streams into an append-only, PostgreSQL-audited room where you can steer live, approve gated commands from the raw diff, or fork from any event.</p>
+              <p>Tasks aim for the smallest change, run your repository's declared checks in every workflow before handoff, and flag unasked edits, missing tests, and where to look first on both the pull request and the room card. Every run streams into an append-only, PostgreSQL-audited room where you can steer live, approve gated commands from the raw diff, or fork from any event.</p>
               <a href="{{ "docs/use/workflow/following-and-steering/" | relURL }}">Following &amp; steering →</a>
             </div>
           </div>
@@ -131,7 +131,7 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7"/><path d="M9 11h5"/></svg>
             <div>
               <h3>Repository rules, skills &amp; recommendations</h3>
-              <p>Teach a rule once from GitHub, a room, or <code>maku teach</code>, and Maku proposes one clean pull request to <code>AGENTS.md</code>—shared by every Maku run and local tool, with zero hidden database memory. Pair rules with scanned, default-branch Agent Skills (with instant stop), plus quiet post-task recommendations that offer next-start tips and turn repeated team friction into pull requests or readiness checks.</p>
+              <p>Teach a rule once from GitHub, a room, or <code>maku teach</code>, and Maku opens one pull request to <code>AGENTS.md</code>—followed by every run and local tool, with no hidden rule store. Pair it with scanned, default-branch Agent Skills (with instant stop), quiet next-start tips after rough tasks, and each repository's Suggestions tab for setup checks, repeated-problem fixes, skill drafts, and upkeep routines.</p>
               <a href="{{ "docs/use/learning/" | relURL }}">Rules, skills &amp; recommendations →</a>
             </div>
           </div>
@@ -166,11 +166,9 @@
         <div class="maku-tabs" role="tablist" aria-label="Maku Web UI views">
           <button type="button" class="maku-tab" role="tab" id="tab-rooms" aria-controls="panel-rooms" aria-selected="true">Room list</button>
           <button type="button" class="maku-tab" role="tab" id="tab-room" aria-controls="panel-room" aria-selected="false" tabindex="-1">Live room</button>
+          <button type="button" class="maku-tab" role="tab" id="tab-suggestions" aria-controls="panel-suggestions" aria-selected="false" tabindex="-1">Suggestions</button>
           <button type="button" class="maku-tab" role="tab" id="tab-policies" aria-controls="panel-policies" aria-selected="false" tabindex="-1">Merge policies</button>
           <button type="button" class="maku-tab" role="tab" id="tab-routines" aria-controls="panel-routines" aria-selected="false" tabindex="-1">Upkeep routines</button>
-          <button type="button" class="maku-tab" role="tab" id="tab-catalog" aria-controls="panel-catalog" aria-selected="false" tabindex="-1">Routine catalog</button>
-          <button type="button" class="maku-tab" role="tab" id="tab-learning" aria-controls="panel-learning" aria-selected="false" tabindex="-1">Lessons</button>
-          <button type="button" class="maku-tab" role="tab" id="tab-skills" aria-controls="panel-skills" aria-selected="false" tabindex="-1">Skills</button>
         </div>
 
         <div class="maku-panel" role="tabpanel" id="panel-rooms" aria-labelledby="tab-rooms">
@@ -195,10 +193,21 @@
           </div>
         </div>
 
+        <div class="maku-panel" role="tabpanel" id="panel-suggestions" aria-labelledby="tab-suggestions" hidden>
+          <figure class="maku-shot">
+            <img class="maku-shot-light" src="{{ "images/web-ui/suggestions-1280-light.png" | relURL }}" alt="Maku in Day theme. The Suggestions tab for one repository: repeated-problem fixes, setup checks, skill suggestions, and upkeep routines, each with an action or Dismiss button." width="1280" height="916" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/suggestions-1280-dark.png" | relURL }}" alt="Maku in Night theme. The Suggestions tab for one repository: repeated-problem fixes, setup checks, skill suggestions, and upkeep routines, each with an action or Dismiss button." width="1280" height="916" loading="lazy" decoding="async" />
+          </figure>
+          <div class="maku-panel-bar">
+            <span>Review repository setup checks, repeated-problem fixes, skill suggestions, and upkeep routines—nothing changes until someone presses a button.</span>
+            <a href="{{ "docs/use/recommendations/" | relURL }}">Recommendations &amp; Suggestions →</a>
+          </div>
+        </div>
+
         <div class="maku-panel" role="tabpanel" id="panel-policies" aria-labelledby="tab-policies" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/merge-policies-1280-light.png" | relURL }}" alt="Maku in Day theme. The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." width="1280" height="1672" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/merge-policies-1280-dark.png" | relURL }}" alt="Maku in Night theme. The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." width="1280" height="1672" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/merge-policies-1280-light.png" | relURL }}" alt="Maku in Day theme. The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." width="1280" height="1748" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/merge-policies-1280-dark.png" | relURL }}" alt="Maku in Night theme. The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." width="1280" height="1748" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Inspect every shadow decision against real pull requests, verify daily blast-radius caps, and promote by pull request.</span>
@@ -208,45 +217,12 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-routines" aria-labelledby="tab-routines" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/routines-overview-1280-light.png" | relURL }}" alt="Maku in Day theme. The Routines page: one row per active routine with its repository, mode, last and next check, 14-day outcomes and an Actions menu." width="1280" height="800" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-overview-1280-dark.png" | relURL }}" alt="Maku in Night theme. The Routines page: one row per active routine with its repository, mode, last and next check, 14-day outcomes and an Actions menu." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/routines-overview-1280-light.png" | relURL }}" alt="Maku in Day theme. The Routines page: one row per active routine with its repository, mode, last and next check, 14-day outcomes and an Actions menu." width="1280" height="839" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-overview-1280-dark.png" | relURL }}" alt="Maku in Night theme. The Routines page: one row per active routine with its repository, mode, last and next check, 14-day outcomes and an Actions menu." width="1280" height="839" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
-            <span>Bind starter or custom <code>Routine</code> CRDs across propose, draft, or PR modes with yield breakers and an isolated upkeep budget.</span>
+            <span>Inspect active routines, browse starter and custom <code>Routine</code> definitions, and run across propose, draft, or PR modes with yield breakers and an isolated upkeep budget.</span>
             <a href="{{ "docs/use/automation/upkeep-routines/" | relURL }}">Upkeep routines →</a>
-          </div>
-        </div>
-
-        <div class="maku-panel" role="tabpanel" id="panel-catalog" aria-labelledby="tab-catalog" hidden>
-          <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/routines-catalog-1280-light.png" | relURL }}" alt="Maku in Day theme. The routine catalog for one repository: each routine with what it needs, its cost limit per run, and Enable or Configure." width="1280" height="1254" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-catalog-1280-dark.png" | relURL }}" alt="Maku in Night theme. The routine catalog for one repository: each routine with what it needs, its cost limit per run, and Enable or Configure." width="1280" height="1254" loading="lazy" decoding="async" />
-          </figure>
-          <div class="maku-panel-bar">
-            <span>Browse shipped catalog and custom <code>Routine</code> definitions, inspect ceilings, and bind them to any repository.</span>
-            <a href="{{ "docs/use/automation/upkeep-routines/" | relURL }}">Routine catalog →</a>
-          </div>
-        </div>
-
-        <div class="maku-panel" role="tabpanel" id="panel-learning" aria-labelledby="tab-learning" hidden>
-          <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/learning-1280-light.png" | relURL }}" alt="Maku in Day theme. The Lessons tab for one repository: each lesson in plain words with its scope, who taught it and how often runs used it, and Edit, Stop and Codify buttons." width="1280" height="1219" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/learning-1280-dark.png" | relURL }}" alt="Maku in Night theme. The Lessons tab for one repository: each lesson in plain words with its scope, who taught it and how often runs used it, and Edit, Stop and Codify buttons." width="1280" height="1219" loading="lazy" decoding="async" />
-          </figure>
-          <div class="maku-panel-bar">
-            <span>Teach, edit, stop, or codify repository lessons from one Learning view with recall tracking and ready-to-codify badges.</span>
-            <a href="{{ "docs/use/learning/lessons/" | relURL }}">Repository lessons →</a>
-          </div>
-        </div>
-
-        <div class="maku-panel" role="tabpanel" id="panel-skills" aria-labelledby="tab-skills" hidden>
-          <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/skills-1280-light.png" | relURL }}" alt="Maku in Day theme. The Skills tab for one repository: its run skill, the roles it is offered to, how often runs loaded it, and a Stop button." width="1280" height="800" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/skills-1280-dark.png" | relURL }}" alt="Maku in Night theme. The Skills tab for one repository: its run skill, the roles it is offered to, how often runs loaded it, and a Stop button." width="1280" height="800" loading="lazy" decoding="async" />
-          </figure>
-          <div class="maku-panel-bar">
-            <span>Turn recurring failures into draft skill PRs, see which <code>.agents/skills/</code> playbooks runs load and merge cleanly, and stop any skill immediately.</span>
-            <a href="{{ "docs/use/learning/skills/" | relURL }}">Run skills →</a>
           </div>
         </div>
       </div>
@@ -269,7 +245,7 @@
             </ul>
             <ul class="maku-showcase-tags" aria-label="Maku features exercised">
               <li>Run skills (<code>skill: generate</code>)</li>
-              <li>Repository lessons</li>
+              <li>Taught rules (<code>/factory remember</code>)</li>
               <li>Loopback browser screenshots</li>
               <li>Parallel rooms</li>
               <li>Approve-to-merge</li>

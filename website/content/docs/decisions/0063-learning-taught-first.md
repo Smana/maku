@@ -6,7 +6,7 @@ description: Superseded by ADR-0066. A maintainer teaches a repository lesson in
 lastVerified: 2026-12-01
 ---
 
-**Status**: Superseded by [ADR-0066]({{< relref "/docs/decisions/0066-rules-live-in-the-repository.md" >}})\\
+**Status**: Superseded by [ADR-0066]({{< relref "/docs/decisions/0066-rules-live-in-the-repository.md" >}})\
 **Date**: 2026-12-01\
 **Deciders**: Smana (Platform Owner)\
 **Related**: [repository lessons design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-01-learning-teach-first-design.md), [superseded design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md), [ADR-0058]({{< relref "/docs/decisions/0058-reviewer-on-another-model.md" >}})

@@ -20,7 +20,7 @@ task demo          # or ./hack/demo/up.sh if Task is not installed
 |---|---|
 | Tools | Docker with `buildx`, Helm, kubectl, `curl`, `jq`, and k3d or kind (k3d wins when both exist). [Task](https://taskfile.dev) is optional (`./hack/demo/up.sh` runs directly). `gh` (logged in) is optional and automates repository setup |
 | System | Linux or macOS (`amd64` and `arm64`, with Docker, Docker Desktop, OrbStack, or Colima). Runs use the default runtime (`runc`), not a sandbox |
-| GitHub | An account and a **public** repository: the agent can read the model key and the App's token, so the demo refuses private repositories |
+| GitHub | An account and a **public** repository: runs are unsandboxed (`runc`) on one shared App, so the demo refuses private repositories |
 | Model | An OpenAI-compatible base URL, model name and API key (one model serves every role) |
 | Network | Access to `ghcr.io/smana` and the GitHub API (60 unauthenticated requests/hour is enough) |
 
@@ -42,7 +42,7 @@ The repository's default branch must contain `.github/maku.yaml` with `factory: 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MODEL_BASE_URL`, `MODEL_NAME`, `MODEL_API_KEY` | asked | OpenAI-compatible endpoint, model name, and key (saved mode `0600` in `.demo/`, readable by the run pod) |
+| `MODEL_BASE_URL`, `MODEL_NAME`, `MODEL_API_KEY` | asked | OpenAI-compatible endpoint, model name, and key (saved mode `0600` in `.demo/`, held by `maku-gateway`) |
 | `DEMO_REPO` | asked | Public `owner/name`, created from `Smana/maku-demo` when absent |
 | `DEMO_LOGIN` | `gh` login, else asked | GitHub login allowed to trigger tasks |
 | `GITHUB_APP_ID`, `GITHUB_APP_KEY_FILE`, `DEMO_SLUG` | unset | Existing App id, PEM path and URL slug; skips browser creation (permissions in [the factory page]({{< relref "/docs/reference/config.md#demo" >}})) |
@@ -70,7 +70,7 @@ The demo installs the production chart with `-f values-demo.yaml` (`demoValues: 
 | In the demo | In production |
 |---|---|
 | One GitHub App shared by the factory, merger and runs; runs can read its token and `maku/merge-gate` is advisory | Separate read-only factory App and merger App, per-role run tokens (reviewers cannot push), and a [required merge-gate ruleset]({{< relref "/docs/concepts/factory.md#branch-protection-for-the-merge-gate" >}}) |
-| Provider API key reachable from runs; no meter or USD caps | Model gateway holds provider keys outside the sandbox, pins the judge's model via the identity proxy, meters tokens, and enforces per-run, fleet and per-person budgets |
+| Single-provider demo gateway and 1-day `demo-metrics` store (token caps unless `DEMO_PRICE` is set) | Multi-provider gateway with `public`/`internal` listeners, your metrics backend, and per-run, fleet and per-person USD caps |
 | Default `runc` runtime ("Not sandboxed") and open run egress | Agent Substrate sandbox (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`; `pod` mode fallback) and default-deny egress with per-run FQDN allow-lists |
 | Room tools on `:8090` via `tokenreview` (`MCP_BARE_SERVER`, `MCP_READ_ONLY_TOOLS`) | Agent gateway authenticating `:8090` and injecting the MCP key |
 | One local user, generated CA (plain in-cluster DB hop), public repositories only | OIDC login with GitHub-backed room access, your CA end-to-end (database included), and private repositories with data-class routing |

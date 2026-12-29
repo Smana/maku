@@ -52,13 +52,16 @@ async function rooms(page, closed = false) {
 async function pickRoom(page, kind) {
   const byNewest = (list) => [...list].sort((a, b) => (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""));
   const open = byNewest(await rooms(page, false));
-  if (kind === "live") {
-    // "live": a running room, else one waiting on someone, else any that has not ended.
-    const want = ["running", "waiting"].map((k) => open.find((r) => r.status?.kind === k)).find(Boolean)
-      ?? open.find((r) => r.status?.kind !== "done");
-    return (want ?? open[0]).id;
-  }
   const all = byNewest([...open, ...(await rooms(page, true))]);
+  if (kind === "live") {
+    // "live": a running room, else one waiting on someone, else any that has not ended, else newest merged/closed.
+    const want = ["running", "waiting"].map((k) => open.find((r) => r.status?.kind === k)).find(Boolean)
+      ?? open.find((r) => r.status?.kind !== "done")
+      ?? open[0]
+      ?? all.find((r) => /merged/i.test(r.status?.text ?? ""))
+      ?? all[0];
+    return want.id;
+  }
   const want = all.find((r) => /merged/i.test(r.status?.text ?? ""))
     ?? all.find((r) => r.state === "done" && r.pr);
   return (want ?? all[0]).id;
@@ -81,7 +84,13 @@ async function onlyExamples(page) {
 
 // Each shot: where to go, the window, whether the whole page or the window, and what to do first.
 const shots = [
-  { name: "rooms", path: "/", view: desktop },
+  { name: "rooms", path: "/", view: desktop, before: async (p) => {
+    const empty = await p.locator("text=No open rooms").count();
+    if (empty) {
+      await p.locator('input[name="view"][value="closed"]').click();
+      await settle(p, 1000);
+    }
+  } },
   { name: "new-task", path: "/?new=1", view: desktop, before: async (p) => {
     await p.fill("textarea[name=text]", "Add a --json flag to the status command so scripts can read it");
   } },
@@ -106,8 +115,14 @@ const shots = [
     await fold.scrollIntoViewIfNeeded();
     await p.evaluate(() => window.scrollBy(0, 120));
   } },
-  { name: "merge-policies-1280", path: "/policies", view: desktop, full: true },
-  { name: "merge-policies-390", path: "/policies", view: phone, full: true },
+  { name: "merge-policies-1280", path: "/policies", view: desktop, full: true, before: async (p) => {
+    await p.waitForFunction(() => !document.body.innerText.includes("Reading evidence"), { timeout: 15000 }).catch(() => {});
+    await p.waitForTimeout(500);
+  } },
+  { name: "merge-policies-390", path: "/policies", view: phone, full: true, before: async (p) => {
+    await p.waitForFunction(() => !document.body.innerText.includes("Reading evidence"), { timeout: 15000 }).catch(() => {});
+    await p.waitForTimeout(500);
+  } },
   { name: "policy-repository-1280", path: "/policies/Smana/headlamp-crossplane-trace", view: desktop, clip: 1400 },
   { name: "approval-memory-1280", path: "/policies/approval-memory", view: desktop, full: true },
   { name: "routines-overview-1280", path: "/routines", view: desktop, full: true },
@@ -119,6 +134,7 @@ const shots = [
     await p.locator("a[href*='skill=']").first().click();
     await settle(p);
   } },
+  { name: "suggestions-1280", path: "/policies/Smana/cloud-native-ref?tab=suggestions", view: desktop, full: true, wait: 4000 },
   { name: "settings-env-1280", path: "/system", view: desktop },
 ];
 

@@ -9,9 +9,9 @@ aliases:
   - /docs/use/skill-recommendations/
 ---
 
-A maintainer can ask the factory to draft or remove a [run skill]({{< relref "/docs/use/learning/skills.md" >}}),
+A maintainer can ask the factory to draft, import or remove a [run skill]({{< relref "/docs/use/learning/skills.md" >}}),
 adapt trusted sources, or act on
-recommendations from the **Skills** tab. Maku never edits an existing skill directly: update skills
+recommendations from the repository's **Suggestions** tab (`?tab=suggestions`). Maku never edits an existing skill directly: update skills
 in your repository as usual, or draft a new one below.
 
 ## Ask for a skill
@@ -26,7 +26,7 @@ skill: generate How we add a release notes entry for a user-facing change
 Follow
 the request line with four sections: `## Goal` (the sentence), `## Requirements`, `## Scope`
 (``Touches: `.agents/skills/<name>/` only.``) and `## Acceptance check`. You can file the same
-issue from a recommendation card's **Draft it** button ([below](#recommended-skills)), or via hand-off
+issue from a recommendation card's **Start a task to write it** button ([below](#recommended-skills)), or via hand-off
 from the CLI or an MCP client — keep the `skill:` line first and include `## Scope` so hand-off does
 not ask which files change.
 

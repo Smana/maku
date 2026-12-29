@@ -24,7 +24,7 @@ merged by hand: `maku_factory_policy_shadow_tally{repository, class, result}`, w
 
 | Read | Where |
 |---|---|
-| Agreed, quiet and wrong calls, and what blocks a promotion | **Policies** in the web UI, or `maku policy explain owner/name <policy>` |
+| Agreed, quiet and wrong calls, and what blocks a promotion | **Repositories** (`/policies`) in the web UI, or `maku policy explain owner/name <policy>` |
 | One pull request's decisions and what checked its meaning | `maku policy explain owner/name#123` |
 | Every policy and its recent decisions | `maku policy list --repository owner/name` |
 
@@ -188,7 +188,7 @@ The refusal reasons and their fixes are in
 A `MergePolicy` refused alone (`Accepted` `False`, `serving generation 3; generation 4 refused: …`)
 keeps its last accepted generation serving every consumer. `maku config validate --base-ref
 origin/main` prints the same per-consumer lines before the merge, and the
-[Policies pages]({{< relref "/docs/reference/web-ui-settings.md#settings" >}}) after it.
+[Repositories pages]({{< relref "/docs/reference/web-ui-settings.md#settings" >}}) after it.
 `AgentFactoryBindingRefused` fires on a refused binding.
 
 ## Validate factory files on the pull request: `maku/config` {#config-check}
