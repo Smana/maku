@@ -13,7 +13,7 @@ it serves. `maku install --print` writes plain manifests for review; apply them 
 Argo CD. Optional capabilities (Projects, routines, browser, OpenCode, Slack, skill recommendations) are
 [feature switches]({{< relref "/docs/install/features.md" >}}) turned on afterwards.
 
-![_Index. room-broker; agent-factory; run-controller; model-gateway; rooms-web-proxy; factory-slack-app; run pods: harness + bridge; Postgres 16+: rooms-db or yours; model providers; GitHub; OIDC issuer; rooms-web-proxy to room-broker: signed-in requests; factory-slack-app to room-broker: chat API; agent-factory to run-controller: AgentRun; and 8 more](/images/diagrams/docs-install-section-index.svg)
+![_Index. room-broker; agent-factory; run-controller; maku-bridge; model-gateway; rooms-web-proxy; factory-slack-app; sandbox actors: harness, zero secrets (pod fallback: run pods); Postgres 16+: rooms-db or yours; model providers; GitHub; OIDC issuer; rooms-web-proxy to room-broker: signed-in requests; factory-slack-app to room-broker: chat API; agent-factory to run-controller: AgentRun; and 9 more](/images/diagrams/docs-install-section-index.svg)
 
 The factory never takes a webhook: it polls GitHub. Only the web front door, and Slack under
 `transport: events`, need a route ([exposure]({{< relref "/docs/install/exposure.md" >}})).
