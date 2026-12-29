@@ -39,11 +39,18 @@ type AdviceFix struct {
 	UpdatedAt   time.Time
 }
 
-// PainCounts holds the count of distinct tasks with a specific pain and total distinct answered
-// tasks in a time window for one repository (R12).
+// PainCounts are the finished tasks of one repository in a time window, and those with one pain (R12).
 type PainCounts struct {
 	Pain  int
 	Total int
+}
+
+// PainWindow is what PainWindowCounts counts: one repository's tasks in [Start, End).
+type PainWindow struct {
+	Repository, Pain string
+	Start, End       time.Time
+	Ended            []string // the phases a task stays in
+	Nobody           []string // the sources of tasks no person asked for, left out
 }
 
 // RecordAdviceRepository stores the lowercase repository on principal's advice answer row for room.
@@ -59,25 +66,24 @@ func (s *Store) RecordAdviceRepository(ctx context.Context, principal, room, rep
 	return nil
 }
 
-// RecurringPains returns every (repository, pain) with at least threshold distinct tasks answered
-// since the given time. When principal is non-empty, only groups where principal had at least one
-// of those tasks are returned (R11). No principal identifiers are included in the result.
-func (s *Store) RecurringPains(ctx context.Context, principal string, since time.Time, threshold int) ([]RecurringPain, error) {
+// RecurringPains returns every (repository, pain) with at least threshold distinct tasks since the
+// given time, its latest tasks first. A principal keeps the ones in which they had a task, a repository
+// its own; empty means any (R11). No principal is returned.
+func (s *Store) RecurringPains(ctx context.Context, principal, repository string, since time.Time, threshold int) ([]RecurringPain, error) {
 	if threshold <= 0 {
 		return nil, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT repository, answer,
-			COUNT(DISTINCT room_id)::int AS task_count,
-			array_agg(DISTINCT room_id ORDER BY room_id) AS rooms
-		FROM advice_answers
-		WHERE repository <> ''
-			AND answer IN ('off_course', 'not_done', 'hard_to_review', 'stopped')
-			AND asked_at >= $2
+	rows, err := s.pool.Query(ctx, `SELECT repository, answer, count(*)::int, array_agg(room_id ORDER BY asked DESC, room_id)
+		FROM (SELECT repository, answer, room_id, max(asked_at) AS asked, bool_or(principal = $1) AS mine
+			FROM advice_answers
+			WHERE repository <> '' AND ($2 = '' OR repository = $2)
+				AND answer IN ('off_course', 'not_done', 'hard_to_review', 'stopped')
+				AND asked_at >= $3
+			GROUP BY repository, answer, room_id) tasks
 		GROUP BY repository, answer
-		HAVING COUNT(DISTINCT room_id) >= $3
-			AND ($1 = '' OR bool_or(principal = $1))
+		HAVING count(*) >= $4 AND ($1 = '' OR bool_or(mine))
 		ORDER BY repository, answer
-		LIMIT 200`, principal, since.UTC(), threshold)
+		LIMIT 200`, principal, strings.ToLower(repository), since.UTC(), threshold)
 	if err != nil {
 		return nil, fmt.Errorf("store: recurring pains: %w", err)
 	}
@@ -149,27 +155,8 @@ func (s *Store) AdviceFixByKey(ctx context.Context, repository, fixID string) (A
 	return f, true, nil
 }
 
-// MergedAdviceFixes returns recorded fixes in the merged state so maintainers can view 30-day
-// before/after impact for repositories they maintain (R12).
-func (s *Store) MergedAdviceFixes(ctx context.Context) ([]AdviceFix, error) {
-	rows, err := s.pool.Query(ctx, `SELECT repository, fix_id, pain, kind, state, url, task_rooms,
-			sent_at, merged_at, before_pain, before_total, after_pain, after_total, updated_at
-		FROM advice_fixes
-		WHERE state = 'merged'
-		ORDER BY repository, fix_id
-		LIMIT 200`)
-	if err != nil {
-		return nil, fmt.Errorf("store: merged advice fixes: %w", err)
-	}
-	out, err := pgx.CollectRows(rows, scanAdviceFix)
-	if err != nil {
-		return nil, fmt.Errorf("store: merged advice fixes: %w", err)
-	}
-	return out, nil
-}
-
-// RecordAdviceFixSent records that a repository fix was sent to maintainers via Maku's App.
-// Already-merged fixes are left intact.
+// RecordAdviceFixSent records that a repository fix was sent to maintainers via Maku's App, with the
+// counts of the days before it. Already-merged fixes are left intact.
 func (s *Store) RecordAdviceFixSent(ctx context.Context, fix AdviceFix, now time.Time) error {
 	repo := strings.ToLower(strings.TrimSpace(fix.Repository))
 	rooms := fix.TaskRooms
@@ -177,18 +164,20 @@ func (s *Store) RecordAdviceFixSent(ctx context.Context, fix AdviceFix, now time
 		rooms = []string{}
 	}
 	ts := now.UTC()
-	if _, err := s.pool.Exec(ctx, `INSERT INTO advice_fixes (repository, fix_id, pain, kind, state, url, task_rooms, sent_at, updated_at)
-		VALUES ($1, $2, $3, $4, 'sent', $5, $6, $7, $7)
+	if _, err := s.pool.Exec(ctx, `INSERT INTO advice_fixes (repository, fix_id, pain, kind, state, url, task_rooms, before_pain, before_total, sent_at, updated_at)
+		VALUES ($1, $2, $3, $4, 'sent', $5, $6, $7, $8, $9, $9)
 		ON CONFLICT (repository, fix_id) DO UPDATE SET
 			pain = EXCLUDED.pain,
 			kind = EXCLUDED.kind,
 			state = 'sent',
 			url = EXCLUDED.url,
 			task_rooms = EXCLUDED.task_rooms,
+			before_pain = EXCLUDED.before_pain,
+			before_total = EXCLUDED.before_total,
 			sent_at = COALESCE(advice_fixes.sent_at, EXCLUDED.sent_at),
 			updated_at = EXCLUDED.updated_at
 		WHERE advice_fixes.state <> 'merged'`,
-		repo, fix.FixID, fix.Pain, fix.Kind, fix.URL, rooms, ts); err != nil {
+		repo, fix.FixID, fix.Pain, fix.Kind, fix.URL, rooms, fix.BeforePain, fix.BeforeTotal, ts); err != nil {
 		return fmt.Errorf("store: record advice fix sent: %w", err)
 	}
 	return nil
@@ -211,38 +200,62 @@ func (s *Store) DismissAdviceFix(ctx context.Context, repository, fixID, pain, k
 	return nil
 }
 
-// RecordAdviceFixMerged records that a sent repository fix merged at mergedAt along with its
-// 30-day before and after pain counts (R12).
-func (s *Store) RecordAdviceFixMerged(ctx context.Context, repository, fixID string, mergedAt time.Time, before, after PainCounts, now time.Time) error {
-	repo := strings.ToLower(strings.TrimSpace(repository))
-	if _, err := s.pool.Exec(ctx, `UPDATE advice_fixes
-		SET state = 'merged',
-			merged_at = COALESCE(merged_at, $3),
-			before_pain = $4,
-			before_total = $5,
-			after_pain = $6,
-			after_total = $7,
-			updated_at = $8
-		WHERE repository = $1 AND fix_id = $2`,
-		repo, fixID, mergedAt.UTC(), before.Pain, before.Total, after.Pain, after.Total, now.UTC()); err != nil {
-		return fmt.Errorf("store: record advice fix merged: %w", err)
+// SettleAdviceFix records what became of a sent fix on GitHub at at: state merged, or dismissed when it
+// was closed without merging, so that PurgeAdviceFixes lets it be suggested again. True the first time.
+func (s *Store) SettleAdviceFix(ctx context.Context, repository, fixID, state string, at time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE advice_fixes
+		SET state = $3, merged_at = CASE WHEN $3 = 'merged' THEN $4::timestamptz END, updated_at = $4
+		WHERE repository = $1 AND fix_id = $2 AND state = 'sent'`,
+		strings.ToLower(strings.TrimSpace(repository)), fixID, state, at.UTC())
+	if err != nil {
+		return false, fmt.Errorf("store: settle advice fix: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// RecordAdviceFixAfter keeps the counts of the days after a merged fix, once: retention deletes the log
+// they were read from.
+func (s *Store) RecordAdviceFixAfter(ctx context.Context, repository, fixID string, after PainCounts) error {
+	if _, err := s.pool.Exec(ctx, `UPDATE advice_fixes SET after_pain = $3, after_total = $4
+		WHERE repository = $1 AND fix_id = $2 AND state = 'merged' AND after_total = 0`,
+		strings.ToLower(strings.TrimSpace(repository)), fixID, after.Pain, after.Total); err != nil {
+		return fmt.Errorf("store: record advice fix after: %w", err)
 	}
 	return nil
 }
 
-// PainWindowCounts counts distinct tasks with pain and total distinct answered tasks for repository
-// in the half-open time window [start, end).
-func (s *Store) PainWindowCounts(ctx context.Context, repository, pain string, start, end time.Time) (PainCounts, error) {
-	repo := strings.ToLower(strings.TrimSpace(repository))
-	var out PainCounts
-	err := s.pool.QueryRow(ctx, `SELECT
-			COUNT(DISTINCT room_id) FILTER (WHERE answer = $2)::int AS pain_count,
-			COUNT(DISTINCT room_id) FILTER (WHERE answer NOT IN ('', 'closed'))::int AS total_count
-		FROM advice_answers
-		WHERE repository = $1
-			AND asked_at >= $3
-			AND asked_at < $4`, repo, pain, start.UTC(), end.UTC()).Scan(&out.Pain, &out.Total)
-	if err != nil {
+// painWindowSQL counts the window's tasks with the pain, and those tasks plus every other one that
+// ended in it. A task's last facts date its end and name its repository; its inner predicate matches
+// the events_task_facts partial index verbatim. Facts below a room's forked_from record are its
+// source's, counted there.
+const painWindowSQL = `
+WITH pained AS (
+	SELECT DISTINCT room_id FROM advice_answers
+	WHERE repository = $1 AND answer = $2 AND asked_at >= $3 AND asked_at < $4
+), ended AS (
+	SELECT room_id FROM (
+		SELECT DISTINCT ON (room_id) room_id, seq, ts, payload
+		FROM events
+		WHERE type = 'state_changed' AND payload->>'kind' = 'task'
+		ORDER BY room_id, seq DESC
+	) t
+	WHERE ts >= $3 AND ts < $4
+		AND payload->>'phase' = ANY($5)
+		AND coalesce(payload->>'source', '') <> ALL($6)
+		AND lower(coalesce(
+			substring(payload->'pr'->>'url' FROM '^https://github\.com/([^/]+/[^/]+)/pull/'),
+			substring(payload->'issue'->>'url' FROM '^https://github\.com/([^/]+/[^/]+)/issues/')
+		)) = $1
+		AND NOT EXISTS (SELECT 1 FROM events f WHERE f.room_id = t.room_id AND f.seq > t.seq
+			AND f.type = 'state_changed' AND f.payload->>'kind' = 'forked_from')
+)
+SELECT (SELECT count(*) FROM pained)::int,
+	(SELECT count(*) FROM (SELECT room_id FROM pained UNION SELECT room_id FROM ended) tasks)::int`
+
+// PainWindowCounts counts w's finished tasks, and those with its pain.
+func (s *Store) PainWindowCounts(ctx context.Context, w PainWindow) (out PainCounts, err error) {
+	if err := s.pool.QueryRow(ctx, painWindowSQL, strings.ToLower(strings.TrimSpace(w.Repository)), w.Pain,
+		w.Start.UTC(), w.End.UTC(), w.Ended, w.Nobody).Scan(&out.Pain, &out.Total); err != nil {
 		return PainCounts{}, fmt.Errorf("store: pain window counts: %w", err)
 	}
 	return out, nil

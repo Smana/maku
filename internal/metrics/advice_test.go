@@ -30,7 +30,9 @@ func TestAdviceMetricsUseClosedLabelsAndMakuNames(t *testing.T) {
 	s.AdviceTip(ctx, "scope", "offered")
 	s.AdviceTip(ctx, "unknown-entry", "bogus-result")
 	s.AdviceFix(ctx, "rule", "sent")
+	s.AdviceFix(ctx, "rule", "already")
 	s.AdviceFix(ctx, "issue", "dismissed")
+	s.AdviceFix(ctx, "issue", "closed")
 	s.AdviceFix(ctx, "weird-kind", "weird-result")
 
 	body := scrape(t, exp.Handler())
@@ -41,7 +43,9 @@ func TestAdviceMetricsUseClosedLabelsAndMakuNames(t *testing.T) {
 		`maku_rooms_advice_tips_total{entry="scope",result="offered"} 1`,
 		`maku_rooms_advice_tips_total{entry="other",result="other"} 1`,
 		`maku_rooms_advice_fixes_total{kind="rule",result="sent"} 1`,
+		`maku_rooms_advice_fixes_total{kind="rule",result="already"} 1`,
 		`maku_rooms_advice_fixes_total{kind="issue",result="dismissed"} 1`,
+		`maku_rooms_advice_fixes_total{kind="issue",result="closed"} 1`,
 		`maku_rooms_advice_fixes_total{kind="other",result="other"} 1`,
 	} {
 		if !strings.Contains(body, want+"\n") {

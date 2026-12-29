@@ -31,6 +31,8 @@ type fakeAdvice struct {
 	prefs   map[string]store.AdvicePrefs // key: principal
 	dms     map[string]time.Time         // key: principal
 	fixes   map[string]store.AdviceFix   // key: repo|fixId
+	counted store.PainCounts             // what PainWindowCounts answers
+	windows []store.PainWindow           // what it was asked
 }
 
 func newFakeAdvice() *fakeAdvice {
@@ -115,7 +117,7 @@ func (f *fakeAdvice) RecordAdviceRepository(_ context.Context, principal, room, 
 	return nil
 }
 
-func (f *fakeAdvice) RecurringPains(_ context.Context, principal string, since time.Time, threshold int) ([]store.RecurringPain, error) {
+func (f *fakeAdvice) RecurringPains(_ context.Context, principal, repository string, since time.Time, threshold int) ([]store.RecurringPain, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	type groupKey struct{ repo, pain string }
@@ -125,7 +127,7 @@ func (f *fakeAdvice) RecurringPains(_ context.Context, principal string, since t
 	}
 	groups := map[groupKey]*group{}
 	for k, row := range f.answers {
-		if row.repository == "" || row.askedAt.Before(since) {
+		if row.repository == "" || repository != "" && row.repository != repository || row.askedAt.Before(since) {
 			continue
 		}
 		switch row.Answer {
@@ -190,18 +192,6 @@ func (f *fakeAdvice) AdviceFixByKey(_ context.Context, repository, fixID string)
 	return fix, ok, nil
 }
 
-func (f *fakeAdvice) MergedAdviceFixes(_ context.Context) ([]store.AdviceFix, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []store.AdviceFix
-	for _, fix := range f.fixes {
-		if fix.State == "merged" {
-			out = append(out, fix)
-		}
-	}
-	return out, nil
-}
-
 func (f *fakeAdvice) RecordAdviceFixSent(_ context.Context, fix store.AdviceFix, now time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -238,26 +228,38 @@ func (f *fakeAdvice) DismissAdviceFix(_ context.Context, repository, fixID, pain
 	return nil
 }
 
-func (f *fakeAdvice) PainWindowCounts(_ context.Context, repository, pain string, start, end time.Time) (store.PainCounts, error) {
+func (f *fakeAdvice) SettleAdviceFix(_ context.Context, repository, fixID, state string, at time.Time) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	repo := strings.ToLower(repository)
-	painRooms := map[string]bool{}
-	totalRooms := map[string]bool{}
-	for k, row := range f.answers {
-		if row.repository != repo || row.askedAt.Before(start) || !row.askedAt.Before(end) {
-			continue
-		}
-		if row.Answer == "" || row.Answer == answerClosed {
-			continue
-		}
-		_, roomID, _ := strings.Cut(k, "|")
-		totalRooms[roomID] = true
-		if row.Answer == pain {
-			painRooms[roomID] = true
-		}
+	k := repository + "|" + fixID
+	fix, ok := f.fixes[k]
+	if !ok || fix.State != "sent" {
+		return false, nil
 	}
-	return store.PainCounts{Pain: len(painRooms), Total: len(totalRooms)}, nil
+	fix.State, fix.UpdatedAt = state, at
+	if state == "merged" {
+		fix.MergedAt = &at
+	}
+	f.fixes[k] = fix
+	return true, nil
+}
+
+func (f *fakeAdvice) RecordAdviceFixAfter(_ context.Context, repository, fixID string, after store.PainCounts) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := repository + "|" + fixID
+	fix := f.fixes[k]
+	fix.AfterPain, fix.AfterTotal = after.Pain, after.Total
+	f.fixes[k] = fix
+	return nil
+}
+
+// PainWindowCounts answers counted, once per window asked for.
+func (f *fakeAdvice) PainWindowCounts(_ context.Context, w store.PainWindow) (store.PainCounts, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.windows = append(f.windows, w)
+	return f.counted, nil
 }
 
 func (f *fakeAdvice) OfferTip(_ context.Context, t store.Tip) (bool, error) {

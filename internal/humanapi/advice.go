@@ -35,13 +35,14 @@ type AdviceStore interface {
 	AdvicePrefs(ctx context.Context, principal string) (store.AdvicePrefs, error)
 	SetAdvicePrefs(ctx context.Context, principal string, ask, start *bool) error
 	AdviceDigest(ctx context.Context, repository string, roomIDs []string, since time.Time) (store.AdviceDigest, error)
-	RecurringPains(ctx context.Context, principal string, since time.Time, threshold int) ([]store.RecurringPain, error)
+	RecurringPains(ctx context.Context, principal, repository string, since time.Time, threshold int) ([]store.RecurringPain, error)
 	AdviceFixes(ctx context.Context, repositories []string) ([]store.AdviceFix, error)
 	AdviceFixByKey(ctx context.Context, repository, fixID string) (store.AdviceFix, bool, error)
-	MergedAdviceFixes(ctx context.Context) ([]store.AdviceFix, error)
 	RecordAdviceFixSent(ctx context.Context, fix store.AdviceFix, now time.Time) error
 	DismissAdviceFix(ctx context.Context, repository, fixID, pain, kind string, now time.Time) error
-	PainWindowCounts(ctx context.Context, repository, pain string, start, end time.Time) (store.PainCounts, error)
+	SettleAdviceFix(ctx context.Context, repository, fixID, state string, at time.Time) (bool, error)
+	RecordAdviceFixAfter(ctx context.Context, repository, fixID string, after store.PainCounts) error
+	PainWindowCounts(ctx context.Context, w store.PainWindow) (store.PainCounts, error)
 }
 
 // answerClosed is the answer of someone who closed the question.

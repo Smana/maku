@@ -648,7 +648,7 @@ var (
 	adviceAnswers    = map[string]bool{advice.OffCourse: true, advice.NotDone: true, advice.HardToReview: true, advice.Other: true, advice.Fine: true, "closed": true}
 	adviceResults    = map[string]bool{"offered": true, "shown": true, "kept": true, "used": true, "dismissed": true}
 	adviceFixKinds   = map[string]bool{advice.FixKindRule: true, advice.FixKindIssue: true}
-	adviceFixResults = map[string]bool{"sent": true, "dismissed": true, "merged": true, "error": true}
+	adviceFixResults = map[string]bool{"sent": true, "already": true, "dismissed": true, "merged": true, "closed": true, "error": true}
 )
 
 // AdviceAsked counts one recommendations question asked for an ended task. Safe on a nil *Set.
@@ -679,7 +679,7 @@ func (s *Set) AdviceTip(ctx context.Context, entry, result string) {
 		attribute.String("result", closed(adviceResults, result))))
 }
 
-// AdviceFix counts one stage-2 repository fix outcome (sent, dismissed, merged, error) by kind
+// AdviceFix counts one stage-2 repository fix outcome (sent, already, dismissed, merged, closed, error) by kind
 // (rule, issue). Values outside the closed sets count as other. Safe on a nil *Set.
 func (s *Set) AdviceFix(ctx context.Context, kind, result string) {
 	if s == nil {

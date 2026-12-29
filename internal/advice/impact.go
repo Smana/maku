@@ -7,59 +7,41 @@ import (
 	"time"
 )
 
-// ImpactWindow is how long after a repository fix merges before Maku compares before and after
-// pain counts (R12).
-const ImpactWindow = 30 * 24 * time.Hour
+const (
+	// ImpactWindow is how long before a fix is sent, and after it is merged, tasks are counted (R12).
+	ImpactWindow = 30 * 24 * time.Hour
+	// FixKept is how long a merged fix is listed: a room is kept as long by default, so the tasks after
+	// the merge can still be counted.
+	FixKept = 90 * 24 * time.Hour
+)
 
-// Impact compares how often a pain occurred in the 30 days before a fix merged against the 30 days
-// after it merged (R12).
-type Impact struct {
-	Pain        string
-	BeforePain  int
-	BeforeTotal int
-	AfterPain   int
-	AfterTotal  int
-	Helped      bool
-	Summary     string
+// Counts are a repository's finished tasks in a window, and those a person said had one pain.
+type Counts struct {
+	Pain  int
+	Total int
 }
 
-// ImpactReady reports whether at least ImpactWindow has elapsed since mergedAt.
-func ImpactReady(mergedAt, now time.Time) bool {
-	if mergedAt.IsZero() {
-		return false
-	}
-	return !now.Before(mergedAt.Add(ImpactWindow))
-}
+// ImpactDue reports whether the tasks after a fix merged at mergedAt can be counted: the days are over.
+func ImpactDue(mergedAt, now time.Time) bool { return !now.Before(mergedAt.Add(ImpactWindow)) }
 
-// Helped reports whether the pain rate strictly improved after the fix merged:
-// afterPain/afterTotal < beforePain/beforeTotal, with beforePain > 0, beforeTotal > 0,
-// afterTotal > 0, and non-negative counts. Integer cross-multiplication avoids float rounding.
-func Helped(beforePain, beforeTotal, afterPain, afterTotal int) bool {
-	if beforePain <= 0 || beforeTotal <= 0 || afterTotal <= 0 || afterPain < 0 {
-		return false
+// ImpactLine compares the counts before a fix and after it, "" when there is no count before. It
+// gives no verdict: a fix is suggested when a pain is at its worst, so some drop is normal. A count
+// under FixThreshold (including legacy before counts) is not given: it would tell what one or two
+// people said in private.
+func ImpactLine(pain string, before, after Counts) string {
+	if before.Total == 0 {
+		return ""
 	}
-	return int64(afterPain)*int64(beforeTotal) < int64(beforePain)*int64(afterTotal)
-}
-
-// FormatImpact formats the 30-day before/after comparison using counts, never percentages (R12).
-// When the rate did not strictly improve, it explicitly says "no change".
-func FormatImpact(pain string, beforePain, beforeTotal, afterPain, afterTotal int) string {
-	label := PainLabel(pain)
-	if Helped(beforePain, beforeTotal, afterPain, afterTotal) {
-		return fmt.Sprintf("%s: %d of %d tasks before, %d of %d after.", label, beforePain, beforeTotal, afterPain, afterTotal)
+	beforePain := fmt.Sprintf("%d", before.Pain)
+	if before.Pain < FixThreshold {
+		beforePain = fmt.Sprintf("fewer than %d", FixThreshold)
 	}
-	return fmt.Sprintf("%s: %d of %d tasks before, %d of %d after — no change.", label, beforePain, beforeTotal, afterPain, afterTotal)
-}
-
-// MeasureImpact constructs the full Impact value for a merged fix.
-func MeasureImpact(pain string, beforePain, beforeTotal, afterPain, afterTotal int) Impact {
-	return Impact{
-		Pain:        pain,
-		BeforePain:  beforePain,
-		BeforeTotal: beforeTotal,
-		AfterPain:   afterPain,
-		AfterTotal:  afterTotal,
-		Helped:      Helped(beforePain, beforeTotal, afterPain, afterTotal),
-		Summary:     FormatImpact(pain, beforePain, beforeTotal, afterPain, afterTotal),
+	line := fmt.Sprintf("%s: %s of %d finished tasks before", PainLabel(pain), beforePain, before.Total)
+	switch {
+	case after.Total < FixThreshold:
+		return line + ". Too few finished tasks since to compare."
+	case after.Pain < FixThreshold:
+		return fmt.Sprintf("%s, fewer than %d of %d after.", line, FixThreshold, after.Total)
 	}
+	return fmt.Sprintf("%s, %d of %d after.", line, after.Pain, after.Total)
 }
