@@ -3,6 +3,8 @@
 **Status:** design, from the grilling of 26 and 27 December 2026. **Build:** from April 2027, after the pause on new areas, or sooner if an adopter
 asks. **Order:** after [rules live in the repository](2026-12-27-rules-live-in-the-repository-design.md) and
 [better defaults](2026-12-27-better-defaults-design.md), which it relies on.
+**Amended by:** [stage 1 fixes](2026-12-28-recommendations-fixes-design.md), 28 December 2026; then, on 29 December, [the repairs](2026-12-29-recommendations-repairs-design.md),
+[the Suggestions tab](2026-12-29-repository-suggestions-design.md) and [Slack](2026-12-29-slack-recommendations-design.md).
 
 Facts are as of `d764b906`, 2026-12-27.
 
@@ -192,6 +194,7 @@ sum(increase(maku_rooms_advice_tips_total{result="used"}[30d])) / sum(increase(m
 ```
 
 > Over 30 days of real use, did a quarter of the questions get an answer, and were a third of the offered tips used?
+> And was at most one answer in ten "Nothing" (`fine`)?
 
 If not, stage 2 does not start, and stage 1 is reconsidered.
 
