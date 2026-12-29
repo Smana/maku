@@ -215,6 +215,36 @@ func TestABudgetExhaustedReviewerSpendsARound(t *testing.T) {
 	}
 }
 
+// An approve of the current head is a complete call bound to the run's credential, so an abnormal
+// end after it does not undo it: discarding it would spend a review round on a task already short
+// of budget. Only a provider refusal holds instead (TestAReviewerRefusedByItsProviderIsHeld).
+func TestAnApproveBeforeAnAbnormalEndStillCounts(t *testing.T) {
+	for _, c := range []struct {
+		name                                  string
+		phase, reason, revoked, roomEndReason string
+	}{
+		{"revoked at its run budget", "BudgetExhausted", "", envelope.EndBudgetRun, envelope.EndBudgetRun},
+		{"past its deadline", "Failed", runs.ReasonPodFailed, "", "deadline"},
+		{"its pod failed", "Failed", runs.ReasonPodFailed, "", "pod_lost"},
+		{"revoked by hand", "Revoked", "", "manual", "revoked"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := pairRig(t)
+			g.log.verdict(rid(1), "approve", head1, "LGTM")
+			r := g.runs.runs[rid(1)]
+			r.Phase, r.Reason, r.Revoked = c.phase, c.reason, c.revoked
+			g.runs.runs[rid(1)] = r
+			g.log.end(rid(1), c.phase, c.roomEndReason)
+			tk := g.reconcile(t, "3buqdlot", 2)
+			if tk.Status.Phase != v1alpha1.PhaseAwaitingCI || tk.Status.Verdict != "approve" || tk.Status.Runs[1].Verdict != "approve" ||
+				tk.Status.Runs[1].Reason != c.roomEndReason || tk.Status.ReviewRounds != 0 || tk.Status.Resumes != 0 || len(g.runs.specs) != 2 {
+				t.Fatalf("%s %s verdict=%s run=%+v rounds=%d resumes=%d runs=%d", tk.Status.Phase, tk.Status.Reason, tk.Status.Verdict,
+					tk.Status.Runs[1], tk.Status.ReviewRounds, tk.Status.Resumes, len(g.runs.specs))
+			}
+		})
+	}
+}
+
 // An approve counts only for the head the run was given, while it is still the pull request's (F1).
 func TestAnApproveOfAnotherHeadIsNoVerdict(t *testing.T) {
 	for name, c := range map[string]struct{ commit, headNow string }{
