@@ -61,7 +61,27 @@ tip, only **Noted.** and **Change**.
   **Auto** the tip comes with the plan: **Add** then changes your request, so press **Plan** again.
 - Tips also appear once in `maku start` and the MCP start form.
 - The **bell** icon sits beside the theme button (and in **More** on a phone) once you have at
-  least one tip. A dot marks unseen open tips; opening the panel clears it.
+  least one tip, repository fix, day-one readiness item, or maintainer skill suggestion. A dot
+  marks unseen open tips, open recurring fixes, or day-one readiness checks; opening the panel
+  clears unseen tips.
+
+## Repository fixes, readiness, and skills
+
+When the install exposes the Stage 2 and Stage 3 endpoints under `human.recommendations.enabled`,
+the bell groups three additional sections by repository (omitting any empty section):
+
+- **Repository fixes.** When the same pain recurs across three tasks in 30 days, anyone involved
+  sees the proposed repository change with **Send to maintainers** (which opens a rules pull
+  request or an issue anonymously, without naming who answered or sent it) and **Dismiss**. Once
+  sent, the row links to the pull request or issue; 30 days after a fix merges, it shows the
+  before-and-after counts for that pain.
+- **Day-one readiness.** Maintainers of a repository with no finished tasks see a one-time
+  readiness check (missing `AGENTS.md`, declared checks, or acceptance-check template) with a
+  **Dismiss** button.
+- **Skills for maintainers.** Maintainers see skill suggestions linked to the repository's
+  **Skills** tab, trusted-source skill import candidates pinned to a commit (with **Copy import
+  draft** when a draft is provided), and a quiet external search link to browse public skills on
+  GitHub when offered.
 
 ## Controls and storage
 
