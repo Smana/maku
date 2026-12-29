@@ -2807,7 +2807,7 @@ button.secondary:hover { color: var(--foreground); }
 .cap-meta dt { font-weight: 500; }
 .cap-meta dd { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
 
-/* Stage-1 recommendations: one quiet line under an ended task's outcome, one line at start, and the bell. */
+/* Recommendations: one quiet line under an ended task's outcome, one line at start, and the bell. */
 .advice-slot:empty { display: none; }
 .advice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-2); color: var(--muted-foreground); font-size: var(--text-small); }
 .advice[hidden] { display: none; }
@@ -2821,10 +2821,20 @@ button.secondary:hover { color: var(--foreground); }
 .bell > button[data-act="bell"][data-new]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--accent); }
 .bell-panel { position: absolute; top: 100%; right: 0; z-index: 40; width: min(24rem, calc(100vw - 16px)); max-height: 70vh; overflow-y: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); color: var(--card-foreground); font-size: var(--text-small); }
 .bell-panel[hidden] { display: none; }
+.bell-panel section + section { padding-top: var(--space-2); border-top: 1px solid var(--border); }
 .bell-panel h2 { margin: 0 0 var(--space-2); font-size: var(--text-small); font-weight: 700; }
 .bell-panel h3 { margin: var(--space-2) 0 var(--space-1); font-size: var(--text-small); font-weight: 500; color: var(--muted-foreground); }
 .bell-panel ul { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: grid; gap: var(--space-2); }
 .bell-panel li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.bell-panel li.bell-item { display: grid; gap: var(--space-1); }
+.bell-item-title { font-weight: 700; }
+.bell-item-meta, .bell-item-hint { color: var(--muted-foreground); }
+.bell-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.bell-impact { font-variant-numeric: tabular-nums; }
+.bell-error { color: var(--destructive-text); font-weight: 700; }
+.bell-readiness-repo { display: grid; gap: var(--space-2); margin-bottom: var(--space-2); }
+.bell-readiness-repo ul { margin-bottom: 0; }
+.bell-public-skills { margin: var(--space-1) 0 var(--space-2); }
 .bell-switches, .settings-switches { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); }
 .bottom-more .bell-panel { position: static; width: auto; max-height: none; margin-top: var(--space-2); translate: none !important; }
 .advice:focus, .bell-panel [role="status"]:focus { outline: none; }
