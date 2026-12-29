@@ -185,6 +185,10 @@ type Server struct {
 	// routes and reports capabilities.recommendations as false.
 	Advice        AdviceStore
 	AdviceEntries []advice.Entry
+	// Readiness persists day-one readiness dismissals and reads finished-task counts (R13).
+	Readiness ReadinessStore
+	// ReadinessCheck inspects a repository's default branch for R13 readiness files.
+	ReadinessCheck ReadinessInspector
 	// Mentions persists per-login unread @mentions from team_comment events and reads recent team
 	// comments. Nil refuses mark-read as unavailable and omits mention inbox items.
 	Mentions MentionStore
@@ -426,6 +430,8 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("POST /api/advice/tips", s.adviceAct)
 		mux.HandleFunc("POST /api/advice/seen", s.adviceSeen)
 		mux.HandleFunc("PUT /api/advice/switches", s.adviceSwitches)
+		mux.HandleFunc("GET /api/advice/readiness", s.adviceReadiness)
+		mux.HandleFunc("POST /api/advice/readiness/dismiss", s.adviceReadinessDismiss)
 	}
 	if s.Projects != nil { // human.projects.enabled: off, the pages and the API are a 404
 		mux.Handle("GET /projects", withCSP(index))

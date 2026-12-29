@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -72,6 +73,8 @@ type fakeGitHub struct {
 	unreadable map[string]bool
 	// files are the contents paths a HEAD finds, as /repos/<owner>/<name>/contents/<path>.
 	files map[string]bool
+	// contents are the JSON bodies a GET on /repos/<owner>/<name>/contents/<path> returns.
+	contents map[string]string
 	// hold, when set, runs before a request takes the fake's lock; false means it
 	// answered the request itself.
 	hold func(w http.ResponseWriter, r *http.Request) bool
@@ -221,6 +224,22 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !f.files[r.URL.Path] {
 			w.WriteHeader(http.StatusNotFound)
 		}
+	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/contents/") && strings.HasPrefix(auth, "ghs_installation-"):
+		if auth == f.stale {
+			f.refused++
+			http.Error(w, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
+			return
+		}
+		if f.permsOf[auth]["contents"] != "read" {
+			http.Error(w, `{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
+			return
+		}
+		body, ok := f.contents[r.URL.Path]
+		if !ok {
+			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(body))
 	case r.Method == http.MethodGet && strings.HasPrefix(auth, "ghs_installation-"):
 		// The repository's own read, and the last case: a path that is not one is no credentials.
 		if slug, ok := repoInPath(r.URL.Path); ok {
@@ -1148,9 +1167,45 @@ func TestPathExists(t *testing.T) {
 	if ok, err := a.PathExists(t.Context(), "Smana", "ai-native-ref", "docs/missing.md"); err != nil || ok {
 		t.Fatalf("missing path: %v %v", ok, err)
 	}
-	for _, bad := range []string{"../secrets", "a/../../b", "/etc/passwd", "a b", ""} {
+	for _, bad := range []string{"../secrets", "a/../../b", "./a", "/etc/passwd", "a b", ""} {
 		if _, err := a.PathExists(t.Context(), "Smana", "ai-native-ref", bad); err == nil {
 			t.Errorf("%q was looked up", bad)
 		}
+	}
+}
+
+func TestListDirAndReadFile(t *testing.T) {
+	a, f, _ := app(t)
+	encoded := base64.StdEncoding.EncodeToString([]byte("## Acceptance check\nRun task check.\n"))
+	f.locked(func() {
+		f.repos = map[string]string{"Smana/ai-native-ref": `{"private":false,"visibility":"public"}`}
+		f.files = map[string]bool{"/repos/Smana/ai-native-ref/contents/.github/agent-checks.yaml": true}
+		f.contents = map[string]string{
+			"/repos/Smana/ai-native-ref/contents/.github/ISSUE_TEMPLATE":         `[{"path":".github/ISSUE_TEMPLATE/task.md","type":"file"},{"path":".github/ISSUE_TEMPLATE/sub","type":"dir"}]`,
+			"/repos/Smana/ai-native-ref/contents/.github/ISSUE_TEMPLATE/task.md": `{"type":"file","encoding":"base64","content":"` + encoded + `"}`,
+		}
+	})
+	if ok, err := a.PathExists(t.Context(), "Smana", "ai-native-ref", ".github/agent-checks.yaml"); err != nil || !ok {
+		t.Fatalf("dotfile PathExists: %v %v", ok, err)
+	}
+	paths, err := a.ListDir(t.Context(), "Smana", "ai-native-ref", ".github/ISSUE_TEMPLATE")
+	if err != nil || len(paths) != 1 || paths[0] != ".github/ISSUE_TEMPLATE/task.md" {
+		t.Fatalf("ListDir = %v, %v", paths, err)
+	}
+	if missing, err := a.ListDir(t.Context(), "Smana", "ai-native-ref", ".github/NO_SUCH_DIR"); err != nil || len(missing) != 0 {
+		t.Fatalf("missing ListDir = %v, %v", missing, err)
+	}
+	data, ok, err := a.ReadFile(t.Context(), "Smana", "ai-native-ref", ".github/ISSUE_TEMPLATE/task.md")
+	if err != nil || !ok || string(data) != "## Acceptance check\nRun task check.\n" {
+		t.Fatalf("ReadFile = %q %v %v", string(data), ok, err)
+	}
+	if _, ok, err := a.ReadFile(t.Context(), "Smana", "ai-native-ref", ".github/missing.md"); err != nil || ok {
+		t.Fatalf("missing ReadFile = %v %v", ok, err)
+	}
+	if _, err := a.ListDir(t.Context(), "Smana", "ai-native-ref", "../etc"); err == nil {
+		t.Fatal("ListDir accepted traversal path")
+	}
+	if _, _, err := a.ReadFile(t.Context(), "Smana", "ai-native-ref", "../etc"); err == nil {
+		t.Fatal("ReadFile accepted traversal path")
 	}
 }

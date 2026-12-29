@@ -7,8 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
+	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/github"
@@ -131,6 +135,166 @@ func accessTTL(h config.HumanConfig) time.Duration {
 // *github.App has it.
 type gitHubPaths interface {
 	PathExists(ctx context.Context, owner, repo, path string) (bool, error)
+}
+
+// gitHubReadiness is the read-only GitHub contents surface needed for R13 day-one readiness checks.
+// *github.App implements it using a contents: read installation token.
+type gitHubReadiness interface {
+	PathExists(ctx context.Context, owner, repo, path string) (bool, error)
+	ListDir(ctx context.Context, owner, repo, path string) ([]string, error)
+	ReadFile(ctx context.Context, owner, repo, path string) ([]byte, bool, error)
+}
+
+// readinessTTL and readinessCap bound the broker's cache of GitHub readiness file checks (R13).
+const (
+	readinessTTL = 5 * time.Minute
+	readinessCap = 256
+)
+
+type cachedReadiness struct {
+	in    advice.ReadinessInput
+	until time.Time
+}
+
+type readinessCache struct {
+	gh      gitHubReadiness
+	ttl     time.Duration
+	now     func() time.Time
+	mu      sync.Mutex
+	sf      singleflight.Group
+	entries map[string]cachedReadiness
+}
+
+func newReadinessInspector(gh gitHubReadiness, ttl time.Duration, now func() time.Time) humanapi.ReadinessInspector {
+	if gh == nil {
+		return nil
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &readinessCache{gh: gh, ttl: ttl, now: now, entries: map[string]cachedReadiness{}}
+}
+
+// readinessInspector builds the broker's cached day-one readiness inspector over the factory App
+// mounted at dir (ROOMS_GITHUB_APP_DIR or ROOMS_VISIBILITY_GITHUB_APP_DIR); nil when unset.
+func readinessInspector(dir string) humanapi.ReadinessInspector {
+	a := factoryApp(dir)
+	if a == nil {
+		return nil
+	}
+	return newReadinessInspector(a, readinessTTL, time.Now)
+}
+
+func (c *readinessCache) InspectReadiness(ctx context.Context, repository string) (advice.ReadinessInput, error) {
+	key := strings.ToLower(repository)
+	c.mu.Lock()
+	if e, ok := c.entries[key]; ok && c.now().Before(e.until) {
+		c.mu.Unlock()
+		return e.in, nil
+	}
+	c.mu.Unlock()
+
+	ch := c.sf.DoChan(key, func() (any, error) {
+		c.mu.Lock()
+		if e, ok := c.entries[key]; ok && c.now().Before(e.until) {
+			c.mu.Unlock()
+			return e.in, nil
+		}
+		c.mu.Unlock()
+
+		fctx := context.WithoutCancel(ctx)
+		var cancel context.CancelFunc
+		if d, ok := ctx.Deadline(); ok {
+			fctx, cancel = context.WithDeadline(fctx, d)
+			defer cancel()
+		}
+		in, err := inspectReadinessFiles(fctx, c.gh, repository)
+		if err != nil {
+			return advice.ReadinessInput{}, err
+		}
+		c.mu.Lock()
+		if len(c.entries) >= readinessCap {
+			now := c.now()
+			for k, v := range c.entries {
+				if !now.Before(v.until) {
+					delete(c.entries, k)
+				}
+			}
+			if len(c.entries) >= readinessCap {
+				clear(c.entries)
+			}
+		}
+		c.entries[key] = cachedReadiness{in: in, until: c.now().Add(c.ttl)}
+		c.mu.Unlock()
+		return in, nil
+	})
+	select {
+	case <-ctx.Done():
+		return advice.ReadinessInput{}, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return advice.ReadinessInput{}, res.Err
+		}
+		in, _ := res.Val.(advice.ReadinessInput)
+		return in, nil
+	}
+}
+
+func inspectReadinessFiles(ctx context.Context, gh gitHubReadiness, repository string) (advice.ReadinessInput, error) {
+	owner, name, ok := strings.Cut(repository, "/")
+	if !ok {
+		return advice.ReadinessInput{}, fmt.Errorf("invalid repository %q", repository)
+	}
+	hasAgents, err := gh.PathExists(ctx, owner, name, "AGENTS.md")
+	if err != nil {
+		return advice.ReadinessInput{}, err
+	}
+	hasChecks, err := gh.PathExists(ctx, owner, name, ".github/agent-checks.yaml")
+	if err != nil {
+		return advice.ReadinessInput{}, err
+	}
+	hasTemplate, err := hasAcceptanceTemplateGitHub(ctx, gh, owner, name)
+	if err != nil {
+		return advice.ReadinessInput{}, err
+	}
+	return advice.ReadinessInput{
+		Repository:                 repository,
+		HasAgentsMD:                hasAgents,
+		HasDeclaredChecks:          hasChecks,
+		HasAcceptanceIssueTemplate: hasTemplate,
+	}, nil
+}
+
+func hasAcceptanceTemplateGitHub(ctx context.Context, gh gitHubReadiness, owner, name string) (bool, error) {
+	paths, err := gh.ListDir(ctx, owner, name, ".github/ISSUE_TEMPLATE")
+	if err != nil {
+		return false, err
+	}
+	if len(paths) == 0 {
+		raw, ok, err := gh.ReadFile(ctx, owner, name, ".github/ISSUE_TEMPLATE")
+		if err != nil {
+			return false, err
+		}
+		return ok && advice.TemplateHasAcceptanceCheck(string(raw)), nil
+	}
+	inspected := 0
+	for _, p := range paths {
+		if !advice.IsIssueTemplateFile(p) {
+			continue
+		}
+		if inspected >= maxIssueTemplates {
+			break
+		}
+		inspected++
+		raw, ok, err := gh.ReadFile(ctx, owner, name, p)
+		if err != nil {
+			return false, err
+		}
+		if ok && advice.TemplateHasAcceptanceCheck(string(raw)) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // intakePaths is the planner's path lookup over the factory App, nil when gh cannot read paths: the

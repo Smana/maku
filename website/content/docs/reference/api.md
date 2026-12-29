@@ -570,6 +570,8 @@ Errors before a WebSocket upgrade are plain-text HTTP errors.
 | `POST /api/advice/tips` | `{"repository", "entry", "act", "room"?}` → `204`. `act` is `shown`, `kept`, `used` or `dismissed`; `room` materializes an unpersisted `stopped` tip on `kept`/`dismissed` |
 | `POST /api/advice/seen` | `204`. Marks the caller's open tips seen to clear the bell's unread dot without extending retention |
 | `PUT /api/advice/switches` | `{"ask", "start"}` → `204`. Saves the caller's two recommendation switches |
+| `GET /api/advice/readiness` | Day-one repository readiness check (`{"items": [{"repository", "findings": [{"id", "title", "detail"}]}]}`) for maintainers (verified GitHub write access) of repositories with zero finished tasks and not yet dismissed by the caller. Shares its three rules (`no_agents_md`, `no_declared_checks`, `no_acceptance_template`) with `maku repo check`. Non-maintainers receive `{"items": []}`; sponsored callers get `403`; returns `404` when `human.recommendations.enabled` is `false` |
+| `POST /api/advice/readiness/dismiss` | `{"repository": "owner/name"}` → `204`. Marks the day-one readiness check dismissed for the caller and repository so it is shown once. Requires maintainer write access (`403` otherwise); returns `404` when recommendations are disabled |
 | `GET /v1/ws?room=<id>` | The live room, over WebSocket |
 | `POST /mcp` | The [MCP server](#post-mcp) a coding agent reaches, directly or through `maku mcp`, when `human.mcp.enabled`; else `404` |
 | `POST /api/chat/verify` | Edge-event signature verification (`transport: events` only) for non-write callbacks and non-write `block_actions` clicks, so the adapter never holds `signing-secret` ([`/api/chat/verify`](#post-apichatverify)) |
