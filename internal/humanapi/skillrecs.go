@@ -10,11 +10,14 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/skillrec"
 	"github.com/Smana/maku/internal/skills"
 	"github.com/Smana/maku/internal/store"
@@ -26,12 +29,20 @@ type RecommendationStore interface {
 	TaskEvidenceRooms(ctx context.Context, repository, kind string, items []string, since time.Time, perItem int) ([]store.EvidenceRoom, error)
 	SkillOutcomes(ctx context.Context, repository string, since time.Time) (map[string]store.SkillOutcome, error)
 	SkillWindowUsage(ctx context.Context, repository string, since time.Time) (map[string]store.SkillUsage, error)
-	RecDismissals(ctx context.Context, repository string) ([]store.RecDismissal, error)
+	RecDismissals(ctx context.Context, repository string, since time.Time) ([]string, error)
 	DismissRecommendation(ctx context.Context, d store.RecDismissal) error
 	LatestRecCards(ctx context.Context, repository string, since time.Time) ([]store.RecCard, error)
 }
 
 var _ RecommendationStore = (*store.Store)(nil)
+
+// TrustedSkillCatalogue reads the skills of the factory's skills.trustedSources (recommendations R14);
+// runrequest.Factory implements it.
+type TrustedSkillCatalogue interface {
+	TrustedSkills(ctx context.Context, accessToken, repository string) (skills.TrustedListing, error)
+}
+
+var _ TrustedSkillCatalogue = runrequest.Factory{}
 
 const (
 	// maxRecCIChecks bounds the failing checks the ci_check rule reads.
@@ -57,19 +68,20 @@ type evidenceView struct {
 // cardView is one card as the page reads it: Suggestion its title, Detail its second line. They,
 // Why and an evidence Label (a CI check's name) are data: the page escapes them.
 type cardView struct {
-	Key        string          `json:"key"`
-	Rule       string          `json:"rule"`
-	Suggestion string          `json:"suggestion"`
-	Detail     string          `json:"detail,omitempty"`
-	Why        string          `json:"why,omitempty"`
-	Skill      string          `json:"skill,omitempty"`
-	Model      bool            `json:"model"`
-	Removal    bool            `json:"removal"`
-	At         *time.Time      `json:"at,omitempty"`
-	Evidence   []evidenceView  `json:"evidence"`
-	IDs        []string        `json:"ids"` // Card.Evidence(): what Dismiss sends back, so a dismissal matches
-	Draft      *skillrec.Issue `json:"draft,omitempty"`
-	Prompt     string          `json:"prompt,omitempty"`
+	Key        string               `json:"key"`
+	Rule       string               `json:"rule"`
+	Suggestion string               `json:"suggestion"`
+	Detail     string               `json:"detail,omitempty"`
+	Why        string               `json:"why,omitempty"`
+	Skill      string               `json:"skill,omitempty"`
+	Source     *skills.TrustedEntry `json:"source,omitempty"`
+	Model      bool                 `json:"model"`
+	Removal    bool                 `json:"removal"`
+	At         *time.Time           `json:"at,omitempty"`
+	Evidence   []evidenceView       `json:"evidence"`
+	IDs        []string             `json:"ids"` // Card.Evidence(): what Dismiss sends back, for the record
+	Draft      *skillrec.Issue      `json:"draft,omitempty"`
+	Prompt     string               `json:"prompt,omitempty"`
 }
 
 // recommendations: GET /api/skills/recommendations?repo=owner/name
@@ -150,20 +162,19 @@ func (s *Server) cardsForRepo(ctx context.Context, p authn.Principal, repo strin
 	if in.Skills, err = s.skillStates(ctx, p, repo, now); err != nil {
 		return nil, "skills", err
 	}
+	if in.Skills != nil { // unread, a trusted source could offer a skill the repository has
+		in.Trusted = s.trustedSkills(ctx, p, repo, in.CIFailures)
+	}
 	rcs, err := s.Recommendations.LatestRecCards(ctx, repo, now.Add(-recModelWindow))
 	if err != nil {
 		return nil, "model cards", err
 	}
 	in.Model = modelCards(rcs)
-	rds, err := s.Recommendations.RecDismissals(ctx, repo)
+	dismissed, err := s.Recommendations.RecDismissals(ctx, repo, now.Add(-advice.DismissedFor))
 	if err != nil {
 		return nil, "dismissals", err
 	}
-	ds := make([]skillrec.Dismissal, 0, len(rds))
-	for _, d := range rds {
-		ds = append(ds, skillrec.Dismissal{Key: d.Key, Evidence: d.Evidence})
-	}
-	return skillrec.Visible(skillrec.Recommend(in), ds), "", nil
+	return skillrec.Visible(skillrec.Recommend(in), dismissed), "", nil
 }
 
 // ciRuns is what the rooms recorded of each check in ci that can make a card: pull request,
@@ -204,6 +215,24 @@ func (s *Server) ciRuns(ctx context.Context, repo string, ci []store.EvidenceCou
 		out[r.Item] = append(out[r.Item], skillrec.CIRun{Room: r.Room, PR: r.PR, Summary: r.Detail, Paths: paths})
 	}
 	return out
+}
+
+// trustedSkills is the skills of the maintainers' trusted sources, asked for only when a check keeps
+// failing. A failed read leaves the import cards out, never an error.
+func (s *Server) trustedSkills(ctx context.Context, p authn.Principal, repo string, fs []skillrec.CIFailure) []skills.TrustedEntry {
+	keeps := func(f skillrec.CIFailure) bool { return f.Count >= skillrec.MinCIFailureRooms }
+	if s.TrustedSkills == nil || !slices.ContainsFunc(fs, keeps) {
+		return nil
+	}
+	tok, _, err := s.skillTokenFor(p)
+	if err == nil {
+		var list skills.TrustedListing
+		if list, err = s.TrustedSkills.TrustedSkills(ctx, tok, repo); err == nil {
+			return list.Entries
+		}
+	}
+	s.log().Warn("recommendations: the trusted skills are unread; no import card", "repository", logSafe(repo), errAttr(err))
+	return nil
 }
 
 // repoSpelling is repo as the deployment spells it (the factory's served list, else intake's
@@ -269,8 +298,8 @@ func outcomeOf(o store.SkillOutcome) skillrec.Outcome {
 
 // skillStates joins the default branch's skills, their stops and their 60-day use for the removal
 // rules. A listing the factory cannot give leaves no removal card, never an error: removal
-// recommendations need the branch, the rest do not. Only valid skill names make a state, so a
-// removal card's key and evidence carry a valid name only.
+// recommendations need the branch, the rest do not: nil then, and never when it was read. Only valid
+// skill names make a state, so a removal card's key and evidence carry a valid name only.
 func (s *Server) skillStates(ctx context.Context, p authn.Principal, repo string, now time.Time) ([]skillrec.SkillState, error) {
 	since := now.Add(-skillrec.RemovalWindow)
 	win, err := s.Recommendations.SkillWindowUsage(ctx, repo, since)
@@ -299,7 +328,7 @@ func (s *Server) skillStates(ctx context.Context, p authn.Principal, repo string
 		s.log().Warn("recommendations: the skills listing is unread; no removal card", "repository", logSafe(repo), errAttr(err))
 		return nil, nil
 	}
-	var out []skillrec.SkillState
+	out := make([]skillrec.SkillState, 0, len(list.Skills))
 	for _, e := range list.Skills {
 		if !skills.ValidName(e.Name) {
 			continue
@@ -321,7 +350,7 @@ func skillLinkFor(repo, name string) string {
 // only; the prompt for every reader. The prompt and the draft name the repository as shown.
 func (s *Server) cardViewOf(c skillrec.Card, repo, shown string, maintainer bool) cardView {
 	v := cardView{Key: c.Key, Rule: string(c.Rule), Suggestion: c.Suggestion, Detail: c.Detail, Why: c.Why, Skill: c.Skill,
-		Model: c.Rule == skillrec.RuleModel, Removal: c.Removal(), Evidence: []evidenceView{}, IDs: c.Evidence(),
+		Source: c.Source, Model: c.Rule == skillrec.RuleModel, Removal: c.Removal(), Evidence: []evidenceView{}, IDs: c.Evidence(),
 		Prompt: skillrec.Prompt(c, shown, s.PublicURL)}
 	if v.IDs == nil {
 		v.IDs = []string{}

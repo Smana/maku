@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/Smana/maku/internal/skills"
 )
 
 // Rule names a card's source; a closed word, safe as a metric label.
@@ -21,13 +23,15 @@ type Rule string
 // The rules (spec, Rules (D39)) and the model's cards.
 const (
 	RuleCICheck        Rule = "ci_check"
+	RuleImport         Rule = "import"
 	RuleRemoveUnloaded Rule = "remove_unloaded"
 	RuleRemoveWorse    Rule = "remove_worse"
 	RuleModel          Rule = "model"
 )
 
-// Rules lists every Rule, in display order.
-var Rules = []Rule{RuleCICheck, RuleRemoveUnloaded, RuleRemoveWorse, RuleModel}
+// Rules lists every Rule, in display order. Removal rules sit before RuleImport so import cards
+// cannot crowd them out under MaxRuleCards.
+var Rules = []Rule{RuleCICheck, RuleRemoveUnloaded, RuleRemoveWorse, RuleImport, RuleModel}
 
 // The thresholds (D39, D41, D44, RC5). Constants until a trial shows a need.
 const (
@@ -70,15 +74,16 @@ type Card struct {
 	Suggestion string
 	Detail     string
 	Rooms      []string
-	Runs       []CIRun  // ci_check: what each room recorded of the failure, newest first
-	Check      string   // ci_check: the failing check's name, evidence only
-	Tasks      int      // ci_check: the distinct tasks it failed in
-	Offers     int      // remove_unloaded: the runs offered the skill in RemovalWindow
-	Skill      string   // removal rules: the skill's name
-	Outcome    *Outcome // remove_worse: the outcome the rule read
-	Why        string   // model cards: the model's reason, bounded and defused
-	Pass       int64    // model cards: the pass that made it
-	Ordinal    int      // model cards: its place in the pass
+	Runs       []CIRun              // ci_check, import: what each room recorded of the failure, newest first
+	Check      string               // ci_check, import: the failing check's name, evidence only
+	Tasks      int                  // ci_check, import: the distinct tasks it failed in
+	Source     *skills.TrustedEntry // import: the skill at its trusted source, pinned
+	Offers     int                  // remove_unloaded: the runs offered the skill in RemovalWindow
+	Skill      string               // removal rules: the skill's name
+	Outcome    *Outcome             // remove_worse: the outcome the rule read
+	Why        string               // model cards: the model's reason; import: the source's description. Bounded, inert
+	Pass       int64                // model cards: the pass that made it
+	Ordinal    int                  // model cards: its place in the pass
 	At         time.Time
 	ModelIDs   []string // model cards: the input ids it cited, already checked
 }
@@ -86,7 +91,7 @@ type Card struct {
 // Removal reports whether c proposes removing a skill.
 func (c Card) Removal() bool { return c.Rule == RuleRemoveUnloaded || c.Rule == RuleRemoveWorse }
 
-// Evidence is c's evidence ids, sorted: what a dismissal records and compares. At most
+// Evidence is c's evidence ids, sorted: what a dismissal records. At most
 // maxEvidence: the pass and the skill, then the rooms, as many as fit.
 func (c Card) Evidence() []string {
 	var out []string

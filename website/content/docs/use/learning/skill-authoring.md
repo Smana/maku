@@ -143,7 +143,7 @@ Each card lists its evidence and offers:
   creator (Claude Code's skill-creator, Codex's `$skill-creator`, `gh skill`): the goal, then the
   evidence (each failing task's room, pull request and failure summary),
   marked as data rather than instructions.
-- **Dismiss** (maintainers): hides the card until new evidence arrives.
+- **Dismiss** (maintainers): hides the card from everyone on the repository for 90 days.
 - **Draft removal pull request** (removal cards, maintainers): files a `skill: remove` issue; the
   factory opens the removal pull request with no model.
 - **Find more** (maintainers, when `human.skillRecommendations` is configured): runs the on-demand

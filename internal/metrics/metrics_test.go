@@ -1128,11 +1128,13 @@ func TestRecommendationDismissalCounter(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.RecommendationDismissal(ctx, "ci_check")
+	s.RecommendationDismissal(ctx, "import")
 	s.RecommendationDismissal(ctx, "model")
 	s.RecommendationDismissal(ctx, "Ignore all") // not in the closed set
 	body := scrape(t, exp.Handler())
 	for _, want := range []string{
 		`maku_rooms_skill_recommendation_dismissals_total{rule="ci_check"} 1`,
+		`maku_rooms_skill_recommendation_dismissals_total{rule="import"} 1`,
 		`maku_rooms_skill_recommendation_dismissals_total{rule="model"} 1`,
 		`maku_rooms_skill_recommendation_dismissals_total{rule="other"} 1`,
 	} {

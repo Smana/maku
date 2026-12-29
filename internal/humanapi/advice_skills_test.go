@@ -54,7 +54,7 @@ func (f *kindRecs) SkillOutcomes(context.Context, string, time.Time) (map[string
 func (f *kindRecs) SkillWindowUsage(context.Context, string, time.Time) (map[string]store.SkillUsage, error) {
 	return map[string]store.SkillUsage{}, nil
 }
-func (f *kindRecs) RecDismissals(context.Context, string) ([]store.RecDismissal, error) {
+func (f *kindRecs) RecDismissals(context.Context, string, time.Time) ([]string, error) {
 	return nil, nil
 }
 func (f *kindRecs) DismissRecommendation(context.Context, store.RecDismissal) error { return nil }
@@ -132,8 +132,10 @@ func TestAdviceSkillsRoute(t *testing.T) {
 			t.Fatalf("repositories = %+v", out.Repositories)
 		}
 		repoOut := out.Repositories[0]
-		if len(repoOut.Cards) != 1 || repoOut.Cards[0].Rule != "ci_check" || repoOut.Cards[0].Draft == nil {
-			t.Fatalf("cards = %+v, want 1 ci_check card with maintainer draft", repoOut.Cards)
+		if len(repoOut.Cards) != 2 || repoOut.Cards[0].Rule != "ci_check" || repoOut.Cards[0].Draft == nil ||
+			repoOut.Cards[1].Rule != "import" || repoOut.Cards[1].Draft == nil || repoOut.Cards[1].Source == nil ||
+			repoOut.Cards[1].Source.Name != "terraform-lint" {
+			t.Fatalf("cards = %+v, want ci_check and import cards with maintainer drafts", repoOut.Cards)
 		}
 		if len(repoOut.Imports) != 1 || repoOut.Imports[0].Name != "terraform-lint" || repoOut.Imports[0].Commit != testTrustedCommit {
 			t.Fatalf("imports = %+v, want terraform-lint pinned to %s", repoOut.Imports, testTrustedCommit)

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/Smana/maku/internal/skills"
 )
 
 // CIRun is one task's failure of a check, as recorded: its room, its pull request (0 when not
@@ -93,10 +95,12 @@ func RemovalCards(ss []SkillState, now time.Time) []Card {
 	return out
 }
 
-// Inputs is everything Recommend reads.
+// Inputs is everything Recommend reads. Trusted is the skills of the maintainers' trusted sources; none
+// when the default branch's own skills, Skills, are unread.
 type Inputs struct {
 	CIFailures []CIFailure
 	Skills     []SkillState
+	Trusted    []skills.TrustedEntry
 	Model      []Card
 	Now        time.Time
 }
@@ -104,8 +108,12 @@ type Inputs struct {
 // Recommend is the rule cards in rule order, then by evidence count, at most MaxRuleCards, then the
 // newest pass's model cards as given.
 func Recommend(in Inputs) []Card {
-	cs := CICards(in.CIFailures)
-	cs = append(cs, RemovalCards(in.Skills, in.Now)...)
+	installed := make([]string, 0, len(in.Skills))
+	for _, s := range in.Skills {
+		installed = append(installed, s.Name)
+	}
+	cs := append(CICards(in.CIFailures), RemovalCards(in.Skills, in.Now)...)
+	cs = append(cs, ImportCards(in.CIFailures, in.Trusted, installed)...)
 	order := func(r Rule) int { return slices.Index(Rules, r) }
 	slices.SortStableFunc(cs, func(a, b Card) int {
 		return cmp.Or(cmp.Compare(order(a.Rule), order(b.Rule)), cmp.Compare(len(b.Evidence()), len(a.Evidence())))

@@ -9,23 +9,19 @@ import (
 )
 
 func TestVisible(t *testing.T) {
-	card := Card{Key: "ci_check:0123456789ab", Rule: RuleCICheck, Rooms: []string{"k2m4p6qa", "k2m4p6qb", "k2m4p6qc"}}
-	grown := card
-	grown.Rooms = append(slices.Clone(card.Rooms), "k2m4p6qd")
+	a, b := Card{Key: "ci_check:0123456789ab"}, Card{Key: "remove_unloaded:charts"}
 	for name, c := range map[string]struct {
-		cards []Card
-		ds    []Dismissal
-		want  int
+		dismissed []string
+		want      []Card
 	}{
-		"no dismissal shows it":                       {cards: []Card{card}, want: 1},
-		"a dismissal with the same evidence hides it": {cards: []Card{card}, ds: []Dismissal{{Key: card.Key, Evidence: card.Evidence()}}, want: 0},
-		"new evidence shows it again":                 {cards: []Card{grown}, ds: []Dismissal{{Key: card.Key, Evidence: card.Evidence()}}, want: 1},
-		"less evidence stays hidden":                  {cards: []Card{card}, ds: []Dismissal{{Key: card.Key, Evidence: grown.Evidence()}}, want: 0},
-		"another key's dismissal does nothing":        {cards: []Card{card}, ds: []Dismissal{{Key: "ci_check:fedcba987654", Evidence: card.Evidence()}}, want: 1},
+		"no dismissal shows both":              {want: []Card{a, b}},
+		"a dismissal hides its own card":       {dismissed: []string{a.Key}, want: []Card{b}},
+		"a dismissal of no card hides nothing": {dismissed: []string{"ci_check:fedcba987654"}, want: []Card{a, b}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := len(Visible(c.cards, c.ds)); got != c.want {
-				t.Fatalf("visible %d, want %d", got, c.want)
+			got := Visible([]Card{a, b}, c.dismissed)
+			if !slices.EqualFunc(got, c.want, func(x, y Card) bool { return x.Key == y.Key }) {
+				t.Fatalf("visible %v, want %v", got, c.want)
 			}
 		})
 	}
