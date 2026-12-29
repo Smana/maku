@@ -2814,6 +2814,7 @@ button.secondary:hover { color: var(--foreground); }
 .advice-text { flex: 1 1 16rem; }
 .advice-change { background: none; border: 0; padding: 0; color: var(--muted-foreground); text-decoration: underline; cursor: pointer; font-size: var(--text-small); }
 .new-task-tip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.new-task-due:empty { display: none; }
 .bell { position: relative; display: inline-flex; align-items: center; }
 .bell[hidden] { display: none; }
 .bell > button[data-act="bell"] { position: relative; display: inline-flex; align-items: center; justify-content: center; }
@@ -2826,3 +2827,15 @@ button.secondary:hover { color: var(--foreground); }
 .bell-panel li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .bell-switches, .settings-switches { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); }
 .bottom-more .bell-panel { position: static; width: auto; max-height: none; margin-top: var(--space-2); translate: none !important; }
+.advice:focus, .bell-panel [role="status"]:focus { outline: none; }
+:is(.advice, .bell-panel) button, .bell > button[data-act="bell"] { min-height: var(--hit); min-width: var(--hit); }
+.advice-text { flex-basis: 100%; }
+:is(.bell-switches, .settings-switches) label { display: flex; align-items: center; gap: var(--space-2); min-height: var(--hit); }
+.bell-panel p { margin: 0 0 var(--space-2); }
+/* The phone's More menu grows with the open panel: it scrolls, or its top would leave the screen. */
+.bottom-more { max-height: calc(100dvh - 88px); overflow-y: auto; }
+.bell-name { display: none; }
+.bottom-more .bell:not([hidden]) { display: grid; }
+.bottom-more .bell > button[data-act="bell"] { justify-content: flex-start; gap: 12px; padding: 0 12px; border: 0; background: transparent; font-size: var(--text-body); }
+.bottom-more .bell-name { display: inline; }
+.bottom-more .bell-panel { padding: var(--space-2) 0 0; border: 0; border-radius: 0; }

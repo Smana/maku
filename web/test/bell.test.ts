@@ -35,7 +35,7 @@ test("opening the bell clears the unread dot via POST /api/advice/seen", async (
   const { btn, sent } = await bell([tip({ new: true }), tip({ entry: "split", new: true })]);
   expect(btn!.hasAttribute("data-new")).toBe(true);
   expect(btn!.getAttribute("aria-label")).toBe("Recommendations, something new");
-  expect(btn!.textContent).toBe("");
+  expect(btn!.textContent).toBe("Recommendations"); // no number; only the phone menu shows the name
   btn!.click();
   await settle();
   expect(sent[0].url).toBe("/api/advice/seen");
@@ -73,11 +73,36 @@ test("/system shows recommendation switches when enabled and omits them when dis
   const onApp = document.createElement("div");
   document.body.replaceChildren(onApp);
   await mountSettings(onApp, "/system", makeGet(true));
-  expect(onApp.querySelector(".settings-recommendations")?.textContent).toContain("Ask me what went wrong");
+  expect(onApp.querySelector(".settings-recommendations")?.textContent).toContain("After a task, ask what went wrong or suggest a tip");
   expect(onApp.querySelector<HTMLInputElement>("input[name=start]")?.checked).toBe(false);
 
   const offApp = document.createElement("div");
   document.body.replaceChildren(offApp);
   await mountSettings(offApp, "/system", makeGet(false));
   expect(offApp.querySelector(".settings-recommendations")).toBeNull();
+});
+
+test("a failed act says so, and the tip stays", async () => {
+  const get = (async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") return new Response("no", { status: 503 });
+    return new Response(JSON.stringify(String(url).includes("/api/install") ? { unsafe: [], version: "t", capabilities: { recommendations: true } } : { tips: [tip({})], ask: true, start: true }), { status: 200 });
+  }) as typeof fetch;
+  const host = document.createElement("div");
+  document.body.replaceChildren(host);
+  mountBell(host, get);
+  await settle(); await settle();
+  host.querySelector<HTMLButtonElement>("[data-act=bell-dismiss]")!.click();
+  await settle(); await settle();
+  expect(host.querySelector("[role=status]")!.textContent).toBe("That was not saved. Try again.");
+  expect(host.querySelector("[data-act=bell-dismiss]")).not.toBeNull();
+});
+
+test("the first tip of a page brings the bell without a reload", async () => {
+  const tips: object[] = [];
+  const { host } = await bell(tips);
+  expect(host.querySelector("[data-act=bell]")).toBeNull();
+  tips.push(tip({ new: true }));
+  document.dispatchEvent(new Event("maku:tips"));
+  await settle(); await settle();
+  expect(host.querySelector("[data-act=bell]")).not.toBeNull();
 });

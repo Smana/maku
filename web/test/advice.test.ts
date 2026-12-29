@@ -29,24 +29,14 @@ test("a task that went well shows nothing", async () => {
 });
 
 test("one tap answers, and the tip takes the question's place", async () => {
-  const { a, sent } = page({ ask: true, why: "closed" });
+  const { a, sent } = page({ ask: true });
   await settle();
-  expect(a.el.textContent).toContain("The pull request was closed without merging. What went wrong?");
+  expect(a.el.textContent).toContain("What went wrong?");
   press("Off course");
   await settle();
   expect(sent[0]).toEqual({ url: "/api/rooms/k3f7a2qz/advice", body: { answer: "off_course" } });
   expect(a.el.textContent).toContain(tip.line);
   expect(a.el.textContent).not.toContain("What went wrong?");
-});
-
-test("nothing was wrong ends the question with no tip", async () => {
-  const { a, sent } = page({ ask: true, why: "human_commits" }, { ask: false, answer: "fine" });
-  await settle();
-  expect(a.el.textContent).toContain("Someone pushed commits to the pull request. What went wrong?");
-  press("Nothing was wrong");
-  await settle();
-  expect(sent[0]).toEqual({ url: "/api/rooms/k3f7a2qz/advice", body: { answer: "fine" } });
-  expect(a.el.hidden).toBe(true);
 });
 
 test("closing the question leaves nothing", async () => {
@@ -96,4 +86,47 @@ test("a broker that fails shows nothing", async () => {
   a.load();
   await settle();
   expect(a.el.hidden).toBe(true);
+});
+
+test("the question says which signal it comes from", async () => {
+  const { a } = page({ ask: true, why: "closed" });
+  await settle();
+  expect(a.el.textContent).toContain("The pull request was closed without merging. What went wrong?");
+});
+
+test("a failure keeps the line and says so", async () => {
+  const get = (async (_: string, init?: RequestInit) => init?.method === "POST" ? new Response("no", { status: 503 }) : json({ ask: true })) as typeof fetch;
+  const a = mountAdvice("k3f7a2qz", get);
+  document.body.replaceChildren(a.el);
+  a.load();
+  await settle();
+  press("Off course");
+  await settle();
+  expect(a.el.hidden).toBe(false);
+  expect(a.el.textContent).toContain("That was not saved. Try again.");
+  expect(a.el.querySelector<HTMLButtonElement>("[data-act=advice-answer]")!.disabled).toBe(false);
+});
+
+test("an answer with no tip left is acknowledged, and can be changed", async () => {
+  const { a } = page({ ask: true }, { ask: false, answer: "not_done" });
+  await settle();
+  press("Not really done");
+  await settle();
+  expect(a.el.textContent).toContain("Noted.");
+  press("Change");
+  expect(a.el.textContent).toContain("What went wrong?");
+});
+
+test("the focus stays in the line after an answer", async () => {
+  const { a } = page({ ask: true });
+  await settle();
+  press("Off course");
+  await settle();
+  expect(document.activeElement).toBe(a.el);
+});
+
+test("the tip links its source", async () => {
+  const { a } = page({ ask: false, answer: "off_course", tip });
+  await settle();
+  expect(a.el.querySelector("a")!.getAttribute("href")).toBe(tip.source);
 });
