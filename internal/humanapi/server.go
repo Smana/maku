@@ -433,7 +433,6 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("POST /api/rooms/{id}/advice/dm", s.adviceDM)
 		mux.HandleFunc("GET /api/advice", s.adviceList)
 		mux.HandleFunc("GET /api/advice/digest", s.adviceDigest)
-		mux.HandleFunc("GET /api/advice/skills", s.adviceSkills)
 		mux.HandleFunc("POST /api/advice/tips", s.adviceAct)
 		mux.HandleFunc("POST /api/advice/seen", s.adviceSeen)
 		mux.HandleFunc("PUT /api/advice/switches", s.adviceSwitches)
