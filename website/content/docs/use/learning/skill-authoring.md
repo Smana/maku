@@ -3,7 +3,7 @@ title: "Author, draft and recommend skills"
 linkTitle: "Author & recommend"
 weight: 30
 diataxis: how-to
-description: "Ask the factory to draft or remove a skill, adapt trusted sources, and act on Skills tab recommendations."
+description: "Ask the factory to draft or remove a skill, adapt trusted sources, and act on the skills Maku suggests."
 aliases:
   - /docs/use/request-a-skill/
   - /docs/use/skill-recommendations/
@@ -88,19 +88,19 @@ skill: remove release-notes
 
 The factory opens a pull request deleting `.agents/skills/release-notes/` directly — no run and no
 model — and holds it for a maintainer like any change to `.agents/skills/`. Removal cards on the
-Skills tab file this request for you.
+Suggestions tab file this request for you.
 
 ## Recommended skills {#recommended-skills}
 
-When the repository's history gives a reason, the **Skills** tab opens with **Recommended**: places
+When the repository's history gives a reason, its **Suggestions** tab has a **Skills** section: places
 where a new skill would prevent repeated friction, or where an existing skill should be removed. With
-no such evidence, the tab shows no cards. Recommendations never run as a background
+no such evidence, it shows no cards. Recommendations never run as a background
 AI job and never edit a repository on their own — a card suggests, and a human chooses whether to
 draft, copy, or dismiss it.
 
 ### How recommendations work
 
-![How recommendations work. Normal task runs; Broker PostgreSQL; 3 deterministic rules (up to 10 cards); Optional model pass (up to 5 cards, cached 30d); Recommended cards on Repositories → Skills; Draft it (issue → PR) · Copy prompt · Dismiss; Normal task runs to Broker PostgreSQL: CI failures, changed dirs, loads & outcomes; and 2 more](/images/diagrams/docs-use-learning-skill-authoring-how-recommendations-work.svg)
+![How recommendations work. Normal task runs; Broker PostgreSQL; 4 deterministic rules (up to 10 cards); Optional model pass (up to 5 cards, cached 30d); Cards on the repository's Suggestions tab; Draft it (issue → PR) · Copy prompt · Dismiss; Normal task runs to Broker PostgreSQL: CI failures, changed dirs, loads & outcomes; and 2 more](/images/diagrams/docs-use-learning-skill-authoring-how-recommendations-work.svg)
 
 1. **Passive evidence collection (automatic, zero model cost):** As normal tasks run, the factory
    reports small redacted facts to the broker's PostgreSQL database — failing CI check names (with
@@ -108,7 +108,7 @@ draft, copy, or dismiss it.
    `skill_loaded` events and task merge outcomes the broker
    already records. No source code or chat transcript text is collected here.
 2. **Deterministic rule cards (live on page load, zero model cost):** Whenever you open
-   **Repositories → Skills**, the broker evaluates three fixed rules live against PostgreSQL — no cron
+   the **Suggestions** tab, the broker evaluates four fixed rules live against PostgreSQL — no cron
    job, no model key, and no extra configuration required. Up to 10 rule cards display at once,
    ordered by rule and evidence count.
 3. **Optional `Find more` model pass (maintainer-triggered):** When an operator configures
@@ -119,15 +119,15 @@ draft, copy, or dismiss it.
    Each pass stores up to 5 extra cards for 30 days, capped at one pass per repository per hour
    (failed passes count) and a global UTC daily cap (`dailyPasses`, default 20); see
    [Operating run skills]({{< relref "/docs/operate/skills.md#recommendations-find-more" >}}).
-4. **Dismissals and refresh:** Dismissing a card records its key and the exact evidence IDs shown in
-   PostgreSQL. The card stays hidden unless *new* evidence arrives (for example, another task hits
-   the same CI failure).
+4. **Dismissals:** A maintainer's **Dismiss** hides a card from everyone on the repository for 90
+   days, even if the same check fails again meanwhile.
 
 ### Rule cards
 
 | Card | Shown when | Title example & counts |
 |---|---|---|
 | A recurring CI failure | One check failed in 3+ tasks in 30 days | `tflint keeps failing: 3 issues: terraform_unused_declarations` · `3 tasks · see evidence` |
+| From a trusted source | A check failed in 3+ tasks in 30 days, and a skill of [your trusted sources]({{< relref "/docs/operate/skills.md" >}}) is about it: its name or description names the check | `Import terraform-style from anthropics/skills` · `For tflint, failing in 3 tasks` |
 | Not loaded in 60 days | Offered in 20+ runs and never loaded | `Remove idle: offered 20 times in 60 days, never loaded` · `Offered in 20 runs · loaded in none` |
 | Runs with it do worse | Over 60 days, tasks loading it merged without revision ≥ 25 points less often | `Remove slow: runs with it merge without a revision less often` · `Without a revision: 1 of 5 tasks with it · 5 of 6 without` |
 
@@ -137,8 +137,10 @@ Check names and failure summaries render as truncated plain text.
 
 Each card lists its evidence and offers:
 
-- **Draft it** (maintainers): files a `skill: generate` issue with the goal and evidence; the
+- **Start a task to write it** (maintainers): files a `skill: generate` issue with the goal and evidence; the
   factory drafts the skill in a pull request.
+- **Import it with a pull request** (trusted skills, maintainers): files a `skill: import` issue at the
+  source's commit; the factory copies the skill into a pull request with no model, and scans it.
 - **Copy prompt** (anyone who can read the tab): copies a ready-to-use prompt for your own skill
   creator (Claude Code's skill-creator, Codex's `$skill-creator`, `gh skill`): the goal, then the
   evidence (each failing task's room, pull request and failure summary),

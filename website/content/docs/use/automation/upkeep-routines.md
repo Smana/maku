@@ -150,12 +150,12 @@ routines:
 ## When Maku suggests a routine {#suggestions}
 
 The **Routines** page can show one line about a routine you have not set up: "3 Renovate pull requests
-have failed checks for more than a day." Maku ran that routine's own check, which reads GitHub and uses
-no model, and found at least two things to do. It covers failing Renovate pull requests, dead links and
-knowledge-gap issues.
+have failed checks for more than a day." The repository's **Suggestions** tab shows it too. Maku ran
+that routine's own check, which reads GitHub and uses no model, and found at least two things to do.
+It covers failing Renovate pull requests, dead links and knowledge-gap issues.
 
 Only maintainers who can set the routine up see it. **Set it up** opens the editor and turns nothing on
-by itself. **Not now** hides it for everyone on that repository for 90 days.
+by itself. **Not now** hides it for everyone on that repository for 90 days, on both pages.
 `human.recommendations.enabled: false` turns it off.
 
 ## Manage routines {#manage}

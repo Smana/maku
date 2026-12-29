@@ -31,8 +31,8 @@ missing.
 
 ## Recommendations (Find more)
 
-**`human.skillRecommendations`** (broker config) turns on **Find more** on the Skills tab; without
-it, deterministic rule cards still show ([Author, draft and recommend skills]({{< relref "/docs/use/learning/skill-authoring.md#recommended-skills" >}})).
+**`human.skillRecommendations`** (broker config) turns on **Find more** on the Suggestions tab;
+without it, deterministic rule cards still show ([Author, draft and recommend skills]({{< relref "/docs/use/learning/skill-authoring.md#recommended-skills" >}})).
 
 Find more also needs the factory App mounted in the broker to check each repository's visibility and
 choose the public or internal route. Without the App, every repository reads as private and Find

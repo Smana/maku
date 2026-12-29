@@ -2,7 +2,7 @@
 title: "Recommendations"
 weight: 85
 diataxis: how-to
-description: "When a finished task went badly, Maku asks one optional question, offers one tip from the built-in catalogue, shows it at the next start, and keeps your history behind the bell."
+description: "When a finished task went badly, Maku asks one optional question and offers one tip. What would help a whole repository is on that repository's Suggestions tab."
 ---
 
 When a task goes badly for the person who started it, Maku shows one quiet line under the ended
@@ -60,19 +60,33 @@ tip, only **Noted.** and **Change**.
   its words in the request and marks it used; the cross only hides the line. With the repository on
   **Auto** the tip comes with the plan: **Add** then changes your request, so press **Plan** again.
 - Tips also appear once in `maku start` and the MCP start form.
-- The **bell** icon sits beside the theme button (and in **More** on a phone) once you have at
-  least one tip. A dot marks tips you have not seen; opening the panel clears it.
+- The **bell** icon sits beside the theme button (and in **More** on a phone) once you have a tip,
+  or a problem of yours repeats. A dot marks what you have not seen; opening the panel clears it.
+- When several tasks of a repository had the same problem and one of them is yours, the bell says so
+  in one line, with a link to the repository's suggestions. **Hide** hides that line from your bell
+  for 90 days, and from nobody else's.
 
-## Fixes for the whole repository
+## Suggestions for the whole repository {#repository-suggestions}
 
-When three tasks of a repository had the same problem in 30 days, Maku suggests a change to the
-repository itself. The [fixes routes]({{< relref "/docs/reference/api.md" >}}) serve it:
+A repository's page (**Repositories**, then the repository) has a **Suggestions** tab. It is read when
+you open it, and nothing changes until someone presses a button.
 
-- **Before it is sent**, only the people whose tasks had the problem see it. One of them sends it,
-  or a maintainer among them dismisses it for everyone, for 90 days.
-- **Sending** opens a pull request that adds a rule to `AGENTS.md`, or an issue. It gives the number
-  of tasks and links the latest 20. It names nobody, but a teammate who opens the tasks can see who
-  started them. Sending twice opens nothing new, and a rule the repository already has is not sent.
+| Suggestion | Shown when | Who sees it | Pressing its button |
+|---|---|---|---|
+| **Problems that repeat** | Three tasks had the same problem in 30 days | The people who started one of them. Once it is sent, everyone who can read the repository | Opens a pull request that adds a rule to `AGENTS.md`, or an issue |
+| **Setup checks** | No task has finished here yet, and `AGENTS.md`, declared checks or an acceptance check in the issue template is missing | Maintainers | Links to the guide for each |
+| **Skills** | A check keeps failing, or a skill is not used or does not help ([the rules]({{< relref "/docs/use/learning/skill-authoring.md#recommended-skills" >}})) | Everyone who can read the repository | Files an issue that ends in a pull request |
+| **Upkeep routines** | A routine you have not set up would have work now ([how]({{< relref "/docs/use/automation/upkeep-routines.md#suggestions" >}})) | Maintainers who can set it up | Opens the routine's editor |
+
+Only maintainers can dismiss a suggestion. That hides it from everyone on the repository for 90 days.
+
+### When a problem repeats
+
+- **Before it is sent**, only the people whose tasks had the problem see it, because their answers were
+  private. One of them sends it. A maintainer who had none of the tasks does not see it yet.
+- **Sending** shows the exact text first. It gives the number of tasks and links the latest 20. It
+  names nobody, but a teammate who opens the tasks can see who started them. Sending twice opens
+  nothing new, and a rule the repository already has is not sent.
 - **After that**, everyone who can read the repository sees where it went. Closing it on GitHub
   counts as a no: Maku does not suggest it again for 90 days.
 - **30 days after it is merged**, two counts say what changed, such as "Off course: 3 of 10 finished

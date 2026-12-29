@@ -11,7 +11,7 @@ Reference for run skills (`internal/skills`, `internal/skillrec`, `internal/stor
 
 ## Run skills {#run-skills}
 
-The Skills tab on `/policies/<owner>/<name>?tab=skills`, skill stop, and skill recommendations (see [Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}})). They are on when the broker has a `factoryURL`; without it `GET /api/skills`, `GET /api/rooms/{id}/skills`, and `GET /api/skills/recommendations` answer `200 {"enabled": false}`, and detail, stop/resume, dismiss, and Find more routes answer `404` (`skills_disabled`, `recommendations_disabled`, or `find_more_off`).
+The Skills tab on `/policies/<owner>/<name>?tab=skills`, skill stop, and the skills on the Suggestions tab (see [Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}})). They are on when the broker has a `factoryURL`; without it `GET /api/skills`, `GET /api/rooms/{id}/skills`, and `GET /api/skills/recommendations` answer `200 {"enabled": false}`, and detail, stop/resume, dismiss, and Find more routes answer `404` (`skills_disabled`, `recommendations_disabled`, or `find_more_off`).
 
 ### Validation rules and limits
 

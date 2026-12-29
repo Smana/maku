@@ -416,7 +416,7 @@ not act gets no button to press: one line above the table says who may.
   name, mode, what it merges on two lines at most, progress, next step. The whole row opens it; no link or
   button sits in it.
 - **Page tabs:** a page below a section may have tabs of its own (`.page-tabs`: one repository's
-  `Policies`, `Decisions`, `Edit`, `Skills`), inside `main`, each a real address (`?tab=`), switched in place with
+  `Policies`, `Decisions`, `Edit`, `Skills`, `Suggestions`), inside `main`, each a real address (`?tab=`), switched in place with
   `aria-current="page"` and the same 2 px blue bar.
 - **Section nav:** unified sub-section tabs (`.section-nav`) on tabbed sections (`Repositories`:
   `Repositories`, `Approval memory`; `Routines`: `Active`, `Catalog`), small 500 text in
@@ -774,13 +774,21 @@ Recommendations stay quiet beside Maku's main workflow: one line under an ended 
 outcome (`.advice`), one line at the bottom of the **New task** form (`.new-task-tip`; with the
 plan when the repository is on **Auto**), and a bell
 icon (`.bell`) immediately before the theme toggle (and inside **More** on a phone). The bell is
-hidden until the person has at least one tip, carries no numeric badge (only a dot for unseen open
-tips), and keeps the two switches at the bottom of its panel as well as on `/system`. It holds the
-person's own tips only: **Open**, then **History**.
+hidden until the person has a tip or a problem of theirs repeats, carries no numeric badge (only a
+dot for what they have not seen), and keeps the two switches at the bottom of its panel as well as on
+`/system`. It holds one line per problem that repeats, with a link to the repository's suggestions,
+then the person's own tips: **Open**, then **History**. Its place in the header is kept from one page
+to the next, so that it moves nothing when it comes.
+
+What would help a whole repository is on that repository's **Suggestions** tab, read when it opens:
+one block per kind, always in the same order, one card (`.rec-card`) per suggestion, one main button
+at most. A block appears once those above it have their answer, so nothing moves under the pointer.
+What a press did is said where its card was; only maintainers see **Dismiss**, and it hides the card
+from everyone.
 
 A press that fails leaves the item in place and says so inline in `--destructive-text`; a press
 that works moves the focus to the status line. The question starts with its reason. In **More** the
 bell shows its name, and the menu scrolls when it is taller than the screen.
 
 A routine worth setting up is one line above the Routines list (`.routine-suggestion`), one at a
-time, for who can act on it.
+time, for who can act on it, and a card on the repository's **Suggestions** tab.
