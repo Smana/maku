@@ -774,18 +774,9 @@ Recommendations stay quiet beside Maku's main workflow: one line under an ended 
 outcome (`.advice`), one line at the bottom of the **New task** form (`.new-task-tip`; with the
 plan when the repository is on **Auto**), and a bell
 icon (`.bell`) immediately before the theme toggle (and inside **More** on a phone). The bell is
-hidden until the person has at least one tip, repository fix, day-one readiness check, or
-maintainer skill suggestion, carries no numeric badge (only a dot for unseen open tips, open
-recurring fixes, or day-one readiness checks), and keeps the two switches at the bottom of its
-panel as well as on `/system`.
-
-Inside the bell panel, non-empty sections are separated by 1 px hairlines: **Open** and **History**
-tips, **Repository fixes** (open recurring fixes with anonymous **Send to maintainers** /
-**Dismiss** actions, sent fixes linking to the opened PR or issue, and merged fixes showing 30-day
-before/after counts in tabular numerals), **Day-one readiness** checks for maintainers with a
-per-repository **Dismiss**, and **Skills for maintainers** (links to the repository's Skills tab,
-trusted-source import candidates pinned to a commit in mono, and at most one `outLink` to a public
-GitHub search).
+hidden until the person has at least one tip, carries no numeric badge (only a dot for unseen open
+tips), and keeps the two switches at the bottom of its panel as well as on `/system`. It holds the
+person's own tips only: **Open**, then **History**.
 
 A press that fails leaves the item in place and says so inline in `--destructive-text`; a press
 that works moves the focus to the status line. The question starts with its reason. In **More** the

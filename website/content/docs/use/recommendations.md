@@ -24,8 +24,8 @@ The line starts with the reason. Press **Nothing** when nothing was wrong: it br
 tells the install how often the question is misplaced.
 
 Tasks that stopped on a budget, stalled or got stuck skip the question and show the `smaller` tip
-directly (without writing a row until you keep or dismiss it). Routines, schedules, adopted
-updates and RunLore tasks never ask.
+directly: Maku records that they stopped, and the tip only once you keep or dismiss it. Routines,
+schedules, adopted updates and RunLore tasks never ask.
 
 ## Who sees it
 
@@ -61,27 +61,24 @@ tip, only **Noted.** and **Change**.
   **Auto** the tip comes with the plan: **Add** then changes your request, so press **Plan** again.
 - Tips also appear once in `maku start` and the MCP start form.
 - The **bell** icon sits beside the theme button (and in **More** on a phone) once you have at
-  least one tip, repository fix, day-one readiness item, or maintainer skill suggestion. A dot
-  marks unseen open tips, open recurring fixes, or day-one readiness checks; opening the panel
-  clears unseen tips.
+  least one tip. A dot marks tips you have not seen; opening the panel clears it.
 
-## Repository fixes, readiness, and skills
+## Fixes for the whole repository
 
-When the install exposes the Stage 2 and Stage 3 endpoints under `human.recommendations.enabled`,
-the bell groups three additional sections by repository (omitting any empty section):
+When three tasks of a repository had the same problem in 30 days, Maku suggests a change to the
+repository itself. The [fixes routes]({{< relref "/docs/reference/api.md" >}}) serve it:
 
-- **Repository fixes.** When the same pain recurs across three tasks in 30 days, anyone involved
-  sees the proposed repository change with **Send to maintainers** (which opens a rules pull
-  request or an issue anonymously, without naming who answered or sent it) and **Dismiss**. Once
-  sent, the row links to the pull request or issue; 30 days after a fix merges, it shows the
-  before-and-after counts for that pain.
-- **Day-one readiness.** Maintainers of a repository with no finished tasks see a one-time
-  readiness check (missing `AGENTS.md`, declared checks, or acceptance-check template) with a
-  **Dismiss** button.
-- **Skills for maintainers.** Maintainers see skill suggestions linked to the repository's
-  **Skills** tab, trusted-source skill import candidates pinned to a commit (with **Copy import
-  draft** when a draft is provided), and a quiet external search link to browse public skills on
-  GitHub when offered.
+- **Before it is sent**, only the people whose tasks had the problem see it. One of them sends it,
+  or a maintainer among them dismisses it for everyone, for 90 days.
+- **Sending** opens a pull request that adds a rule to `AGENTS.md`, or an issue. It gives the number
+  of tasks and links the latest 20. It names nobody, but a teammate who opens the tasks can see who
+  started them. Sending twice opens nothing new, and a rule the repository already has is not sent.
+- **After that**, everyone who can read the repository sees where it went. Closing it on GitHub
+  counts as a no: Maku does not suggest it again for 90 days.
+- **30 days after it is merged**, two counts say what changed, such as "Off course: 3 of 10 finished
+  tasks before, 4 of 20 after". A count below 3 reads "fewer than 3", so that nobody's own answer
+  shows. Maku draws no conclusion from them: a fix is suggested when a problem is at its worst, so
+  some drop is normal.
 
 ## Controls and storage
 
