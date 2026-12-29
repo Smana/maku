@@ -29,6 +29,7 @@ type fakeAdvice struct {
 	answers map[string]fakeAdviceRow     // key: principal|room
 	tips    map[string]store.Tip         // key: principal|repo|entry
 	prefs   map[string]store.AdvicePrefs // key: principal
+	dms     map[string]time.Time         // key: principal
 	fixes   map[string]store.AdviceFix   // key: repo|fixId
 }
 
@@ -37,6 +38,7 @@ func newFakeAdvice() *fakeAdvice {
 		answers: map[string]fakeAdviceRow{},
 		tips:    map[string]store.Tip{},
 		prefs:   map[string]store.AdvicePrefs{},
+		dms:     map[string]time.Time{},
 		fixes:   map[string]store.AdviceFix{},
 	}
 }
@@ -326,6 +328,18 @@ func (f *fakeAdvice) MarkTipsSeen(_ context.Context, principal string) error {
 	return nil
 }
 
+func (f *fakeAdvice) ClaimAdviceDM(_ context.Context, principal, room string, now time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, asked := f.answers[principal+"|"+room]
+	prefs, set := f.prefs[principal]
+	if last, hasDM := f.dms[principal]; asked || (set && !prefs.Ask) || (hasDM && now.Sub(last) < store.DMEvery) {
+		return false, nil
+	}
+	f.dms[principal], f.answers[principal+"|"+room] = now, fakeAdviceRow{askedAt: now.UTC()}
+	return true, nil
+}
+
 func (f *fakeAdvice) AdvicePrefs(_ context.Context, principal string) (store.AdvicePrefs, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -336,9 +350,16 @@ func (f *fakeAdvice) AdvicePrefs(_ context.Context, principal string) (store.Adv
 	return p, nil
 }
 
-func (f *fakeAdvice) SetAdvicePrefs(_ context.Context, principal string, p store.AdvicePrefs) error {
+func (f *fakeAdvice) SetAdvicePrefs(ctx context.Context, principal string, ask, start *bool) error {
+	p, _ := f.AdvicePrefs(ctx, principal)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if ask != nil {
+		p.Ask = *ask
+	}
+	if start != nil {
+		p.Start = *start
+	}
 	f.prefs[principal] = p
 	return nil
 }
@@ -564,9 +585,9 @@ func TestThePageShowsTheTipBeforeAPlan(t *testing.T) {
 		}
 	}
 	due(true)
-	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", store.AdvicePrefs{Ask: true})
+	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", nil, new(false))
 	due(false)
-	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", store.AdvicePrefs{Ask: true, Start: true})
+	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", nil, new(true))
 	if code, body := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"scope","act":"shown"}`, header("dev1")); code != http.StatusNoContent {
 		t.Fatalf("shown: %d %s", code, body)
 	}

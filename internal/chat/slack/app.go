@@ -102,11 +102,12 @@ type BrokerAPI interface {
 	// and bound Slack threads (GET /api/chat/comments/{room}/{seq}, POST /api/chat/comments, D9, D17).
 	GetComment(ctx context.Context, room string, seq int64) (chat.Comment, error)
 	PostComment(ctx context.Context, in chat.CommentRequest) (chat.CommentResult, error)
-	// RoomAdvice, AnswerRoomAdvice, ActOnAdviceTip, and AdviceDigest drive recommendations Stage 3
-	// Slack DM questions and weekly maintainer digests.
-	RoomAdvice(ctx context.Context, room, user string) (chat.RoomAdvice, error)
+	// The question after a task that went badly, asked by private message (advice.go), and the weekly
+	// digest (advice_digest.go).
+	ClaimAdviceDM(ctx context.Context, room, user string) (chat.RoomAdvice, error)
 	AnswerRoomAdvice(ctx context.Context, room, user, answer string) (chat.RoomAdvice, error)
 	ActOnAdviceTip(ctx context.Context, user string, act chat.AdviceTipAction) error
+	StopAdvice(ctx context.Context, user string) error
 	AdviceDigest(ctx context.Context, repository string, days int) (chat.AdviceDigest, error)
 }
 
@@ -189,7 +190,6 @@ type App struct {
 
 	events, deliveries seen // event_id and webhook-id
 	stepped            seen // rooms whose step-up line was already posted (WR4)
-	adviceAsked        seen // (room, user) tuples that already received an advice DM
 	// pauses is the pause card each room shows now (Phase 3), in this process only: a restart may
 	// post a pending pause's card once more, as Phase 2's stepped may repeat a step-up line.
 	pauses     pauseMemo

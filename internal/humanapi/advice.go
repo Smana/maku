@@ -24,6 +24,7 @@ import (
 // *store.Store implements it.
 type AdviceStore interface {
 	AskAdvice(ctx context.Context, principal, room string) (bool, error)
+	ClaimAdviceDM(ctx context.Context, principal, room string, now time.Time) (bool, error)
 	AdviceAnswer(ctx context.Context, principal, room string) (store.AdviceAnswer, bool, error)
 	AnswerAdvice(ctx context.Context, principal, room, answer string) error
 	RecordAdviceRepository(ctx context.Context, principal, room, repository string) error
@@ -32,7 +33,7 @@ type AdviceStore interface {
 	ActOnTip(ctx context.Context, principal, repository, entry, act string) (bool, error)
 	MarkTipsSeen(ctx context.Context, principal string) error
 	AdvicePrefs(ctx context.Context, principal string) (store.AdvicePrefs, error)
-	SetAdvicePrefs(ctx context.Context, principal string, p store.AdvicePrefs) error
+	SetAdvicePrefs(ctx context.Context, principal string, ask, start *bool) error
 	AdviceDigest(ctx context.Context, repository string, roomIDs []string, since time.Time) (store.AdviceDigest, error)
 	RecurringPains(ctx context.Context, principal string, since time.Time, threshold int) ([]store.RecurringPain, error)
 	AdviceFixes(ctx context.Context, repositories []string) ([]store.AdviceFix, error)
@@ -82,7 +83,7 @@ func (s *Server) adviceCaller(w http.ResponseWriter, r *http.Request) (authn.Pri
 	return p, true
 }
 
-// adviceActor resolves the person for room advice and tip actions: either a signed-in human calling
+// adviceActor resolves the person for room advice, tip actions and the switches: either a signed-in human calling
 // directly, or a configured chat provider's sponsored principal acting for a linked, active chat
 // user passed as ?user=<chatUser>. Arbitrary sponsored callers (or unlinked/inactive chat users)
 // are refused with 403.
@@ -272,6 +273,45 @@ func (s *Server) tipView(t store.Tip) *adviceTip {
 		Room: t.RoomID, State: t.State, Kept: t.Kept, New: t.State == "open" && !t.Seen, At: t.UpdatedAt}
 }
 
+// chatShows reports whether a chat app may show room to the person it acts for: it serves the repository,
+// and Lock 3 lets it name a private one.
+func (s *Server) chatShows(cfg *ProviderConfig, sponsoredID string, room *v1alpha1.Room) bool {
+	return s.sponsoredRepoAllowed(sponsoredID, room.Spec.Repository) && (room.Spec.DataClass == "public" || cfg.AllowPrivateRepos)
+}
+
+// adviceDM serves POST /api/rooms/{id}/advice/dm?user=<chat user>: whether the chat app sends the person this
+// task's question as a private message now. Yes at most once a day for a person and once for a task, and not
+// when they already met the question on the task's page.
+func (s *Server) adviceDM(w http.ResponseWriter, r *http.Request) {
+	p, chatCfg, sponsoredID, ok := s.adviceActor(w, r)
+	if !ok {
+		return
+	}
+	if chatCfg == nil {
+		http.Error(w, "not permitted", http.StatusForbidden)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
+	defer cancel()
+	room, t, mine, err := s.judged(ctx, r.PathValue("id"), p)
+	if err != nil {
+		http.Error(w, err.Error(), roomStatus(err))
+		return
+	}
+	var out roomAdvice
+	if mine && advice.Judge(t) == advice.Ask && s.chatShows(chatCfg, sponsoredID, room) {
+		if out.Ask, err = s.Advice.ClaimAdviceDM(ctx, p.ID, room.Name, s.now()); err != nil {
+			s.adviceDown(w, r, err)
+			return
+		}
+	}
+	if out.Ask {
+		out.Why = advice.Why(t)
+		s.Metrics.AdviceAsked(ctx)
+	}
+	writeJSON(w, out)
+}
+
 // roomAdviceRoute serves GET and POST /api/rooms/{id}/advice.
 func (s *Server) roomAdviceRoute(w http.ResponseWriter, r *http.Request) {
 	p, chatCfg, sponsoredID, ok := s.adviceActor(w, r)
@@ -285,16 +325,13 @@ func (s *Server) roomAdviceRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), roomStatus(err))
 		return
 	}
-	if chatCfg != nil {
-		// Enforce repository scope and private-repo Lock 3 for delegated chat callers.
-		if !s.sponsoredRepoAllowed(sponsoredID, room.Spec.Repository) || (room.Spec.DataClass != "public" && !chatCfg.AllowPrivateRepos) {
-			if r.Method == http.MethodPost {
-				http.Error(w, "not permitted", http.StatusForbidden)
-				return
-			}
-			writeJSON(w, roomAdvice{})
+	if chatCfg != nil && !s.chatShows(chatCfg, sponsoredID, room) {
+		if r.Method == http.MethodPost {
+			http.Error(w, "not permitted", http.StatusForbidden)
 			return
 		}
+		writeJSON(w, roomAdvice{})
+		return
 	}
 	if r.Method == http.MethodPost {
 		var in struct {
@@ -460,20 +497,25 @@ func (s *Server) adviceSeen(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// adviceSwitches serves PUT /api/advice/switches.
+// adviceSwitches serves PUT /api/advice/switches {"ask"?, "start"?}: one left out stays as it is. A chat app
+// turns the question off this way for the person who pressed Stop asking.
 func (s *Server) adviceSwitches(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adviceCaller(w, r)
+	p, _, _, ok := s.adviceActor(w, r)
 	if !ok {
 		return
 	}
 	var in struct {
-		Ask   bool `json:"ask"`
-		Start bool `json:"start"`
+		Ask   *bool `json:"ask"`
+		Start *bool `json:"start"`
 	}
 	if !adviceBody(w, r, &in) {
 		return
 	}
-	if err := s.Advice.SetAdvicePrefs(r.Context(), p.ID, store.AdvicePrefs{Ask: in.Ask, Start: in.Start}); err != nil {
+	if in.Ask == nil && in.Start == nil {
+		http.Error(w, "ask or start is true or false", http.StatusBadRequest)
+		return
+	}
+	if err := s.Advice.SetAdvicePrefs(r.Context(), p.ID, in.Ask, in.Start); err != nil {
 		s.adviceDown(w, r, err)
 		return
 	}

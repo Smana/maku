@@ -349,8 +349,11 @@ type stubBroker struct {
 	verifyHook    func(ctx context.Context)
 	digest        RoutineDigest
 	digestErr     error
-	roomAdvice    map[string]chat.RoomAdvice // key: room|user or room
-	roomAdviceErr error
+	adviceDM      map[string]chat.RoomAdvice // key: room|user
+	adviceDMErr   error
+	adviceClaims  []string // room|user, each ClaimAdviceDM
+	adviceStops   []string // user, each StopAdvice
+	adviceStopErr error
 	adviceAnswers []adviceAnswerCall
 	adviceAnswer  chat.RoomAdvice
 	adviceAnsErr  error
@@ -369,19 +372,18 @@ type adviceTipCall struct {
 	act  chat.AdviceTipAction
 }
 
-func (b *stubBroker) RoomAdvice(_ context.Context, room, user string) (chat.RoomAdvice, error) {
+func (b *stubBroker) ClaimAdviceDM(_ context.Context, room, user string) (chat.RoomAdvice, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.roomAdviceErr != nil {
-		return chat.RoomAdvice{}, b.roomAdviceErr
-	}
-	if v, ok := b.roomAdvice[room+"|"+user]; ok {
-		return v, nil
-	}
-	if v, ok := b.roomAdvice[room]; ok {
-		return v, nil
-	}
-	return chat.RoomAdvice{}, nil
+	b.adviceClaims = append(b.adviceClaims, room+"|"+user)
+	return b.adviceDM[room+"|"+user], b.adviceDMErr
+}
+
+func (b *stubBroker) StopAdvice(_ context.Context, user string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.adviceStops = append(b.adviceStops, user)
+	return b.adviceStopErr
 }
 
 func (b *stubBroker) AnswerRoomAdvice(_ context.Context, room, user, answer string) (chat.RoomAdvice, error) {

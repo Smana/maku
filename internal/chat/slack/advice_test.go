@@ -4,9 +4,14 @@ package slack
 
 import (
 	"encoding/json"
+	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,21 +19,16 @@ import (
 	"github.com/Smana/maku/internal/webhook"
 )
 
-func pressDMButton(t *testing.T, rig *appRig, dmChannel, user, msgTS, actionID, value, actionTS string) int {
+// pressDM is user's press on a button of the message 1729.1000, in their own DM with the App.
+func pressDM(t *testing.T, rig *appRig, channel, user, actionID, value, actionTS string) {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{
-		"type":    "block_actions",
-		"team":    map[string]string{"id": rig.app.TeamID},
-		"user":    map[string]string{"id": user},
-		"channel": map[string]string{"id": dmChannel},
-		"container": map[string]string{
-			"message_ts": msgTS,
-		},
-		"actions": []map[string]string{{
-			"action_id": actionID,
-			"value":     value,
-			"action_ts": actionTS,
-		}},
+		"type":      "block_actions",
+		"team":      map[string]string{"id": rig.app.TeamID},
+		"user":      map[string]string{"id": user},
+		"channel":   map[string]string{"id": channel},
+		"container": map[string]string{"message_ts": "1729.1000"},
+		"actions":   []map[string]string{{"action_id": actionID, "value": value, "action_ts": actionTS}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -38,169 +38,266 @@ func pressDMButton(t *testing.T, rig *appRig, dmChannel, user, msgTS, actionID, 
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	rig.app.door().ServeHTTP(rec, req)
-	return rec.Code
+	if rec.Code != http.StatusOK {
+		t.Fatalf("press %s: %d", actionID, rec.Code)
+	}
 }
 
-func TestAdviceDMQuestionOnRoomEndedAndDedup(t *testing.T) {
-	rig := newAppRig(t, Channel{Repositories: []string{"Smana/maku"}, MaxCostUSD: 2})
-	_ = rig.threads.Put(t.Context(), "aaaaaaaa", Thread{
-		Channel:    "C03",
-		TS:         "1729.0001",
-		Repository: "Smana/maku",
-		Author:     "U02DEF",
-		Filer:      "U09MNT",
-	})
-	rig.broker.roomAdvice = map[string]chat.RoomAdvice{
-		"aaaaaaaa|U02DEF": {Ask: true, Why: "closed"},
+// endedTask is a task that U02DEF started in C03 and U09MNT filed.
+func endedTask(t *testing.T) *appRig {
+	t.Helper()
+	rig := newAppRig(t, Channel{Repositories: []string{"acme/web"}, MaxCostUSD: 2})
+	if err := rig.threads.Put(t.Context(), "aaaaaaaa", Thread{Channel: "C03", TS: "1729.0001", Repository: "acme/web", Author: "U02DEF", Filer: "U09MNT"}); err != nil {
+		t.Fatal(err)
 	}
+	return rig
+}
 
-	// First room.ended webhook posts the thread end line in C03 AND sends a private DM to U02DEF only.
-	out := rig.app.deliverEvent(t.Context(), webhook.Event{Type: "room.ended", Room: "aaaaaaaa", State: "Closed"})
-	if out != "posted" {
+func TestTheQuestionGoesToWhoStartedTheTask(t *testing.T) {
+	rig := endedTask(t)
+	rig.broker.adviceDM = map[string]chat.RoomAdvice{"aaaaaaaa|U02DEF": {Ask: true, Why: "closed"}}
+	if out := rig.app.deliverEvent(t.Context(), webhook.Event{Type: "room.ended", Room: "aaaaaaaa", State: "Closed"}); out != "posted" {
 		t.Fatalf("deliverEvent = %q, want posted", out)
 	}
 	dms := rig.slack.dms("U02DEF")
-	if len(dms) != 1 {
-		t.Fatalf("starter DMs = %d, want 1", len(dms))
+	if len(dms) != 1 || len(rig.slack.dms("U09MNT")) != 0 {
+		t.Fatalf("messages: %+v to who started it, %+v to who filed it", dms, rig.slack.dms("U09MNT"))
 	}
-	if len(rig.slack.dms("U09MNT")) != 0 {
-		t.Fatalf("teammate/filer received DM: %+v", rig.slack.dms("U09MNT"))
+	if dms[0].thread != "" {
+		t.Errorf("the message is in a thread: %q", dms[0].thread)
 	}
-	dm := dms[0]
-	if dm.thread != "" {
-		t.Errorf("DM should not be threaded: %q", dm.thread)
-	}
-	if !strings.Contains(dm.text, "closed without merging") || !strings.Contains(dm.text, "What went wrong?") {
-		t.Errorf("DM text missing why/question: %q", dm.text)
-	}
-	blocksStr := string(dm.blocks)
-	for _, want := range []string{"Off course", "Not really done", "Hard to review", "Something else", "Nothing was wrong", "Close"} {
-		if !strings.Contains(blocksStr, want) {
-			t.Errorf("DM blocks missing button %q: %s", want, blocksStr)
+	for _, want := range []string{"*acme/web*: The pull request was closed without merging.", "https://rooms.example/r/aaaaaaaa|Open in Maku", "What went wrong?"} {
+		if !strings.Contains(dms[0].text, want) {
+			t.Errorf("the message does not say %q: %q", want, dms[0].text)
 		}
 	}
-	// Ensure channel post does NOT contain the advice question.
+	var at []int
+	for _, want := range []string{`"text":"Off course"`, `"text":"Not really done"`, `"text":"Hard to review"`, `"text":"Something else"`, `"text":"Nothing"`,
+		`"block_id":"maku_advice_dismiss"`, `"text":"Close"`, `"text":"Stop asking"`} {
+		at = append(at, strings.Index(string(dms[0].blocks), want))
+	}
+	if at[0] < 0 || !slices.IsSorted(at) {
+		t.Errorf("a button is missing, or out of order: %v in %s", at, dms[0].blocks)
+	}
+	if !strings.Contains(string(dms[0].blocks), "Maku asks at most once a day. Nobody else sees your answer.") {
+		t.Errorf("the message does not say how often it comes, and who reads the answer: %s", dms[0].blocks)
+	}
 	for _, p := range rig.posts() {
 		if p.channel == "C03" && strings.Contains(p.text, "What went wrong?") {
-			t.Fatalf("advice question leaked to channel C03: %+v", p)
+			t.Errorf("the channel was asked: %+v", p)
 		}
 	}
+}
 
-	// Duplicate webhook delivery for the same (room, user) must NOT send a second DM.
-	_ = rig.app.deliverEvent(t.Context(), webhook.Event{Type: "room.ended", Room: "aaaaaaaa", State: "Closed"})
-	if got := len(rig.slack.dms("U02DEF")); got != 1 {
-		t.Fatalf("duplicate webhook sent %d DMs, want 1", got)
+func TestATaskStartedOutsideSlackBringsNoMessage(t *testing.T) {
+	rig := endedTask(t)
+	if err := rig.threads.Put(t.Context(), "bbbbbbbb", Thread{Channel: "C03", TS: "1729.0002", Repository: "acme/web"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = rig.app.deliverEvent(t.Context(), webhook.Event{Type: "room.ended", Room: "bbbbbbbb", State: "Closed"})
+	if len(rig.broker.adviceClaims) != 0 {
+		t.Fatalf("the broker was asked about nobody: %q", rig.broker.adviceClaims)
 	}
 }
 
-func TestAdviceDMNotSentWhenAskFalseOrRoutine(t *testing.T) {
-	rig := newAppRig(t, Channel{Repositories: []string{"Smana/maku"}, MaxCostUSD: 2})
-	_ = rig.threads.Put(t.Context(), "aaaaaaaa", Thread{
-		Channel:    "C03",
-		TS:         "1729.0001",
-		Repository: "Smana/maku",
-		Author:     "U02DEF",
-	})
-	rig.broker.roomAdvice = map[string]chat.RoomAdvice{
-		"aaaaaaaa|U02DEF": {Ask: false},
-	}
-
-	_ = rig.app.deliverEvent(t.Context(), webhook.Event{Type: "room.ended", Room: "aaaaaaaa", State: "Merged"})
-	if len(rig.slack.dms("U02DEF")) != 0 {
-		t.Fatalf("ask=false should send no DM: %+v", rig.slack.dms("U02DEF"))
-	}
-
-	// Even if ask=true in stub, routine webhooks never ask.
-	rig.broker.roomAdvice["aaaaaaaa|U02DEF"] = chat.RoomAdvice{Ask: true, Why: "closed"}
-	_ = rig.app.deliverEvent(t.Context(), webhook.Event{Type: "room.ended", Room: "aaaaaaaa", Source: "routine", State: "Closed"})
-	if len(rig.slack.dms("U02DEF")) != 0 {
-		t.Fatalf("routine should send no DM: %+v", rig.slack.dms("U02DEF"))
-	}
-}
-
-func TestAdviceDMButtonFlowAnswerThenKeepOrDismiss(t *testing.T) {
-	rig := newAppRig(t, Channel{Repositories: []string{"Smana/maku"}, MaxCostUSD: 2})
-	rig.broker.adviceAnswer = chat.RoomAdvice{
-		Ask:    false,
-		Answer: "off_course",
-		Tip: &chat.AdviceTip{
-			Repository: "Smana/maku",
-			Entry:      "scope",
-			Pain:       "off_course",
-			Line:       "Next time, say what to leave alone: a path or a feature.",
-			Room:       "aaaaaaaa",
-		},
-	}
-
-	// 1. User clicks "Off course" in DM -> broker receives answer, DM updates in place with tip + Keep/Dismiss buttons.
-	code := pressDMButton(t, rig, "D01DM", "U02DEF", "1729.1000", actionAdviceOffCourse, adviceAnswerValue("aaaaaaaa", "off_course"), "1729.2001")
-	if code != http.StatusOK {
-		t.Fatalf("answer click status = %d", code)
-	}
-	if len(rig.broker.adviceAnswers) != 1 || rig.broker.adviceAnswers[0] != (adviceAnswerCall{room: "aaaaaaaa", user: "U02DEF", answer: "off_course"}) {
-		t.Fatalf("broker answers = %+v", rig.broker.adviceAnswers)
-	}
-	updates := rig.slack.updatesMade()
-	if len(updates) != 1 {
-		t.Fatalf("updates = %d, want 1", len(updates))
-	}
-	if !strings.Contains(updates[0].text, "say what to leave alone") {
-		t.Errorf("tip update text = %q", updates[0].text)
-	}
-	if !strings.Contains(string(updates[0].blocks), "Add to my next task") || !strings.Contains(string(updates[0].blocks), "Dismiss") {
-		t.Errorf("tip update missing action buttons: %s", string(updates[0].blocks))
-	}
-
-	// 2. User clicks "Add to my next task" -> broker receives ActOnAdviceTip(kept), DM updates cleanly with no buttons.
-	code = pressDMButton(t, rig, "D01DM", "U02DEF", "1729.1000", actionAdviceTipKeep, adviceTipValue("kept", "aaaaaaaa", "scope", "Smana/maku"), "1729.2002")
-	if code != http.StatusOK {
-		t.Fatalf("keep click status = %d", code)
-	}
-	if len(rig.broker.adviceTips) != 1 || rig.broker.adviceTips[0].act.Act != "kept" || rig.broker.adviceTips[0].act.Entry != "scope" {
-		t.Fatalf("broker tip acts = %+v", rig.broker.adviceTips)
-	}
-	updates = rig.slack.updatesMade()
-	if len(updates) != 2 || !strings.Contains(updates[1].text, "Saved") || strings.Contains(string(updates[1].blocks), `"actions"`) {
-		t.Fatalf("keep update = %+v, blocks=%s", updates[1], string(updates[1].blocks))
-	}
-
-	// 3. User clicks "Dismiss" on another tip -> broker receives ActOnAdviceTip(dismissed), DM updates cleanly.
-	code = pressDMButton(t, rig, "D01DM", "U02DEF", "1729.1001", actionAdviceTipDismiss, adviceTipValue("dismissed", "bbbbbbbb", "split", "Smana/maku"), "1729.2003")
-	if code != http.StatusOK {
-		t.Fatalf("dismiss click status = %d", code)
-	}
-	if len(rig.broker.adviceTips) != 2 || rig.broker.adviceTips[1].act.Act != "dismissed" {
-		t.Fatalf("broker tip acts = %+v", rig.broker.adviceTips)
-	}
-	updates = rig.slack.updatesMade()
-	if len(updates) != 3 || !strings.Contains(updates[2].text, "Dismissed") || strings.Contains(string(updates[2].blocks), `"actions"`) {
-		t.Fatalf("dismiss update = %+v", updates[2])
+func TestNoQuestionByMessage(t *testing.T) {
+	yes := map[string]chat.RoomAdvice{"aaaaaaaa|U02DEF": {Ask: true, Why: "closed"}}
+	for _, c := range []struct {
+		name  string
+		event webhook.Event
+		says  map[string]chat.RoomAdvice
+		err   error
+		asked int
+	}{
+		{"the broker says no: they had one today, or turned it off", webhook.Event{Type: "room.ended", State: "Closed"}, nil, nil, 1},
+		{"the broker does not answer", webhook.Event{Type: "room.ended", State: "Closed"}, yes, errors.New("down"), 1},
+		{"a routine's task", webhook.Event{Type: "room.ended", State: "Closed", Source: "routine"}, yes, nil, 0},
+		{"a task that goes on", webhook.Event{Type: "room.pr_opened"}, yes, nil, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rig := endedTask(t)
+			rig.broker.adviceDM, rig.broker.adviceDMErr = c.says, c.err
+			c.event.Room = "aaaaaaaa"
+			_ = rig.app.deliverEvent(t.Context(), c.event)
+			if dms := rig.slack.dms("U02DEF"); len(dms) != 0 {
+				t.Errorf("sent %+v", dms)
+			}
+			if got := len(rig.broker.adviceClaims); got != c.asked {
+				t.Errorf("the broker was asked %d times, want %d", got, c.asked)
+			}
+		})
 	}
 }
 
-func TestAdviceDMFineClosedAndNonDMRefusal(t *testing.T) {
-	rig := newAppRig(t, Channel{Repositories: []string{"Smana/maku"}, MaxCostUSD: 2})
-
-	// Fine answer updates DM cleanly with no tip.
-	rig.broker.adviceAnswer = chat.RoomAdvice{Ask: false, Answer: "fine"}
-	pressDMButton(t, rig, "D01DM", "U02DEF", "1729.1000", actionAdviceFine, adviceAnswerValue("aaaaaaaa", "fine"), "1729.3001")
-	updates := rig.slack.updatesMade()
-	if len(updates) != 1 || !strings.Contains(updates[0].text, "nothing was wrong") || strings.Contains(string(updates[0].blocks), `"actions"`) {
-		t.Fatalf("fine update = %+v", updates)
+func TestAPressInTheMessage(t *testing.T) {
+	tip := chat.RoomAdvice{Answer: "off_course", Tip: &chat.AdviceTip{Repository: "acme/web", Entry: "scope", Pain: "off_course",
+		Line: "Next time, say what to leave alone: a path or a feature.", Source: "https://docs.example/scope", Room: "aaaaaaaa"}}
+	for _, c := range []struct {
+		name, action, value string
+		answer              chat.RoomAdvice // the broker's
+		says                []string
+		buttons             bool
+		answers             []adviceAnswerCall
+		tips                []adviceTipCall
+		stops               []string
+	}{
+		{name: "an answer that brings a tip", action: actionAdviceOffCourse, value: adviceAnswerValue("aaaaaaaa", "off_course"), answer: tip,
+			says:    []string{"*acme/web*: Next time, say what to leave alone", "<https://docs.example/scope|Source>", "https://rooms.example/r/aaaaaaaa|Open in Maku"},
+			buttons: true, answers: []adviceAnswerCall{{room: "aaaaaaaa", user: "U02DEF", answer: "off_course"}}},
+		{name: "an answer that brings none", action: actionAdviceOther, value: adviceAnswerValue("aaaaaaaa", "other"),
+			says: []string{"Noted."}, answers: []adviceAnswerCall{{room: "aaaaaaaa", user: "U02DEF", answer: "other"}}},
+		{name: "nothing was wrong", action: actionAdviceFine, value: adviceAnswerValue("aaaaaaaa", "fine"),
+			says: []string{"Noted."}, answers: []adviceAnswerCall{{room: "aaaaaaaa", user: "U02DEF", answer: "fine"}}},
+		{name: "Close", action: actionAdviceClose, value: adviceAnswerValue("aaaaaaaa", "closed"),
+			says: []string{"Closed."}, answers: []adviceAnswerCall{{room: "aaaaaaaa", user: "U02DEF", answer: "closed"}}},
+		{name: "Stop asking", action: actionAdviceStop, value: adviceAnswerValue("aaaaaaaa", "stop"),
+			says: []string{"Maku will not ask you again.", "https://rooms.example/system"}, stops: []string{"U02DEF"}},
+		{name: "keep the tip", action: actionAdviceTipKeep, value: adviceTipValue("kept", "aaaaaaaa", "scope", "acme/web"),
+			says: []string{"It will be in your next request on *acme/web*."},
+			tips: []adviceTipCall{{user: "U02DEF", act: chat.AdviceTipAction{Repository: "acme/web", Entry: "scope", Act: "kept", Room: "aaaaaaaa"}}}},
+		{name: "dismiss the tip", action: actionAdviceTipDismiss, value: adviceTipValue("dismissed", "aaaaaaaa", "scope", "acme/web"),
+			says: []string{"Dismissed for 90 days on *acme/web*."},
+			tips: []adviceTipCall{{user: "U02DEF", act: chat.AdviceTipAction{Repository: "acme/web", Entry: "scope", Act: "dismissed", Room: "aaaaaaaa"}}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rig := endedTask(t)
+			rig.broker.adviceAnswer = c.answer
+			pressDM(t, rig, "D01DM", "U02DEF", c.action, c.value, "1729.2001")
+			if !slices.Equal(rig.broker.adviceAnswers, c.answers) || !slices.Equal(rig.broker.adviceTips, c.tips) || !slices.Equal(rig.broker.adviceStops, c.stops) {
+				t.Errorf("the broker got answers %+v, tips %+v, stops %+v", rig.broker.adviceAnswers, rig.broker.adviceTips, rig.broker.adviceStops)
+			}
+			updates := rig.slack.updatesMade()
+			if len(updates) != 1 || updates[0].channel != "D01DM" || updates[0].ts != "1729.1000" {
+				t.Fatalf("updates: %+v", updates)
+			}
+			for _, want := range c.says {
+				if !strings.Contains(updates[0].text, want) {
+					t.Errorf("the message does not say %q: %q", want, updates[0].text)
+				}
+			}
+			if got := strings.Contains(string(updates[0].blocks), `"actions"`); got != c.buttons {
+				t.Errorf("buttons left: %v, want %v: %s", got, c.buttons, updates[0].blocks)
+			}
+		})
 	}
+}
 
-	// Closed answer updates DM cleanly.
-	rig.broker.adviceAnswer = chat.RoomAdvice{Ask: false, Answer: "closed"}
-	pressDMButton(t, rig, "D01DM", "U02DEF", "1729.1001", actionAdviceClose, adviceAnswerValue("bbbbbbbb", "closed"), "1729.3002")
-	updates = rig.slack.updatesMade()
-	if len(updates) != 2 || !strings.Contains(updates[1].text, "Dismissed") || strings.Contains(string(updates[1].blocks), `"actions"`) {
-		t.Fatalf("closed update = %+v", updates)
+// As on the web: the message stays as it was, so the person can press again, and says so.
+func TestAPressThatFailsSaysSo(t *testing.T) {
+	down := errors.New("down")
+	for name, press := range map[string][2]string{
+		"an answer":     {actionAdviceOffCourse, adviceAnswerValue("aaaaaaaa", "off_course")},
+		"Stop asking":   {actionAdviceStop, adviceAnswerValue("aaaaaaaa", "stop")},
+		"an act on tip": {actionAdviceTipKeep, adviceTipValue("kept", "aaaaaaaa", "scope", "acme/web")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := endedTask(t)
+			rig.broker.adviceAnsErr, rig.broker.adviceTipErr, rig.broker.adviceStopErr = down, down, down
+			pressDM(t, rig, "D01DM", "U02DEF", press[0], press[1], "1729.2001")
+			if got := rig.slack.updatesMade(); len(got) != 0 {
+				t.Errorf("the message changed: %+v", got)
+			}
+			want := ephemeral{channel: "D01DM", user: "U02DEF", text: "That was not saved. Try again."}
+			if got := rig.slack.whispers(); !slices.Equal(got, []ephemeral{want}) {
+				t.Errorf("said %+v, want %+v", got, want)
+			}
+		})
 	}
+}
 
-	// Clicking an advice button in a non-DM channel is ignored (zero broker calls).
-	before := len(rig.broker.adviceAnswers)
-	pressDMButton(t, rig, "C03", "U02DEF", "1729.1002", actionAdviceOffCourse, adviceAnswerValue("cccccccc", "off_course"), "1729.3003")
-	if len(rig.broker.adviceAnswers) != before {
-		t.Fatal("advice button in non-DM channel should be ignored")
+func TestAdviceUpdateFailureNotifiesUser(t *testing.T) {
+	rig := endedTask(t)
+	rig.slack.failUpdates = 1
+	pressDM(t, rig, "D01DM", "U02DEF", actionAdviceOther, adviceAnswerValue("aaaaaaaa", "other"), "1729.2001")
+	if len(rig.broker.adviceAnswers) != 1 {
+		t.Fatalf("broker answers = %+v, want 1", rig.broker.adviceAnswers)
+	}
+	want := ephemeral{channel: "D01DM", user: "U02DEF", text: adviceSavedNoUpdate}
+	if got := rig.slack.whispers(); !slices.Equal(got, []ephemeral{want}) {
+		t.Errorf("said %+v, want %+v", got, want)
+	}
+}
+
+func TestAdviceFormattingGuards(t *testing.T) {
+	for _, c := range []struct {
+		name, repo, why, roomsURL, want string
+	}{
+		{"empty repo", "", "closed", "https://rooms.example", "The pull request was closed without merging. <https://rooms.example/r/aaaaaaaa|Open in Maku>\nWhat went wrong?"},
+		{"unknown why", "acme/web", "mystery", "https://rooms.example", "*acme/web* <https://rooms.example/r/aaaaaaaa|Open in Maku>\nWhat went wrong?"},
+		{"empty repo and why", "", "", "https://rooms.example", "<https://rooms.example/r/aaaaaaaa|Open in Maku>\nWhat went wrong?"},
+		{"empty roomsURL", "acme/web", "closed", "", "*acme/web*: The pull request was closed without merging.\nWhat went wrong?"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, _ := adviceQuestionMessage("aaaaaaaa", c.repo, c.why, c.roomsURL)
+			if got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+			if strings.HasPrefix(got, "*: ") || strings.Contains(got, "**: ") {
+				t.Errorf("malformed prefix in %q", got)
+			}
+		})
+	}
+	for _, c := range []struct {
+		name, source, want string
+	}{
+		{"https link with ampersand", "https://docs.example/scope?a=1&b=2", "<https://docs.example/scope?a=1&amp;b=2|Source>"},
+		{"http rejected", "http://docs.example/scope", ""},
+		{"javascript rejected", "javascript:alert(1)", ""},
+		{"pipe rejected", "https://docs.example/scope|Fake", ""},
+		{"angle bracket rejected", "https://docs.example/scope>x", ""},
+		{"empty source", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			text, _ := adviceTipMessage("aaaaaaaa", &chat.AdviceTip{Repository: "acme/web", Entry: "scope", Line: "Try this.", Source: c.source}, "https://rooms.example")
+			if c.want == "" && strings.Contains(text, "|Source>") {
+				t.Errorf("unsafe source rendered in %q", text)
+			}
+			if c.want != "" && !strings.Contains(text, c.want) {
+				t.Errorf("got %q, want %q", text, c.want)
+			}
+		})
+	}
+}
+
+func TestTheButtonsWorkInADMOnly(t *testing.T) {
+	rig := endedTask(t)
+	pressDM(t, rig, "C03", "U02DEF", actionAdviceOffCourse, adviceAnswerValue("aaaaaaaa", "off_course"), "1729.3001")
+	pressDM(t, rig, "C03", "U02DEF", actionAdviceStop, adviceAnswerValue("aaaaaaaa", "stop"), "1729.3002")
+	if len(rig.broker.adviceAnswers)+len(rig.broker.adviceStops) != 0 {
+		t.Fatal("a press in a channel reached the broker")
+	}
+}
+
+// The question is one question: Slack asks it in the web page's words.
+func TestTheMessageUsesTheWebPagesWords(t *testing.T) {
+	src, err := os.ReadFile("../../../web/src/advice.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	between := func(from, to string) string {
+		_, rest, ok := strings.Cut(string(src), from)
+		block, _, closed := strings.Cut(rest, to)
+		if !ok || !closed {
+			t.Fatalf("web/src/advice.ts has no %q", from)
+		}
+		return block
+	}
+	var labels []adviceAnswerButton
+	for _, m := range regexp.MustCompile(`\["(\w+)", "([^"]+)"\]`).FindAllStringSubmatch(between("const ANSWERS", "];"), -1) {
+		labels = append(labels, adviceAnswerButton{answer: m[1], label: m[2]})
+	}
+	var ours []adviceAnswerButton
+	for _, b := range adviceAnswerButtons[:len(labels)] {
+		ours = append(ours, adviceAnswerButton{answer: b.answer, label: b.label})
+	}
+	if len(labels) != 5 || !slices.Equal(ours, labels) {
+		t.Errorf("Slack's answers are %v, the page's %v", ours, labels)
+	}
+	why := map[string]string{}
+	for _, m := range regexp.MustCompile(`(\w+): "([^"]+)"`).FindAllStringSubmatch(between("const WHY: Record<string, string> = {", "};"), -1) {
+		why[m[1]] = m[2]
+	}
+	if !maps.Equal(why, adviceWhy) {
+		t.Errorf("Slack's reasons are %v, the page's %v", adviceWhy, why)
 	}
 }

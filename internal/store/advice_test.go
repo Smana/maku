@@ -184,10 +184,21 @@ func TestSwitchesAreOnUntilTurnedOff(t *testing.T) {
 	if got, err := s.AdvicePrefs(ctx, "human:alice"); err != nil || !got.Ask || !got.Start {
 		t.Fatalf("with no row: %+v %v", got, err)
 	}
-	if err := s.SetAdvicePrefs(ctx, "human:alice", AdvicePrefs{Ask: false, Start: true}); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := s.AdvicePrefs(ctx, "human:alice"); err != nil || got.Ask || !got.Start {
-		t.Fatalf("ask off: %+v %v", got, err)
+	for _, c := range []struct {
+		name       string
+		ask, start *bool
+		want       AdvicePrefs
+	}{
+		{"the question off", new(false), nil, AdvicePrefs{Start: true}},
+		{"then the tip at a start too", nil, new(false), AdvicePrefs{}},
+		{"the question on again", new(true), nil, AdvicePrefs{Ask: true}},
+		{"both on", new(true), new(true), AdvicePrefs{Ask: true, Start: true}},
+	} {
+		if err := s.SetAdvicePrefs(ctx, "human:alice", c.ask, c.start); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.AdvicePrefs(ctx, "human:alice"); err != nil || got != c.want {
+			t.Fatalf("%s: %+v %v, want %+v", c.name, got, err, c.want)
+		}
 	}
 }
