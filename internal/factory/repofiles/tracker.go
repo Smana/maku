@@ -183,7 +183,7 @@ func (t *Tracker) RecordValid(ctx context.Context, repository, category, path, b
 }
 
 // RecordAbsent clears invalid state when a file is deliberately absent (or owned by another factory).
-// For the fence file, it also clears lastValid so a restart does not treat the repository as owned.
+// For fence and checks files, it also clears lastValid so restarts do not keep stale ownership or checks.
 func (t *Tracker) RecordAbsent(ctx context.Context, repository, category, path string) {
 	key := strings.ToLower(repository)
 	p := filepath.ToSlash(path)
@@ -201,7 +201,7 @@ func (t *Tracker) RecordAbsent(ctx context.Context, repository, category, path s
 		}
 		stillInvalid = hasCategoryInvalid(m, category)
 	}
-	if category == FileFence {
+	if category == FileFence || category == FileChecks {
 		if m := t.lastValid[key]; m != nil {
 			if _, had := m[repopath.Current(p)]; had {
 				delete(m, repopath.Current(p))

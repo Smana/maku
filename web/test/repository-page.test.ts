@@ -155,6 +155,24 @@ describe("a repository's health", () => {
     expect([...fold.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent])).toEqual(
       [["Repository", "ai-native-ref"], ["Namespace", "agent-system"], ["Policies decided by", "the Repository object"]]);
   });
+
+  it.each([
+    ["declared", undefined, "declared", []],
+    ["absent", undefined, "absent", []],
+    ["invalid without fallback", [], "invalid", [["Configuration file invalid", "bad"]]],
+    ["invalid with fallback", [{ path: ".github/agent-checks.yaml" }], "invalid (serving last valid revision)", [["Configuration file invalid", "bad"]]],
+  ] as const)("shows status.config.checks %s", async (checks, lastValid, wantText, wantChips) => {
+    const conds: Condition[] = checks.startsWith("invalid")
+      ? [{ type: "ConfigValid", status: "False", reason: "ConfigInvalid", message: ".github/agent-checks.yaml: bad yaml" }]
+      : [{ type: "ConfigValid", status: "True" }];
+    const p = healthy(conds);
+    p.report.repositoryStatus!.status.config = { checks: checks.startsWith("invalid") ? "invalid" : (checks as "declared" | "absent"), ...(lastValid ? { lastValid: [...lastValid] } : {}) };
+    await mount(HREF, { [API]: p });
+    expect(chips()).toEqual(wantChips);
+    const fold = header().querySelector<HTMLDetailsElement>("details.repository-merge")!;
+    const rows = [...fold.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+    expect(rows).toContainEqual(["Checks", wantText]);
+  });
 });
 
 describe("what holds for every policy", () => {

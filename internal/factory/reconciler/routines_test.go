@@ -315,11 +315,12 @@ func TestRoutineEgressSubsetAndScoperCeiling(t *testing.T) {
 	rt := routineTask("bbbbbbb3", "doc-drift", "system:scheduler")
 	rt.Spec.MaxMicroUSD = 600_000
 	g := newRig(t, rt)
+	declares(g, rt.Spec.Repository)
 	profiles, _, _ := config.ShippedWorkflows()
 	careful := profiles[config.WorkflowCareful]
 	for i := range careful.Stages {
 		if careful.Stages[i].Role == "implementer" {
-			careful.Stages[i].Checks = true
+			careful.Stages[i].Checks = new(true)
 		}
 	}
 	profiles[config.WorkflowCareful] = careful

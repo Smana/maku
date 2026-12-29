@@ -983,6 +983,15 @@
           "additionalProperties": false,
           "description": "Config holds the newest valid default-branch revisions of factory-managed repository files (D6).",
           "properties": {
+            "checks": {
+              "description": "Checks reports whether .github/agent-checks.yaml is declared, absent, or invalid on the\ndefault branch. When invalid, LastValid still holds the fallback revision if one exists.",
+              "enum": [
+                "declared",
+                "absent",
+                "invalid"
+              ],
+              "type": "string"
+            },
             "lastValid": {
               "description": "LastValid holds up to 64 entries: fence, steering/\u003cclass\u003e.md, upkeep/\u003cname\u003e.md, agent-checks.",
               "items": {

@@ -565,7 +565,7 @@ func (d *desirer) privateCode(cs *[]metav1.Condition, gen int64, rc *config.Repo
 	}
 }
 
-// configStatus sets ConfigValid and Repository.status.config.lastValid[] for a served repository (D6).
+// configStatus sets ConfigValid and Repository.status.config for a served repository (D6, better defaults B4).
 func (d *desirer) configStatus(st *v1alpha1.RepositoryStatus, gen int64, repository string) {
 	var inv []repofiles.InvalidEntry
 	if d.in.ConfigInvalid != nil {
@@ -580,30 +580,36 @@ func (d *desirer) configStatus(st *v1alpha1.RepositoryStatus, gen int64, reposit
 	} else {
 		d.set(&st.Conditions, gen, v1alpha1.ConditionConfigValid, metav1.ConditionTrue, "ConfigValid", "")
 	}
-	if d.in.ConfigLastValid == nil {
-		return
+	var entries []repofiles.LastValid
+	if d.in.ConfigLastValid != nil {
+		entries = d.in.ConfigLastValid(repository)
 	}
-	entries := d.in.ConfigLastValid(repository)
-	if len(entries) == 0 {
-		return
+	var out []v1alpha1.LastValidFile
+	if len(entries) > 0 {
+		out = make([]v1alpha1.LastValidFile, 0, min(len(entries), repofiles.MaxLastValidEntries))
+		for _, e := range entries {
+			if len(out) >= repofiles.MaxLastValidEntries {
+				break
+			}
+			item := v1alpha1.LastValidFile{
+				Path:    e.Path,
+				BlobSHA: e.BlobSHA,
+				Commit:  e.Commit,
+			}
+			if !e.ReadAt.IsZero() {
+				t := metav1.NewTime(e.ReadAt.UTC().Truncate(time.Second))
+				item.ReadAt = &t
+			}
+			out = append(out, item)
+		}
 	}
-	out := make([]v1alpha1.LastValidFile, 0, min(len(entries), repofiles.MaxLastValidEntries))
-	for _, e := range entries {
-		if len(out) >= repofiles.MaxLastValidEntries {
-			break
-		}
-		item := v1alpha1.LastValidFile{
-			Path:    e.Path,
-			BlobSHA: e.BlobSHA,
-			Commit:  e.Commit,
-		}
-		if !e.ReadAt.IsZero() {
-			t := metav1.NewTime(e.ReadAt.UTC().Truncate(time.Second))
-			item.ReadAt = &t
-		}
-		out = append(out, item)
+	checksState := "absent"
+	if slices.ContainsFunc(inv, func(e repofiles.InvalidEntry) bool { return e.Category == repofiles.FileChecks }) {
+		checksState = "invalid"
+	} else if slices.ContainsFunc(entries, func(e repofiles.LastValid) bool { return e.Path == repofiles.ChecksPath }) {
+		checksState = "declared"
 	}
-	st.Config = &v1alpha1.RepositoryConfigStatus{LastValid: out}
+	st.Config = &v1alpha1.RepositoryConfigStatus{Checks: checksState, LastValid: out}
 }
 
 // mergePolicy computes a MergePolicy's status (B10): Accepted, and its consumers. A refused

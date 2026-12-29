@@ -21,20 +21,22 @@ import (
 // default's.
 func TestASwitchedOnClassChecksItsPublicImplementerAndTester(t *testing.T) {
 	g := newRig(t)
+	declares(g, "Smana/cloud-native-ref")
 	repo := g.r.Cfg.Current().Repos()[0]
 	repo.Checks = config.Checks{Egress: []string{"golang", "pypi"}}
 	g.r.Cfg.Current().Repositories = []config.Repository{repo}
-	g.r.Cfg.Current().HarnessProfiles = map[string]config.HarnessProfile{"checked": {Checks: true}, "standard": {}}
+	g.r.Cfg.Current().HarnessProfiles = map[string]config.HarnessProfile{"checked": {Checks: new(true)}, "standard": {}, "off": {Checks: new(false)}}
 	task := func(workflow, dataClass string) *v1alpha1.Task {
 		tk := issueTask("3buqdlot", 7, "fix")
 		tk.Spec.PredictedClass, tk.Spec.DataClass = "review", dataClass
 		if workflow != "" {
-			tk.Status.Profile = &v1alpha1.ProfileStatus{Name: workflow, Checks: g.r.Cfg.Current().HarnessProfiles[workflow].Checks}
+			tk.Status.Profile = &v1alpha1.ProfileStatus{Name: workflow, Checks: g.r.Cfg.Current().HarnessProfiles[workflow].EffectiveChecks()}
 		}
 		tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 12, URL: "https://github.com/Smana/cloud-native-ref/pull/12"}
 		return tk
 	}
 	on := []runs.Spec{g.r.implementerSpec(g.r.Cfg.Current(), task("checked", "public"), "brief"),
+		g.r.implementerSpec(g.r.Cfg.Current(), task("standard", "public"), "brief"), g.r.implementerSpec(g.r.Cfg.Current(), task("", "public"), "brief"),
 		g.r.testerSpec(g.r.Cfg.Current(), task("checked", "public"), "brief")}
 	for _, s := range on {
 		if !s.Checks || !reflect.DeepEqual(s.EgressProfiles, []string{"golang", "pypi"}) {
@@ -43,7 +45,7 @@ func TestASwitchedOnClassChecksItsPublicImplementerAndTester(t *testing.T) {
 	}
 	off := []runs.Spec{g.r.verifierSpec(g.r.Cfg.Current(), task("checked", "public"), "reviewer"),
 		g.r.testerSpec(g.r.Cfg.Current(), task("checked", "internal"), "brief"), g.r.implementerSpec(g.r.Cfg.Current(), task("checked", "internal"), "brief"),
-		g.r.implementerSpec(g.r.Cfg.Current(), task("standard", "public"), "brief"), g.r.implementerSpec(g.r.Cfg.Current(), task("", "public"), "brief")}
+		g.r.implementerSpec(g.r.Cfg.Current(), task("off", "public"), "brief")}
 	for _, s := range off {
 		u := runs.Build(runwatch.DefaultKind, s)
 		for _, key := range []string{"loop", "egress"} {

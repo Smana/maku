@@ -1086,7 +1086,7 @@ func reviewerRefusingRig(t *testing.T, urlOnlyRefused bool) (*rig, *int) {
 	creates := 0
 	g := teamRigFor(t, "pair", issueTask("3buqdlot", 7, "x"), func(g *rig) {
 		// The repository's default workflow runs the checks (WF7): a task without one reads it.
-		g.r.Cfg.Current().HarnessProfiles = map[string]config.HarnessProfile{"standard": {Checks: true}}
+		g.r.Cfg.Current().HarnessProfiles = map[string]config.HarnessProfile{"standard": {Checks: new(true)}}
 		g.runs.refuse = func(s runs.Spec) error {
 			if s.Role != "reviewer" {
 				return nil

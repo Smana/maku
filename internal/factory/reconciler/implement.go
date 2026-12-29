@@ -27,6 +27,7 @@ import (
 	"github.com/Smana/maku/internal/factory/intake"
 	"github.com/Smana/maku/internal/factory/ledger"
 	"github.com/Smana/maku/internal/factory/narrate"
+	"github.com/Smana/maku/internal/factory/repofiles"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
 	"github.com/Smana/maku/internal/factory/sanitize"
@@ -322,7 +323,7 @@ func (r *Reconciler) withRuntime(cfg *config.Config, s *runs.Spec, t *v1alpha1.T
 // checks.egress. Reviewer runs and any other run, an internal one included, carry neither.
 func (r *Reconciler) withChecks(cfg *config.Config, s *runs.Spec, t *v1alpha1.Task) {
 	r.withRuntime(cfg, s, t)
-	if !r.checksOn(cfg, t) || t.Spec.DataClass != "public" || (s.Role != "implementer" && s.Role != "tester") {
+	if !r.runsChecks(cfg, t) || (s.Role != "implementer" && s.Role != "tester") {
 		s.Checks, s.ChecksCommit, s.EgressProfiles = false, "", nil
 		return
 	}
@@ -337,6 +338,13 @@ func (r *Reconciler) withChecks(cfg *config.Config, s *runs.Spec, t *v1alpha1.Ta
 	if r.ConfigFiles != nil {
 		s.ChecksCommit = r.ConfigFiles.LastValidChecksCommit(t.Spec.Repository)
 	}
+}
+
+// runsChecks: t's implementer and tester runs run the repository's checks: its workflow did not turn
+// them off, it is public, and it declares some on its default branch (better defaults B4).
+func (r *Reconciler) runsChecks(cfg *config.Config, t *v1alpha1.Task) bool {
+	_, declared := r.ConfigFiles.LastValid(t.Spec.Repository, repofiles.ChecksPath)
+	return declared && r.checksOn(cfg, t) && t.Spec.DataClass == "public"
 }
 
 // checksOn: a decision frozen at triage survives later config changes; a task without one (a split

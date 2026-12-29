@@ -24,7 +24,7 @@ type SandboxChecks struct {
 // chain whose head equals headSHA. It ignores forged, human, or older-chain messages, matching the
 // filter lastJudgeMessage uses.
 func (r *Reconciler) sandboxChecksFor(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, headSHA string) SandboxChecks {
-	if !r.checksOn(cfg, t) || t.Spec.DataClass != "public" {
+	if !r.runsChecks(cfg, t) {
 		return SandboxChecks{Cause: "checks are off for this task"}
 	}
 	i := len(t.Status.Runs) - 1

@@ -133,7 +133,7 @@ func (c *Config) StagesFor(r *Repository, workflow, class string) Stages {
 		Plan:   plan,
 		Tests:  tests,
 		Search: row.Search,
-		Checks: p.Checks,
+		Checks: on(p.Checks),
 		Stall:  stall,
 		Judge:  judge,
 		Review: review,

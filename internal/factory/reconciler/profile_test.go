@@ -24,7 +24,7 @@ func profileCfg(harness bool) *config.Config {
 	c := cfg()
 	steps := int32(40)
 	c.Loops = map[string]config.Loop{"review-floor": {StallSteps: &steps, Search: true, Scope: config.ScopeScoper}}
-	c.HarnessProfiles = map[string]config.HarnessProfile{"review-floor": {Template: "pair", Checks: true}}
+	c.HarnessProfiles = map[string]config.HarnessProfile{"review-floor": {Template: "pair", Checks: new(true)}}
 	if harness {
 		c.Repositories[0].Workflow.Default = "review-floor"
 	}
@@ -333,13 +333,14 @@ func TestRunsReadTheFrozenProfile(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newRig(t)
+			declares(g, "Smana/cloud-native-ref")
 			cfg := g.r.Cfg.Current()
 			repo := cfg.Repos()[0]
 			repo.Classes = map[string]config.Class{"docs-links": {}, "docs": {}}
 			repo.Checks = config.Checks{Egress: []string{"golang"}}
 			repo.Workflow = config.RepositoryWorkflow{Default: config.WorkflowCareful, TestFirst: tc.live}
 			cfg.Repositories = []config.Repository{repo}
-			cfg.HarnessProfiles = map[string]config.HarnessProfile{config.WorkflowCareful: {Checks: tc.live}}
+			cfg.HarnessProfiles = map[string]config.HarnessProfile{config.WorkflowCareful: {Checks: &tc.live}}
 			cfg.Loops = map[string]config.Loop{config.WorkflowCareful: {Tests: true}}
 			cfg.Templates["solo"] = config.Template{Roles: []string{"implementer"}}
 			tk := issueTask("3buqdlot", 7, "fix")

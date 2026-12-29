@@ -145,9 +145,11 @@ Two choices stay separate: the **workflow** decides which roles run, and the **m
 
 | Workflow label on the issue | Roles that run |
 |---|---|
-| *(none)* (`standard`, default) | Implementer (with repo checks and stall detection), then reviewer |
+| *(none)* (`standard`, default) | Implementer (with stall detection), then reviewer |
 | `workflow:quick` | Implementer alone, for mechanical fixes and scheduled runs |
-| `workflow:careful` | Scoper, optional tester (when `testFirst` is set), implementer (with repo search, checks, and completion judge), then reviewer |
+| `workflow:careful` | Scoper, optional tester (when `testFirst` is set), implementer (with repo search and completion judge), then reviewer |
+
+Every implementer also runs the [checks your repository declares]({{< relref "/docs/concepts/factory.md#sandbox-checks" >}}).
 
 The planner picks the workflow from the factory’s live catalogue, or a maintainer adds `workflow:quick` / `workflow:careful` before `factory/ready` (the issue’s first comment shows the chosen workflow, what will run and its cost). A failed run can step up the ladder once, and `plan-first` or `model:<alias>` labels change how it runs ([Plans, splits and deeper runs]({{< relref "/docs/use/workflow/plans-and-splits.md" >}})). Pre-specced issues with `## Scope` usually stay on `standard`: the factory forwards `Touches` and `Leave alone` to both implementer and reviewer without paying for a scoper run.
 

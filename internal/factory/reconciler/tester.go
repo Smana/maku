@@ -263,7 +263,19 @@ func (r *Reconciler) sandboxNote(ctx context.Context, t *v1alpha1.Task, s runs.S
 	if s.Role != "implementer" || slices.ContainsFunc(t.Status.Runs, func(rec v1alpha1.RunRecord) bool { return rec.Role == "implementer" }) {
 		return ""
 	}
-	l := narrate.Limits{Checks: s.Checks}
+	// Use the same decision as runsChecks/s.Checks so the start comment and the run never disagree.
+	enabled := r.checksOn(r.Cfg.Current(), t) && t.Spec.DataClass == "public"
+	l := narrate.Limits{Checks: enabled, Declared: s.Checks}
+	outcome := t.Spec.Outcome
+	if outcome == "" {
+		outcome = "change"
+	}
+	if enabled && !s.Checks {
+		if r.Metrics != nil {
+			r.Metrics.ChecksSkipped(ctx, "undeclared", outcome, 1)
+		}
+		return narrate.SandboxNote(l)
+	}
 	if s.Checks {
 		raw, err := r.merger(ctx).FileAt(ctx, ".github/agent-checks.yaml", defaultBranch)
 		if err != nil {
@@ -271,20 +283,11 @@ func (r *Reconciler) sandboxNote(ctx context.Context, t *v1alpha1.Task, s runs.S
 			return ""
 		}
 		var d checksDecl
-		l.Declared = raw != "" && yaml.Unmarshal([]byte(raw), &d) == nil
-		if l.Declared {
+		if raw != "" && yaml.Unmarshal([]byte(raw), &d) == nil {
 			l.CIOnly = d.CIOnly
 		}
-		outcome := t.Spec.Outcome
-		if outcome == "" {
-			outcome = "change"
-		}
-		if r.Metrics != nil {
-			if !l.Declared {
-				r.Metrics.ChecksSkipped(ctx, "undeclared", outcome, 1)
-			} else if len(l.CIOnly) > 0 {
-				r.Metrics.ChecksSkipped(ctx, "ci_only", outcome, len(l.CIOnly))
-			}
+		if r.Metrics != nil && len(l.CIOnly) > 0 {
+			r.Metrics.ChecksSkipped(ctx, "ci_only", outcome, len(l.CIOnly))
 		}
 	}
 	if l.Silent() {

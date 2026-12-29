@@ -281,6 +281,11 @@ type RepositoryStatus struct {
 // RepositoryConfigStatus persists the newest valid default-branch revisions of factory-managed
 // repository files so a restart keeps the last valid version (D6).
 type RepositoryConfigStatus struct {
+	// Checks reports whether .github/agent-checks.yaml is declared, absent, or invalid on the
+	// default branch. When invalid, LastValid still holds the fallback revision if one exists.
+	// +kubebuilder:validation:Enum=declared;absent;invalid
+	// +optional
+	Checks string `json:"checks,omitempty"`
 	// LastValid holds up to 64 entries: fence, steering/<class>.md, upkeep/<name>.md, agent-checks.
 	// +listType=map
 	// +listMapKey=path
@@ -449,6 +454,7 @@ type PromotionIntent struct {
 // +kubebuilder:printcolumn:name=BindingsValid,type=string,JSONPath=`.status.conditions[?(@.type=="BindingsValid")].status`
 // +kubebuilder:printcolumn:name=Accepted,type=string,JSONPath=`.status.conditions[?(@.type=="Accepted")].status`
 // +kubebuilder:printcolumn:name=Connected,type=string,JSONPath=`.status.conditions[?(@.type=="Connected")].status`
+// +kubebuilder:printcolumn:name=Checks,type=string,JSONPath=`.status.config.checks`
 // +kubebuilder:printcolumn:name=Age,type=date,JSONPath=`.metadata.creationTimestamp`
 type Repository struct {
 	metav1.TypeMeta   `json:",inline"`

@@ -22,8 +22,8 @@ func live() *config.Config {
 		},
 		HarnessProfiles: map[string]config.HarnessProfile{
 			"quick":    {Template: "solo", Tier: "light", Description: "One implementer"},
-			"standard": {Checks: true, Description: "The default: triage picks the template"},
-			"careful": {Template: "pair", Tier: "frontier", Checks: true, Description: "Changes across several files",
+			"standard": {Checks: new(true), Description: "The default: triage picks the template"},
+			"careful": {Template: "pair", Tier: "frontier", Checks: new(true), Description: "Changes across several files",
 				Escalation: &config.Escalation{NotConverged: "standard"}},
 			"none": {Template: config.TemplateNone},
 		},
