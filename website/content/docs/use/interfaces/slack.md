@@ -122,6 +122,12 @@ Answered at once, with no model, in a DM (or by DM when mentioned in a channel):
 The **Home** tab shows your link status, up to ten needs, and up to ten open rooms. An optional
 team feed posts one read-only line per DM-filed task in a shared channel without quoting your DM.
 
+When a non-routine task you started ends after rework, Maku may also send you a private DM with the
+optional **"What went wrong?"** question and one-click tip buttons (never posted to a channel and
+never sent to teammates). Maintainer channels can optionally opt into a weekly aggregate-only
+[recommendations digest]({{< relref "/docs/use/recommendations.md#slack-and-weekly-digest" >}})
+with `adviceDigest.enabled: true`.
+
 ## When Slack says no {#slack-says-no}
 
 <span id="slack"></span>

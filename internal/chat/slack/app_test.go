@@ -344,11 +344,83 @@ type stubBroker struct {
 	taskResult *chat.ActionResult
 	taskErr    error
 	// verified is every Verify, oldest first; verifyErr the refusal it answers instead of TeamID.
-	verified   []chat.RawProof
-	verifyErr  error
-	verifyHook func(ctx context.Context)
-	digest     RoutineDigest
-	digestErr  error
+	verified      []chat.RawProof
+	verifyErr     error
+	verifyHook    func(ctx context.Context)
+	digest        RoutineDigest
+	digestErr     error
+	roomAdvice    map[string]chat.RoomAdvice // key: room|user or room
+	roomAdviceErr error
+	adviceAnswers []adviceAnswerCall
+	adviceAnswer  chat.RoomAdvice
+	adviceAnsErr  error
+	adviceTips    []adviceTipCall
+	adviceTipErr  error
+	adviceDigests map[string]chat.AdviceDigest // key: repo
+	adviceDigErr  error
+}
+
+type adviceAnswerCall struct {
+	room, user, answer string
+}
+
+type adviceTipCall struct {
+	user string
+	act  chat.AdviceTipAction
+}
+
+func (b *stubBroker) RoomAdvice(_ context.Context, room, user string) (chat.RoomAdvice, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.roomAdviceErr != nil {
+		return chat.RoomAdvice{}, b.roomAdviceErr
+	}
+	if v, ok := b.roomAdvice[room+"|"+user]; ok {
+		return v, nil
+	}
+	if v, ok := b.roomAdvice[room]; ok {
+		return v, nil
+	}
+	return chat.RoomAdvice{}, nil
+}
+
+func (b *stubBroker) AnswerRoomAdvice(_ context.Context, room, user, answer string) (chat.RoomAdvice, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.adviceAnswers = append(b.adviceAnswers, adviceAnswerCall{room: room, user: user, answer: answer})
+	if b.adviceAnsErr != nil {
+		return chat.RoomAdvice{}, b.adviceAnsErr
+	}
+	res := b.adviceAnswer
+	if res.Answer == "" {
+		res.Answer = answer
+	}
+	return res, nil
+}
+
+func (b *stubBroker) ActOnAdviceTip(_ context.Context, user string, act chat.AdviceTipAction) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.adviceTips = append(b.adviceTips, adviceTipCall{user: user, act: act})
+	return b.adviceTipErr
+}
+
+func (b *stubBroker) AdviceDigest(_ context.Context, repository string, days int) (chat.AdviceDigest, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.adviceDigErr != nil {
+		return chat.AdviceDigest{}, b.adviceDigErr
+	}
+	if d, ok := b.adviceDigests[repository]; ok {
+		if d.Repository == "" {
+			d.Repository = repository
+		}
+		if d.Days == 0 {
+			d.Days = days
+		}
+		return d, nil
+	}
+	return chat.AdviceDigest{Repository: repository, Days: days, Answers: map[string]int{}}, nil
 }
 
 func (b *stubBroker) RoutineDigest(_ context.Context, _ []string, _ string) (RoutineDigest, error) {

@@ -72,3 +72,26 @@ tip, only **Noted.** and **Change**.
 - Answers are deleted with their room, tips 90 days after their last change (dismissing clears the
   task reference immediately), and switches are kept. Database rows are separated by the handlers,
   not per-user database roles: an operator with database access can read these rows.
+
+## Slack and weekly digest {#slack-and-weekly-digest}
+
+- **Private Slack DM question:** when a non-routine task ends and its starter has a linked Slack
+  account, `maku-slack` checks `GET /api/rooms/{id}/advice` and, when a rework signal fired, sends
+  a single private DM to that person alone (never a channel post, never to teammates) with the
+  signal, **What went wrong?**, and the answer buttons. Clicking an answer updates the DM in place
+  with the offered tip and **Add to my next task** / **Dismiss** buttons.
+- **Weekly maintainer digest (off by default):** enable `channels.<id>.adviceDigest.enabled: true`
+  in `maku-slack` (weekly UTC schedule `0 9 * * 1` by default) to post a concise Block Kit summary
+  from `GET /api/advice/digest?repository=<owner/name>&days=7`. The digest reports aggregate counts
+  only (answers by pain kind, tips offered/used, and fixes sent), skips quiet weeks with zero
+  activity, and never names or lists any individual.
+
+## Optional scheduled model pass {#model-pass}
+
+Off by default (`human.recommendations.modelPass.enabled: false`). When enabled in the broker
+config (`schedule`, `endpoint`, `model`, `apiKeyFile`, `maxTokens`, `minCorrections` defaulting to
+`3`), a bounded pass reads only secret-redacted text authored by humans with write access (change
+requests, review comments, and run notes) — explicitly dropping agent transcripts, code diffs, and
+tool output — and proposes at most one plain-text rule (max 160 characters) with cited task
+references for `AGENTS.md`. Proposed rules always go through the standard maintainer approval and
+rules pull request flow and are never auto-merged.
