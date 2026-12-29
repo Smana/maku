@@ -16,23 +16,20 @@ import (
 	"github.com/Smana/maku/internal/skills"
 )
 
-func TestRecDismissalsAreAppendOnlyAndNewestWins(t *testing.T) {
+func TestRecDismissalsAreAppendOnlyAndDated(t *testing.T) {
 	ctx := t.Context()
 	s, broker, _, _ := open(t)
-	d := RecDismissal{Repository: "Smana/Maku", Key: "lessons_class:0123456789ab", Actor: "smana", Evidence: []string{"L-3", "L-7"}}
-	if err := s.DismissRecommendation(ctx, d); err != nil {
-		t.Fatal(err)
+	d := RecDismissal{Repository: "Smana/Maku", Key: "ci_check:0123456789ab", Actor: "smana", Evidence: []string{"room:k2m4p6qa"}}
+	for range 2 { // two maintainers, or one twice
+		if err := s.DismissRecommendation(ctx, d); err != nil {
+			t.Fatal(err)
+		}
 	}
-	d.Evidence = []string{"L-3", "L-7", "L-9"}
-	if err := s.DismissRecommendation(ctx, d); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.RecDismissals(ctx, "smana/maku")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || len(got[0].Evidence) != 3 {
-		t.Fatalf("dismissals %#v, want the newest only", got)
+	for since, want := range map[time.Duration][]string{-time.Hour: {d.Key}, time.Hour: nil} {
+		got, err := s.RecDismissals(ctx, "smana/maku", time.Now().Add(since))
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("dismissed since %v: %v, %v; want %v", since, got, err, want)
+		}
 	}
 	for _, bad := range []RecDismissal{
 		{Repository: "smana/maku", Key: "", Actor: "a", Evidence: []string{"L-1"}},

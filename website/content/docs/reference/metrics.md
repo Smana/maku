@@ -75,7 +75,7 @@ Prometheus metric series exported by the broker, its MCP servers, the Slack adap
 | `maku_rooms_skill_stop_actions_total` | counter | `action` | Skill stops and resumes by maintainers (`stop`, `resume`) |
 | `maku_rooms_skill_loads_total` | counter | `outcome` | `skill_load` calls (`served`, `stopped`, `unknown`, `error`, `other`) |
 | `maku_rooms_task_evidence_total` | counter | `kind`, `outcome` | Factory task evidence posts (`POST /v1/skills/evidence`): `kind` is `ci_failure`, `changed_path` or `other`; `outcome` is `stored`, `refused` or `other`. No repository or item label |
-| `maku_rooms_skill_recommendation_dismissals_total` | counter | `rule` | Maintainer dismissals of skill recommendations (`ci_check`, `remove_unloaded`, `remove_worse`, `model`, `other`). No repository, key or evidence label |
+| `maku_rooms_skill_recommendation_dismissals_total` | counter | `rule` | Maintainer dismissals of skill recommendations (`ci_check`, `import`, `remove_unloaded`, `remove_worse`, `model`, `other`). No repository, key or evidence label |
 | `maku_rooms_skill_recommendation_passes_total` | counter | `outcome` | **Find more** skill recommendation passes (`ok`, `empty`, `rate_limited`, `private`, `timeout`, `invalid`, `unavailable`, `other`). No repository or model text label |
 | `maku_rooms_skill_recommendation_tokens_total` | counter | `kind` | **Find more** model tokens spent (`prompt`, `completion`), recorded only when positive |
 | `maku_rooms_advice_questions_total` | counter | — | Stage-1 recommendations questions asked for ended tasks. No repository or person label |

@@ -209,7 +209,7 @@ Above the skills list, the **Recommended** section shows cards computed by deter
 | **Find more** | Maintainers, when `human.skillRecommendations` is configured | Calls `POST /api/skills/recommendations/find-more` for one bounded model pass over the repository's last 90 days of public summaries; disabled with the next eligible time during the 1-hour per-repository cooldown |
 | **Draft it** / **Draft removal pull request** | Maintainers, when the card carries a draft | Files the drafted issue via `/api/handoffs` so a task (or `skill: remove` handler) opens the pull request; under local sign-in or non-maintainer writer standing, opens a pre-filled GitHub new-issue form instead |
 | **Copy prompt** | Any reader | Copies a prompt for authoring the skill locally; falls back to a selected read-only textarea if clipboard access is unavailable |
-| **Dismiss** | Maintainers | Calls `POST /api/skills/recommendations/dismiss`; hides the card until new evidence arrives |
+| **Dismiss** | Maintainers | Calls `POST /api/skills/recommendations/dismiss`; hides the card from everyone on the repository for 90 days |
 
 ## Theme
 

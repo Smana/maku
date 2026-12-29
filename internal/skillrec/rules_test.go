@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Smana/maku/internal/skills"
 )
 
 func keys(cs []Card) []string {
@@ -20,7 +22,7 @@ func keys(cs []Card) []string {
 
 // What remains reads what runs did: failed checks, and skills nobody loads or that do worse.
 func TestTheRulesReadNoLessons(t *testing.T) {
-	if want := []Rule{RuleCICheck, RuleRemoveUnloaded, RuleRemoveWorse, RuleModel}; !slices.Equal(Rules, want) {
+	if want := []Rule{RuleCICheck, RuleRemoveUnloaded, RuleRemoveWorse, RuleImport, RuleModel}; !slices.Equal(Rules, want) {
 		t.Fatalf("rules %v, want %v", Rules, want)
 	}
 }
@@ -87,6 +89,33 @@ func TestRecommendOrdersAndCaps(t *testing.T) {
 	cs := Recommend(Inputs{CIFailures: fs, Model: model, Now: time.Now()})
 	if len(cs) != MaxRuleCards+1 || cs[len(cs)-1].Rule != RuleModel {
 		t.Fatalf("%d cards, last %q", len(cs), cs[len(cs)-1].Rule)
+	}
+}
+
+func TestImportCardsDoNotCrowdOutRemovals(t *testing.T) {
+	now := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
+	old := now.Add(-61 * 24 * time.Hour)
+	var fs []CIFailure
+	for n := range 5 {
+		fs = append(fs, CIFailure{Check: fmt.Sprintf("tflint-%d", n), Count: 3, Rooms: []string{"r1", "r2", "r3"}})
+	}
+	var imports []skills.TrustedEntry
+	for _, n := range []string{"a", "b", "c", "d", "e"} {
+		imports = append(imports, trusted("tflint-"+n, "For tflint."))
+	}
+	states := []SkillState{
+		{Name: "idle", OnBranch: true, Offers: 20, FirstOffer: &old},
+		{Name: "slow", OnBranch: true, Offers: 30, Loads: 5, FirstOffer: &old,
+			Outcome: Outcome{Loaded: Group{Tasks: 5, Merged: 3, Clean: 1}, NotLoaded: Group{Tasks: 6, Merged: 6, Clean: 5}}},
+	}
+	got := keys(Recommend(Inputs{CIFailures: fs, Skills: states, Trusted: imports, Now: now}))
+	if len(got) != MaxRuleCards {
+		t.Fatalf("got %d cards (%v), want %d", len(got), got, MaxRuleCards)
+	}
+	for _, want := range []string{"remove_unloaded:idle", "remove_worse:slow"} {
+		if !slices.Contains(got, want) {
+			t.Fatalf("missing removal card %q in %v", want, got)
+		}
 	}
 }
 

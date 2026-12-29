@@ -69,9 +69,11 @@ export async function fetchRoomSkills(roomID: string, get: typeof fetch = fetch)
 
 // The Recommended section's shapes (GET /api/skills/recommendations). Every string is data.
 export interface RecEvidence { id: string; label: string; href?: string }
+export interface RecSource { repo: string; commit: string; path: string; name: string; description: string }
 export interface RecCard {
   // suggestion is the card's title, what was learnt; detail its second line, the counts.
-  key: string; rule: string; suggestion: string; detail?: string; why?: string; skill?: string; model: boolean; removal: boolean;
+  key: string; rule: string; suggestion: string; detail?: string; why?: string; skill?: string;
+  source?: RecSource; model: boolean; removal: boolean;
   at?: string; evidence: RecEvidence[];
   // ids is the server's Card.Evidence(), sent back verbatim on Dismiss.
   ids: string[];
@@ -122,7 +124,7 @@ function postJSON(path: string, payload: unknown, get: typeof fetch): Promise<Re
   return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, get);
 }
 
-// dismissRecommendation hides card until new evidence (D42): it sends the card's ids as served.
+// dismissRecommendation hides card from everyone on repo for 90 days; the card's ids are its record.
 export async function dismissRecommendation(repo: string, card: RecCard, get: typeof fetch = fetch): Promise<void> {
   const r = await postJSON("/api/skills/recommendations/dismiss", { repo, key: card.key, evidence: card.ids }, get);
   if (!r.ok) throw await readError(r);

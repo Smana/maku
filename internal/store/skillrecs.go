@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // RecDismissal is one maintainer's dismissal of a recommendation, with the evidence it saw.
@@ -26,26 +28,18 @@ func (s *Store) DismissRecommendation(ctx context.Context, d RecDismissal) error
 	return nil
 }
 
-// RecDismissals is repository's newest dismissal per key, with Key and Evidence set.
-func (s *Store) RecDismissals(ctx context.Context, repository string) ([]RecDismissal, error) {
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ON (key) key, evidence FROM skill_rec_dismissals
-		WHERE repository = $1 ORDER BY key, dismissal_id DESC`, strings.ToLower(repository))
+// RecDismissals is the keys of repository's cards dismissed after since.
+func (s *Store) RecDismissals(ctx context.Context, repository string, since time.Time) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT key FROM skill_rec_dismissals WHERE repository = $1 AND at > $2`,
+		strings.ToLower(repository), since)
 	if err != nil {
 		return nil, fmt.Errorf("store: recommendation dismissals: %w", err)
 	}
-	defer rows.Close()
-	var out []RecDismissal
-	for rows.Next() {
-		var d RecDismissal
-		if err := rows.Scan(&d.Key, &d.Evidence); err != nil {
-			return nil, fmt.Errorf("store: recommendation dismissals: %w", err)
-		}
-		out = append(out, d)
-	}
-	if err := rows.Err(); err != nil {
+	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
 		return nil, fmt.Errorf("store: recommendation dismissals: %w", err)
 	}
-	return out, nil
+	return keys, nil
 }
 
 // OutcomeCounts is one group's ended tasks (rooms, RC2) as the outcome line counts them (D41):

@@ -5,7 +5,7 @@
 // A card's Start a task checks the broker's draft through the hand-off, says what the task may cost and,
 // on one confirm, files it (D38, D43), with GitHub's
 // pre-filled form under local sign-in (D36's fallback); Copy prompt copies a prompt for a local skill
-// creator; Dismiss hides it until new evidence (D42). Every string enters the DOM as text.
+// creator; Dismiss hides it from everyone on the repository for 90 days. Every string enters the DOM as text.
 
 import { api, SignInRequired } from "./api";
 import { busy } from "./busy";
@@ -273,7 +273,7 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
       try {
         await dismissRecommendation(repo, c, get);
         if (!isCurrent()) return;
-        setNotice("Dismissed: it comes back only with new evidence.", "ok");
+        setNotice("Hidden for everyone on this repository for 90 days.", "ok");
         reload();
       } catch (err) {
         if (!isCurrent()) return;

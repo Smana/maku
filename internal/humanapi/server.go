@@ -305,8 +305,7 @@ type Server struct {
 	// SkillCatalogue reads the default branch's run skills through the factory with the caller's
 	// token, or LocalSkills' (D33); nil (no factoryURL) turns the Skills tab off.
 	SkillCatalogue SkillCatalogue
-	// TrustedSkills reads resolved skills from the factory's configured skills.trustedSources
-	// (recommendations R14); nil omits trusted-source import candidates in /api/advice/skills.
+	// TrustedSkills reads the skills of the maintainers' trusted sources (R14); nil suggests no import.
 	TrustedSkills TrustedSkillCatalogue
 	// LocalSkills is set under human.mode local (D33): the local human carries no token to forward,
 	// so the catalogue is read with the broker's own system token. Nil, every read is the human's.

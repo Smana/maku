@@ -11,7 +11,6 @@ import (
 
 	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/authn"
-	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/skillrec"
 	"github.com/Smana/maku/internal/skills"
 	"github.com/Smana/maku/internal/store"
@@ -19,14 +18,6 @@ import (
 
 // maxAdviceSkillRepos bounds how many repositories GET /api/advice/skills inspects in one call.
 const maxAdviceSkillRepos = 32
-
-// TrustedSkillCatalogue reads the resolved skills from the factory's configured
-// skills.trustedSources for a repository (recommendations R14); runrequest.Factory implements it.
-type TrustedSkillCatalogue interface {
-	TrustedSkills(ctx context.Context, accessToken, repository string) (skills.TrustedListing, error)
-}
-
-var _ TrustedSkillCatalogue = runrequest.Factory{}
 
 // importCandidateView is one trusted-source import suggestion with a ready-to-file skill: import
 // issue draft pinned to an exact commit SHA.

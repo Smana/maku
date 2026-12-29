@@ -16,6 +16,8 @@ const (
 	FixThreshold = 3
 	// FixWindow is the rolling window over which recurring pains are counted (R11).
 	FixWindow = 30 * 24 * time.Hour
+	// DismissedFor is how long a maintainer's Dismiss hides a suggestion from everyone on its repository.
+	DismissedFor = 90 * 24 * time.Hour
 
 	// FixKindRule proposes a rule in the repository's AGENTS.md pull request.
 	FixKindRule = "rule"

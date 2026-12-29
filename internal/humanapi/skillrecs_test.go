@@ -22,6 +22,7 @@ import (
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/redact"
 	"github.com/Smana/maku/internal/skillrec"
+	"github.com/Smana/maku/internal/skills"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -30,7 +31,7 @@ type fakeRecs struct {
 	cards      []store.RecCard
 	outcomes   map[string]store.SkillOutcome
 	usesErr    error
-	dismissals []store.RecDismissal
+	dismissals map[string]time.Time // key -> the last press
 	dismissed  []store.RecDismissal
 	ciRooms    []store.EvidenceRoom
 	ciRoomsErr error
@@ -55,8 +56,14 @@ func (f *fakeRecs) SkillOutcomes(context.Context, string, time.Time) (map[string
 func (f *fakeRecs) SkillWindowUsage(context.Context, string, time.Time) (map[string]store.SkillUsage, error) {
 	return map[string]store.SkillUsage{}, nil
 }
-func (f *fakeRecs) RecDismissals(context.Context, string) ([]store.RecDismissal, error) {
-	return f.dismissals, nil
+func (f *fakeRecs) RecDismissals(_ context.Context, _ string, since time.Time) ([]string, error) {
+	var out []string
+	for key, at := range f.dismissals {
+		if at.After(since) {
+			out = append(out, key)
+		}
+	}
+	return out, nil
 }
 func (f *fakeRecs) DismissRecommendation(_ context.Context, d store.RecDismissal) error {
 	f.dismissed = append(f.dismissed, d)
@@ -101,8 +108,10 @@ func TestRecommendationsRoute(t *testing.T) {
 		"a maintainer sees the card with its draft": {maintainer: true, recs: &fakeRecs{ci: ci}, wantCards: 1, wantDraft: true,
 			wantIDs: []string{"room:k2m4p6qa", "room:k2m4p6qb", "room:k2m4p6qc"}},
 		"a reader sees the card without a draft": {maintainer: false, recs: &fakeRecs{ci: ci}, wantCards: 1},
-		"a dismissed card with no new evidence is gone": {maintainer: true, recs: &fakeRecs{ci: ci,
-			dismissals: []store.RecDismissal{{Key: ciCard.Key, Evidence: ciCard.Evidence()}}}},
+		"a dismissed card is gone for 90 days": {maintainer: true, recs: &fakeRecs{ci: ci,
+			dismissals: map[string]time.Time{ciCard.Key: time.Now().Add(-89 * 24 * time.Hour)}}},
+		"then it comes back": {maintainer: true, wantCards: 1, wantDraft: true, recs: &fakeRecs{ci: ci,
+			dismissals: map[string]time.Time{ciCard.Key: time.Now().Add(-91 * 24 * time.Hour)}}},
 		"a model card keeps room evidence": {maintainer: true, recs: &fakeRecs{cards: []store.RecCard{modelCard}},
 			wantCards: 1, wantDraft: true, wantIDs: []string{"pass:7:1", "room:3kq7x2ma"}},
 	} {
@@ -184,6 +193,73 @@ func TestRecommendationsCICardCarriesItsEvidence(t *testing.T) {
 	recs.ciRoomsErr, recs.roomsAsked = errors.New("down"), nil
 	if code, body := get(t, e, "/api/skills/recommendations?repo=Smana/maku", reader(true)); code != http.StatusOK || !strings.Contains(body, "failed in 3 tasks") {
 		t.Fatalf("code %d: %s", code, body)
+	}
+}
+
+// fakeTrusted is the factory's trusted sources; asked counts the reads.
+type fakeTrusted struct {
+	entries []skills.TrustedEntry
+	err     error
+	asked   int
+}
+
+func (f *fakeTrusted) TrustedSkills(context.Context, string, string) (skills.TrustedListing, error) {
+	f.asked++
+	return skills.TrustedListing{Entries: f.entries}, f.err
+}
+
+// A trusted source is read only for a check that keeps failing, and only when the installed skills are
+// known: a card must never offer a skill the repository has.
+func TestImportCardsAreReadOnlyWhenACheckKeepsFailing(t *testing.T) {
+	entry := func(name, desc string) skills.TrustedEntry {
+		return skills.TrustedEntry{Repo: "anthropics/skills", Commit: skillsCommit, Path: "skills/" + name, Name: name, Description: desc}
+	}
+	rooms := []string{"k2m4p6qa", "k2m4p6qb", "k2m4p6qc"}
+	failing := []store.EvidenceCount{{Item: "tflint", Count: 3, Rooms: rooms}}
+	for name, c := range map[string]struct {
+		ci        []store.EvidenceCount
+		trusted   *fakeTrusted
+		unread    bool // the default branch's skills cannot be read
+		maint     bool
+		want      []string
+		wantAsked int
+	}{
+		"a maintainer gets a draft":       {ci: failing, trusted: &fakeTrusted{entries: []skills.TrustedEntry{entry("terraform-style", "For tflint."), entry("chart-check", "For Helm charts.")}}, maint: true, want: []string{"ci_check", "import"}, wantAsked: 1},
+		"a reader gets no draft":          {ci: failing, trusted: &fakeTrusted{entries: []skills.TrustedEntry{entry("terraform-style", "For tflint.")}}, want: []string{"ci_check", "import"}, wantAsked: 1},
+		"nothing keeps failing":           {ci: []store.EvidenceCount{{Item: "tflint", Count: 2, Rooms: rooms[:2]}}, trusted: &fakeTrusted{entries: []skills.TrustedEntry{entry("terraform-style", "For tflint.")}}, maint: true},
+		"the sources are unread":          {ci: failing, trusted: &fakeTrusted{err: errors.New("down")}, maint: true, want: []string{"ci_check"}, wantAsked: 1},
+		"the installed skills are unread": {ci: failing, trusted: &fakeTrusted{entries: []skills.TrustedEntry{entry("chart-check", "For tflint.")}}, unread: true, maint: true, want: []string{"ci_check"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setupRecs(t, &fakeRecs{ci: c.ci}, false)
+			e.srv.TrustedSkills = c.trusted
+			if c.unread {
+				e.srv.SkillCatalogue = memSkillCatalogue{err: errors.New("down")}
+			}
+			code, body := get(t, e, "/api/skills/recommendations?repo=Smana/maku", reader(c.maint))
+			var out struct {
+				Cards []cardView `json:"cards"`
+			}
+			if err := json.Unmarshal([]byte(body), &out); code != http.StatusOK || err != nil {
+				t.Fatalf("code %d, %v: %s", code, err, body)
+			}
+			var rules []string
+			for _, card := range out.Cards {
+				rules = append(rules, card.Rule)
+				if card.Rule == "import" {
+					if (card.Draft != nil) != c.maint {
+						t.Errorf("draft %v for maintainer %v", card.Draft, c.maint)
+					}
+					if card.Source == nil || card.Source.Repo != "anthropics/skills" || card.Source.Commit != skillsCommit ||
+						card.Source.Path != "skills/terraform-style" || card.Source.Name != "terraform-style" {
+						t.Errorf("source %+v, want pinned terraform-style metadata", card.Source)
+					}
+				}
+			}
+			if !slices.Equal(rules, c.want) || c.trusted.asked != c.wantAsked {
+				t.Fatalf("rules %v, asked %d times; want %v, %d", rules, c.trusted.asked, c.want, c.wantAsked)
+			}
+		})
 	}
 }
 
