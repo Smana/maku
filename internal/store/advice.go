@@ -40,64 +40,6 @@ type AdvicePrefs struct{ Ask, Start bool }
 // and the tip the task brought them.
 type AdviceAnswer struct{ Answer, Entry string }
 
-// AdviceDigest holds aggregate-only recommendations counts for one repository over a window.
-// It never carries principals, user names, room ids, or free text.
-type AdviceDigest struct {
-	Answers       map[string]int
-	TipsOffered   int
-	TipsUsed      int
-	TipsKept      int
-	TipsDismissed int
-	FixesSent     int
-}
-
-// AdviceDigest aggregates answer counts (by pain kind), tip counts, and fixes sent for one
-// repository since since. It selects only aggregate counts — never principals, user names, or
-// room ids.
-func (s *Store) AdviceDigest(ctx context.Context, repository string, roomIDs []string, since time.Time) (AdviceDigest, error) {
-	out := AdviceDigest{Answers: map[string]int{}}
-	if len(roomIDs) > 0 {
-		rows, err := s.pool.Query(ctx, `SELECT answer, COUNT(*) FROM advice_answers
-			WHERE room_id = ANY($1) AND asked_at >= $2 AND answer <> ''
-			GROUP BY answer`, roomIDs, since.UTC())
-		if err != nil {
-			return AdviceDigest{}, fmt.Errorf("store: advice digest answers: %w", err)
-		}
-		for rows.Next() {
-			var ans string
-			var n int
-			if err := rows.Scan(&ans, &n); err != nil {
-				rows.Close()
-				return AdviceDigest{}, fmt.Errorf("store: advice digest answers scan: %w", err)
-			}
-			out.Answers[ans] = n
-		}
-		if err := rows.Err(); err != nil {
-			return AdviceDigest{}, fmt.Errorf("store: advice digest answers: %w", err)
-		}
-	}
-	repo := strings.ToLower(repository)
-	sinceUTC := since.UTC()
-	err := s.pool.QueryRow(ctx, `SELECT
-			COUNT(*),
-			COUNT(*) FILTER (WHERE state = 'used'),
-			COUNT(*) FILTER (WHERE kept),
-			COUNT(*) FILTER (WHERE state = 'dismissed')
-		FROM advice_tips
-		WHERE repository = $1 AND updated_at >= $2`, repo, sinceUTC).
-		Scan(&out.TipsOffered, &out.TipsUsed, &out.TipsKept, &out.TipsDismissed)
-	if err != nil {
-		return AdviceDigest{}, fmt.Errorf("store: advice digest tips: %w", err)
-	}
-	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*)
-		FROM advice_fixes
-		WHERE repository = $1 AND sent_at IS NOT NULL AND sent_at >= $2`, repo, sinceUTC).
-		Scan(&out.FixesSent); err != nil {
-		return AdviceDigest{}, fmt.Errorf("store: advice digest fixes: %w", err)
-	}
-	return out, nil
-}
-
 // AskAdvice records that principal was asked about room. True the first time.
 func (s *Store) AskAdvice(ctx context.Context, principal, room string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `INSERT INTO advice_answers (room_id, principal) VALUES ($1, $2) ON CONFLICT DO NOTHING`, room, principal)

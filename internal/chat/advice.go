@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"time"
 )
 
@@ -54,18 +53,6 @@ type AdviceTipAction struct {
 	Entry      string `json:"entry"`
 	Act        string `json:"act"`
 	Room       string `json:"room,omitempty"`
-}
-
-// AdviceDigest is GET /api/advice/digest's aggregate-only summary for one repository.
-type AdviceDigest struct {
-	Repository    string         `json:"repository"`
-	Days          int            `json:"days"`
-	Answers       map[string]int `json:"answers"`
-	TipsOffered   int            `json:"tipsOffered"`
-	TipsUsed      int            `json:"tipsUsed"`
-	TipsKept      int            `json:"tipsKept"`
-	TipsDismissed int            `json:"tipsDismissed"`
-	FixesSent     int            `json:"fixesSent"`
 }
 
 // ClaimAdviceDM asks whether user gets room's question as a private message now
@@ -135,24 +122,21 @@ func (b Broker) adviceSend(ctx context.Context, method, path, user string, in an
 	return nil
 }
 
-// AdviceDigest fetches GET /api/advice/digest?repository=<repo>&days=<days> for a repository's
-// weekly maintainer digest.
-func (b Broker) AdviceDigest(ctx context.Context, repository string, days int) (AdviceDigest, error) {
-	q := url.Values{"repository": {repository}}
-	if days > 0 {
-		q.Set("days", strconv.Itoa(days))
-	}
-	path := adviceDigestPath + "?" + q.Encode()
-	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+// OpenSuggestions reports whether repository has a suggestion open to its maintainers
+// (GET /api/advice/digest). The broker says no more than that.
+func (b Broker) OpenSuggestions(ctx context.Context, repository string) (bool, error) {
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: adviceDigestPath + "?" + url.Values{"repository": {repository}}.Encode()})
 	if err != nil {
-		return AdviceDigest{}, err
+		return false, err
 	}
 	if status != http.StatusOK {
-		return AdviceDigest{}, routeError(adviceDigestPath, status, raw)
+		return false, routeError(adviceDigestPath, status, raw)
 	}
-	var out AdviceDigest
+	var out struct {
+		Open bool `json:"open"`
+	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return AdviceDigest{}, fmt.Errorf("chat: advice digest decode: %w", err)
+		return false, fmt.Errorf("chat: advice digest decode: %w", err)
 	}
-	return out, nil
+	return out.Open, nil
 }

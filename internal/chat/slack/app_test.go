@@ -359,8 +359,8 @@ type stubBroker struct {
 	adviceAnsErr  error
 	adviceTips    []adviceTipCall
 	adviceTipErr  error
-	adviceDigests map[string]chat.AdviceDigest // key: repo
-	adviceDigErr  error
+	suggestions   map[string]bool  // repo: it has one open
+	suggestionErr map[string]error // repo
 }
 
 type adviceAnswerCall struct {
@@ -407,22 +407,10 @@ func (b *stubBroker) ActOnAdviceTip(_ context.Context, user string, act chat.Adv
 	return b.adviceTipErr
 }
 
-func (b *stubBroker) AdviceDigest(_ context.Context, repository string, days int) (chat.AdviceDigest, error) {
+func (b *stubBroker) OpenSuggestions(_ context.Context, repository string) (bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.adviceDigErr != nil {
-		return chat.AdviceDigest{}, b.adviceDigErr
-	}
-	if d, ok := b.adviceDigests[repository]; ok {
-		if d.Repository == "" {
-			d.Repository = repository
-		}
-		if d.Days == 0 {
-			d.Days = days
-		}
-		return d, nil
-	}
-	return chat.AdviceDigest{Repository: repository, Days: days, Answers: map[string]int{}}, nil
+	return b.suggestions[repository], b.suggestionErr[repository]
 }
 
 func (b *stubBroker) RoutineDigest(_ context.Context, _ []string, _ string) (RoutineDigest, error) {

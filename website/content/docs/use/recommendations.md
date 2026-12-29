@@ -97,22 +97,32 @@ Only maintainers can dismiss a suggestion. That hides it from everyone on the re
 ## Controls and storage
 
 - Turn off **After a task, ask what went wrong or suggest a tip** or **When I start a task, show a
-  tip** at the bottom of the bell panel or anytime on `/system`.
+  tip** at the bottom of the bell panel or anytime on `/system`. **Stop asking**, on the Slack message,
+  turns off the first.
 - Turn the feature off for the whole install with `human.recommendations.enabled: false`, or omit
   individual entries with `human.recommendations.disabledEntries`.
 - Answers are deleted with their room, tips 90 days after their last change (dismissing clears the
-  task reference immediately), and switches are kept. Database rows are separated by the handlers,
-  not per-user database roles: an operator with database access can read these rows.
+  task reference immediately), and switches are kept, with the time of your last Slack message. Database
+  rows are separated by the handlers, not per-user database roles: an operator with database access can
+  read these rows.
 
-## Slack and weekly digest {#slack-and-weekly-digest}
+## In Slack {#slack-and-weekly-digest}
 
-- **Private Slack DM question:** when a non-routine task ends and its starter has a linked Slack
-  account, `maku-slack` checks `GET /api/rooms/{id}/advice` and, when a rework signal fired, sends
-  a single private DM to that person alone (never a channel post, never to teammates) with the
-  signal, **What went wrong?**, and the answer buttons. Clicking an answer updates the DM in place
-  with the offered tip and **Add to my next task** / **Dismiss** buttons.
-- **Weekly maintainer digest (off by default):** enable `channels.<id>.adviceDigest.enabled: true`
-  in `maku-slack` (weekly UTC schedule `0 9 * * 1` by default) to post a concise Block Kit summary
-  from `GET /api/advice/digest?repository=<owner/name>&days=7`. The digest reports aggregate counts
-  only (answers by pain kind, tips offered/used, and fixes sent), skips quiet weeks with zero
-  activity, and never names or lists any individual.
+**The question, as a private message.** When a task you started from Slack goes badly, the App asks you
+the same question in a private message, with the same answers and the same tip.
+
+- You get at most one message a day, one per task, and none for a question you have already met on the
+  task's page. A task you started elsewhere brings no message: its question waits on its page.
+- **Stop asking** turns the question off in Slack and on the web. `/system` turns it back on.
+- Your Slack account must be linked, and a private repository's task is left out unless the install lets
+  Slack name private repositories.
+
+**A weekly line in a channel**, off by default. With `channels.<id>.adviceDigest.enabled: true`
+([reference]({{< relref "/docs/reference/slack.md" >}})), the App posts one line on Monday at 09:00 UTC for
+each repository that has something open, such as "acme/web has open suggestions for its maintainers", with
+a link to its Suggestions tab. With nothing open it posts nothing.
+
+The line never says how many, which ones, or whose tasks brought them. It counts what Maku can see with
+nobody signed in: a sent fix that is still open on GitHub, a setup check, and a skill for a check that keeps
+failing. A problem that nobody has sent yet is private, so it is left out. Routines and the other skill
+suggestions are on the tab only.

@@ -40,6 +40,7 @@ func slackAdvice(t *testing.T, st *fakeAdvice, dataClass string, f envelope.Task
 			Expiry:      time.Now().Add(time.Hour),
 		}}
 		s.SponsoredRepositories = map[string]map[string]bool{"system:slack-app": {"acme/web": true}}
+		s.Visibility = fakeVisibility(true)
 		s.ChatLinks = fakeChatLinkLookup{links: map[string]string{"slack|T01ABC|U01DEV": "dev1", "slack|T01ABC|U02PEER": "dev2"}}
 		s.ChatProof = &ChatProof{
 			Providers: []ProviderConfig{{Name: "slack", Principal: "system:slack-app", WorkspaceID: "T01ABC"}},

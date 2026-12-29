@@ -4,15 +4,21 @@ package humanapi
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/intake"
+	"github.com/Smana/maku/internal/runrequest"
+	"github.com/Smana/maku/internal/skillrec"
+	"github.com/Smana/maku/internal/skills"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -31,70 +37,193 @@ func (f fakeChatLinkLookup) ChatLink(_ context.Context, provider, workspace, use
 	return sub, ok, nil
 }
 
-func TestAdviceDigestMaintainerOnlyAndAggregateOnly(t *testing.T) {
-	st := newFakeAdvice()
-	_ = st.AnswerAdvice(t.Context(), "human:alice", roomID, "off_course")
-	_ = st.AnswerAdvice(t.Context(), "human:bob", roomID, "not_done")
-	_, _ = st.OfferTip(t.Context(), store.Tip{Principal: "human:alice", Repository: "acme/web", Entry: "scope", Pain: "off_course", RoomID: roomID})
-	_, _ = st.ActOnTip(t.Context(), "human:alice", "acme/web", "scope", "used")
-	_, _ = st.OfferTip(t.Context(), store.Tip{Principal: "human:bob", Repository: "acme/web", Entry: "acceptance-check", Pain: "not_done", RoomID: roomID})
-	_, _ = st.ActOnTip(t.Context(), "human:bob", "acme/web", "acceptance-check", "kept")
+type countingSkillCatalogue struct {
+	memSkillCatalogue
+	calls int
+}
 
-	r := repoRoom(roomID, "acme/web")
-	entries := mustCatalogue(t)
-	e := setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) {
-		w := world(map[string][]string{"acme/web": {"alice", "bob"}})
-		w.writes = map[string][]string{"acme/web": {"bob"}}
-		w.gate(s)
-		s.Rooms = roomClient(t, r)
-		s.Advice, s.AdviceEntries = st, entries
-		s.Sponsored = fakeStaticAuth{p: authn.Principal{Kind: envelope.ActorHuman, ID: "system:slack-app", Sponsored: true, Expiry: time.Now().Add(time.Hour)}}
-		s.SponsoredRepositories = map[string]map[string]bool{
-			"system:slack-app": {"acme/web": true},
+func (c *countingSkillCatalogue) Skills(ctx context.Context, tok, repo string) (skills.Listing, error) {
+	c.calls++
+	return c.memSkillCatalogue.Skills(ctx, tok, repo)
+}
+
+func (c *countingSkillCatalogue) Skill(ctx context.Context, tok, repo, name string) (skills.ListedSkill, error) {
+	c.calls++
+	return c.memSkillCatalogue.Skill(ctx, tok, repo, name)
+}
+
+type errVisibility struct{ err error }
+
+func (v errVisibility) Public(context.Context, string) (bool, error) { return false, v.err }
+
+func getDigest(t *testing.T, e env, query string, h http.Header) (int, http.Header, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.ts.URL+"/api/advice/digest?repository="+query, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header = h.Clone()
+	resp, err := e.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header, string(b)
+}
+
+func TestTheDigestSaysOnlyThatSomethingIsOpen(t *testing.T) {
+	now := time.Now().UTC()
+	sent := func(state string) func(*Server, *fakeAdvice, *countingSkillCatalogue, *fakeTrusted) {
+		return func(s *Server, st *fakeAdvice, _ *countingSkillCatalogue, _ *fakeTrusted) {
+			_ = st.RecordAdviceFixSent(t.Context(), store.AdviceFix{Repository: "acme/web", FixID: "agents-scope", Pain: advice.OffCourse, Kind: "rule",
+				URL: "https://github.com/acme/web/pull/57"}, now)
+			s.AdviceFixes = &fakeAdviceFixSender{state: runrequest.AdviceFixState{State: state, At: now}}
+		}
+	}
+	setup := func(dismissed bool) func(*Server, *fakeAdvice, *countingSkillCatalogue, *fakeTrusted) {
+		return func(s *Server, _ *fakeAdvice, _ *countingSkillCatalogue, _ *fakeTrusted) {
+			rs := newFakeReadinessStore(nil)
+			if dismissed {
+				_ = rs.DismissAdviceReadiness(t.Context(), "human:maint", "acme/web", now)
+			}
+			s.Readiness, s.ReadinessCheck = rs, &fakeReadinessInspector{}
+		}
+	}
+	lint := []store.EvidenceCount{{Item: "tflint", Count: 3, Rooms: []string{"k2m4p6qa", "k2m4p6qb", "k2m4p6qc"}}}
+	key := skillrec.CICards([]skillrec.CIFailure{{Check: "tflint", Count: 3}})[0].Key
+	failing := func(dismissals map[string]time.Time) func(*Server, *fakeAdvice, *countingSkillCatalogue, *fakeTrusted) {
+		return func(s *Server, _ *fakeAdvice, cat *countingSkillCatalogue, tr *fakeTrusted) {
+			s.Skills, s.SkillCatalogue, s.TrustedSkills = &memSkillStore{}, cat, tr
+			s.Recommendations = &fakeRecs{ci: lint, dismissals: dismissals}
+		}
+	}
+	for _, c := range []struct {
+		name string
+		with func(*Server, *fakeAdvice, *countingSkillCatalogue, *fakeTrusted)
+		open bool
+	}{
+		{"nothing", func(*Server, *fakeAdvice, *countingSkillCatalogue, *fakeTrusted) {}, false},
+		{"a sent fix, open on GitHub", sent(runrequest.AdviceFixOpen), true},
+		{"a sent fix, merged since", sent(runrequest.AdviceFixDone), false},
+		{"a sent fix, closed since", sent(runrequest.AdviceFixClosed), false},
+		{"a problem that repeats, not sent yet", func(_ *Server, st *fakeAdvice, _ *countingSkillCatalogue, _ *fakeTrusted) {
+			repeat(st, now, advice.OffCourse, "dev1", "dev2", "maint")
+		}, false},
+		{"a setup check", setup(false), true},
+		{"a setup check, dismissed", setup(true), false},
+		{"a check that keeps failing", failing(nil), true},
+		{"that suggestion, dismissed", failing(map[string]time.Time{key: now}), false},
+		{"a model card alone", func(s *Server, _ *fakeAdvice, cat *countingSkillCatalogue, tr *fakeTrusted) {
+			s.Skills, s.SkillCatalogue, s.TrustedSkills = &memSkillStore{}, cat, tr
+			s.Recommendations = &fakeRecs{cards: []store.RecCard{{
+				Pass: 1, Ordinal: 1, Suggestion: "Add a skill", Why: "verdicts",
+				Evidence: []string{"room:k2m4p6qa"}, At: now,
+			}}}
+		}, false},
+		{"a removal card alone", func(s *Server, _ *fakeAdvice, cat *countingSkillCatalogue, tr *fakeTrusted) {
+			cat.list = skills.Listing{Commit: "abc123", Skills: []skills.Listed{{Name: "idle-skill", Description: "old"}}}
+			s.Skills, s.SkillCatalogue, s.TrustedSkills = &memSkillStore{}, cat, tr
+			s.Recommendations = &fakeRecs{outcomes: map[string]store.SkillOutcome{"idle-skill": {
+				Loaded: store.OutcomeCounts{Tasks: 10, Merged: 1, Clean: 0},
+			}}}
+		}, false},
+		{"an import card with its ci_check dismissed", func(s *Server, _ *fakeAdvice, cat *countingSkillCatalogue, tr *fakeTrusted) {
+			tr.entries = []skills.TrustedEntry{{Repo: "anthropics/skills", Commit: "abc123", Path: "skills/tflint-style", Name: "tflint-style", Description: "tflint checks"}}
+			s.Skills, s.SkillCatalogue, s.TrustedSkills = &memSkillStore{}, cat, tr
+			s.Recommendations = &fakeRecs{ci: lint, dismissals: map[string]time.Time{key: now}}
+		}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st := newFakeAdvice()
+			cat := &countingSkillCatalogue{memSkillCatalogue: memSkillCatalogue{err: errors.New("not a person")}}
+			tr := &fakeTrusted{}
+			e := slackAdvice(t, st, "public", closedUnmerged())
+			c.with(e.srv, st, cat, tr)
+			code, hdr, body := getDigest(t, e, "Acme/Web", asSlack)
+			if want := fmt.Sprintf(`{"open":%v}`, c.open); code != http.StatusOK || strings.TrimSpace(body) != want {
+				t.Errorf("%d %s, want %s", code, body, want)
+			}
+			if cc := hdr.Get("Cache-Control"); cc != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", cc)
+			}
+			if cat.calls != 0 {
+				t.Errorf("SkillCatalogue called %d times, want 0", cat.calls)
+			}
+			if tr.asked != 0 {
+				t.Errorf("TrustedSkills called %d times, want 0", tr.asked)
+			}
+		})
+	}
+}
+
+func TestTheDigestHonorsLock3AndRefusesInternal(t *testing.T) {
+	now := time.Now().UTC()
+	openFix := func(t *testing.T, allowPrivate bool, vis intake.Publicity) env {
+		t.Helper()
+		st := newFakeAdvice()
+		_ = st.RecordAdviceFixSent(t.Context(), store.AdviceFix{Repository: "acme/web", FixID: "agents-scope", Pain: advice.OffCourse, Kind: "rule",
+			URL: "https://github.com/acme/web/pull/57"}, now)
+		e := slackAdvice(t, st, "public", closedUnmerged())
+		e.srv.AdviceFixes = &fakeAdviceFixSender{state: runrequest.AdviceFixState{State: runrequest.AdviceFixOpen, At: now}}
+		e.srv.ChatProof.Providers[0].AllowPrivateRepos = allowPrivate
+		e.srv.Visibility = vis
+		return e
+	}
+
+	for _, c := range []struct {
+		name         string
+		allowPrivate bool
+		vis          intake.Publicity
+		want         string
+	}{
+		{"private repo with allowPrivateRepos false", false, fakeVisibility(false), `{"open":false}`},
+		{"unverified visibility with allowPrivateRepos false", false, errVisibility{err: errors.New("github down")}, `{"open":false}`},
+		{"private repo with allowPrivateRepos true", true, fakeVisibility(false), `{"open":true}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			code, hdr, body := getDigest(t, openFix(t, c.allowPrivate, c.vis), "acme/web", asSlack)
+			if code != http.StatusOK || strings.TrimSpace(body) != c.want {
+				t.Errorf("%d %s, want 200 %s", code, body, c.want)
+			}
+			if cc := hdr.Get("Cache-Control"); cc != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", cc)
+			}
+		})
+	}
+
+	t.Run("internal principal refused", func(t *testing.T) {
+		e := openFix(t, true, fakeVisibility(true))
+		e.srv.Sponsored = fakeStaticAuth{p: authn.Principal{
+			Kind:        envelope.ActorSystem,
+			ID:          "system:slack-app",
+			Sponsored:   true,
+			Internal:    true,
+			AccessToken: "slack-tok",
+			Expiry:      time.Now().Add(time.Hour),
+		}}
+		code, hdr, body := getDigest(t, e, "acme/web", asSlack)
+		if code != http.StatusForbidden {
+			t.Errorf("%d %s, want 403", code, body)
+		}
+		if cc := hdr.Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("Cache-Control = %q, want no-store", cc)
 		}
 	})
+}
 
-	// Non-maintainer human gets 403.
-	if code, _ := doReq(t, e, http.MethodGet, "/api/advice/digest?repository=acme/web&days=7", "", as("alice", false)); code != http.StatusForbidden {
-		t.Fatalf("non-maintainer got %d, want 403", code)
-	}
-
-	// Maintainer gets 200 with aggregate counts only and zero individual identifiers.
-	code, body := doReq(t, e, http.MethodGet, "/api/advice/digest?repository=acme/web&days=7", "", as("bob", false))
-	if code != http.StatusOK {
-		t.Fatalf("maintainer got %d: %s", code, body)
-	}
-	for _, forbidden := range []string{"alice", "bob", "human:", roomID} {
-		if strings.Contains(body, forbidden) {
-			t.Errorf("digest leaked individual identifier %q: %s", forbidden, body)
-		}
-	}
-	var got adviceDigestAnswer
-	if err := json.Unmarshal([]byte(body), &got); err != nil {
-		t.Fatalf("decode digest: %v", err)
-	}
-	if got.Repository != "acme/web" || got.Days != 7 || got.Answers["off_course"] != 1 || got.Answers["not_done"] != 1 ||
-		got.TipsOffered != 2 || got.TipsUsed != 1 || got.TipsKept != 1 {
-		t.Fatalf("unexpected digest: %+v", got)
-	}
-
-	// Sponsored chat app allowed for acme/web gets 200; disallowed repo gets 403.
-	if code, _ := doReq(t, e, http.MethodGet, "/api/advice/digest?repository=acme/web&days=7", "", http.Header{"Authorization": {"Bearer slack-tok"}}); code != http.StatusOK {
-		t.Fatalf("sponsored allowed repo got %d, want 200", code)
-	}
-	if code, _ := doReq(t, e, http.MethodGet, "/api/advice/digest?repository=acme/other&days=7", "", http.Header{"Authorization": {"Bearer slack-tok"}}); code != http.StatusForbidden {
-		t.Fatalf("sponsored disallowed repo got %d, want 403", code)
-	}
-
-	// Bad parameters get 400.
-	for _, path := range []string{
-		"/api/advice/digest",
-		"/api/advice/digest?repository=not-a-repo",
-		"/api/advice/digest?repository=acme/web&days=0",
-		"/api/advice/digest?repository=acme/web&days=91",
+func TestTheDigestIsTheChatAppsOnly(t *testing.T) {
+	e := slackAdvice(t, newFakeAdvice(), "public", closedUnmerged())
+	for name, c := range map[string]struct {
+		query string
+		h     http.Header
+	}{
+		"a person":                       {"acme/web", header("dev1")},
+		"a repository it does not serve": {"acme/other", asSlack},
+		"no repository":                  {"", asSlack},
 	} {
-		if code, _ := doReq(t, e, http.MethodGet, path, "", as("bob", false)); code != http.StatusBadRequest {
-			t.Errorf("%s got %d, want 400", path, code)
+		if code, body := doReq(t, e, http.MethodGet, "/api/advice/digest?repository="+c.query, "", c.h); code != http.StatusForbidden {
+			t.Errorf("%s: %d %s, want 403", name, code, body)
 		}
 	}
 }

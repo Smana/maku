@@ -108,7 +108,7 @@ type BrokerAPI interface {
 	AnswerRoomAdvice(ctx context.Context, room, user, answer string) (chat.RoomAdvice, error)
 	ActOnAdviceTip(ctx context.Context, user string, act chat.AdviceTipAction) error
 	StopAdvice(ctx context.Context, user string) error
-	AdviceDigest(ctx context.Context, repository string, days int) (chat.AdviceDigest, error)
+	OpenSuggestions(ctx context.Context, repository string) (bool, error)
 }
 
 // ReposAPI is the one read App Home and DM intake make of the broker: the repositories a chat user may
