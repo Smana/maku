@@ -1072,15 +1072,15 @@ input::placeholder, textarea::placeholder { color: var(--placeholder); }
 .need-act button { font-weight: 700; padding: 0 14px; }
 .need-act input[type="text"] { flex: 1 1 200px; min-width: 140px; }
 /* The link out reads as the card's button: the primary fill, a full target; its arrow says it leaves. */
-a.need-go {
+a.need-go, a.primary {
   display: inline-flex; align-items: center; min-height: var(--hit); box-sizing: border-box; padding: 0 14px;
   border-radius: var(--radius-control); background: var(--primary); color: var(--primary-foreground); font-weight: 700; text-decoration: none;
   transition-property: box-shadow, scale; transition-duration: 150ms; transition-timing-function: ease-out;
 }
 /* One blue answer per card: beside a button that is it, and in the GitHub fold, the link steps back. */
 .need-act:has(button.primary) a.need-go, .need-github a.need-go { background: transparent; color: var(--link); border: 1px solid var(--border); font-weight: 500; }
-a.need-go:hover { box-shadow: var(--shadow-border-hover); text-decoration: underline; }
-@media (prefers-reduced-motion: no-preference) { a.need-go:active { scale: .96; } }
+:is(a.need-go, a.primary):hover { box-shadow: var(--shadow-border-hover); text-decoration: underline; }
+@media (prefers-reduced-motion: no-preference) { :is(a.need-go, a.primary):active { scale: .96; } }
 .need-where { color: var(--muted-foreground); font-size: var(--text-small); }
 .need-ack { margin: 4px 0 0; display: grid; gap: 2px; font-weight: 500; }
 .need-ack:empty { display: none; }
@@ -2670,10 +2670,20 @@ button.secondary:hover { color: var(--foreground); }
 .skill-head > h2, .skill-head > h3 { margin: 0; }
 .skill-row h3 a { display: inline-flex; align-items: center; min-height: var(--hit); }
 .skill-state { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
-/* The Recommended section above the list: card surfaces, one card per suggestion. */
-.skills-recommended { display: grid; gap: 12px; margin: 0 0 32px; }
-.skills-recommended:empty { display: none; }
-.settings .skills-recommended > h2 { margin: 0; }
+/* A repository's Suggestions tab: a block per kind, a card per suggestion. */
+.suggestions-intro { max-width: 64ch; margin: 0 0 var(--space-6); color: var(--muted-foreground); }
+.suggestions-kind, .skills-recommended { display: grid; gap: 12px; }
+.suggestions-kind { max-width: 72ch; margin: 0 0 var(--space-8); }
+.settings :is(.suggestions-kind, .skills-recommended) > h2 { margin: 0; }
+.suggestion-text { margin: 0; padding: var(--space-3); border-radius: var(--radius-control); background: var(--muted); }
+.suggestion-text > p { margin: 0; }
+:is(.suggestion-text, .suggestion-checks, .rec-detail, .suggestion-done) a, a.suggested-link { position: relative; white-space: nowrap; }
+:is(.suggestion-text, .suggestion-checks, .rec-detail, .suggestion-done) a::after, a.suggested-link::after { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) -4px; }
+.suggestion-checks { display: grid; gap: 16px; margin: 0; padding-left: 20px; }
+.suggestion-checks strong { display: block; }
+.suggestion-outcome { font-variant-numeric: tabular-nums; }
+.suggestion-failed { color: var(--destructive-text); }
+.suggestion-done:focus, .suggestions-kind > .tab-notice:focus { outline: none; }
 .rec-list { display: grid; gap: 12px; }
 .rec-card {
   display: grid; gap: 8px; padding: var(--space-4); border: 1px solid var(--border);
@@ -2816,7 +2826,8 @@ button.secondary:hover { color: var(--foreground); }
 .new-task-tip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .new-task-due:empty { display: none; }
 .bell { position: relative; display: inline-flex; align-items: center; }
-.bell[hidden] { display: none; }
+.bell[hidden], .bell-panel [role="status"]:empty { display: none; }
+.bell:empty { min-width: var(--hit); min-height: var(--hit); }
 .bell > button[data-act="bell"] { position: relative; display: inline-flex; align-items: center; justify-content: center; }
 .bell > button[data-act="bell"][data-new]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--accent); }
 .bell-panel { position: absolute; top: 100%; right: 0; z-index: 40; width: min(24rem, calc(100vw - 16px)); max-height: 70vh; overflow-y: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); color: var(--card-foreground); font-size: var(--text-small); }
@@ -2826,6 +2837,8 @@ button.secondary:hover { color: var(--foreground); }
 .bell-panel h3 { margin: var(--space-2) 0 var(--space-1); font-size: var(--text-small); font-weight: 500; color: var(--muted-foreground); }
 .bell-panel ul { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: grid; gap: var(--space-2); }
 .bell-panel li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.bell-panel li > span { flex: 1 1 100%; }
+.bell-panel li > a { display: inline-flex; align-items: center; min-height: var(--hit); }
 .bell-switches, .settings-switches { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); }
 .bottom-more .bell-panel { position: static; width: auto; max-height: none; margin-top: var(--space-2); translate: none !important; }
 .advice:focus, .bell-panel [role="status"]:focus { outline: none; }
@@ -2845,5 +2858,3 @@ button.secondary:hover { color: var(--foreground); }
 .routine-suggestion[hidden] { display: none; }
 .routine-suggestion:focus { outline: none; }
 .routine-suggestion p { margin: 0 0 var(--space-2); }
-.routine-suggestion-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-.routine-suggestion-acts > :is(a, button) { display: inline-flex; align-items: center; min-height: var(--hit); }

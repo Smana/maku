@@ -387,21 +387,28 @@ func (s *Server) adviceList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tips, err := s.Advice.Tips(r.Context(), p.ID)
+	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
+	defer cancel()
+	tips, err := s.Advice.Tips(ctx, p.ID)
 	if err != nil {
 		s.adviceDown(w, r, err)
 		return
 	}
-	prefs, err := s.Advice.AdvicePrefs(r.Context(), p.ID)
+	prefs, err := s.Advice.AdvicePrefs(ctx, p.ID)
 	if err != nil {
 		s.adviceDown(w, r, err)
 		return
+	}
+	repeated, err := s.repeatedLines(ctx, p, tips)
+	if err != nil { // the line is a pointer to a page: without it, the tips are still theirs
+		s.log().WarnContext(ctx, "repeated problems unread", errAttr(err))
 	}
 	out := struct {
-		Tips  []*adviceTip `json:"tips"`
-		Ask   bool         `json:"ask"`
-		Start bool         `json:"start"`
-	}{Tips: []*adviceTip{}, Ask: prefs.Ask, Start: prefs.Start}
+		Tips     []*adviceTip   `json:"tips"`
+		Repeated []repeatedLine `json:"repeated"`
+		Ask      bool           `json:"ask"`
+		Start    bool           `json:"start"`
+	}{Tips: []*adviceTip{}, Repeated: repeated, Ask: prefs.Ask, Start: prefs.Start}
 	for _, t := range tips {
 		if v := s.tipView(t); v != nil {
 			v.AtStart = prefs.Start && t.AtStart()
@@ -409,6 +416,66 @@ func (s *Server) adviceList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, out)
+}
+
+// repeatedLine says in a person's bell that a problem their own tasks had repeats on a repository. What
+// can be done about it is on that repository's Suggestions tab.
+type repeatedLine struct {
+	Repository string `json:"repository"`
+	Entry      string `json:"entry"` // what POST /api/advice/tips hides
+	Pain       string `json:"pain"`
+	Count      int    `json:"count"`
+	New        bool   `json:"new"`
+}
+
+// maxRepeatedLines keeps the bell short; a hidden line gives its place to the next.
+const maxRepeatedLines = 3
+
+// repeatedLines are p's, the most tasks first: the problems nobody sent, fixed or dismissed on a repository
+// p still reads. A line is stored beside p's tips when it first shows, so that it is new once. It is
+// never nil.
+func (s *Server) repeatedLines(ctx context.Context, p authn.Principal, tips []store.Tip) ([]repeatedLine, error) {
+	out := []repeatedLine{}
+	pains, err := s.Advice.RecurringPains(ctx, p.ID, "", s.now().Add(-advice.FixWindow), advice.FixThreshold)
+	if err != nil || len(pains) == 0 {
+		return out, err
+	}
+	slices.SortStableFunc(pains, func(a, b store.RecurringPain) int { return b.Count - a.Count })
+	repos := make([]string, 0, len(pains))
+	for _, r := range pains {
+		if !slices.Contains(repos, r.Repository) {
+			repos = append(repos, r.Repository)
+		}
+	}
+	fixes, err := s.Advice.AdviceFixes(ctx, repos)
+	if err != nil {
+		return out, err
+	}
+	for _, r := range pains {
+		if len(out) == maxRepeatedLines {
+			break
+		}
+		if slices.ContainsFunc(fixes, func(f store.AdviceFix) bool {
+			return f.Repository == r.Repository && f.Pain == r.Pain && f.State != "open"
+		}) {
+			continue
+		}
+		line := store.Tip{Principal: p.ID, Repository: r.Repository, Entry: advice.RepeatedEntry(r.Pain), Pain: r.Pain}
+		i := slices.IndexFunc(tips, func(t store.Tip) bool { return t.Repository == line.Repository && t.Entry == line.Entry })
+		if i >= 0 && tips[i].State != "open" {
+			continue
+		}
+		if read, _, _, err := s.skillRepoStanding(ctx, p, r.Repository); err != nil || !read {
+			continue
+		}
+		if i < 0 {
+			if _, err := s.Advice.OfferTip(ctx, line); err != nil {
+				return out, err
+			}
+		}
+		out = append(out, repeatedLine{Repository: r.Repository, Entry: line.Entry, Pain: r.Pain, Count: r.Count, New: i < 0 || !tips[i].Seen})
+	}
+	return out, nil
 }
 
 // adviceAct serves POST /api/advice/tips.
@@ -430,6 +497,10 @@ func (s *Server) adviceAct(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "act is shown, kept, used or dismissed", http.StatusBadRequest)
 		return
 	}
+	if advice.IsRepeatedEntry(in.Entry) && in.Act != "dismissed" {
+		http.Error(w, "a repeated problem can only be dismissed", http.StatusBadRequest)
+		return
+	}
 	if chatCfg != nil && !s.sponsoredRepoAllowed(sponsoredID, in.Repository) {
 		http.Error(w, "not permitted", http.StatusForbidden)
 		return
@@ -440,7 +511,7 @@ func (s *Server) adviceAct(w http.ResponseWriter, r *http.Request) {
 	// what the person just kept.
 	var done bool
 	var err error
-	if in.Room != "" && (in.Act == "kept" || in.Act == "dismissed") {
+	if !advice.IsRepeatedEntry(in.Entry) && in.Room != "" && (in.Act == "kept" || in.Act == "dismissed") {
 		done, err = s.persistStoppedAct(ctx, p, in.Room, in.Repository, in.Entry, in.Act)
 	}
 	if err == nil && !done {

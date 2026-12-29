@@ -53,6 +53,20 @@ var files embed.FS
 
 var entryID = regexp.MustCompile(`^[a-z][a-z0-9-]{1,38}[a-z0-9]$`)
 
+// repeatedPrefix starts the entries RepeatedEntry makes: no catalogue entry may take one.
+const repeatedPrefix = "repeated-"
+
+// RepeatedEntry is the entry under which a person's bell keeps its line about a problem that repeats:
+// seen and hidden as a tip is, and never offered as one.
+func RepeatedEntry(pain string) string {
+	return repeatedPrefix + strings.ReplaceAll(pain, "_", "-")
+}
+
+// IsRepeatedEntry reports whether entry names a bell line for a repeated problem rather than a tip.
+func IsRepeatedEntry(entry string) bool {
+	return strings.HasPrefix(entry, repeatedPrefix)
+}
+
 // Catalogue is the built-in entries in file order, without the ids in disabled.
 func Catalogue(disabled []string) ([]Entry, error) { return CatalogueFrom(nil, disabled) }
 
@@ -119,6 +133,8 @@ func (e Entry) validate() error {
 	switch {
 	case !entryID.MatchString(e.ID):
 		return fmt.Errorf("id %q is not 3 to 40 lower-case letters, digits and dashes", e.ID)
+	case strings.HasPrefix(e.ID, repeatedPrefix):
+		return fmt.Errorf("id %q: Maku keeps %q for itself", e.ID, repeatedPrefix)
 	case e.Pain == Other || e.Pain == Fine || e.Pain != Stopped && !slices.Contains(Answers(), e.Pain):
 		return fmt.Errorf("pain %q has no tips", e.Pain)
 	case conditions[e.When] == nil:

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// One line on /routines: a routine this repository has not set up, and the work it would find now. One at a
-// time, the most work first. It is a bonus: when it cannot be read, it is not there.
+// A routine a repository has not set up, and the work it would find now: one line at a time on /routines,
+// the most work first, and the repository's own on its Suggestions tab.
 
+import { failed, hiddenLine } from "./advice-api";
 import { api } from "./api";
 import { button, el } from "./controls";
 import { outLink } from "./links";
@@ -16,47 +17,72 @@ const FOUND: Record<string, (n: number) => string> = {
   "dead-links": (n) => `${n} dead links in the last two link checks.`,
 };
 
+// fetchRoutineSuggestions reads repository's suggestions, or every repository's; none when the install has
+// no routines.
+export async function fetchRoutineSuggestions(get: typeof fetch, repository = ""): Promise<RoutineSuggestion[]> {
+  const r = await api(`/api/routines/suggestions${repository && `?${new URLSearchParams({ repository })}`}`, {}, get);
+  if (r.status === 404) return [];
+  if (!r.ok) throw new Error(`Routine suggestions are unavailable (${r.status}).`);
+  const body = (await r.json()) as { suggestions?: RoutineSuggestion[] };
+  return (body.suggestions ?? []).filter((s) => FOUND[s.probeKind]);
+}
+
+// routineItem is s's words, the work it found and its two acts; gone runs once "Not now" is saved. named
+// starts with the repository, for a page that is not its own.
+export function routineItem(s: RoutineSuggestion, get: typeof fetch, gone: () => void, named = false): HTMLElement[] {
+  const found = FOUND[s.probeKind](s.count);
+  const text = el("p");
+  text.append(el("strong", { textContent: named ? `${s.repository}:` : found }), named ? ` ${found}` : "", ` The ${s.routine} routine works on these.`);
+  const repo = repoPath(s.repository);
+  const routine = encodeURIComponent(s.routine);
+  const refs = el("ul", { className: "rec-evidence" });
+  for (const n of s.refs ?? []) {
+    const li = el("li");
+    li.append(outLink(`#${n}`, `https://github.com/${repo}/${s.probeKind === "renovate-red" ? "pull" : "issues"}/${n}`));
+    refs.append(li);
+  }
+  const setUp = el("a", { className: "primary", href: `/routines/${repo}/${routine}/edit?from=catalog`, textContent: "Set it up" });
+  const hint = el("span", { className: "hint", textContent: "Not now hides it from everyone on this repository for 90 days." });
+  hint.setAttribute("role", "status");
+  const notNow = button("Not now", "suggestion-dismiss", () => void (async () => {
+    notNow.disabled = true;
+    try {
+      const r = await api(`/api/routines/${repo}/${routine}/suggestion/dismiss`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }, get);
+      if (!r.ok) throw new Error();
+      gone();
+    } catch {
+      notNow.disabled = false;
+      hint.textContent = failed;
+      notNow.focus();
+    }
+  })());
+  const acts = el("div", { className: "rec-actions" });
+  acts.append(setUp, notNow, hint);
+  return [text, refs, acts];
+}
+
+// mountRoutineSuggestion is the line on /routines. It is a bonus: when it cannot be read, it is not there.
 export function mountRoutineSuggestion(get: typeof fetch = fetch): HTMLElement {
   const root = el("aside", { className: "routine-suggestion", hidden: true, tabIndex: -1 });
   root.setAttribute("aria-label", "Suggested routine");
   let left: RoutineSuggestion[] = [];
   const paint = () => {
-    const s = left[0];
-    root.hidden = !s;
-    if (!s) return root.replaceChildren();
-    const text = el("p");
-    text.append(el("strong", { textContent: `${s.repository}:` }), ` ${FOUND[s.probeKind](s.count)} `);
-    const kind = s.probeKind === "renovate-red" ? "pull" : "issues";
-    const repo = repoPath(s.repository);
-    const routine = encodeURIComponent(s.routine);
-    for (const n of s.refs ?? []) text.append(outLink(`#${n}`, `https://github.com/${repo}/${kind}/${n}`), " ");
-    text.append(`The ${s.routine} routine works on these.`);
-    const setUp = el("a", { className: "routine-suggestion-set-up", href: `/routines/${repo}/${routine}/edit?from=catalog`, textContent: "Set it up" });
-    const notNow = button("Not now", "suggestion-dismiss", () => void (async () => {
-      notNow.disabled = true;
-      try {
-        const r = await api(`/api/routines/${repo}/${routine}/suggestion/dismiss`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }, get);
-        if (!r.ok) throw new Error();
-        left = left.slice(1);
+    root.hidden = !left.length;
+    root.replaceChildren(...(left.length ? routineItem(left[0], get, () => {
+      left = left.slice(1);
+      if (left.length) {
         paint();
-        if (!root.hidden) root.focus();
-      } catch {
-        notNow.disabled = false;
-        hint.textContent = "That was not saved. Try again.";
+        root.focus();
+        return;
       }
-    })());
-    const hint = el("span", { className: "hint", textContent: "Not now hides it for everyone on this repository for 90 days." });
-    hint.setAttribute("role", "status");
-    const acts = el("div", { className: "routine-suggestion-acts" });
-    acts.append(setUp, notNow, hint);
-    root.replaceChildren(text, acts);
+      // Keep an accessible status message after dismissing the last item rather than dropping focus.
+      const done = el("p", { className: "hint", tabIndex: -1, textContent: hiddenLine });
+      done.setAttribute("role", "status");
+      root.hidden = false;
+      root.replaceChildren(done);
+      done.focus();
+    }, true) : []));
   };
-  void (async () => {
-    const r = await api("/api/routines/suggestions", {}, get);
-    if (!r.ok) return;
-    const body = (await r.json()) as { suggestions?: RoutineSuggestion[] };
-    left = (body.suggestions ?? []).filter((s) => FOUND[s.probeKind]);
-    paint();
-  })().catch(() => {});
+  void fetchRoutineSuggestions(get).then((found) => { left = found; paint(); }).catch(() => {});
   return root;
 }

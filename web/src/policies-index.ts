@@ -142,8 +142,8 @@ export async function mountIndex(app: HTMLElement, get: typeof fetch, theme?: Th
   main.replaceChildren(loadingSkeleton("Loading repositories"));
   const caps = (await fetchInstall(get))?.capabilities;
   if (caps?.policies === false) {
-    if (!caps.skills) {
-      main.replaceChildren(el("p", "This install serves neither policies nor skills.", "notice"));
+    if (!caps.skills && !caps.recommendations) {
+      main.replaceChildren(el("p", "This install serves no policies, skills or suggestions.", "notice"));
       return;
     }
     try {
@@ -155,7 +155,7 @@ export async function mountIndex(app: HTMLElement, get: typeof fetch, theme?: Th
       const list = el("ul", undefined, "repo-skills-index");
       for (const repository of repositories) {
         const li = el("li");
-        li.append(link(`/policies/${repoPath(canonicalRepository(repository))}?tab=skills`, repository));
+        li.append(link(`/policies/${repoPath(canonicalRepository(repository))}${caps.skills ? "?tab=skills" : "?tab=suggestions"}`, repository));
         list.append(li);
       }
       main.replaceChildren(list);

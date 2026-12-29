@@ -4,6 +4,7 @@ package advice
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,9 @@ func TestCheckFilesAndCheckReadiness(t *testing.T) {
 		}
 		if f.Detail == "" || !plain(f.Detail) {
 			t.Errorf("%s: detail %q is not plain text", f.ID, f.Detail)
+		}
+		if !strings.HasPrefix(f.Source, "https://maku.build/docs/use/") {
+			t.Errorf("%s: source %q does not say how to do it", f.ID, f.Source)
 		}
 	}
 	if !slices.Equal(gotIDs, wantIDs) {

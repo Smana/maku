@@ -25,13 +25,16 @@ test("it shows one routine, the work it would find, and where to set it up", asy
     "https://github.com/acme/web/pull/12", "https://github.com/acme/web/pull/15", "/routines/acme/web/renovate-red/edit?from=catalog"]);
 });
 
-test("not now brings the next one, then nothing", async () => {
+test("not now brings the next one, then keeps a focused status message", async () => {
   const { root, sent, notNow } = await page([red, gaps]);
   await notNow();
   expect(sent).toEqual(["/api/routines/acme/web/renovate-red/suggestion/dismiss"]);
   expect(root.textContent).toContain("acme/kb");
   await notNow();
-  expect(root.hidden).toBe(true);
+  const status = root.querySelector<HTMLElement>('[role="status"]');
+  expect(root.hidden).toBe(false);
+  expect(status?.textContent).toBe("Hidden from everyone on this repository for 90 days.");
+  expect(document.activeElement).toBe(status);
 });
 
 test("a failed not now keeps the line and says so", async () => {

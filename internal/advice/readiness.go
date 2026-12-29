@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Readiness finding IDs shared between the day-one bell check (R13) and `maku repo check`.
+// Readiness finding IDs shared between a repository's setup checks (R13) and `maku repo check`.
 const (
 	ReadinessNoAgentsMD           = "no_agents_md"
 	ReadinessNoDeclaredChecks     = "no_declared_checks"
@@ -16,7 +16,7 @@ const (
 )
 
 // ReadinessInput holds the repository file signals and finished-task count evaluated by the
-// day-one readiness rules (R13).
+// setup check rules (R13).
 type ReadinessInput struct {
 	Repository                 string
 	FinishedTasks              int
@@ -25,11 +25,12 @@ type ReadinessInput struct {
 	HasAcceptanceIssueTemplate bool
 }
 
-// ReadinessFinding is one actionable day-one readiness item in plain text.
+// ReadinessFinding is one actionable setup check item in plain text.
 type ReadinessFinding struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Detail string `json:"detail"`
+	Source string `json:"source"` // the guide that says how
 }
 
 // CheckFiles evaluates the three repository readiness file rules unconditionally, in deterministic
@@ -41,6 +42,7 @@ func CheckFiles(in ReadinessInput) []ReadinessFinding {
 			ID:     ReadinessNoAgentsMD,
 			Title:  "No AGENTS.md",
 			Detail: "Add an AGENTS.md with repository conventions and boundaries.",
+			Source: "https://maku.build/docs/use/repositories/make-a-repository-ready/#agents-md",
 		})
 	}
 	if !in.HasDeclaredChecks {
@@ -48,6 +50,7 @@ func CheckFiles(in ReadinessInput) []ReadinessFinding {
 			ID:     ReadinessNoDeclaredChecks,
 			Title:  "No declared checks",
 			Detail: "Declare repository checks in .github/agent-checks.yaml so every workflow verifies changes before review.",
+			Source: "https://maku.build/docs/use/repositories/make-a-repository-ready/#agent-checks",
 		})
 	}
 	if !in.HasAcceptanceIssueTemplate {
@@ -55,13 +58,14 @@ func CheckFiles(in ReadinessInput) []ReadinessFinding {
 			ID:     ReadinessNoAcceptanceTemplate,
 			Title:  "No acceptance check issue template",
 			Detail: "Add an issue template with an acceptance check field so tasks state how to verify done.",
+			Source: "https://maku.build/docs/use/workflow/writing-a-good-task/#write-an-issue",
 		})
 	}
 	return out
 }
 
-// CheckReadiness evaluates the R13 day-one readiness check for the bell: returns nil once the
-// repository has finished at least one task, otherwise returns CheckFiles(in).
+// CheckReadiness is a repository's setup checks (R13): nil once it has finished at least one task,
+// otherwise CheckFiles(in).
 func CheckReadiness(in ReadinessInput) []ReadinessFinding {
 	if in.FinishedTasks > 0 {
 		return nil

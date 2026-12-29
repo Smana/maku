@@ -56,6 +56,7 @@ func TestAnEntryIsRefused(t *testing.T) {
 		"no words to add":      {"insert: \"Try: \"\n", ""},
 		"markup in a line":     {"Try this.", "Try <b>this</b>."},
 		"a source not https":   {"https://", "http://"},
+		"Maku's own name":      {"a-tip", RepeatedEntry(OffCourse)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw := strings.Replace(good, change[0], change[1], 1)

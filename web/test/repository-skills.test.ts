@@ -31,7 +31,7 @@ afterEach(() => history.replaceState(null, "", "/"));
 describe("a repository's Skills tab", () => {
   it("is the whole page when policies are off, and asks nothing of them", async () => {
     const { app, asked } = await open({ policies: false, skills: true });
-    expect(tabs(app)).toEqual(["Skills"]);
+    expect(tabs(app)).toEqual(["Skills", "Suggestions"]);
     expect(shown(app)).toEqual(["repository-skills"]);
     expect(app.querySelector(".breadcrumb a")?.textContent).toBe("Repositories");
     expect(app.textContent).toContain("No run skills yet");
@@ -40,7 +40,7 @@ describe("a repository's Skills tab", () => {
 
   it("still works when the policies cannot be read", async () => {
     const { app } = await open({ policies: true, skills: true }, "?tab=skills");
-    expect(tabs(app)).toEqual(["Policies", "Decisions", "Edit", "Skills"]);
+    expect(tabs(app)).toEqual(["Policies", "Decisions", "Edit", "Skills", "Suggestions"]);
     expect(app.querySelector(".repository-skills")?.textContent).toContain("No run skills yet");
     expect(app.querySelector(".repository-policies button")?.textContent).toContain("Retry");
   });
