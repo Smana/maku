@@ -249,3 +249,40 @@ func TestProposeRefusesBeforeItWrites(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNoConnection", err)
 	}
 }
+
+func TestProposeWithReplacesUnhelpfulAndRendersAnonymousEvidence(t *testing.T) {
+	text := "# A\n"
+	var existing []string
+	for _, c := range "abcde" {
+		r := strings.Repeat(string(c), 400)
+		existing = append(existing, r)
+		text, _ = add(text, r, 0)
+	}
+	git := repo(map[string]string{"AGENTS.md": text})
+	s := service(t, git)
+	res, err := s.ProposeWith(t.Context(), "o/r", Rule{
+		Text:     "Keep pull request diffs small.",
+		Evidence: "3 tasks in the last 30 days were hard to review. Affected tasks:\n  - https://rooms.example.com/r/aaaaaaaa",
+	}, ProposeOptions{ReplaceFirst: []string{existing[2]}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != Proposed || len(res.Removed) != 1 || res.Removed[0] != existing[2] {
+		t.Fatalf("res = %+v", res)
+	}
+	if has(git.files[Branch]["AGENTS.md"], existing[2]) || !has(git.files[Branch]["AGENTS.md"], existing[0]) {
+		t.Fatal("expected unhelpful rule c to be replaced before oldest rule a")
+	}
+	for _, want := range []string{
+		"3 tasks in the last 30 days were hard to review.",
+		"https://rooms.example.com/r/aaaaaaaa",
+		"Removes a rule that did not help",
+	} {
+		if !strings.Contains(git.pr.Body, want) {
+			t.Errorf("PR body missing %q:\n%s", want, git.pr.Body)
+		}
+	}
+	if strings.Contains(git.pr.Body, "where it was taught") {
+		t.Errorf("anonymous rule PR should not include 'where it was taught':\n%s", git.pr.Body)
+	}
+}

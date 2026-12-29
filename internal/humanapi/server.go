@@ -181,14 +181,16 @@ type Server struct {
 	// Subscriptions persists per-principal follow/mute choices on rooms and projects.
 	// Nil refuses subscription writes as unavailable and leaves Following false.
 	Subscriptions SubscriptionStore
-	// Advice persists per-principal recommendations answers, tips and switches. Nil turns off the
-	// routes and reports capabilities.recommendations as false.
+	// Advice persists per-principal recommendations answers, tips, switches and stage-2 fixes.
+	// Nil turns off the routes and reports capabilities.recommendations as false.
 	Advice        AdviceStore
 	AdviceEntries []advice.Entry
 	// Readiness persists day-one readiness dismissals and reads finished-task counts (R13).
 	Readiness ReadinessStore
 	// ReadinessCheck inspects a repository's default branch for R13 readiness files.
 	ReadinessCheck ReadinessInspector
+	// AdviceFixes sends anonymous stage-2 recurring-pain repository fixes through the factory (R11).
+	AdviceFixes AdviceFixSender
 	// Mentions persists per-login unread @mentions from team_comment events and reads recent team
 	// comments. Nil refuses mark-read as unavailable and omits mention inbox items.
 	Mentions MentionStore
@@ -433,6 +435,8 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("PUT /api/advice/switches", s.adviceSwitches)
 		mux.HandleFunc("GET /api/advice/readiness", s.adviceReadiness)
 		mux.HandleFunc("POST /api/advice/readiness/dismiss", s.adviceReadinessDismiss)
+		mux.HandleFunc("GET /api/advice/fixes", s.adviceFixList)
+		mux.HandleFunc("POST /api/advice/fixes", s.adviceFixAct)
 	}
 	if s.Projects != nil { // human.projects.enabled: off, the pages and the API are a 404
 		mux.Handle("GET /projects", withCSP(index))

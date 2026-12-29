@@ -51,8 +51,9 @@ type AdviceDigest struct {
 	FixesSent     int
 }
 
-// AdviceDigest aggregates answer counts (by pain kind) and tip counts for one repository since
-// since. It selects only aggregate counts — never principals, user names, or room ids.
+// AdviceDigest aggregates answer counts (by pain kind), tip counts, and fixes sent for one
+// repository since since. It selects only aggregate counts — never principals, user names, or
+// room ids.
 func (s *Store) AdviceDigest(ctx context.Context, repository string, roomIDs []string, since time.Time) (AdviceDigest, error) {
 	out := AdviceDigest{Answers: map[string]int{}}
 	if len(roomIDs) > 0 {
@@ -75,16 +76,24 @@ func (s *Store) AdviceDigest(ctx context.Context, repository string, roomIDs []s
 			return AdviceDigest{}, fmt.Errorf("store: advice digest answers: %w", err)
 		}
 	}
+	repo := strings.ToLower(repository)
+	sinceUTC := since.UTC()
 	err := s.pool.QueryRow(ctx, `SELECT
 			COUNT(*),
 			COUNT(*) FILTER (WHERE state = 'used'),
 			COUNT(*) FILTER (WHERE kept),
 			COUNT(*) FILTER (WHERE state = 'dismissed')
 		FROM advice_tips
-		WHERE repository = $1 AND updated_at >= $2`, strings.ToLower(repository), since.UTC()).
+		WHERE repository = $1 AND updated_at >= $2`, repo, sinceUTC).
 		Scan(&out.TipsOffered, &out.TipsUsed, &out.TipsKept, &out.TipsDismissed)
 	if err != nil {
 		return AdviceDigest{}, fmt.Errorf("store: advice digest tips: %w", err)
+	}
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*)
+		FROM advice_fixes
+		WHERE repository = $1 AND sent_at IS NOT NULL AND sent_at >= $2`, repo, sinceUTC).
+		Scan(&out.FixesSent); err != nil {
+		return AdviceDigest{}, fmt.Errorf("store: advice digest fixes: %w", err)
 	}
 	return out, nil
 }
@@ -151,7 +160,8 @@ func (s *Store) OfferTip(ctx context.Context, t Tip) (changed bool, err error) {
 		if !changed {
 			return nil
 		}
-		_, err = tx.Exec(ctx, `UPDATE advice_answers SET entry = $3 WHERE room_id = $1 AND principal = $2`, t.RoomID, t.Principal, t.Entry)
+		_, err = tx.Exec(ctx, `UPDATE advice_answers SET entry = $3, repository = CASE WHEN repository = '' THEN $4 ELSE repository END WHERE room_id = $1 AND principal = $2`,
+			t.RoomID, t.Principal, t.Entry, repository)
 		return err
 	})
 	if err != nil {

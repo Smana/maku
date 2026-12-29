@@ -190,6 +190,11 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
+	purgedFixes, err := st.PurgeAdviceFixes(ctx, now)
+	log.Info("purged expired advice fixes", "fixes", purgedFixes)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
 	purgedCaps, err := st.PurgeExpiredCapabilities(ctx)
 	log.Info("purged expired capabilities", "capabilities", purgedCaps)
 	if err != nil {
@@ -419,6 +424,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		humans.SkillCatalogue = factoryClient
 		humans.Capabilities = factoryClient
 		humans.Rules = factoryClient
+		humans.AdviceFixes = factoryClient
 		humans.LocalSkills = localSkillReads(cfg)
 	}
 	api.Capabilities, api.CapabilityClient = st, fconfig.PrincipalFactory

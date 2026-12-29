@@ -18,18 +18,26 @@ import (
 	"github.com/Smana/maku/internal/store"
 )
 
+type fakeAdviceRow struct {
+	store.AdviceAnswer
+	repository string
+	askedAt    time.Time
+}
+
 type fakeAdvice struct {
 	mu      sync.Mutex
-	answers map[string]store.AdviceAnswer // key: principal|room
-	tips    map[string]store.Tip          // key: principal|repo|entry
-	prefs   map[string]store.AdvicePrefs  // key: principal
+	answers map[string]fakeAdviceRow     // key: principal|room
+	tips    map[string]store.Tip         // key: principal|repo|entry
+	prefs   map[string]store.AdvicePrefs // key: principal
+	fixes   map[string]store.AdviceFix   // key: repo|fixId
 }
 
 func newFakeAdvice() *fakeAdvice {
 	return &fakeAdvice{
-		answers: map[string]store.AdviceAnswer{},
+		answers: map[string]fakeAdviceRow{},
 		tips:    map[string]store.Tip{},
 		prefs:   map[string]store.AdvicePrefs{},
+		fixes:   map[string]store.AdviceFix{},
 	}
 }
 
@@ -57,7 +65,7 @@ func (f *fakeAdvice) AskAdvice(_ context.Context, principal, room string) (bool,
 	if _, ok := f.answers[k]; ok {
 		return false, nil
 	}
-	f.answers[k] = store.AdviceAnswer{}
+	f.answers[k] = fakeAdviceRow{askedAt: time.Now().UTC()}
 	return true, nil
 }
 
@@ -65,7 +73,7 @@ func (f *fakeAdvice) AdviceAnswer(_ context.Context, principal, room string) (st
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	a, ok := f.answers[principal+"|"+room]
-	return a, ok, nil
+	return a.AdviceAnswer, ok, nil
 }
 
 func (f *fakeAdvice) AnswerAdvice(_ context.Context, principal, room, answer string) error {
@@ -73,8 +81,13 @@ func (f *fakeAdvice) AnswerAdvice(_ context.Context, principal, room, answer str
 	defer f.mu.Unlock()
 	k := principal + "|" + room
 	prev := f.answers[k]
+	if prev.askedAt.IsZero() {
+		prev.askedAt = time.Now().UTC()
+	}
 	if prev.Answer != answer {
-		f.answers[k] = store.AdviceAnswer{Answer: answer}
+		prev.Answer = answer
+		prev.Entry = ""
+		f.answers[k] = prev
 	}
 	for tk, tip := range f.tips {
 		if tip.Principal == principal && tip.RoomID == room && tip.State == "open" && tip.Pain != answer {
@@ -87,6 +100,162 @@ func (f *fakeAdvice) AnswerAdvice(_ context.Context, principal, room, answer str
 		}
 	}
 	return nil
+}
+
+func (f *fakeAdvice) RecordAdviceRepository(_ context.Context, principal, room, repository string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := principal + "|" + room
+	if row, ok := f.answers[k]; ok {
+		row.repository = strings.ToLower(repository)
+		f.answers[k] = row
+	}
+	return nil
+}
+
+func (f *fakeAdvice) RecurringPains(_ context.Context, principal string, since time.Time, threshold int) ([]store.RecurringPain, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	type groupKey struct{ repo, pain string }
+	type group struct {
+		rooms   map[string]bool
+		hasUser bool
+	}
+	groups := map[groupKey]*group{}
+	for k, row := range f.answers {
+		if row.repository == "" || row.askedAt.Before(since) {
+			continue
+		}
+		switch row.Answer {
+		case advice.OffCourse, advice.NotDone, advice.HardToReview, advice.Stopped:
+		default:
+			continue
+		}
+		p, roomID, _ := strings.Cut(k, "|")
+		gk := groupKey{row.repository, row.Answer}
+		g := groups[gk]
+		if g == nil {
+			g = &group{rooms: map[string]bool{}}
+			groups[gk] = g
+		}
+		g.rooms[roomID] = true
+		if principal == "" || p == principal {
+			g.hasUser = true
+		}
+	}
+	var out []store.RecurringPain
+	for gk, g := range groups {
+		if len(g.rooms) < threshold || !g.hasUser {
+			continue
+		}
+		rooms := make([]string, 0, len(g.rooms))
+		for r := range g.rooms {
+			rooms = append(rooms, r)
+		}
+		out = append(out, store.RecurringPain{
+			Repository: gk.repo,
+			Pain:       gk.pain,
+			Count:      len(rooms),
+			RoomIDs:    rooms,
+		})
+	}
+	return out, nil
+}
+
+func (f *fakeAdvice) AdviceFixes(_ context.Context, repositories []string) ([]store.AdviceFix, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(repositories) == 0 {
+		return nil, nil
+	}
+	want := map[string]bool{}
+	for _, r := range repositories {
+		want[strings.ToLower(r)] = true
+	}
+	var out []store.AdviceFix
+	for _, fix := range f.fixes {
+		if want[strings.ToLower(fix.Repository)] {
+			out = append(out, fix)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAdvice) AdviceFixByKey(_ context.Context, repository, fixID string) (store.AdviceFix, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fix, ok := f.fixes[strings.ToLower(repository)+"|"+fixID]
+	return fix, ok, nil
+}
+
+func (f *fakeAdvice) MergedAdviceFixes(_ context.Context) ([]store.AdviceFix, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []store.AdviceFix
+	for _, fix := range f.fixes {
+		if fix.State == "merged" {
+			out = append(out, fix)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAdvice) RecordAdviceFixSent(_ context.Context, fix store.AdviceFix, now time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	repo := strings.ToLower(fix.Repository)
+	k := repo + "|" + fix.FixID
+	if prev, ok := f.fixes[k]; ok && prev.State == "merged" {
+		return nil
+	}
+	ts := now.UTC()
+	fix.Repository = repo
+	fix.State = "sent"
+	fix.SentAt = &ts
+	fix.UpdatedAt = ts
+	f.fixes[k] = fix
+	return nil
+}
+
+func (f *fakeAdvice) DismissAdviceFix(_ context.Context, repository, fixID, pain, kind string, now time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	repo := strings.ToLower(repository)
+	k := repo + "|" + fixID
+	if prev, ok := f.fixes[k]; ok && (prev.State == "sent" || prev.State == "merged") {
+		return nil
+	}
+	f.fixes[k] = store.AdviceFix{
+		Repository: repo,
+		FixID:      fixID,
+		Pain:       pain,
+		Kind:       kind,
+		State:      "dismissed",
+		UpdatedAt:  now.UTC(),
+	}
+	return nil
+}
+
+func (f *fakeAdvice) PainWindowCounts(_ context.Context, repository, pain string, start, end time.Time) (store.PainCounts, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	repo := strings.ToLower(repository)
+	painRooms := map[string]bool{}
+	totalRooms := map[string]bool{}
+	for k, row := range f.answers {
+		if row.repository != repo || row.askedAt.Before(start) || !row.askedAt.Before(end) {
+			continue
+		}
+		if row.Answer == "" || row.Answer == answerClosed {
+			continue
+		}
+		_, roomID, _ := strings.Cut(k, "|")
+		totalRooms[roomID] = true
+		if row.Answer == pain {
+			painRooms[roomID] = true
+		}
+	}
+	return store.PainCounts{Pain: len(painRooms), Total: len(totalRooms)}, nil
 }
 
 func (f *fakeAdvice) OfferTip(_ context.Context, t store.Tip) (bool, error) {
@@ -205,6 +374,11 @@ func (f *fakeAdvice) AdviceDigest(_ context.Context, repository string, roomIDs 
 		}
 		if tip.Kept {
 			out.TipsKept++
+		}
+	}
+	for _, fix := range f.fixes {
+		if strings.ToLower(fix.Repository) == repo && fix.SentAt != nil && !fix.SentAt.Before(since) {
+			out.FixesSent++
 		}
 	}
 	return out, nil

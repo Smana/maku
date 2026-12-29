@@ -286,6 +286,7 @@ type Set struct {
 	adviceQuestions metric.Int64Counter
 	adviceAnswers   metric.Int64Counter
 	adviceTips      metric.Int64Counter
+	adviceFixes     metric.Int64Counter
 	adviceEntries   map[string]bool
 
 	// slack is the Slack App's two proposal families (CD7, CD25). The broker's Set carries them so their
@@ -448,6 +449,9 @@ func New(meter metric.Meter) (*Set, error) {
 	check(err)
 	s.adviceTips, err = meter.Int64Counter("rooms_advice_tips_total",
 		metric.WithDescription("Recommendations tips by catalogue entry and closed result."))
+	check(err)
+	s.adviceFixes, err = meter.Int64Counter("rooms_advice_fixes_total",
+		metric.WithDescription("Recommendations stage-2 repository fixes by kind and closed result."))
 	check(err)
 	entries, err := advice.Catalogue(nil)
 	check(err)
@@ -640,9 +644,11 @@ var (
 	recPassOutcomes = map[string]bool{"ok": true, "empty": true, "rate_limited": true, "private": true,
 		"timeout": true, "invalid": true, "unavailable": true}
 	// recRules are skillrec's four rule names, a model card's included.
-	recRules      = map[string]bool{"ci_check": true, "remove_unloaded": true, "remove_worse": true, "model": true}
-	adviceAnswers = map[string]bool{advice.OffCourse: true, advice.NotDone: true, advice.HardToReview: true, advice.Other: true, advice.Fine: true, "closed": true}
-	adviceResults = map[string]bool{"offered": true, "shown": true, "kept": true, "used": true, "dismissed": true}
+	recRules         = map[string]bool{"ci_check": true, "remove_unloaded": true, "remove_worse": true, "model": true}
+	adviceAnswers    = map[string]bool{advice.OffCourse: true, advice.NotDone: true, advice.HardToReview: true, advice.Other: true, advice.Fine: true, "closed": true}
+	adviceResults    = map[string]bool{"offered": true, "shown": true, "kept": true, "used": true, "dismissed": true}
+	adviceFixKinds   = map[string]bool{advice.FixKindRule: true, advice.FixKindIssue: true}
+	adviceFixResults = map[string]bool{"sent": true, "dismissed": true, "merged": true, "error": true}
 )
 
 // AdviceAsked counts one recommendations question asked for an ended task. Safe on a nil *Set.
@@ -671,6 +677,17 @@ func (s *Set) AdviceTip(ctx context.Context, entry, result string) {
 	s.adviceTips.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("entry", closed(s.adviceEntries, entry)),
 		attribute.String("result", closed(adviceResults, result))))
+}
+
+// AdviceFix counts one stage-2 repository fix outcome (sent, dismissed, merged, error) by kind
+// (rule, issue). Values outside the closed sets count as other. Safe on a nil *Set.
+func (s *Set) AdviceFix(ctx context.Context, kind, result string) {
+	if s == nil {
+		return
+	}
+	s.adviceFixes.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("kind", closed(adviceFixKinds, kind)),
+		attribute.String("result", closed(adviceFixResults, result))))
 }
 
 // KnowledgeCall counts one knowledge tool call: kb_search or kb_get, and ok, clipped, refused,
