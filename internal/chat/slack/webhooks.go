@@ -197,6 +197,12 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	if isUpkeep && e.Type == "room.ended" && e.Reason == "no_op" {
 		return "ignored"
 	}
+	// Recommendations Stage 3: on a non-routine room end or revert, check if the starter should
+	// receive a private DM question (never posted to the channel or teammates; deduplicated per
+	// (room, user)).
+	if e.Source != "routine" && (e.Type == "room.ended" || e.Type == "room.reverted") {
+		a.maybeSendAdviceDM(ctx, e.Room, th)
+	}
 	// UX7, G6: room.merged and room.reverted edit the thread's one end line before the notify filter.
 	// Done mentions the one actor once across the entire end-line sequence (th.DoneMentioned).
 	switch e.Type {

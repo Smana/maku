@@ -23,7 +23,7 @@ const digestWindow = "7d"
 func (a *App) StartDigest(ctx context.Context) {
 	hasDigest := false
 	for _, ch := range a.Channels {
-		if ch.Upkeep != nil && ch.Upkeep.Digest != nil {
+		if (ch.Upkeep != nil && ch.Upkeep.Digest != nil) || (ch.AdviceDigest != nil && ch.AdviceDigest.Enabled) {
 			hasDigest = true
 			break
 		}
@@ -63,6 +63,7 @@ func (a *App) StartDigest(ctx context.Context) {
 }
 
 func (a *App) runDigestTick(ctx context.Context) {
+	a.runAdviceDigestTick(ctx)
 	slotMinute := a.now().UTC().Truncate(time.Minute)
 	for _, chID := range slices.Sorted(maps.Keys(a.Channels)) {
 		ch := a.Channels[chID]

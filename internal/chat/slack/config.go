@@ -122,6 +122,9 @@ type Channel struct {
 	// Upkeep subscribes this channel to scheduled routine threads, breaker alerts, and optional
 	// periodic digest scorecards without requiring interactive @factory proposal settings.
 	Upkeep *UpkeepChannel `json:"upkeep,omitempty" yaml:"upkeep,omitempty"`
+	// AdviceDigest enables an optional weekly aggregate-only recommendations digest for maintainers
+	// in this channel. Off by default (nil or enabled: false).
+	AdviceDigest *AdviceDigestConfig `json:"adviceDigest,omitempty" yaml:"adviceDigest,omitempty"`
 }
 
 // UpkeepChannel configures routine notifications and scheduled digest scorecards for a Slack channel.
@@ -245,6 +248,7 @@ var (
 		"allowUnsignedDecisions": true,
 		"syncTeamComments":       true,
 		"projectCards":           true,
+		"enabled":                true,
 	}
 	listKeys = map[string]bool{"repositories": true, "routines": true, "notify": true, "intentActions": true, "scopes": true}
 )
@@ -303,6 +307,9 @@ func (c *Config) ApplyDefaults() {
 		if ch.ProjectCards == nil {
 			v := ch.FeedMode != FeedModeOff
 			ch.ProjectCards = &v
+		}
+		if ch.AdviceDigest != nil && ch.AdviceDigest.Enabled && strings.TrimSpace(ch.AdviceDigest.Cron) == "" {
+			ch.AdviceDigest.Cron = DefaultAdviceDigestCron
 		}
 		c.Channels[id] = ch
 	}
@@ -462,8 +469,30 @@ func (c Config) Validate() error {
 			}
 			notified[typ] = struct{}{}
 		}
+		if ch.AdviceDigest != nil {
+			errs = append(errs, validateAdviceDigestConfig(id, ch)...)
+		}
 	}
 	return errors.Join(errs...)
+}
+
+func validateAdviceDigestConfig(id string, ch Channel) []error {
+	var errs []error
+	d := ch.AdviceDigest
+	for _, r := range d.Repositories {
+		if !repoRE.MatchString(r) {
+			errs = append(errs, fmt.Errorf("channels.%s.adviceDigest: repository %q is not owner/name", id, r))
+		}
+	}
+	if strings.TrimSpace(d.Cron) != "" {
+		if _, err := cron.ParseStandard(d.Cron); err != nil {
+			errs = append(errs, fmt.Errorf("channels.%s.adviceDigest: cron %q does not parse: %w", id, d.Cron, err))
+		}
+	}
+	if d.Enabled && len(d.Repositories) == 0 && len(ch.Repositories) == 0 {
+		errs = append(errs, fmt.Errorf("channels.%s.adviceDigest: repositories is empty", id))
+	}
+	return errs
 }
 
 func validateUpkeepChannel(id string, u *UpkeepChannel) []error {

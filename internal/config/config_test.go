@@ -1443,6 +1443,113 @@ func TestRecommendationsAreOnUntilTurnedOff(t *testing.T) {
 	}
 }
 
+func TestRecommendationsModelPassConfig(t *testing.T) {
+	base := func(block string) string {
+		return strings.Replace(valid, "human:\n", "human:\n  recommendations:\n"+block, 1)
+	}
+	for name, tc := range map[string]struct {
+		yaml    string
+		wantErr string
+		wantOn  bool
+		want    ModelPassConfig
+	}{
+		"off by default": {
+			yaml:   valid,
+			wantOn: false,
+		},
+		"disabled with partial fields has zero impact": {
+			yaml:   base("    modelPass:\n      enabled: false\n      endpoint: not-a-url\n      maxTokens: -5\n"),
+			wantOn: false,
+		},
+		"enabled with defaults": {
+			yaml:   base("    modelPass:\n      enabled: true\n      endpoint: https://gw.example/v1\n      apiKeyFile: /etc/key\n"),
+			wantOn: true,
+			want: ModelPassConfig{
+				Enabled:        true,
+				Schedule:       DefaultModelPassSchedule,
+				Endpoint:       "https://gw.example/v1",
+				Model:          DefaultModelPassModel,
+				APIKeyFile:     "/etc/key",
+				MaxTokens:      DefaultModelPassMaxTokens,
+				MinCorrections: DefaultModelPassMinCorrections,
+			},
+		},
+		"enabled with explicit overrides": {
+			yaml:   base("    modelPass:\n      enabled: true\n      schedule: \"30 8 * * 2\"\n      endpoint: http://gw/v1\n      model: tier-frontier\n      apiKeyFile: /k\n      maxTokens: 900\n      minCorrections: 5\n"),
+			wantOn: true,
+			want: ModelPassConfig{
+				Enabled:        true,
+				Schedule:       "30 8 * * 2",
+				Endpoint:       "http://gw/v1",
+				Model:          "tier-frontier",
+				APIKeyFile:     "/k",
+				MaxTokens:      900,
+				MinCorrections: 5,
+			},
+		},
+		"enabled requires endpoint": {
+			yaml:    base("    modelPass:\n      enabled: true\n      apiKeyFile: /k\n"),
+			wantErr: "modelPass.endpoint",
+		},
+		"enabled rejects bad endpoint scheme": {
+			yaml:    base("    modelPass:\n      enabled: true\n      endpoint: file:///etc/passwd\n      apiKeyFile: /k\n"),
+			wantErr: "modelPass.endpoint",
+		},
+		"enabled requires apiKeyFile": {
+			yaml:    base("    modelPass:\n      enabled: true\n      endpoint: https://gw/v1\n"),
+			wantErr: "modelPass.apiKeyFile",
+		},
+		"enabled rejects invalid schedule": {
+			yaml:    base("    modelPass:\n      enabled: true\n      endpoint: https://gw/v1\n      apiKeyFile: /k\n      schedule: not-a-cron\n"),
+			wantErr: "modelPass.schedule",
+		},
+		"enabled rejects unknown model": {
+			yaml:    base("    modelPass:\n      enabled: true\n      endpoint: https://gw/v1\n      apiKeyFile: /k\n      model: gpt-9\n"),
+			wantErr: "modelPass.model",
+		},
+		"enabled rejects negative maxTokens": {
+			yaml:    base("    modelPass:\n      enabled: true\n      endpoint: https://gw/v1\n      apiKeyFile: /k\n      maxTokens: -1\n"),
+			wantErr: "modelPass.maxTokens",
+		},
+		"enabled rejects oversized maxTokens": {
+			yaml:    base("    modelPass:\n      enabled: true\n      endpoint: https://gw/v1\n      apiKeyFile: /k\n      maxTokens: 99999\n"),
+			wantErr: "modelPass.maxTokens",
+		},
+		"enabled rejects negative minCorrections": {
+			yaml:    base("    modelPass:\n      enabled: true\n      endpoint: https://gw/v1\n      apiKeyFile: /k\n      minCorrections: -2\n"),
+			wantErr: "modelPass.minCorrections",
+		},
+		"enabled requires recommendations enabled": {
+			yaml:    base("    enabled: false\n    modelPass:\n      enabled: true\n      endpoint: https://gw/v1\n      apiKeyFile: /k\n"),
+			wantErr: "modelPass.enabled",
+		},
+		"unknown field fails strict decode": {
+			yaml:    base("    modelPass:\n      enabled: false\n      bogus: true\n"),
+			wantErr: "bogus",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := Load(write(t, tc.yaml))
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected err: %v", err)
+			}
+			got, on := cfg.AdviceModelPass()
+			if on != tc.wantOn {
+				t.Fatalf("AdviceModelPass on = %v, want %v", on, tc.wantOn)
+			}
+			if on && got != tc.want {
+				t.Fatalf("got %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSkillRecommendationsConfig(t *testing.T) {
 	base := func(block string) string {
 		return strings.Replace(valid, "human:\n", "human:\n  skillRecommendations:\n"+block, 1)

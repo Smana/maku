@@ -243,6 +243,9 @@ func (a *App) dispatch(ctx context.Context, in interaction) string {
 	case actionModalAnswer, actionModalPlanRevise, actionModalQueue:
 		return a.modalOpenAction(ctx, in)
 	}
+	if isAdviceAction(in.ActionID) {
+		return a.adviceAction(ctx, in)
+	}
 	return "ignored"
 }
 
@@ -463,6 +466,9 @@ func knownAction(actionID string) bool {
 		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper,
 		actionPlanApprove, actionPlanSplit, actionSplitAccept, actionSplitDecline,
 		actionModalAnswer, actionModalPlanRevise, actionModalQueue:
+		return true
+	}
+	if isAdviceAction(actionID) {
 		return true
 	}
 	return chat.IsWriteAction(actionID)

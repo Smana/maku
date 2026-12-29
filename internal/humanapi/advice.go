@@ -16,6 +16,7 @@ import (
 	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -30,6 +31,7 @@ type AdviceStore interface {
 	MarkTipsSeen(ctx context.Context, principal string) error
 	AdvicePrefs(ctx context.Context, principal string) (store.AdvicePrefs, error)
 	SetAdvicePrefs(ctx context.Context, principal string, p store.AdvicePrefs) error
+	AdviceDigest(ctx context.Context, repository string, roomIDs []string, since time.Time) (store.AdviceDigest, error)
 }
 
 // answerClosed is the answer of someone who closed the question.
@@ -69,6 +71,61 @@ func (s *Server) adviceCaller(w http.ResponseWriter, r *http.Request) (authn.Pri
 		return p, false
 	}
 	return p, true
+}
+
+// adviceActor resolves the person for room advice and tip actions: either a signed-in human calling
+// directly, or a configured chat provider's sponsored principal acting for a linked, active chat
+// user passed as ?user=<chatUser>. Arbitrary sponsored callers (or unlinked/inactive chat users)
+// are refused with 403.
+func (s *Server) adviceActor(w http.ResponseWriter, r *http.Request) (person authn.Principal, chatCfg *ProviderConfig, sponsoredID string, ok bool) {
+	if p, isSponsored := s.sponsoredPrincipal(r); isSponsored {
+		if !s.readAllowed(w, r, p) {
+			return authn.Principal{}, nil, "", false
+		}
+		if s.ChatProof == nil || s.ChatLinks == nil {
+			http.Error(w, "not permitted", http.StatusForbidden)
+			return authn.Principal{}, nil, "", false
+		}
+		cfg, _, foundCfg := s.ChatProof.provider(p.ID)
+		if !foundCfg {
+			http.Error(w, "not permitted", http.StatusForbidden)
+			return authn.Principal{}, nil, "", false
+		}
+		user := r.URL.Query().Get("user")
+		if !chatUserShaped(cfg.Name, user) {
+			http.Error(w, "not permitted", http.StatusForbidden)
+			return authn.Principal{}, nil, "", false
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
+		defer cancel()
+		sub, found, err := s.ChatLinks.ChatLink(ctx, cfg.Name, cfg.WorkspaceID, user)
+		if err != nil {
+			s.adviceDown(w, r, err)
+			return authn.Principal{}, nil, "", false
+		}
+		if !found || sub == "" {
+			http.Error(w, "not permitted", http.StatusForbidden)
+			return authn.Principal{}, nil, "", false
+		}
+		person = authn.Principal{Kind: envelope.ActorHuman, ID: "human:" + sub, Sub: sub}
+		if s.Groups.Member != "" {
+			person.Groups = []string{s.Groups.Member}
+		}
+		if err := s.active(ctx, person); err != nil {
+			if errors.Is(err, ghidentity.ErrInactive) {
+				http.Error(w, "not permitted", http.StatusForbidden)
+				return authn.Principal{}, nil, "", false
+			}
+			s.adviceDown(w, r, err)
+			return authn.Principal{}, nil, "", false
+		}
+		return person, &cfg, p.ID, true
+	}
+	p, ok := s.adviceCaller(w, r)
+	if !ok {
+		return authn.Principal{}, nil, "", false
+	}
+	return p, nil, "", true
 }
 
 // startedBy reports whether p is the one person a task is asked about: its room's owner when that is a
@@ -205,7 +262,7 @@ func (s *Server) tipView(t store.Tip) *adviceTip {
 
 // roomAdviceRoute serves GET and POST /api/rooms/{id}/advice.
 func (s *Server) roomAdviceRoute(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adviceCaller(w, r)
+	p, chatCfg, sponsoredID, ok := s.adviceActor(w, r)
 	if !ok {
 		return
 	}
@@ -215,6 +272,17 @@ func (s *Server) roomAdviceRoute(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), roomStatus(err))
 		return
+	}
+	if chatCfg != nil {
+		// Enforce repository scope and private-repo Lock 3 for delegated chat callers.
+		if !s.sponsoredRepoAllowed(sponsoredID, room.Spec.Repository) || (room.Spec.DataClass != "public" && !chatCfg.AllowPrivateRepos) {
+			if r.Method == http.MethodPost {
+				http.Error(w, "not permitted", http.StatusForbidden)
+				return
+			}
+			writeJSON(w, roomAdvice{})
+			return
+		}
 	}
 	if r.Method == http.MethodPost {
 		var in struct {
@@ -281,7 +349,7 @@ func (s *Server) adviceList(w http.ResponseWriter, r *http.Request) {
 
 // adviceAct serves POST /api/advice/tips.
 func (s *Server) adviceAct(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adviceCaller(w, r)
+	p, chatCfg, sponsoredID, ok := s.adviceActor(w, r)
 	if !ok {
 		return
 	}
@@ -296,6 +364,10 @@ func (s *Server) adviceAct(w http.ResponseWriter, r *http.Request) {
 	}
 	if !slices.Contains([]string{"shown", "kept", "used", "dismissed"}, in.Act) || len(in.Repository) > 140 || len(in.Entry) > 40 || len(in.Room) > 8 {
 		http.Error(w, "act is shown, kept, used or dismissed", http.StatusBadRequest)
+		return
+	}
+	if chatCfg != nil && !s.sponsoredRepoAllowed(sponsoredID, in.Repository) {
+		http.Error(w, "not permitted", http.StatusForbidden)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
