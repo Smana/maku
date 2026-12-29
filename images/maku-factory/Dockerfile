@@ -5,7 +5,7 @@
 # fetched from a bundle (fetch.fsckObjects).
 # The build stage runs on the runner's own arch and cross-compiles: compiling under QEMU
 # arm64 emulation outran the prerelease job's 30 minute timeout.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
 COPY go.mod go.sum* ./
 RUN go mod download
@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -ldflags="-s -w -X github.com/Smana/maku/internal/version.Version=${VERSION}" \
       -o /out/maku-factory ./cmd/maku-factory
 
-FROM cgr.dev/chainguard/git:latest@sha256:1e958ced9b1acb67955333e2538d8b87bb5602e51f72d4f5ffd460312f022c18
+FROM cgr.dev/chainguard/git:latest@sha256:ab199d57e831eaae4e1bdaf127f017e595a22f466539f74c01dabec058a38b4e
 COPY --from=build /out/maku-factory /maku-factory
 USER 65532:65532
 ENTRYPOINT ["/maku-factory"]
