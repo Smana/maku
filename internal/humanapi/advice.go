@@ -189,8 +189,18 @@ func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Tas
 		if !prefs.Ask {
 			return out, nil
 		}
-		// Compute stopped tips purely on read (idempotent under Ingress/Envoy retries); POST /api/advice/tips
-		// persists the row once the user keeps or dismisses it.
+		// Maku knows the answer, and keeps it so that a repository's repeated problems count this task: a
+		// retried GET writes the same row. RecordAdviceRepository runs even when AnswerAdvice already
+		// succeeded so a transient error recording the repository is retried on the next read. The tip is
+		// computed on read; POST /api/advice/tips persists it once the user keeps or dismisses it.
+		if said.Answer != advice.Stopped {
+			if err := s.Advice.AnswerAdvice(ctx, p.ID, room.Name, advice.Stopped); err != nil {
+				return out, err
+			}
+		}
+		if err := s.Advice.RecordAdviceRepository(ctx, p.ID, room.Name, room.Spec.Repository); err != nil {
+			return out, err
+		}
 		out.Answer = advice.Stopped
 	case said.Answer == "":
 		if !prefs.Ask {

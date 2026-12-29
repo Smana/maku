@@ -4,6 +4,7 @@ package humanapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -25,14 +26,15 @@ type fakeAdviceRow struct {
 }
 
 type fakeAdvice struct {
-	mu      sync.Mutex
-	answers map[string]fakeAdviceRow     // key: principal|room
-	tips    map[string]store.Tip         // key: principal|repo|entry
-	prefs   map[string]store.AdvicePrefs // key: principal
-	dms     map[string]time.Time         // key: principal
-	fixes   map[string]store.AdviceFix   // key: repo|fixId
-	counted store.PainCounts             // what PainWindowCounts answers
-	windows []store.PainWindow           // what it was asked
+	mu            sync.Mutex
+	answers       map[string]fakeAdviceRow     // key: principal|room
+	tips          map[string]store.Tip         // key: principal|repo|entry
+	prefs         map[string]store.AdvicePrefs // key: principal
+	dms           map[string]time.Time         // key: principal
+	fixes         map[string]store.AdviceFix   // key: repo|fixId
+	counted       store.PainCounts             // what PainWindowCounts answers
+	windows       []store.PainWindow           // what it was asked
+	recordRepoErr error                        // transient error returned by RecordAdviceRepository
 }
 
 func newFakeAdvice() *fakeAdvice {
@@ -109,6 +111,9 @@ func (f *fakeAdvice) AnswerAdvice(_ context.Context, principal, room, answer str
 func (f *fakeAdvice) RecordAdviceRepository(_ context.Context, principal, room, repository string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.recordRepoErr != nil {
+		return f.recordRepoErr
+	}
 	k := principal + "|" + room
 	if row, ok := f.answers[k]; ok {
 		row.repository = strings.ToLower(repository)
@@ -498,14 +503,43 @@ func TestAStoppedTaskBringsATipAndNoQuestion(t *testing.T) {
 	f.Phase, f.Reason = "Escalated", "budget-task"
 	st := newFakeAdvice()
 	e := endedRoom(t, st, f)
-	if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"ask":false`) || !strings.Contains(body, `"entry":"smaller"`) || st.rows() != 0 {
-		t.Fatalf("%s, %d rows (GET on stopped must not write)", body, st.rows())
+	for range 2 { // a retried GET writes the same row, and never the tip
+		if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"ask":false`) || !strings.Contains(body, `"entry":"smaller"`) || len(st.tips) != 0 {
+			t.Fatalf("%s, %d tips", body, len(st.tips))
+		}
+	}
+	// Kept without a word from the person: three such tasks are a repeated problem of the repository.
+	if got := st.answers["human:dev1|"+roomID]; len(st.answers) != 1 || got.Answer != advice.Stopped || got.repository != "acme/web" {
+		t.Fatalf("recorded %+v", st.answers)
 	}
 	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"scope","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNotFound {
 		t.Fatalf("unmatched entry for stopped room: %d, want 404", code)
 	}
 	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"smaller","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNoContent || st.rows() == 0 {
 		t.Fatalf("keeping stopped tip: %d, %d rows", code, st.rows())
+	}
+}
+
+func TestAStoppedTaskRetriesRecordingRepository(t *testing.T) {
+	f := closedUnmerged()
+	f.Phase, f.Reason = "Escalated", "budget-task"
+	st := newFakeAdvice()
+	st.recordRepoErr = errors.New("transient db error")
+	e := endedRoom(t, st, f)
+	if code, _ := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); code != http.StatusServiceUnavailable {
+		t.Fatalf("first GET with RecordAdviceRepository error: %d, want 503", code)
+	}
+	if got := st.answers["human:dev1|"+roomID]; got.Answer != advice.Stopped || got.repository != "" {
+		t.Fatalf("after first GET: %+v, want stopped with empty repository", got)
+	}
+	st.mu.Lock()
+	st.recordRepoErr = nil
+	st.mu.Unlock()
+	if code, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); code != http.StatusOK || !strings.Contains(body, `"entry":"smaller"`) {
+		t.Fatalf("second GET: %d %s", code, body)
+	}
+	if got := st.answers["human:dev1|"+roomID]; got.Answer != advice.Stopped || got.repository != "acme/web" {
+		t.Fatalf("after retry: %+v, want stopped with acme/web", got)
 	}
 }
 
@@ -528,8 +562,8 @@ func TestTheAskSwitchCoversAStoppedTask(t *testing.T) {
 	f.Phase, f.Reason = "Escalated", "budget-task"
 	st := newFakeAdvice()
 	st.prefs["human:dev1"] = store.AdvicePrefs{Start: true}
-	if _, body := doReq(t, endedRoom(t, st, f), http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); strings.TrimSpace(body) != `{"ask":false}` {
-		t.Fatalf("switched off, still shown: %s", body)
+	if _, body := doReq(t, endedRoom(t, st, f), http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); strings.TrimSpace(body) != `{"ask":false}` || st.rows() != 0 {
+		t.Fatalf("switched off, still shown or recorded: %s, %d rows", body, st.rows())
 	}
 }
 
