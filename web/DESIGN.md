@@ -771,8 +771,13 @@ line, the live tail's age and a sandbox check's time (`evidence.ts`) say none.
 ## Recommendations & the bell
 
 Stage-1 recommendations stay quiet beside Maku's main workflow: one line under an ended task's
-outcome (`.advice`), one line on **New task** below the plan card (`.new-task-tip`), and a bell
+outcome (`.advice`), one line at the bottom of the **New task** form (`.new-task-tip`; with the
+plan when the repository is on **Auto**), and a bell
 icon (`.bell`) immediately before the theme toggle (and inside **More** on a phone). The bell is
 hidden until the person has at least one tip, carries no numeric badge (only a dot for unseen open
 tips, cleared on open), and keeps the two switches at the bottom of its panel as well as on
 `/system`.
+
+A press that fails leaves the line in place and says so; a press that works moves the focus to the
+line. The question starts with its reason. In **More** the bell shows its name, and the menu scrolls
+when it is taller than the screen.

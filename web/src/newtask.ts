@@ -16,28 +16,19 @@ import { icon } from "./icons";
 import { fetchInstall } from "./install-banner";
 import { uniqueRepositories } from "./repository";
 
-const PAINS: Record<string, string> = {
-  off_course: "went off course",
-  not_done: "was not really done",
-  hard_to_review: "was hard to review",
-  stopped: "stopped before the end",
-};
-
-// tipLine is one thing to try, from the last task that went badly on this repository.
-function tipLine(tip: Tip, add: (insert: string) => void, get: typeof fetch): HTMLElement {
+// tipLine is one thing to try, from the last task that went badly on this repository. gone runs once the
+// person has answered it. Hiding it says nothing about the tip: it stays in the bell.
+function tipLine(tip: Tip, add: (insert: string) => void, gone: () => void, get: typeof fetch): HTMLElement {
   const line = el("p", { className: "hint new-task-tip" });
-  const copy = tip.startLine ?? `Last time this ${PAINS[tip.pain] ?? "went badly"}. ${tip.line}`;
-  line.append(`${copy} `);
-  const act = (what: "used" | "dismissed") => {
-    tip.state = what;
-    tip.kept = false;
-    tip.atStart = false;
-    line.remove();
-    void actOnTip(tip, what, get).catch(() => {});
-  };
-  if (tip.insert) line.append(button("Add", "tip-add", () => { act("used"); add(tip.insert!); }));
-  const close = button("", "tip-dismiss", () => act("dismissed"));
-  close.setAttribute("aria-label", "Dismiss the tip");
+  line.append(`${tip.startLine} `);
+  const end = () => { line.remove(); gone(); };
+  line.append(button("Add", "tip-add", () => {
+    end();
+    void actOnTip(tip, "used", get).catch(() => {});
+    add(tip.insert);
+  }));
+  const close = button("", "tip-hide", end);
+  close.setAttribute("aria-label", "Hide the tip");
   close.append(icon("x"));
   line.append(close);
   return line;
@@ -373,11 +364,12 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
   const planBtn = el("button", { type: "submit", className: "primary", textContent: "Plan" });
   planBtn.dataset.act = "plan-task";
 
-  const startTipSlot = el("div", { className: "new-task-start-tip" });
   const controlsRow = el("div", { className: "new-task-row" });
   controlsRow.append(labelled("Repository", repository), planBtn);
+  const dueSlot = el("div", { className: "new-task-due" });
+  dueSlot.setAttribute("role", "status");
   form.append(labelled("What should change?", text, "field new-task-text"), controlsRow,
-    el("p", { className: "hint", textContent: "You review the issue before anything runs." }), startTipSlot);
+    el("p", { className: "hint", textContent: "You review the issue before anything runs." }), dueSlot);
 
   const notice = el("p", { className: "notice" });
   notice.setAttribute("role", "status");
@@ -423,58 +415,61 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     text.value = base ? `${base}\n${insert}` : insert;
     text.focus();
     text.setSelectionRange(text.value.length, text.value.length);
-    keep();
-    checkStale();
+    text.dispatchEvent(new Event("input")); // the plan is now of another request, and says so
   };
-  let allTips: Tip[] = [];
+  // With the repository on Auto, only the first check of a plan brings the tip: another check keeps it.
+  let planTip: { plan: string; tip: Tip } | undefined;
+  let tips: Tip[] = [];
   let appliedTip: Tip | undefined;
   let tipsLoaded = false;
   const canPrefill = () => !text.value || (!!appliedTip && text.value === appliedTip.insert);
-  const syncRepoTip = () => {
+  const syncKeptTip = () => {
+    if (!canPrefill()) return;
     const repo = repository.value.toLowerCase();
-    let prefilled = false;
-    if (canPrefill()) {
-      const kept = repo ? allTips.find((t) => t.state === "open" && t.kept && t.repository.toLowerCase() === repo && t.insert) : undefined;
-      if (kept) {
-        appliedTip = kept;
-        text.value = kept.insert!;
-        prefilled = true;
-      } else if (appliedTip) {
-        text.value = "";
-        appliedTip = undefined;
-      }
+    const match = repo ? tips.find((t) => t.kept && t.repository.toLowerCase() === repo) : undefined;
+    if (match) {
+      appliedTip = match;
+      text.value = match.insert;
+    } else if (appliedTip) {
+      text.value = "";
+      appliedTip = undefined;
     }
-    if (prefilled || !repo) {
-      startTipSlot.replaceChildren();
-      return;
-    }
-    const due = allTips
-      .filter((t) => t.atStart && t.repository.toLowerCase() === repo)
-      .sort((a, b) => Number(b.kept) - Number(a.kept))[0];
-    if (!due) {
-      startTipSlot.replaceChildren();
-      return;
-    }
-    due.atStart = false;
-    startTipSlot.replaceChildren(tipLine(due, complete, get));
-    void actOnTip(due, "shown", get).catch(() => {});
   };
+  // showDue shows the chosen repository's tip before Plan: adding its words then costs no second plan. Once
+  // answered, hidden or planned without, it is not due again.
+  let due: Tip | undefined;
+  const reported = new Set<Tip>();
+  const endDue = () => {
+    if (due) due.atStart = false;
+    due = undefined;
+    dueSlot.replaceChildren();
+  };
+  const showDue = () => {
+    const repo = repository.value.toLowerCase();
+    const mine = tips.filter((t) => t.atStart && t.repository.toLowerCase() === repo);
+    due = appliedTip || busy || currentId || plan ? undefined : mine.find((t) => t.kept) ?? mine[0];
+    dueSlot.replaceChildren();
+    if (!due) return;
+    if (!reported.has(due)) void actOnTip(due, "shown", get).catch(() => {});
+    reported.add(due);
+    dueSlot.append(tipLine(due, complete, () => { endDue(); planBtn.focus(); }, get));
+  };
+  const syncTips = () => { syncKeptTip(); showDue(); };
   const loadTips = () => {
     if (tipsLoaded) return;
     tipsLoaded = true;
     void fetchInstall(get).then(async (info) => {
       if (!info?.capabilities?.recommendations) return;
-      const res = await fetchAdvice(get);
-      allTips = res.tips;
-      syncRepoTip();
+      tips = (await fetchAdvice(get)).tips.filter((t) => t.state === "open");
+      syncTips();
     }).catch(() => {});
   };
   text.addEventListener("input", () => {
-    if (appliedTip && appliedTip.insert && !text.value.includes(appliedTip.insert)) appliedTip = undefined;
+    if (appliedTip && !text.value.includes(appliedTip.insert)) appliedTip = undefined;
     keep();
     checkStale();
   });
-  repository.addEventListener("change", () => { syncRepoTip(); keep(); checkStale(); });
+  repository.addEventListener("change", () => { syncTips(); keep(); checkStale(); });
   // What a press brought takes the focus, unless the reader went back to writing or on to something else.
   const focusOn = (e: HTMLElement) => {
     const at = document.activeElement;
@@ -567,11 +562,11 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     currentChecked = checked;
     plan = checked.id;
     keep();
-    startTipSlot.replaceChildren();
     preview.hidden = false;
     const head = el("h3", { className: "new-task-plan-title", textContent: "The plan", tabIndex: -1 });
     const kids: HTMLElement[] = [head, renderPlanCard(checked)];
-    if (checked.tip) kids.push(tipLine(checked.tip, complete, get));
+    if (checked.tip) planTip = { plan: checked.id, tip: checked.tip };
+    if (planTip?.plan === checked.id) kids.push(tipLine(planTip.tip, complete, () => { planTip = undefined; planBtn.focus(); }, get));
     const issue = checked.plan?.issues?.[0];
     const repoName = checked.repository || checked.plan?.repository;
     const multiSlices = checked.wholePlans && (checked.issues?.length ?? 0) > 1 ? checked.issues! : null;
@@ -817,8 +812,10 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     plan = unread = "";
     asked = request();
     keep(); // the text may have come without an input event
-    const usedTip = appliedTip?.insert && text.value.includes(appliedTip.insert) ? appliedTip : undefined;
+    const usedTip = appliedTip && text.value.includes(appliedTip.insert) ? appliedTip : undefined;
+    if (usedTip) usedTip.kept = usedTip.atStart = false;
     appliedTip = undefined;
+    endDue();
     void waiting(planBtn, "Planning…", async () => {
       if (usedTip) await actOnTip(usedTip, "used", get).catch(() => {});
       await continueHandoff(payload);

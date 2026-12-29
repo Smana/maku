@@ -5,7 +5,7 @@
 import { api } from "./api";
 
 export interface Tip {
-  repository: string; entry: string; pain: string; line: string; startLine?: string; insert?: string; source: string;
+  repository: string; entry: string; pain: string; line: string; startLine: string; insert: string; source: string;
   room?: string; state: "open" | "used" | "dismissed"; kept: boolean; new: boolean; atStart?: boolean; at: string;
 }
 export interface RoomAdvice { ask: boolean; why?: string; answer?: string; tip?: Tip }
@@ -21,6 +21,11 @@ async function read<T>(r: Response): Promise<T> {
 async function done(r: Response): Promise<void> {
   if (!r.ok) throw new Error(`Recommendations are unavailable (${r.status}).`);
 }
+
+export const keptLine = (t: Tip) => `It will be in your next request on ${t.repository}.`;
+export const failed = "That was not saved. Try again.";
+// tipsChanged tells the bell a tip came or went on this page.
+export const tipsChanged = "maku:tips";
 
 const roomPath = (id: string) => `/api/rooms/${encodeURIComponent(id)}/advice`;
 export const fetchRoomAdvice = async (id: string, get: typeof fetch) => read<RoomAdvice>(await api(roomPath(id), {}, get));

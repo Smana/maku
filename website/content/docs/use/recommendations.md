@@ -10,15 +10,18 @@ room's outcome: an optional question, then one tip to try next time. A good task
 
 ## When Maku asks
 
-Once, when the person who started the task opens an ended room where someone had to redo work —
-the question says which of these happened:
+Once, when the person who started the task opens an ended room where someone had to redo work:
 
 - the pull request was closed without merging,
 - the change was reverted,
-- the task was handed back unfinished (`not_met`, `ci_red`, or `review_rounds_exhausted`),
 - a person asked for changes (a run started by a human review),
-- a person pushed their own commits before the merge (or updated the branch, which GitHub reports the same way), or
-- people stepped in at least twice during one run.
+- a person pushed their own commits before the merge (or updated the branch, which GitHub reports the same way),
+- people stepped in at least twice during one run, or
+- Maku handed the task back unfinished: a requirement was not met, its checks stayed red, or the
+  review rounds ran out.
+
+The line starts with the reason. Press **Nothing** when nothing was wrong: it brings no tip, and
+tells the install how often the question is misplaced.
 
 Tasks that stopped on a budget, stalled or got stuck skip the question and show the `smaller` tip
 directly (without writing a row until you keep or dismiss it). Routines, schedules, adopted
@@ -33,8 +36,8 @@ room see nothing, and sponsored callers get no tips.
 ## The built-in tips
 
 Each answer maps to the first entry in file order whose condition holds and that you have not
-dismissed for that repository. **Something else** stores **Noted.** and offers **Change**;
-**Nothing was wrong** ends the question with no tip.
+dismissed for that repository. **Something else** and **Nothing** bring no
+tip, only **Noted.** and **Change**.
 
 | Entry | Answer | Condition | Tip |
 |---|---|---|---|
@@ -50,18 +53,20 @@ dismissed for that repository. **Something else** stores **Noted.** and offers *
 ## Next start and the bell
 
 - **Add to my next task** keeps a tip for your next start on that repository. On **New task**,
-  picking a repository shows a due tip before you plan (or prefills a kept tip's starter text when
-  the request is still empty); when repository is **Auto**, the tip shows on the plan card instead.
-  Pressing **Add** inserts the starter text and marks the tip used, and a prefilled kept tip is
-  marked used when you submit **Plan**. **Dismiss** hides that entry for that repository.
+  a kept tip with starter text prefills only when its repository matches your selection and the
+  request is still empty; it is marked used when you submit **Plan**. **Dismiss** hides that entry
+  for that repository.
+- On **New task**, choosing a repository shows its tip once, before you press **Plan**. **Add** puts
+  its words in the request and marks it used; the cross only hides the line. With the repository on
+  **Auto** the tip comes with the plan: **Add** then changes your request, so press **Plan** again.
 - Tips also appear once in `maku start` and the MCP start form.
 - The **bell** icon sits beside the theme button (and in **More** on a phone) once you have at
   least one tip. A dot marks unseen open tips; opening the panel clears it.
 
 ## Controls and storage
 
-- Turn off **Ask me what went wrong** or **Show a tip when I start a task** at the bottom of the
-  bell panel or anytime on `/system`.
+- Turn off **After a task, ask what went wrong or suggest a tip** or **When I start a task, show a
+  tip** at the bottom of the bell panel or anytime on `/system`.
 - Turn the feature off for the whole install with `human.recommendations.enabled: false`, or omit
   individual entries with `human.recommendations.disabledEntries`.
 - Answers are deleted with their room, tips 90 days after their last change (dismissing clears the
