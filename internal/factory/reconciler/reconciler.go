@@ -281,6 +281,9 @@ type Reconciler struct {
 	// SkillRemover opens a `skill: remove` request's pull request (D44); nil refuses the request
 	// with skill_removal_off.
 	SkillRemover SkillRemover
+	// SkillImporter opens a `skill: import` request's pull request from a trusted source (R14);
+	// nil refuses the request with skill_import_off.
+	SkillImporter SkillImporter
 	// Skills reads a run's skills on the default branch and SkillPins keeps the pin on the broker
 	// (skills for task runs); either nil offers no run a skill.
 	Skills    SkillReader
@@ -1324,6 +1327,10 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 		// D44: the factory's own commit, no model: no daily task budget, and never overlap's
 		// scoper run.
 		return r.receivedSkillRemoval(ctx, cfg, t)
+	}
+	if sr := t.Spec.SkillRequest; sr != nil && sr.Kind == v1alpha1.SkillRequestImport {
+		// R14: verbatim import from a trusted source, pinned to commit: no model, no run, no daily task budget.
+		return r.receivedSkillImport(ctx, cfg, t)
 	}
 	reason, err := r.admit(ctx, cfg, t)
 	if err != nil {

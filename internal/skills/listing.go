@@ -28,3 +28,18 @@ type ListedSkill struct {
 	Skill  Listed `json:"skill"`
 	Text   string `json:"text"`
 }
+
+// TrustedEntry is one skill available to import from a configured trusted public repository at a
+// pinned commit (recommendations R14). Names and descriptions are untrusted data.
+type TrustedEntry struct {
+	Repo        string `json:"repo"`
+	Commit      string `json:"commit"`
+	Path        string `json:"path"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// TrustedListing is the skills currently available from the factory's configured trusted sources.
+type TrustedListing struct {
+	Entries []TrustedEntry `json:"entries"`
+}

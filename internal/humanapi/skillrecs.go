@@ -125,38 +125,45 @@ func (s *Server) findMoreState(ctx context.Context, repo string) map[string]any 
 
 // cardsFor reads the inputs and runs the rules; on a read failure it writes 503 and returns false.
 func (s *Server) cardsFor(ctx context.Context, w http.ResponseWriter, p authn.Principal, repo string) ([]skillrec.Card, bool) {
-	now := s.now()
-	fail := func(what string, err error) ([]skillrec.Card, bool) {
+	cards, what, err := s.cardsForRepo(ctx, p, repo)
+	if err != nil {
 		s.log().Warn("recommendations: read failed", "repository", logSafe(repo), "what", what, errAttr(err))
 		writeRepoError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "The recommendations could not be read right now; retry in a moment.")
 		return nil, false
 	}
+	return cards, true
+}
+
+// cardsForRepo reads repo's inputs and runs skillrec's rules without writing an HTTP response, so
+// both /api/skills/recommendations and /api/advice/skills share the exact same evaluation.
+func (s *Server) cardsForRepo(ctx context.Context, p authn.Principal, repo string) ([]skillrec.Card, string, error) {
+	now := s.now()
 	in := skillrec.Inputs{Now: now}
 	ci, err := s.Recommendations.TaskEvidenceCounts(ctx, repo, store.EvidenceCIFailure, now.Add(-skillrec.CIWindow), maxRecCIChecks)
 	if err != nil {
-		return fail("ci", err)
+		return nil, "ci", err
 	}
 	runs := s.ciRuns(ctx, repo, ci, now)
 	for _, c := range ci {
 		in.CIFailures = append(in.CIFailures, skillrec.CIFailure{Check: c.Item, Count: c.Count, Rooms: c.Rooms, Runs: runs[c.Item]})
 	}
 	if in.Skills, err = s.skillStates(ctx, p, repo, now); err != nil {
-		return fail("skills", err)
+		return nil, "skills", err
 	}
 	rcs, err := s.Recommendations.LatestRecCards(ctx, repo, now.Add(-recModelWindow))
 	if err != nil {
-		return fail("model cards", err)
+		return nil, "model cards", err
 	}
 	in.Model = modelCards(rcs)
 	rds, err := s.Recommendations.RecDismissals(ctx, repo)
 	if err != nil {
-		return fail("dismissals", err)
+		return nil, "dismissals", err
 	}
 	ds := make([]skillrec.Dismissal, 0, len(rds))
 	for _, d := range rds {
 		ds = append(ds, skillrec.Dismissal{Key: d.Key, Evidence: d.Evidence})
 	}
-	return skillrec.Visible(skillrec.Recommend(in), ds), true
+	return skillrec.Visible(skillrec.Recommend(in), ds), "", nil
 }
 
 // ciRuns is what the rooms recorded of each check in ci that can make a card: pull request,

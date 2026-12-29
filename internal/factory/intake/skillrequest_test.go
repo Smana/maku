@@ -71,6 +71,41 @@ func TestAMaintainersRemovalBecomesASkillTask(t *testing.T) {
 	}
 }
 
+func TestAMaintainersTrustedImportBecomesASkillTask(t *testing.T) {
+	f := forgetest.NewFake()
+	labelled(f, 7, "Smana")
+	f.SetIssue(forge.Issue{Number: 7, Title: "Import terraform skill",
+		Body: "skill: import anthropics/skills skills/terraform-lint@v1.2\nroles: implementer reviewer"})
+	p, c := poller(t, f)
+	p.Cfg.Current().Skills.TrustedSources = []config.TrustedSource{{Repo: "anthropics/skills", Path: "skills"}}
+	counter := &fakeSkillCounter{}
+	p.Skills = counter
+	if err := p.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := tasks(t, c)
+	if len(got) != 1 {
+		t.Fatalf("%d tasks", len(got))
+	}
+	want := &v1alpha1.TaskSkillRequest{
+		Kind: v1alpha1.SkillRequestImport,
+		Source: &v1alpha1.TaskSkillSource{
+			Repository: "anthropics/skills",
+			Path:       "skills/terraform-lint",
+			Ref:        "v1.2",
+		},
+		Roles: []string{"implementer", "reviewer"},
+	}
+	if !reflect.DeepEqual(got[0].Spec.SkillRequest, want) {
+		t.Fatalf("SkillRequest = %+v, want %+v", got[0].Spec.SkillRequest, want)
+	}
+	for _, g := range counter.got {
+		if strings.HasSuffix(g, "/refused") {
+			t.Fatalf("counted %q", counter.got)
+		}
+	}
+}
+
 func TestAnOrdinaryIssueHasNoSkillRequest(t *testing.T) {
 	f := forgetest.NewFake()
 	labelled(f, 7, "Smana")
@@ -87,9 +122,9 @@ func TestSkillRequestRefusals(t *testing.T) {
 	for name, c := range map[string]struct {
 		body, labeller string
 	}{
-		"a broken grammar":        {"skill: generate", "Smana"},
-		"an import, not yet on":   {"skill: import a/b skills/x\nroles: implementer", "Smana"},
-		"a writer, no maintainer": {"skill: generate Release notes", "dev1"},
+		"a broken grammar":                {"skill: generate", "Smana"},
+		"an import from untrusted source": {"skill: import a/b skills/x\nroles: implementer", "Smana"},
+		"a writer, no maintainer":         {"skill: generate Release notes", "dev1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := forgetest.NewFake()

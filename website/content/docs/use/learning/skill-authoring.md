@@ -49,7 +49,28 @@ The factory refuses invalid requests with a comment and removes `factory/ready`:
 |---|---|
 | `skill_request_invalid` | First lines break the grammar: fix them and re-apply the label |
 | `skill_request_not_maintainer` | Only a maintainer's request is acted on |
-| `skill_request_unsupported` | `skill: import` is read but not acted on yet: only `skill: generate` and `skill: remove` are. To adapt a public skill, see [Adapt a trusted source](#adapt-a-trusted-source) |
+| `skill_source_untrusted` | `skill: import` names a repository or path outside `skills.trustedSources` |
+| `skill_import_invalid` | Imported skill breaks Agent Skill limits or schema (frontmatter, file count, size, text or file type) |
+
+## Import a skill from a trusted source {#import-a-trusted-source}
+
+To copy a skill verbatim from a repository listed in `skills.trustedSources`, file an issue labelled
+`factory/ready` starting with:
+
+```text
+skill: import anthropics/skills skills/terraform-lint@v1.2
+roles: implementer reviewer
+```
+
+The ref may be given as `<path>@<ref>`, as a third token (`<path> <ref>`), or omitted to use the
+trusted source's configured ref (or default branch). The factory verifies the source repository and
+path against `skills.trustedSources`, confirms the repository is public, resolves the ref to an
+exact 40-character commit SHA (never a floating branch), validates the skill directory against
+Maku's Agent Skill limits, stamps `maku-roles` and `github-*` source pin metadata into `SKILL.md`
+while leaving the body and sibling files unchanged, and opens a pull request adding
+`.agents/skills/<name>/` with no model and no agent run. SkillSpector scans the pull request
+automatically before a maintainer reviews and merges it. Maku refuses untrusted or private sources
+and never overwrites an existing skill.
 
 ## Adapt a trusted source {#adapt-a-trusted-source}
 
@@ -127,6 +148,15 @@ Each card lists its evidence and offers:
   factory opens the removal pull request with no model.
 - **Find more** (maintainers, when `human.skillRecommendations` is configured): runs the on-demand
   90-day model pass described above.
+
+### Maintainer suggestions in the bell {#maintainer-bell-suggestions}
+
+When `human.recommendations.enabled` is on, maintainers can also fetch their skill recommendations
+across all maintained repositories via `GET /api/advice/skills`. It reuses the same `skillrec` cards
+from the Skills tab, adds commit-pinned `skill: import` drafts when a configured trusted source in
+`skills.trustedSources` matches a recurring failing check or repository stack, and provides a
+browser-only GitHub search link (for example, **Browse public Terraform skills on GitHub**) built
+from sanitized stack names without running any server-side search or fetching external text.
 
 ## The outcome line {#the-outcome-line}
 

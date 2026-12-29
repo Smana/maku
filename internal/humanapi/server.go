@@ -303,6 +303,9 @@ type Server struct {
 	// SkillCatalogue reads the default branch's run skills through the factory with the caller's
 	// token, or LocalSkills' (D33); nil (no factoryURL) turns the Skills tab off.
 	SkillCatalogue SkillCatalogue
+	// TrustedSkills reads resolved skills from the factory's configured skills.trustedSources
+	// (recommendations R14); nil omits trusted-source import candidates in /api/advice/skills.
+	TrustedSkills TrustedSkillCatalogue
 	// LocalSkills is set under human.mode local (D33): the local human carries no token to forward,
 	// so the catalogue is read with the broker's own system token. Nil, every read is the human's.
 	LocalSkills *LocalSkillReads
@@ -428,6 +431,7 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("POST /api/rooms/{id}/advice", s.roomAdviceRoute)
 		mux.HandleFunc("GET /api/advice", s.adviceList)
 		mux.HandleFunc("GET /api/advice/digest", s.adviceDigest)
+		mux.HandleFunc("GET /api/advice/skills", s.adviceSkills)
 		mux.HandleFunc("POST /api/advice/tips", s.adviceAct)
 		mux.HandleFunc("POST /api/advice/seen", s.adviceSeen)
 		mux.HandleFunc("PUT /api/advice/switches", s.adviceSwitches)

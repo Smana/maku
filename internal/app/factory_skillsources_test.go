@@ -51,6 +51,8 @@ func (f *fakeOther) FileAtCommit(_ context.Context, _, path string) (forge.FileC
 	return forge.FileContent{Bytes: []byte(text)}, ok, nil
 }
 
+func (f *fakeOther) Blob(context.Context, string) ([]byte, error) { return nil, nil }
+
 func (f *fakeOther) RepositoryInfo(context.Context) (forge.RepositoryInfo, error) { return f.info, nil }
 
 func TestTheSkillSourceReaderListsDirectoriesOnly(t *testing.T) {

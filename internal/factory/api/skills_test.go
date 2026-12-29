@@ -12,7 +12,9 @@ import (
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/skillpin"
+	"github.com/Smana/maku/internal/factory/skillsource"
 	"github.com/Smana/maku/internal/skills"
 )
 
@@ -134,5 +136,45 @@ func TestSkillRoutesAdmitTheBroker(t *testing.T) {
 				t.Fatalf("%d %s, want %d with %s", w.Code, w.Body, tc.code, tc.want)
 			}
 		})
+	}
+}
+
+type fakeTrustedReader struct {
+	sha string
+}
+
+func (f fakeTrustedReader) ResolveRef(context.Context, string, string) (string, error) {
+	return f.sha, nil
+}
+func (f fakeTrustedReader) Tree(context.Context, string, string, string) ([]string, error) {
+	return []string{"terraform-lint"}, nil
+}
+func (f fakeTrustedReader) File(context.Context, string, string, string) ([]byte, bool, error) {
+	return []byte("---\nname: terraform-lint\ndescription: Run tflint cleanly.\n---\nBody\n"), true, nil
+}
+
+type fakeTrustedPublic map[string]bool
+
+func (p fakeTrustedPublic) Public(_ context.Context, repo string) (bool, error) { return p[repo], nil }
+
+func TestTrustedSkillSourcesRoute(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	s := skillsServer(lister(), true)
+	s.Cfg.Current().Skills.TrustedSources = []config.TrustedSource{{Repo: "anthropics/skills", Path: "skills"}}
+	res := &skillsource.Resolver{
+		Reader: fakeTrustedReader{sha: sha},
+		Public: fakeTrustedPublic{"anthropics/skills": true},
+	}
+	s.SkillSources = func(context.Context, string) *skillsource.Resolver { return res }
+	w := getAs(s.Handler(), "human", "/v1/skill-sources/"+coordPrimary)
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var got skills.TrustedListing
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Entries) != 1 || got.Entries[0].Name != "terraform-lint" || got.Entries[0].Commit != sha {
+		t.Fatalf("got = %+v", got)
 	}
 }

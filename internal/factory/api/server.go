@@ -33,6 +33,7 @@ import (
 	"github.com/Smana/maku/internal/factory/ledger"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 	"github.com/Smana/maku/internal/factory/runs"
+	"github.com/Smana/maku/internal/factory/skillsource"
 	"github.com/Smana/maku/internal/factory/stages"
 	"github.com/Smana/maku/internal/factory/upkeep"
 	"github.com/Smana/maku/internal/hardening"
@@ -206,6 +207,8 @@ type Server struct {
 	// Capabilities serves the isolated cloud capability actions and pending reviews for web humans;
 	// nil serves 404 on capability actions and an empty pending list.
 	Capabilities *CapabilityBackend
+	// SkillSources resolves configured skills.trustedSources for a repository (recommendations R14).
+	SkillSources func(ctx context.Context, repository string) *skillsource.Resolver
 	// forgeReads is forge_read's per-(run, target) answer cache (forgeReadTTL).
 	forgeReads *forgeReadCache
 }
@@ -303,6 +306,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc(catalogueRoute, s.catalogue)
 	mux.HandleFunc(skillsRoute, s.listSkills)
 	mux.HandleFunc(skillRoute, s.getSkill)
+	mux.HandleFunc(skillSourcesRoute, s.listTrustedSkillSources)
 	// WR5: per-stage cost and effect report.
 	mux.HandleFunc(stagesRoute, s.stagesReport)
 	// WR11: workflow dry-run over recent ended tasks (in-memory only, never stores).

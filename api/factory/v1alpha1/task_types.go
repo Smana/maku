@@ -209,8 +209,27 @@ type TaskSpec struct {
 // SkillRequestGenerate is TaskSkillRequest.Kind for a generated skill (skills design D14).
 const SkillRequestGenerate = "generate"
 
+// SkillRequestImport is TaskSkillRequest.Kind for a verbatim import from a trusted source (R14).
+const SkillRequestImport = "import"
+
 // SkillRequestRemove is TaskSkillRequest.Kind for a removal (run skills plan 4, D44).
 const SkillRequestRemove = "remove"
+
+// TaskSkillSource is an import skill request's source on GitHub.
+type TaskSkillSource struct {
+	// Repository is owner/name of a configured trusted skill source.
+	// +kubebuilder:validation:MaxLength=201
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`
+	Repository string `json:"repository"`
+	// Path is the skill directory path relative to the source repository's root.
+	// +kubebuilder:validation:MaxLength=256
+	Path string `json:"path"`
+	// Ref is an optional branch, tag or commit SHA; empty uses the trusted source's configured ref
+	// or default branch.
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	Ref string `json:"ref,omitempty"`
+}
 
 // TaskSkillRequest is a skill request as intake parsed it (internal/factory/skillrequest).
 type TaskSkillRequest struct {
@@ -226,6 +245,14 @@ type TaskSkillRequest struct {
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?$`
 	// +optional
 	Name string `json:"name,omitempty"`
+	// Source is the trusted repository, path and optional ref to import from, for import.
+	// +optional
+	Source *TaskSkillSource `json:"source,omitempty"`
+	// Roles are the run roles the imported skill is marked for, for import.
+	// +kubebuilder:validation:MaxItems=3
+	// +kubebuilder:validation:items:Enum=implementer;tester;reviewer
+	// +optional
+	Roles []string `json:"roles,omitempty"`
 }
 
 // SourceKindRoutine is Source.Kind for a scheduled or manual upkeep routine task.

@@ -990,6 +990,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"MergedUnverified":         {MergedUnverified(tk, now.Add(time.Hour)), ClassDone},
 		"StopIgnored":              {StopIgnored(7, "unauthorised_labeller", now), ClassChanged},
 		"Refused":                  {Refused(7, "edited_after_label", now), ClassChanged},
+		"SkillSourceUntrusted":     {SkillSourceUntrusted(7, now), ClassChanged},
 		"PersonOverBudget":         {PersonOverBudget(7, "github:smana", 5_000_000, now), ClassNeedsYou},
 		"RevertNotFactoryMerged":   {RevertNotFactoryMerged("Smana/maku", 7, now), ClassChanged},
 		"ApproverOverBudget":       {ApproverOverBudget(7, "github:smana", 5_000_000, now), ClassNeedsYou},

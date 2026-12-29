@@ -1495,6 +1495,13 @@ func Refused(number int, reason string, at time.Time) Event {
 		Body: fmt.Sprintf("The agent factory did not start a task for #%d: %s.", number, Reason(reason))}
 }
 
+// SkillSourceUntrusted refuses a skill: import issue naming a repository or path outside
+// skills.trustedSources (recommendations R14). Never quotes untrusted issue text.
+func SkillSourceUntrusted(number int, at time.Time) Event {
+	return Event{Key: fmt.Sprintf("refused-skill_source_untrusted-%d", at.Unix()), Class: ClassChanged,
+		Body: fmt.Sprintf("The agent factory did not start a task for #%d: the requested skill source is not on this factory's configured `skills.trustedSources` list. Ask an operator to add the public repository to `skills.trustedSources`, or add the skill by a pull request of your own.", number)}
+}
+
 // RevertNotFactoryMerged answers a maintainer's factory/revert on a pull request the factory did not
 // merge (a maintainer's merge, or one outside the factory's tasks): the label reverts only what the
 // merger merged, so no revert is opened. A rollback drill of any merged pull request is

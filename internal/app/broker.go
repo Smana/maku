@@ -417,6 +417,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	if cfg.FactoryURL != "" { // the default branch's skills and isolated cloud capabilities, read with each human's own token
 		factoryClient := runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
 		humans.SkillCatalogue = factoryClient
+		humans.TrustedSkills = factoryClient
 		humans.Capabilities = factoryClient
 		humans.Rules = factoryClient
 		humans.LocalSkills = localSkillReads(cfg)

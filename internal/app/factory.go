@@ -624,6 +624,8 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	rec.SkillSources = sources.For
 	// D44: a skill: remove request's pull request, the factory's own commit over writeGit.
 	rec.SkillRemover = skillRemover{conns: conns}
+	// R14: a skill: import request's verbatim pull request from a trusted source, pinned to commit.
+	rec.SkillImporter = skillImporter{conns: conns, sources: sources}
 	if cfg.PolicyManagement.Manages() { // stage 5: grants read from the broker, never cached
 		rec.Grants = broker
 	}
@@ -727,9 +729,10 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	}
 	apiSrv := &api.Server{Auth: auth, Log: log,
 		Cfg: live, Groups: groups, Runs: rc, Rooms: ledgers, APIReader: mgr.GetAPIReader(), Namespace: ns, Stopped: stopped, SlackLinks: broker, Logins: logins,
-		RetryHeld:   reconciler.RetryHeld,
-		DeeperRetry: reconciler.DeeperRetry,
-		NewRunID:    taskid.Random, Now: time.Now, Metrics: m, Access: access, People: people, Owned: fenced.Owned, PrivateRefused: privateCode.Refused, Visibility: privateCode.Visibility,
+		SkillSources: sources.For,
+		RetryHeld:    reconciler.RetryHeld,
+		DeeperRetry:  reconciler.DeeperRetry,
+		NewRunID:     taskid.Random, Now: time.Now, Metrics: m, Access: access, People: people, Owned: fenced.Owned, PrivateRefused: privateCode.Refused, Visibility: privateCode.Visibility,
 		InstallUnsafe: privateCode.InstallUnsafe,
 		Forges: func(repo string) api.IssueFiler {
 			c, ok := conns.get(repo)

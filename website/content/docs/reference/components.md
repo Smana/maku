@@ -214,6 +214,7 @@ The factory, by the same stages. Its wiring is `internal/app/factory.go`.
 | Out | `internal/factory/forge`, `internal/factory/narrate` | GitHub as the factory App (`internal/factory/forge/forgetest`: its test-only fake); narration, at least once |
 | Out | `internal/factory/minter` | Per-run tokens: `Roles`, the one role table every run and publisher token is minted from, and `Minter`, a token for one repository and role from the agents App |
 | Out | `internal/factory/rooms` | The broker's system API over TLS |
+| Out | `internal/factory/skillimport` | `skill: import` pull request builder: fetches a trusted public skill at a pinned commit SHA, validates it, stamps `maku-roles` and provenance, and opens a PR adding `.agents/skills/<name>/` with no model and no run |
 | Out | `internal/factory/skillremove` | `skill: remove` pull request builder: one commit deleting `.agents/skills/<name>/` on `maku/skill-remove-<name>`, no model and no run; reuses open PR, refuses leftover branch, held for a human |
 | Out | `internal/factory/applier` | The safe-output applier: checks each requested output and applies it as the publisher or the factory App, answered exactly once |
 | Ops | `internal/factory/meter`, `internal/factory/fmetrics`, `internal/factory/tracing` | The run meter; the metrics; one root span per task |
