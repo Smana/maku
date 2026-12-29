@@ -5,6 +5,8 @@
 // exceptions. The broker decides every write (MP17): this page shows what it answers, and a
 // button it hides is only a convenience. Every value is written as text.
 
+import { fetchAdvice, setSwitches } from "./advice-api";
+import { renderAdviceSwitches } from "./bell";
 import { renderFetchError } from "./controls";
 import { api, SignInRequired } from "./api";
 import { READING } from "./class-card";
@@ -490,6 +492,25 @@ async function systemPage(app: HTMLElement, get: typeof fetch, theme?: ThemeCont
   if (envSec) nodes.push(envSec);
   else if (!install) nodes.push(renderFetchError("What is installed could not be read.", () => void systemPage(app, get, theme)));
   nodes.push(accountsSection(who));
+  if (install?.capabilities?.recommendations) {
+    try {
+      let advice = await fetchAdvice(get);
+      const sec = document.createElement("section");
+      sec.className = "settings-section settings-recommendations";
+      const h2 = document.createElement("h2");
+      h2.textContent = "Recommendations";
+      const render = () => {
+        const flip = (v: { ask: boolean; start: boolean }) => {
+          const before = advice;
+          advice = { ...advice, ...v };
+          void setSwitches(v, get).catch(() => { advice = before; render(); });
+        };
+        sec.replaceChildren(h2, renderAdviceSwitches(advice, flip, "settings-switches"));
+      };
+      render();
+      nodes.push(sec);
+    } catch { /* bonus setting: omit if unavailable */ }
+  }
   main.replaceChildren(...nodes);
 }
 

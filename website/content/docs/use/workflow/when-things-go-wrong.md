@@ -94,6 +94,8 @@ Every run and task has a deadline and spending cap ([chapter 5]({{< relref "/doc
 
 A stopped run's open pull request still goes to the reviewer when every commit and push on it is the factory's own; otherwise it waits for a maintainer.
 
+When a finished task had to be redone or stopped on a cap, the room page also offers one optional tip for your next task on that repository ([Recommendations]({{< relref "/docs/use/recommendations.md" >}})).
+
 ## Stop everything {#stop-everything}
 
 To stop one task, label its issue `factory/stop` ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#stop" >}})).

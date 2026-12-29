@@ -5,6 +5,7 @@
 // place of the header's own links.
 
 import { api } from "./api";
+import { mountBell } from "./bell";
 import { disclosure } from "./disclosure";
 import { button, el } from "./controls";
 import { icon } from "./icons";
@@ -66,6 +67,7 @@ export function mountBottomBar(host: HTMLElement, current: NavSection, get: type
   panel.append(projects);
   const system = mountSystemLink(panel, "/system", current === "system");
   system.append(el("span", { textContent: "System" }));
+  mountBell(panel, get);
   if (theme) mountThemeButton(panel, theme);
   bar.append(rooms, routines, policies, more, panel);
   if (current === "projects" || current === "system") more.setAttribute("aria-current", "true");

@@ -32,13 +32,14 @@ describe("mountShell", () => {
     expect(main.childNodes).toHaveLength(0);
   });
 
-  it("builds the header in order: the brand, the title, then the primary nav, the System link and the theme button", () => {
+  it("builds the header in order: the brand, the title, then the primary nav, the System link, the hidden bell slot and the theme button", () => {
     const { header } = mountShell(document.createElement("div"), { section: "rooms", title: "Rooms", get: broker({}), theme });
     expect([...header.children].map((c) => c.className)).toEqual(["brand", "page-title", "header-actions"]);
     expect(header.querySelectorAll("h1")).toHaveLength(1);
     expect(header.querySelector("h1")?.textContent).toBe("Rooms");
     const actions = header.querySelector(".header-actions")!;
-    expect([...actions.children].map((c) => c.className)).toEqual(["primary-nav", "system-link", "theme-toggle"]);
+    expect([...actions.children].map((c) => c.className)).toEqual(["primary-nav", "system-link", "bell", "theme-toggle"]);
+    expect(actions.querySelector<HTMLElement>(".bell")?.hidden).toBe(true);
     expect(actions.querySelector("a.system-link")?.getAttribute("href")).toBe("/system");
     expect(actions.querySelector(".theme-toggle")?.textContent).toBe("theme: light");
     expect(header.querySelector("nav.breadcrumb")).toBeNull();
@@ -60,7 +61,7 @@ describe("mountShell", () => {
 
   it("leaves the theme button out without a theme", () => {
     const { header } = mountShell(document.createElement("div"), { section: "rooms", title: "Rooms", get: broker({}) });
-    expect([...header.querySelector(".header-actions")!.children].map((c) => c.className)).toEqual(["primary-nav", "system-link"]);
+    expect([...header.querySelector(".header-actions")!.children].map((c) => c.className)).toEqual(["primary-nav", "system-link", "bell"]);
   });
 
   it("marks the current section, visible before the install probe answers, with one probe", () => {

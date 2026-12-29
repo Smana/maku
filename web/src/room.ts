@@ -41,7 +41,11 @@ import { mountRunSetup } from "./run-setup";
 import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountShortcuts } from "./shortcuts";
+import { mountAdvice } from "./advice";
+import { mountBell } from "./bell";
 import { mountEnded } from "./ended";
+import { fetchInstall } from "./install-banner";
+import { isEnded } from "./outcome";
 import { mountPlace } from "./place";
 import { mountStrip } from "./strip";
 import { mountFollowButton } from "./subscription";
@@ -271,6 +275,18 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   skipToNeeds.hidden = true; // until a card is there: refreshStrip
   ensureSkipTo("message-box", "Skip to the message box", () => composerEl.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)"));
   // What an ended room opens on (ended.ts): its outcome and its runs, the log folded.
+  const adviceSlot = document.createElement("div");
+  adviceSlot.className = "advice-slot";
+  let adviceCheck: Promise<void> | undefined;
+  const ensureAdvice = () => {
+    if (adviceCheck) return;
+    adviceCheck = fetchInstall(o.get).then((info) => {
+      if (stopped || !info?.capabilities?.recommendations) return;
+      const a = mountAdvice(id, o.get);
+      adviceSlot.replaceChildren(a.el);
+      a.load();
+    }).catch(() => {});
+  };
   const ended = mountEnded(roomBody, viewToggle.el, {
     select: (run) => { void runView.select(run); },
     show: (seq) => showRow(seq),
@@ -279,6 +295,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     painted: () => { showSkeleton(); settled(); },
     opened: () => follow.hold(), // the reader opened it to read: it does not start at the bottom
     chosen: () => place.ready(),
+    below: adviceSlot,
   });
   // Main is the transcript: folded, it holds nothing, and the skip link goes to the outcome instead.
   main.tabIndex = -1;
@@ -327,6 +344,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // The room's Stop sits in the Now band, beside Needs you: the two acts that answer what the band says.
   const stopControl = mountStop(strip.stopSlot, sender, state, () => snap?.you, () => enabledActs.has("stop"));
   mountSystemLink(headerActions, "/system", false);
+  mountBell(headerActions, o.get);
   mountThemeButton(headerActions, theme);
   if (roomActsPromise) {
     void roomActsPromise.then((acts) => {
@@ -527,6 +545,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         const runActive = sum.status.state === "running" || (sum.status.run != null && !sum.status.run.endedAt);
         roomCapabilities.setFindings(sum.capabilities, runActive);
         ended.summary(sum);
+        if (isEnded(sum)) ensureAdvice();
         if (app.dataset.loading === undefined) runView.set(sum.flow?.nodes ?? []);
         shown = key;
       }
