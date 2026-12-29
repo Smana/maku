@@ -431,6 +431,7 @@ func (s *Server) Routes() http.Handler {
 	if s.Advice != nil {
 		mux.HandleFunc("GET /api/rooms/{id}/advice", s.roomAdviceRoute)
 		mux.HandleFunc("POST /api/rooms/{id}/advice", s.roomAdviceRoute)
+		mux.HandleFunc("POST /api/rooms/{id}/advice/dm", s.adviceDM)
 		mux.HandleFunc("GET /api/advice", s.adviceList)
 		mux.HandleFunc("GET /api/advice/digest", s.adviceDigest)
 		mux.HandleFunc("GET /api/advice/skills", s.adviceSkills)

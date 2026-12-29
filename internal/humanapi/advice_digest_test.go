@@ -100,33 +100,7 @@ func TestAdviceDigestMaintainerOnlyAndAggregateOnly(t *testing.T) {
 }
 
 func TestAdviceDelegatedChatCaller(t *testing.T) {
-	st := newFakeAdvice()
-	r := repoRoom(roomID, "acme/web")
-	r.Spec.Owner = "human:dev1"
-	r.Spec.DataClass = "public"
-	entries := mustCatalogue(t)
-	slackPrincipal := authn.Principal{Kind: envelope.ActorHuman, ID: "system:slack-app", Sponsored: true, Expiry: time.Now().Add(time.Hour)}
-
-	e := setup(t, func(s *Server, _ *fanout.Hub, v *hubView) {
-		s.Rooms = roomClient(t, r)
-		v.evs = []envelope.Event{{
-			V: 1, Seq: 1, RoomID: roomID, Type: envelope.StateChanged, TS: time.Now().UTC(),
-			Payload: envelope.TaskStatePayload(closedUnmerged()),
-		}}
-		s.Advice, s.AdviceEntries = st, entries
-		s.Sponsored = fakeStaticAuth{p: slackPrincipal}
-		s.SponsoredRepositories = map[string]map[string]bool{"system:slack-app": {"acme/web": true}}
-		s.ChatLinks = fakeChatLinkLookup{links: map[string]string{
-			"slack|T01ABC|U01DEV":  "dev1",
-			"slack|T01ABC|U02PEER": "dev2",
-		}}
-		s.ChatProof = &ChatProof{
-			Providers: []ProviderConfig{{Name: "slack", Principal: "system:slack-app", WorkspaceID: "T01ABC", AllowPrivateRepos: false}},
-			Verifiers: map[string]ProofVerifier{"slack": SlackVerifier{}},
-		}
-	})
-
-	h := http.Header{"Authorization": {"Bearer slack-tok"}}
+	e, h := slackAdvice(t, newFakeAdvice(), "public", closedUnmerged()), asSlack
 	// Missing ?user= is refused.
 	if code, _ := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", h); code != http.StatusForbidden {
 		t.Fatalf("missing user: got %d, want 403", code)
@@ -148,28 +122,11 @@ func TestAdviceDelegatedChatCaller(t *testing.T) {
 	}
 
 	// Lock 3: internal/private room with AllowPrivateRepos=false returns ask=false on GET and 403 on POST.
-	privRoom := repoRoom("bbbbbbbb", "acme/web")
-	privRoom.Spec.Owner = "human:dev1"
-	privRoom.Spec.DataClass = "internal"
-	ePriv := setup(t, func(s *Server, _ *fanout.Hub, v *hubView) {
-		s.Rooms = roomClient(t, privRoom)
-		v.evs = []envelope.Event{{
-			V: 1, Seq: 1, RoomID: "bbbbbbbb", Type: envelope.StateChanged, TS: time.Now().UTC(),
-			Payload: envelope.TaskStatePayload(closedUnmerged()),
-		}}
-		s.Advice, s.AdviceEntries = newFakeAdvice(), entries
-		s.Sponsored = fakeStaticAuth{p: slackPrincipal}
-		s.SponsoredRepositories = map[string]map[string]bool{"system:slack-app": {"acme/web": true}}
-		s.ChatLinks = fakeChatLinkLookup{links: map[string]string{"slack|T01ABC|U01DEV": "dev1"}}
-		s.ChatProof = &ChatProof{
-			Providers: []ProviderConfig{{Name: "slack", Principal: "system:slack-app", WorkspaceID: "T01ABC", AllowPrivateRepos: false}},
-			Verifiers: map[string]ProofVerifier{"slack": SlackVerifier{}},
-		}
-	})
-	if code, body := doReq(t, ePriv, http.MethodGet, "/api/rooms/bbbbbbbb/advice?user=U01DEV", "", h); code != http.StatusOK || strings.TrimSpace(body) != `{"ask":false}` {
+	ePriv := slackAdvice(t, newFakeAdvice(), "internal", closedUnmerged())
+	if code, body := doReq(t, ePriv, http.MethodGet, "/api/rooms/"+roomID+"/advice?user=U01DEV", "", h); code != http.StatusOK || strings.TrimSpace(body) != `{"ask":false}` {
 		t.Fatalf("Lock 3 GET: %d %s", code, body)
 	}
-	if code, _ := doReq(t, ePriv, http.MethodPost, "/api/rooms/bbbbbbbb/advice?user=U01DEV", `{"answer":"off_course"}`, h); code != http.StatusForbidden {
+	if code, _ := doReq(t, ePriv, http.MethodPost, "/api/rooms/"+roomID+"/advice?user=U01DEV", `{"answer":"off_course"}`, h); code != http.StatusForbidden {
 		t.Fatalf("Lock 3 POST: %d, want 403", code)
 	}
 }

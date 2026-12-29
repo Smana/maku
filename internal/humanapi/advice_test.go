@@ -29,6 +29,7 @@ type fakeAdvice struct {
 	answers map[string]fakeAdviceRow     // key: principal|room
 	tips    map[string]store.Tip         // key: principal|repo|entry
 	prefs   map[string]store.AdvicePrefs // key: principal
+	dms     map[string]time.Time         // key: principal
 	fixes   map[string]store.AdviceFix   // key: repo|fixId
 }
 
@@ -37,6 +38,7 @@ func newFakeAdvice() *fakeAdvice {
 		answers: map[string]fakeAdviceRow{},
 		tips:    map[string]store.Tip{},
 		prefs:   map[string]store.AdvicePrefs{},
+		dms:     map[string]time.Time{},
 		fixes:   map[string]store.AdviceFix{},
 	}
 }
@@ -324,6 +326,18 @@ func (f *fakeAdvice) MarkTipsSeen(_ context.Context, principal string) error {
 		}
 	}
 	return nil
+}
+
+func (f *fakeAdvice) ClaimAdviceDM(_ context.Context, principal, room string, now time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, asked := f.answers[principal+"|"+room]
+	prefs, set := f.prefs[principal]
+	if last, hasDM := f.dms[principal]; asked || (set && !prefs.Ask) || (hasDM && now.Sub(last) < store.DMEvery) {
+		return false, nil
+	}
+	f.dms[principal], f.answers[principal+"|"+room] = now, fakeAdviceRow{askedAt: now.UTC()}
+	return true, nil
 }
 
 func (f *fakeAdvice) AdvicePrefs(_ context.Context, principal string) (store.AdvicePrefs, error) {

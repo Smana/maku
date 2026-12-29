@@ -24,6 +24,7 @@ import (
 // *store.Store implements it.
 type AdviceStore interface {
 	AskAdvice(ctx context.Context, principal, room string) (bool, error)
+	ClaimAdviceDM(ctx context.Context, principal, room string, now time.Time) (bool, error)
 	AdviceAnswer(ctx context.Context, principal, room string) (store.AdviceAnswer, bool, error)
 	AnswerAdvice(ctx context.Context, principal, room, answer string) error
 	RecordAdviceRepository(ctx context.Context, principal, room, repository string) error
@@ -272,6 +273,45 @@ func (s *Server) tipView(t store.Tip) *adviceTip {
 		Room: t.RoomID, State: t.State, Kept: t.Kept, New: t.State == "open" && !t.Seen, At: t.UpdatedAt}
 }
 
+// chatShows reports whether a chat app may show room to the person it acts for: it serves the repository,
+// and Lock 3 lets it name a private one.
+func (s *Server) chatShows(cfg *ProviderConfig, sponsoredID string, room *v1alpha1.Room) bool {
+	return s.sponsoredRepoAllowed(sponsoredID, room.Spec.Repository) && (room.Spec.DataClass == "public" || cfg.AllowPrivateRepos)
+}
+
+// adviceDM serves POST /api/rooms/{id}/advice/dm?user=<chat user>: whether the chat app sends the person this
+// task's question as a private message now. Yes at most once a day for a person and once for a task, and not
+// when they already met the question on the task's page.
+func (s *Server) adviceDM(w http.ResponseWriter, r *http.Request) {
+	p, chatCfg, sponsoredID, ok := s.adviceActor(w, r)
+	if !ok {
+		return
+	}
+	if chatCfg == nil {
+		http.Error(w, "not permitted", http.StatusForbidden)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
+	defer cancel()
+	room, t, mine, err := s.judged(ctx, r.PathValue("id"), p)
+	if err != nil {
+		http.Error(w, err.Error(), roomStatus(err))
+		return
+	}
+	var out roomAdvice
+	if mine && advice.Judge(t) == advice.Ask && s.chatShows(chatCfg, sponsoredID, room) {
+		if out.Ask, err = s.Advice.ClaimAdviceDM(ctx, p.ID, room.Name, s.now()); err != nil {
+			s.adviceDown(w, r, err)
+			return
+		}
+	}
+	if out.Ask {
+		out.Why = advice.Why(t)
+		s.Metrics.AdviceAsked(ctx)
+	}
+	writeJSON(w, out)
+}
+
 // roomAdviceRoute serves GET and POST /api/rooms/{id}/advice.
 func (s *Server) roomAdviceRoute(w http.ResponseWriter, r *http.Request) {
 	p, chatCfg, sponsoredID, ok := s.adviceActor(w, r)
@@ -285,16 +325,13 @@ func (s *Server) roomAdviceRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), roomStatus(err))
 		return
 	}
-	if chatCfg != nil {
-		// Enforce repository scope and private-repo Lock 3 for delegated chat callers.
-		if !s.sponsoredRepoAllowed(sponsoredID, room.Spec.Repository) || (room.Spec.DataClass != "public" && !chatCfg.AllowPrivateRepos) {
-			if r.Method == http.MethodPost {
-				http.Error(w, "not permitted", http.StatusForbidden)
-				return
-			}
-			writeJSON(w, roomAdvice{})
+	if chatCfg != nil && !s.chatShows(chatCfg, sponsoredID, room) {
+		if r.Method == http.MethodPost {
+			http.Error(w, "not permitted", http.StatusForbidden)
 			return
 		}
+		writeJSON(w, roomAdvice{})
+		return
 	}
 	if r.Method == http.MethodPost {
 		var in struct {

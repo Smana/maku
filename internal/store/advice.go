@@ -107,6 +107,49 @@ func (s *Store) AskAdvice(ctx context.Context, principal, room string) (bool, er
 	return tag.RowsAffected() == 1, nil
 }
 
+// DMEvery is how long a person goes without a second question by private message.
+const DMEvery = 24 * time.Hour
+
+// errDMNotClaimed rolls back ClaimAdviceDM's lock row when the message is refused.
+var errDMNotClaimed = errors.New("advice message not claimed")
+
+// ClaimAdviceDM records that principal is asked about room by private message now. False, and nothing is
+// recorded, when they turned the question off, were already asked about this task, or got a message less
+// than DMEvery ago. Runs in a transaction locking advice_prefs before inserting advice_answers so a
+// concurrent AskAdvice never consumes the DMEvery budget without sending a message.
+func (s *Store) ClaimAdviceDM(ctx context.Context, principal, room string, now time.Time) (bool, error) {
+	nowUTC := now.UTC()
+	cutoff := nowUTC.Add(-DMEvery)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO advice_prefs (principal) VALUES ($1) ON CONFLICT DO NOTHING`, principal); err != nil {
+			return err
+		}
+		var ask, due bool
+		if err := tx.QueryRow(ctx, `SELECT ask, (dm_at IS NULL OR dm_at <= $2) FROM advice_prefs WHERE principal = $1 FOR UPDATE`, principal, cutoff).Scan(&ask, &due); err != nil {
+			return err
+		}
+		if !ask || !due {
+			return errDMNotClaimed
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO advice_answers (room_id, principal) VALUES ($1, $2) ON CONFLICT DO NOTHING`, room, principal)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errDMNotClaimed
+		}
+		_, err = tx.Exec(ctx, `UPDATE advice_prefs SET dm_at = $2 WHERE principal = $1`, principal, nowUTC)
+		return err
+	})
+	if errors.Is(err, errDMNotClaimed) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: claim advice message: %w", err)
+	}
+	return true, nil
+}
+
 // AdviceAnswer is principal's own answer about room. False when they were never asked.
 func (s *Store) AdviceAnswer(ctx context.Context, principal, room string) (a AdviceAnswer, asked bool, err error) {
 	err = s.pool.QueryRow(ctx, `SELECT answer, entry FROM advice_answers WHERE room_id = $1 AND principal = $2`, room, principal).Scan(&a.Answer, &a.Entry)
