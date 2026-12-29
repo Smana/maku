@@ -22,7 +22,13 @@ import (
 func fixServer(rules RuleService, filer IssueFiler) http.Handler {
 	s, _ := evidenceServer(false)
 	s.Auth.(byToken)["internal"] = authn.Principal{Kind: envelope.ActorHuman, ID: "human:99", Sub: "99", Internal: true}
+	s.Auth.(byToken)["runlore"] = authn.Principal{Kind: envelope.ActorSystem, ID: "system:runlore", Sponsored: true, Internal: true}
+	s.Auth.(byToken)["internal-slack"] = authn.Principal{Kind: envelope.ActorSystem, ID: "system:slack-app", Sponsored: true, Internal: true}
+	s.Auth.(byToken)["sponsored-human"] = authn.Principal{Kind: envelope.ActorHuman, ID: "human:5", Sub: "5", Sponsored: true}
+	s.Auth.(byToken)["sponsored-broker"] = authn.Principal{Kind: envelope.ActorSystem, ID: BrokerPrincipal, Sub: "x", Sponsored: true}
 	cfg := s.Cfg.(*config.Config)
+	cfg.API.Sponsored = []config.Sponsored{{Name: "slack-app", Repositories: []string{coordPrimary}}}
+	cfg.API.SystemRepositories = map[string][]string{BrokerPrincipal: {coordPrimary}}
 	cfg.RoomsURL, cfg.FactoryLogin = "https://rooms.example.com", "ogenki-agent-factory[bot]"
 	s.Owned = func(string) bool { return true }
 	s.Now = time.Now
@@ -147,14 +153,34 @@ func TestAdviceFixState(t *testing.T) {
 		token, query string
 		want         int
 	}{
-		"not a reader":       {"reader", "kind=rule&number=1", http.StatusNotFound},
-		"no token":           {"", "kind=rule&number=1", http.StatusUnauthorized},
-		"no such kind":       {"onlyreader", "kind=pull&number=1", http.StatusBadRequest},
-		"no number":          {"onlyreader", "kind=rule", http.StatusBadRequest},
-		"GitHub has no such": {"onlyreader", "kind=rule&number=99", http.StatusServiceUnavailable},
+		"not a reader":               {"reader", "kind=rule&number=1", http.StatusNotFound},
+		"no token":                   {"", "kind=rule&number=1", http.StatusUnauthorized},
+		"no such kind":               {"onlyreader", "kind=pull&number=1", http.StatusBadRequest},
+		"no number":                  {"onlyreader", "kind=rule", http.StatusBadRequest},
+		"GitHub has no such":         {"onlyreader", "kind=rule&number=99", http.StatusServiceUnavailable},
+		"the Slack App":              {"slack", "kind=rule&number=1", http.StatusOK},
+		"the broker itself":          {"system", "kind=rule&number=1", http.StatusOK},
+		"RunLore":                    {"runlore", "kind=rule&number=1", http.StatusForbidden},
+		"internal sponsored caller":  {"internal-slack", "kind=rule&number=1", http.StatusForbidden},
+		"sponsored human principal":  {"sponsored-human", "kind=rule&number=1", http.StatusForbidden},
+		"sponsored broker principal": {"sponsored-broker", "kind=rule&number=1", http.StatusForbidden},
 	} {
 		if w := getAs(h, tc.token, "/v1/advice/fixes/state?repository="+coordPrimary+"&"+tc.query); w.Code != tc.want {
 			t.Errorf("%s: %d %s, want %d", name, w.Code, w.Body, tc.want)
+		}
+	}
+}
+
+// The Slack App reads what became of a fix on the repositories it serves; it sends none.
+func TestTheSlackAppOnlyReadsAFix(t *testing.T) {
+	gh := forgetest.NewFake()
+	gh.SetPR(forge.PR{Number: 1, State: "OPEN"})
+	if w := postAdviceFix(t, fixServer(&fakeRules{}, gh), "slack", fixBody("agents-scope", 3)); w.Code != http.StatusForbidden {
+		t.Errorf("it sends a fix: %d %s", w.Code, w.Body)
+	}
+	for _, who := range []string{"slack", "system"} {
+		if w := getAs(fixServer(nil, gh), who, "/v1/advice/fixes/state?repository="+coordOther+"&kind=rule&number=1"); w.Code != http.StatusForbidden {
+			t.Errorf("%s reads a repository it is not listed for: %d %s", who, w.Code, w.Body)
 		}
 	}
 }
