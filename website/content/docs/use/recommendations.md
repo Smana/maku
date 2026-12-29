@@ -105,13 +105,3 @@ the bell groups three additional sections by repository (omitting any empty sect
   from `GET /api/advice/digest?repository=<owner/name>&days=7`. The digest reports aggregate counts
   only (answers by pain kind, tips offered/used, and fixes sent), skips quiet weeks with zero
   activity, and never names or lists any individual.
-
-## Optional scheduled model pass {#model-pass}
-
-Off by default (`human.recommendations.modelPass.enabled: false`). When enabled in the broker
-config (`schedule`, `endpoint`, `model`, `apiKeyFile`, `maxTokens`, `minCorrections` defaulting to
-`3`), a bounded pass reads only secret-redacted text authored by humans with write access (change
-requests, review comments, and run notes) — explicitly dropping agent transcripts, code diffs, and
-tool output — and proposes at most one plain-text rule (max 160 characters) with cited task
-references for `AGENTS.md`. Proposed rules always go through the standard maintainer approval and
-rules pull request flow and are never auto-merged.
