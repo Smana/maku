@@ -373,47 +373,6 @@ func (f *fakeAdvice) SetAdvicePrefs(ctx context.Context, principal string, ask, 
 	return nil
 }
 
-func (f *fakeAdvice) AdviceDigest(_ context.Context, repository string, roomIDs []string, since time.Time) (store.AdviceDigest, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := store.AdviceDigest{Answers: map[string]int{}}
-	roomSet := make(map[string]bool, len(roomIDs))
-	for _, id := range roomIDs {
-		roomSet[id] = true
-	}
-	for k, a := range f.answers {
-		_, room, ok := strings.Cut(k, "|")
-		if ok && roomSet[room] && a.Answer != "" {
-			out.Answers[a.Answer]++
-		}
-	}
-	repo := strings.ToLower(repository)
-	for _, tip := range f.tips {
-		if tip.Repository != repo {
-			continue
-		}
-		if !tip.UpdatedAt.IsZero() && tip.UpdatedAt.Before(since) {
-			continue
-		}
-		out.TipsOffered++
-		switch tip.State {
-		case "used":
-			out.TipsUsed++
-		case "dismissed":
-			out.TipsDismissed++
-		}
-		if tip.Kept {
-			out.TipsKept++
-		}
-	}
-	for _, fix := range f.fixes {
-		if strings.ToLower(fix.Repository) == repo && fix.SentAt != nil && !fix.SentAt.Before(since) {
-			out.FixesSent++
-		}
-	}
-	return out, nil
-}
-
 func mustCatalogue(t *testing.T) []advice.Entry {
 	t.Helper()
 	entries, err := advice.Catalogue(nil)

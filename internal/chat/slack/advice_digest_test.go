@@ -3,97 +3,78 @@
 package slack
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/Smana/maku/internal/chat"
 )
 
-func TestAdviceDigestWeeklyScheduleDedupAndQuietSkip(t *testing.T) {
-	now := time.Date(2026, 11, 23, 9, 0, 15, 0, time.UTC) // Monday 09:00:15 UTC
-	rig := newAppRig(t, Channel{
-		Repositories: []string{"Smana/maku", "Smana/quiet"},
-		MaxCostUSD:   2,
-		AdviceDigest: &AdviceDigestConfig{
-			Enabled: true,
-			Cron:    DefaultAdviceDigestCron,
-		},
-	})
-	rig.broker.adviceDigests = map[string]chat.AdviceDigest{
-		"Smana/maku": {
-			Repository:  "Smana/maku",
-			Days:        7,
-			Answers:     map[string]int{"off_course": 3, "not_done": 1},
-			TipsOffered: 4,
-			TipsUsed:    2,
-			FixesSent:   1,
-		},
-		"Smana/quiet": {
-			Repository: "Smana/quiet",
-			Days:       7,
-			Answers:    map[string]int{},
-		},
-	}
-
-	// Non-matching minute posts nothing.
-	rig.app.Now = func() time.Time { return now.Add(-time.Minute) }
-	rig.app.runDigestTick(t.Context())
-	if len(rig.posts()) != 0 {
-		t.Fatalf("non-matching minute posted: %+v", rig.posts())
-	}
-
-	// Matching minute fires once; second tick in the same minute is deduplicated.
-	rig.app.Now = func() time.Time { return now }
-	rig.app.runDigestTick(t.Context())
-	rig.app.Now = func() time.Time { return now.Add(30 * time.Second) }
-	rig.app.runDigestTick(t.Context())
-	posts := rig.posts()
-	if len(posts) != 1 {
-		t.Fatalf("posts = %d, want 1", len(posts))
-	}
-	p := posts[0]
-	if p.channel != "C03" || p.thread != "" || len(p.blocks) == 0 {
-		t.Fatalf("unexpected post target/blocks: %+v", p)
-	}
-	blocksStr := string(p.blocks)
-	for _, want := range []string{"Weekly recommendations digest (7d)", "Smana/maku", "off course: 3", "not really done: 1", "tips 4 offered / 2 used", "1 fixes sent"} {
-		if !strings.Contains(blocksStr, want) {
-			t.Errorf("digest blocks missing %q: %s", want, blocksStr)
-		}
-	}
-	if strings.Contains(blocksStr, "Smana/quiet") {
-		t.Errorf("quiet repo should be omitted from digest: %s", blocksStr)
-	}
-
-	// Next Monday with zero activity across all repos skips posting.
-	rig.app.Now = func() time.Time { return now.Add(7 * 24 * time.Hour) }
-	rig.broker.adviceDigests = map[string]chat.AdviceDigest{
-		"Smana/maku":  {Repository: "Smana/maku", Days: 7, Answers: map[string]int{}},
-		"Smana/quiet": {Repository: "Smana/quiet", Days: 7, Answers: map[string]int{}},
-	}
-	rig.app.runDigestTick(t.Context())
-	if len(rig.posts()) != 1 {
-		t.Fatalf("quiet week should not post: %+v", rig.posts())
+// digestChannel is C03, which serves three repositories, at a time of the tests' own.
+func digestChannel(t *testing.T, cfg *AdviceDigestConfig) (*appRig, func(time.Time) []post) {
+	t.Helper()
+	rig := newAppRig(t, Channel{Repositories: []string{"acme/web", "acme/api", "acme/docs"}, MaxCostUSD: 2, AdviceDigest: cfg})
+	return rig, func(at time.Time) []post {
+		before := len(rig.posts())
+		rig.app.Now = func() time.Time { return at }
+		rig.app.runDigestTick(t.Context())
+		return rig.posts()[before:]
 	}
 }
 
-func TestAdviceDigestOffByDefault(t *testing.T) {
-	now := time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
-	rig := newAppRig(t, Channel{
-		Repositories: []string{"Smana/maku"},
-		MaxCostUSD:   2,
-		// AdviceDigest omitted -> off by default.
-	})
-	rig.broker.adviceDigests = map[string]chat.AdviceDigest{
-		"Smana/maku": {Repository: "Smana/maku", Days: 7, Answers: map[string]int{"off_course": 5}, TipsOffered: 5},
+var monday = time.Date(2026, 11, 23, 9, 0, 15, 0, time.UTC) // 09:00:15
+
+func TestTheWeeklyLineNamesTheRepositories(t *testing.T) {
+	rig, tick := digestChannel(t, &AdviceDigestConfig{Enabled: true, Cron: DefaultAdviceDigestCron})
+	rig.broker.suggestions = map[string]bool{"acme/web": true, "acme/docs": true}
+	if got := tick(monday.Add(-time.Minute)); len(got) != 0 {
+		t.Fatalf("a minute early: %+v", got)
 	}
-	rig.app.Now = func() time.Time { return now }
-	rig.app.runDigestTick(t.Context())
-	if len(rig.posts()) != 0 {
-		t.Fatalf("disabled digest posted: %+v", rig.posts())
+	got := tick(monday)
+	want := "*acme/web* has open suggestions for its maintainers. <https://rooms.example/policies/acme/web?tab=suggestions|See them>\n" +
+		"*acme/docs* has open suggestions for its maintainers. <https://rooms.example/policies/acme/docs?tab=suggestions|See them>"
+	if len(got) != 1 || got[0].channel != "C03" || got[0].thread != "" || got[0].text != want {
+		t.Fatalf("posted %+v, want %q", got, want)
+	}
+	if again := tick(monday.Add(30 * time.Second)); len(again) != 0 {
+		t.Errorf("twice in the same minute: %+v", again)
+	}
+	rig.broker.suggestions = nil
+	if quiet := tick(monday.Add(7 * 24 * time.Hour)); len(quiet) != 0 {
+		t.Errorf("a week with nothing open: %+v", quiet)
+	}
+}
+
+func TestTheWeeklyLineIsOffUnlessTurnedOn(t *testing.T) {
+	for name, cfg := range map[string]*AdviceDigestConfig{"not configured": nil, "not enabled": {Cron: DefaultAdviceDigestCron}} {
+		rig, tick := digestChannel(t, cfg)
+		rig.broker.suggestions = map[string]bool{"acme/web": true}
+		if got := tick(monday); len(got) != 0 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+func TestTheWeeklyLineTriesAgainWithinItsMinute(t *testing.T) {
+	rig, tick := digestChannel(t, &AdviceDigestConfig{Enabled: true, Cron: DefaultAdviceDigestCron})
+	rig.broker.suggestions = map[string]bool{"acme/web": true, "acme/docs": true}
+	down := errors.New("down")
+	rig.broker.suggestionErr = map[string]error{"acme/web": down, "acme/api": down, "acme/docs": down}
+	if got := tick(monday); len(got) != 0 {
+		t.Fatalf("with the broker down: %+v", got)
+	}
+	rig.broker.suggestionErr = map[string]error{"acme/web": down}
+	rig.slack.failPosts = 1
+	if got := tick(monday.Add(10 * time.Second)); len(got) != 0 {
+		t.Fatalf("with Slack down: %+v", got)
+	}
+	// A repository that still cannot be read costs its own line, and brings no second message.
+	if got := tick(monday.Add(20 * time.Second)); len(got) != 1 || strings.Contains(got[0].text, "acme/web") || !strings.Contains(got[0].text, "acme/docs") {
+		t.Fatalf("with one repository unread: %+v", got)
+	}
+	if got := tick(monday.Add(30 * time.Second)); len(got) != 0 {
+		t.Fatalf("a second message: %+v", got)
 	}
 }
 

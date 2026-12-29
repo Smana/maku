@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -81,11 +82,11 @@ func TestBrokerAdviceMethods(t *testing.T) {
 			}
 			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/advice/digest":
-			if r.URL.Query().Get("repository") != "acme/web" || r.URL.Query().Get("days") != "7" {
-				http.Error(w, "bad query", http.StatusBadRequest)
+			if r.URL.Query().Get("repository") == "acme/down" {
+				http.Error(w, "recommendations unavailable", http.StatusServiceUnavailable)
 				return
 			}
-			_, _ = w.Write([]byte(`{"repository":"acme/web","days":7,"answers":{"off_course":2},"tipsOffered":2,"tipsUsed":1,"tipsKept":1,"tipsDismissed":0,"fixesSent":0}`))
+			_, _ = w.Write([]byte(`{"open":` + strconv.FormatBool(r.URL.Query().Get("repository") == "acme/web") + `}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -108,9 +109,9 @@ func TestBrokerAdviceMethods(t *testing.T) {
 		t.Fatalf("ActOnAdviceTip: %v", err)
 	}
 
-	// GET digest
-	dig, err := b.AdviceDigest(t.Context(), "acme/web", 7)
-	if err != nil || dig.Repository != "acme/web" || dig.Days != 7 || dig.Answers["off_course"] != 2 || dig.TipsUsed != 1 {
-		t.Fatalf("AdviceDigest: %+v, err=%v", dig, err)
+	for repo, want := range map[string]bool{"acme/web": true, "acme/quiet": false, "acme/down": false} {
+		if open, err := b.OpenSuggestions(t.Context(), repo); open != want || (err != nil) != (repo == "acme/down") {
+			t.Errorf("OpenSuggestions(%s) = %v, %v", repo, open, err)
+		}
 	}
 }

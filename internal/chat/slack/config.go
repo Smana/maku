@@ -122,8 +122,8 @@ type Channel struct {
 	// Upkeep subscribes this channel to scheduled routine threads, breaker alerts, and optional
 	// periodic digest scorecards without requiring interactive @factory proposal settings.
 	Upkeep *UpkeepChannel `json:"upkeep,omitempty" yaml:"upkeep,omitempty"`
-	// AdviceDigest enables an optional weekly aggregate-only recommendations digest for maintainers
-	// in this channel. Off by default (nil or enabled: false).
+	// AdviceDigest posts a weekly line for each repository that has open suggestions. Off by default (nil or
+	// enabled: false).
 	AdviceDigest *AdviceDigestConfig `json:"adviceDigest,omitempty" yaml:"adviceDigest,omitempty"`
 }
 
