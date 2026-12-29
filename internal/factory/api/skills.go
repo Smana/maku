@@ -10,6 +10,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/skillpin"
+	"github.com/Smana/maku/internal/factory/skillsource"
 	"github.com/Smana/maku/internal/skills"
 )
 
@@ -18,6 +19,9 @@ const (
 	skillsRoute = "GET /v1/skills/{owner}/{name}"
 	// skillRoute is one marked skill with its SKILL.md text at the head commit.
 	skillRoute = "GET /v1/skills/{owner}/{name}/{skill}"
+	// skillSourcesRoute lists the resolved skills from the factory's configured trusted public
+	// sources for a repository, pinned to commit (recommendations R14).
+	skillSourcesRoute = "GET /v1/skill-sources/{owner}/{name}"
 )
 
 // SkillLister reads a repository's marked run skills on its default branch; *skillpin.Reader
@@ -122,3 +126,36 @@ func (s *Server) getSkill(w http.ResponseWriter, r *http.Request) {
 	}
 	refuse(w, http.StatusNotFound, "not_found")
 }
+
+// listTrustedSkillSources is GET /v1/skill-sources/{owner}/{name}: resolved skills from the
+// factory's configured skills.trustedSources (public repositories only, cached per commit).
+func (s *Server) listTrustedSkillSources(w http.ResponseWriter, r *http.Request) {
+	repo := s.skillRepository(w, r)
+	if repo == "" {
+		return
+	}
+	out := skills.TrustedListing{Entries: []skills.TrustedEntry{}}
+	cfg := s.Cfg.Current()
+	if s.SkillSources != nil && len(cfg.Skills.TrustedSources) > 0 {
+		if res := s.SkillSources(r.Context(), repo); res != nil {
+			for _, src := range res.Resolve(r.Context(), cfg.Skills.TrustedSources) {
+				if src.Unavailable {
+					continue
+				}
+				for _, e := range src.Entries {
+					out.Entries = append(out.Entries, skills.TrustedEntry{
+						Repo:        e.Repo,
+						Commit:      e.SHA,
+						Path:        e.Path,
+						Name:        e.Name,
+						Description: e.Description,
+					})
+				}
+			}
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	reply(w, http.StatusOK, out)
+}
+
+var _ = (*skillsource.Resolver)(nil)

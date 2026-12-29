@@ -25,6 +25,7 @@ import (
 	"github.com/Smana/maku/internal/factory/reconciler"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/rulebook"
+	"github.com/Smana/maku/internal/factory/skillimport"
 	"github.com/Smana/maku/internal/factory/skillremove"
 	"github.com/Smana/maku/internal/factory/triage"
 	"github.com/Smana/maku/internal/ghidentity"
@@ -354,6 +355,39 @@ func (s skillRemover) RemoveSkill(ctx context.Context, repository, name string, 
 		return skillremove.Result{}, skillremove.ErrOff
 	}
 	return skillremove.Open(ctx, g, name, issue, evidence)
+}
+
+// skillImportGit is name's write connection for a verbatim skill import pull request.
+func (c *repoConns) skillImportGit(name string) (skillimport.Git, bool) {
+	g, ok := c.writeGit(name)
+	if !ok {
+		return nil, false
+	}
+	sg, ok := g.(skillimport.Git)
+	return sg, ok
+}
+
+// skillImporter is reconciler.SkillImporter over the repositories' write connections and trusted
+// skill source resolvers (recommendations R14).
+type skillImporter struct {
+	conns   *repoConns
+	sources *skillSourceResolvers
+}
+
+var _ reconciler.SkillImporter = skillImporter{}
+
+// ImportSkill opens, or finds open, repository's pull request importing a trusted skill;
+// skillimport.ErrOff when the repository has no write connection or source resolver.
+func (s skillImporter) ImportSkill(ctx context.Context, repository string, srcs []config.TrustedSource, req skillimport.Request, issue int) (skillimport.Result, error) {
+	g, ok := s.conns.skillImportGit(repository)
+	if !ok || s.sources == nil {
+		return skillimport.Result{}, skillimport.ErrOff
+	}
+	res := s.sources.For(ctx, repository)
+	if res == nil {
+		return skillimport.Result{}, skillimport.ErrOff
+	}
+	return skillimport.Open(ctx, g, res, srcs, req, issue)
 }
 
 // fenceFile reads repository's fence file, and the name it has, through its factory App

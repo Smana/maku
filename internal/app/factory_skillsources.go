@@ -30,15 +30,16 @@ type otherRepo interface {
 	SubtreeSHA(ctx context.Context, commit, dir string) (string, bool, error)
 	Tree(ctx context.Context, sha string, recursive bool) ([]forge.TreeEntry, bool, error)
 	FileAtCommit(ctx context.Context, sha, path string) (forge.FileContent, bool, error)
+	Blob(ctx context.Context, sha string) ([]byte, error)
 	RepositoryInfo(ctx context.Context) (forge.RepositoryInfo, error)
 }
 
-// skillSourceReader is skillsource.Reader over a repository connection's Other clients.
+// skillSourceReader is skillsource.DirReader over a repository connection's Other clients.
 type skillSourceReader struct {
 	other func(repo string) (otherRepo, error)
 }
 
-var _ skillsource.Reader = skillSourceReader{}
+var _ skillsource.DirReader = skillSourceReader{}
 
 // ResolveRef is ref's commit in repo.
 func (s skillSourceReader) ResolveRef(ctx context.Context, repo, ref string) (string, error) {
@@ -100,6 +101,47 @@ func (s skillSourceReader) File(ctx context.Context, repo, sha, path string) ([]
 		return nil, false, err
 	}
 	return fc.Bytes, true, nil
+}
+
+// SkillTree reads every entry recursively under dir at commit sha in repo; found is false when dir
+// does not exist or is not a directory.
+func (s skillSourceReader) SkillTree(ctx context.Context, repo, sha, dir string) ([]skillsource.TreeFile, bool, bool, error) {
+	o, err := s.other(repo)
+	if err != nil {
+		return nil, false, false, refused(err)
+	}
+	sub, found, err := o.SubtreeSHA(ctx, sha, dir)
+	if err != nil {
+		return nil, false, false, settled(err)
+	}
+	if !found {
+		return nil, false, false, nil
+	}
+	entries, truncated, err := o.Tree(ctx, sub, true)
+	if err != nil {
+		return nil, false, false, settled(err)
+	}
+	out := make([]skillsource.TreeFile, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, skillsource.TreeFile{
+			Path: e.Path,
+			Type: e.Type,
+			Mode: e.Mode,
+			Size: e.Size,
+			SHA:  e.SHA,
+		})
+	}
+	return out, true, truncated, nil
+}
+
+// Blob reads git blob sha in repo.
+func (s skillSourceReader) Blob(ctx context.Context, repo, sha string) ([]byte, error) {
+	o, err := s.other(repo)
+	if err != nil {
+		return nil, refused(err)
+	}
+	b, err := o.Blob(ctx, sha)
+	return b, settled(err)
 }
 
 // public is whether GitHub reports repo public: a private flag or an internal visibility is not. A

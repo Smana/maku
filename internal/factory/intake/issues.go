@@ -449,10 +449,16 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	if clean == nil {
 		clean = sanitize.Text
 	}
-	// Skills design D15: a request is read from the issue as labelled, by a maintainer only.
-	skillReq, skillKind, skillRefusal := skillRequestOf(p.repo(cfg), requester, iss.Body, clean)
+	// Skills design D15, R14: a request is read from the issue as labelled, by a maintainer only.
+	skillReq, skillKind, skillRefusal := skillRequestOf(p.repo(cfg), cfg.Skills.TrustedSources, requester, iss.Body, clean)
 	if skillRefusal != "" {
 		p.countSkillRequest(ctx, skillKind, "refused")
+		if skillRefusal == ReasonSkillSourceUntrusted {
+			if err := p.narrator(cfg).PostOnce(ctx, n, fmt.Sprintf("issue-%d", n), narrate.SkillSourceUntrusted(n, last.At)); err != nil {
+				return err
+			}
+			return p.Forge.RemoveLabel(ctx, n, p.repo(cfg).TriggerLabel)
+		}
 		return p.refuse(ctx, cfg, n, last, skillRefusal)
 	}
 	text, sum, rep := snapshot(iss, clean)

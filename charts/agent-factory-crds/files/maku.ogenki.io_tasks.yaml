@@ -625,10 +625,46 @@ spec:
                     maxLength: 64
                     pattern: ^[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?$
                     type: string
+                  roles:
+                    description: Roles are the run roles the imported skill is marked
+                      for, for import.
+                    items:
+                      enum:
+                      - implementer
+                      - tester
+                      - reviewer
+                      type: string
+                    maxItems: 3
+                    type: array
                   sentence:
                     description: The maintainer's sentence, for generate.
                     maxLength: 1024
                     type: string
+                  source:
+                    description: Source is the trusted repository, path and optional
+                      ref to import from, for import.
+                    properties:
+                      path:
+                        description: Path is the skill directory path relative to
+                          the source repository's root.
+                        maxLength: 256
+                        type: string
+                      ref:
+                        description: |-
+                          Ref is an optional branch, tag or commit SHA; empty uses the trusted source's configured ref
+                          or default branch.
+                        maxLength: 128
+                        type: string
+                      repository:
+                        description: Repository is owner/name of a configured trusted
+                          skill source.
+                        maxLength: 201
+                        pattern: ^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$
+                        type: string
+                    required:
+                    - path
+                    - repository
+                    type: object
                 required:
                 - kind
                 type: object

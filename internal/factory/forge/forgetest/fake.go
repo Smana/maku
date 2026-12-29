@@ -852,6 +852,22 @@ func (f *Fake) DeleteFiles(_ context.Context, base string, paths []string, messa
 // DeletedCommit is the commit sha the fake's DeleteFiles answers.
 const DeletedCommit = "4444444444444444444444444444444444444444"
 
+// WrittenCommit is the commit sha the fake's WriteFiles answers.
+const WrittenCommit = "5555555555555555555555555555555555555555"
+
+// WriteFiles implements the forge's WriteFiles, recorded in Calls as "write-files <base> <paths,>
+// <message>"; it answers the fixed sha WrittenCommit.
+func (f *Fake) WriteFiles(_ context.Context, base string, files []forge.SkillFile, message string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	paths := make([]string, 0, len(files))
+	for _, sf := range files {
+		paths = append(paths, sf.Path)
+	}
+	f.calls = append(f.calls, "write-files "+base+" "+strings.Join(paths, ",")+" "+message)
+	return WrittenCommit, nil
+}
+
 // CreateBranchAt implements the forge's CreateBranchAt, recorded in Calls as "create-branch-at
 // <branch> <sha>"; a branch that already exists answers forge.ErrBranchExists.
 func (f *Fake) CreateBranchAt(_ context.Context, branch, sha string) error {

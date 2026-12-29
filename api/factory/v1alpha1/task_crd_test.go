@@ -294,6 +294,8 @@ func TestSkillRemovalSpendsNoDailySlot(t *testing.T) {
 	}{
 		{"a done removal", SkillRequestRemove, PhaseDone, false},
 		{"a removal in flight", SkillRequestRemove, PhaseImplementing, false},
+		{"a done import", SkillRequestImport, PhaseDone, false},
+		{"an import in flight", SkillRequestImport, PhaseImplementing, false},
 		{"a done generation", SkillRequestGenerate, PhaseDone, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Smana/maku/internal/skills"
 )
 
 // Kind is what a request asks for.
@@ -49,7 +51,6 @@ var ErrInvalid = errors.New("skill request")
 var (
 	nameRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	repoRE = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
-	refRE  = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
 	roles  = []string{"implementer", "tester", "reviewer"}
 )
 
@@ -113,7 +114,15 @@ func parseImport(fields []string, second string) (Request, error) {
 	}
 	src := Source{Repository: fields[0], Path: fields[1]}
 	if len(fields) == 3 {
+		if strings.Contains(fields[1], "@") {
+			return Request{}, invalid("ref may be given as path@ref or as a third field, not both")
+		}
 		src.Ref = fields[2]
+	} else if p, ref, hasAt := strings.Cut(fields[1], "@"); hasAt {
+		if ref == "" {
+			return Request{}, invalid("path@ref needs a ref after @")
+		}
+		src.Path, src.Ref = p, ref
 	}
 	clean := path.Clean(src.Path)
 	switch {
@@ -121,7 +130,7 @@ func parseImport(fields []string, second string) (Request, error) {
 		return Request{}, invalid("%q is not owner/repository", src.Repository)
 	case strings.HasPrefix(src.Path, "/") || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean != src.Path:
 		return Request{}, invalid("the path is relative to the source repository's root, without . or ..")
-	case src.Ref != "" && !refRE.MatchString(src.Ref):
+	case src.Ref != "" && !skills.ValidRef(src.Ref):
 		return Request{}, invalid("%q is not a ref", src.Ref)
 	}
 	rest, ok := strings.CutPrefix(second, "roles:")
