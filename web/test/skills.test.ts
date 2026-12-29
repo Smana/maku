@@ -54,24 +54,15 @@ describe("Skills tab", () => {
     expect(app.querySelector(".repository-skills")?.textContent).not.toMatch(/success|cost|%|score/i);
   });
 
-  it("puts the Recommended section above the list, and on the empty state", async () => {
-    const recs = { enabled: true, viewer: { maintainer: false }, findMore: { configured: false },
-      cards: [{ key: "ci_check:lint", rule: "ci_check", suggestion: "A skill for lint", model: false, removal: false,
-        evidence: [{ id: "check", label: "Check: <b>lint</b>" }], ids: ["room:3kq7x2ma"], prompt: "Write one Agent Skill" }] };
+  it("points at the suggestions, and asks for none itself", async () => {
     for (const skills of [[skill()], []]) {
-      const get = vi.fn(async (url: string) => {
-        if (url.startsWith("/api/skills/recommendations?")) return jsonResp(recs);
-        if (url.startsWith("/api/skills?")) return jsonResp({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills });
-        return jsonResp({}, 404);
-      });
+      const get = fetcher({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills });
       const app = document.createElement("div");
       await mountSkills(app, get as unknown as typeof fetch);
-      const content = app.querySelector(".repository-skills > div") as HTMLElement;
-      const section = content.querySelector("section.skills-recommended") as HTMLElement;
-      expect(section).not.toBeNull();
-      expect(content.firstElementChild).toBe(section);
-      expect(section.querySelector("b")).toBeNull();
-      expect(section.textContent).toContain("Check: <b>lint</b>");
+      const link = app.querySelector<HTMLAnchorElement>(".repository-skills a[href$='?tab=suggestions']");
+      expect(link?.textContent).toBe("Suggestions");
+      expect(link?.classList.contains("suggested-link")).toBe(true);
+      expect(get.mock.calls.map(([url]) => String(url)).filter((u) => u.includes("recommendations"))).toEqual([]);
     }
   });
 
@@ -232,7 +223,7 @@ describe("Skills tab", () => {
     const app = document.createElement("div");
     await mountSkills(app, get as unknown as typeof fetch);
     const intro = app.querySelector(".skills-heading + p.skills-intro");
-    expect(intro?.textContent).toBe("Skills are written in the repository's .agents/skills/ folder. Runs read them. Maku does not edit skills: write them there. Maku recommends where a skill would help; drafting one files an issue a run turns into a pull request.");
+    expect(intro?.textContent).toBe("Skills are written in the repository's .agents/skills/ folder. Runs read them. Maku does not edit skills: write them there. Where a skill would help, Maku says so in Suggestions.");
     expect(intro?.querySelector("code")?.textContent).toBe(".agents/skills/");
   });
 
@@ -350,40 +341,7 @@ describe("Skills tab", () => {
   });
 });
 
-describe("Skills tab with recommendations down", () => {
-  it("still renders the list when the recommendations request fails on the network", async () => {
-    const get = vi.fn(async (url: string) => {
-      if (url.startsWith("/api/skills/recommendations?")) throw new TypeError("network down");
-      if (url.startsWith("/api/skills?")) return jsonResp({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills: [skill()] });
-      return jsonResp({}, 404);
-    });
-    const app = document.createElement("div");
-    await mountSkills(app, get as unknown as typeof fetch);
-    expect(app.querySelectorAll(".skill-row")).toHaveLength(1);
-    expect(app.querySelector(".skills-recommended")?.textContent).toContain("could not be read right now");
-  });
-});
-
 describe("Skills tab loading", () => {
-  it("draws the list before the recommendations answer, then fills their section", async () => {
-    let answer: (r: Response) => void = () => {};
-    const recsAnswer = new Promise<Response>((r) => { answer = r; });
-    const get = vi.fn(async (url: string) => {
-      if (url.startsWith("/api/skills/recommendations?")) return recsAnswer;
-      if (url.startsWith("/api/skills?")) return jsonResp({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills: [skill()] });
-      return jsonResp({}, 404);
-    });
-    const host = document.createElement("div");
-    const done = renderSkillsTab(host, "Smana/maku", get as unknown as typeof fetch, () => {});
-    await vi.waitFor(() => expect(host.querySelectorAll(".skill-row")).toHaveLength(1));
-    expect(host.querySelector(".rec-slot")).not.toBeNull();
-    answer(jsonResp({ enabled: true, viewer: { maintainer: false }, findMore: { configured: false },
-      cards: [{ key: "ci_check:lint", rule: "ci_check", suggestion: "A skill for lint", model: false, removal: false, evidence: [], ids: ["x"], prompt: "p" }] }));
-    await expect(done).resolves.toBe(true);
-    expect(host.querySelector(".rec-slot")).toBeNull();
-    expect(host.textContent).toContain("A skill for lint");
-  });
-
   it("lets no older load draw over a newer one on the same host", async () => {
     let first: (r: Response) => void = () => {};
     let calls = 0;

@@ -19,16 +19,39 @@ const card = (over: Record<string, unknown> = {}) => ({
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-describe("Recommended section", () => {
+describe("the skills Maku suggests", () => {
   it("shows each card's suggestion and evidence as text, with Start a task, Copy prompt and Dismiss for a maintainer", () => {
     const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: true },
       cards: [card({ suggestion: "<img src=x onerror=alert(1)>" })] }, vi.fn() as unknown as typeof fetch, () => {}, () => {});
-    expect(host.querySelector("h2")?.textContent).toBe("Recommended");
+    expect(host.querySelector("h2")?.textContent).toBe("Skills");
     expect(host.querySelector("img")).toBeNull();
     expect(host.querySelector(".rec-card p")?.textContent).toContain("<img");
     const acts = [...host.querySelectorAll("button")].map((b) => b.textContent);
     expect(acts).toEqual(expect.arrayContaining(["Start a task to write it", "Copy prompt", "Dismiss", "Find more"]));
     expect(host.querySelectorAll(".rec-evidence a")).toHaveLength(2);
+  });
+
+  it("offers a trusted skill as an import the factory opens, not as a task that writes one", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true });
+      if (url === "/api/handoffs/h1/check") return jsonResp({ canStart: true, hash: "abc" });
+      return jsonResp({ issue: 78, url: "https://github.com/Smana/maku/issues/78" });
+    });
+    const notes: string[] = [];
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card({ key: "import:terraform-style", rule: "import", suggestion: "Import terraform-style from anthropics/skills", why: "Write Terraform that tflint accepts.", prompt: undefined })] },
+      get as unknown as typeof fetch, (m) => notes.push(m), () => {});
+    expect(host.querySelector(".rec-rule")?.textContent).toBe("From a trusted source");
+    expect(host.querySelector(".rec-why")?.textContent).toBe("Write Terraform that tflint accepts.");
+    const b = host.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!;
+    expect(b.textContent).toBe("Import it with a pull request");
+    b.click();
+    const go = await vi.waitFor(() => { const x = host.querySelector<HTMLButtonElement>('button[data-act="rec-start"]'); expect(x).not.toBeNull(); return x!; });
+    expect(host.querySelector(".rec-confirm")?.textContent).toContain("it is scanned, and a person merges it.");
+    expect(host.querySelector(".rec-confirm")?.textContent).not.toMatch(/cost/i);
+    go.click();
+    await vi.waitFor(() => expect(notes.at(-1)).toContain("Filed issue #78"));
+    expect(notes.at(-1)).toContain("the factory will open the pull request.");
   });
 
   it("shows a card's title and its detail as two lines of text", () => {
@@ -83,6 +106,57 @@ describe("Recommended section", () => {
     expect(dismiss).toHaveLength(2);
     const described = dismiss.map((b) => host.querySelector(`#${b.getAttribute("aria-describedby")}`)?.textContent);
     expect(described).toEqual(["Add a skill for check `chart`", "Docs skill"]);
+  });
+
+  it("says what Find more does, under the cards", () => {
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: true }, cards: [card()] },
+      vi.fn() as unknown as typeof fetch, () => {}, () => {});
+    const b = host.querySelector<HTMLButtonElement>('button[data-act="rec-find-more"]')!;
+    expect(host.lastElementChild?.contains(b)).toBe(true);
+    expect(host.querySelector(`#${b.getAttribute("aria-describedby")}`)?.textContent).toBe("Asks a model for more ideas, from this repository's last 90 days of tasks. Once an hour at most.");
+  });
+
+  it("shows inline error on the pressed card and keeps focus on failure for dismiss, draft, and start", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/skills/recommendations/dismiss") return jsonResp({ code: "boom", message: "db down" }, 503);
+      if (url === "/api/handoffs") return jsonResp({ code: "boom", message: "handoff down" }, 503);
+      return jsonResp({}, 404);
+    });
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card(), card({ key: "ci_check:docs", suggestion: "Docs skill" })] }, get as unknown as typeof fetch, () => {}, () => {});
+    document.body.replaceChildren(host);
+    const first = host.querySelectorAll<HTMLElement>(".rec-card")[0];
+    const second = host.querySelectorAll<HTMLElement>(".rec-card")[1];
+    const dismiss = first.querySelector<HTMLButtonElement>('button[data-act="rec-dismiss"]')!;
+    dismiss.click();
+    await vi.waitFor(() => expect(first.querySelector(".suggestion-failed")?.textContent).toBe("That was not saved. Try again."));
+    expect(first.querySelector(".suggestion-failed")?.getAttribute("role")).toBe("alert");
+    expect(second.querySelector(".suggestion-failed")).toBeNull();
+    expect(document.activeElement).toBe(dismiss);
+    expect(dismiss.disabled).toBe(false);
+
+    const draft = second.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!;
+    draft.click();
+    await vi.waitFor(() => expect(second.querySelector(".suggestion-failed")?.textContent).toBe("That was not saved. Try again."));
+    expect(document.activeElement).toBe(draft);
+    expect(draft.hidden).toBe(false);
+
+    // Start failure returns to the draft button with the inline error on the card.
+    const startFail = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true });
+      if (url === "/api/handoffs/h1/check") return jsonResp({ canStart: true, hash: "abc" });
+      return jsonResp({ code: "boom", message: "start down" }, 503);
+    });
+    const host2 = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card()] }, startFail as unknown as typeof fetch, () => {}, () => {});
+    document.body.replaceChildren(host2);
+    const draft2 = host2.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!;
+    draft2.click();
+    const go = await vi.waitFor(() => { const x = host2.querySelector<HTMLButtonElement>('button[data-act="rec-start"]'); expect(x).not.toBeNull(); return x!; });
+    go.click();
+    await vi.waitFor(() => expect(host2.querySelector(".rec-card .suggestion-failed")?.textContent).toBe("That was not saved. Try again."));
+    expect(draft2.hidden).toBe(false);
+    expect(document.activeElement).toBe(draft2);
   });
 
   it("says when the next Find more pass is possible, with the button disabled", () => {
@@ -245,7 +319,7 @@ describe("fix round 1", () => {
     const data = await fetchRecommendations("Smana/maku", get as unknown as typeof fetch);
     expect(data.unavailable).toBe(true);
     const host = renderRecommended("Smana/maku", data, get as unknown as typeof fetch, () => {}, () => {});
-    expect(host.textContent).toContain("could not be read right now");
+    expect(host.textContent).toContain("could not be read");
   });
 
   it("tailors the notice for a removal draft and only includes safe https URLs", async () => {

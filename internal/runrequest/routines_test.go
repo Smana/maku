@@ -265,3 +265,49 @@ func TestRoutineCatalogPreviewPutClient(t *testing.T) {
 		t.Fatalf("PutRoutine req = %+v", seen[2])
 	}
 }
+
+func TestRoutineSuggestionsClient(t *testing.T) {
+	type recordedReq struct {
+		method string
+		path   string
+		query  string
+		auth   string
+	}
+	var seen []recordedReq
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, recordedReq{
+			method: r.Method,
+			path:   r.URL.Path,
+			query:  r.URL.RawQuery,
+			auth:   r.Header.Get("Authorization"),
+		})
+		_, _ = w.Write([]byte(`{"suggestions":[]}`))
+	}))
+	defer srv.Close()
+
+	f := Factory{URL: srv.URL, HC: srv.Client()}
+
+	if _, err := f.RoutineSuggestions(t.Context(), "", ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("empty token: got %v, want ErrForbidden", err)
+	}
+	if _, err := f.RoutineSuggestions(t.Context(), "tok", "../evil"); err == nil {
+		t.Fatal("expected error for invalid repository")
+	}
+	if len(seen) != 0 {
+		t.Fatalf("invalid inputs hit HTTP: %+v", seen)
+	}
+
+	if got, err := f.RoutineSuggestions(t.Context(), "tok-1", ""); err != nil || string(got) != `{"suggestions":[]}` {
+		t.Fatalf("RoutineSuggestions all = %s err=%v", got, err)
+	}
+	if seen[0].method != http.MethodGet || seen[0].path != "/v1/routines/suggestions" || seen[0].query != "" || seen[0].auth != "Bearer tok-1" {
+		t.Fatalf("RoutineSuggestions all req = %+v", seen[0])
+	}
+
+	if got, err := f.RoutineSuggestions(t.Context(), "tok-2", "Smana/maku"); err != nil || string(got) != `{"suggestions":[]}` {
+		t.Fatalf("RoutineSuggestions repo = %s err=%v", got, err)
+	}
+	if seen[1].method != http.MethodGet || seen[1].path != "/v1/routines/suggestions" || seen[1].query != "repository=Smana%2Fmaku" || seen[1].auth != "Bearer tok-2" {
+		t.Fatalf("RoutineSuggestions repo req = %+v", seen[1])
+	}
+}

@@ -4,8 +4,10 @@ package humanapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -628,6 +630,73 @@ func TestThePageShowsTheTipBeforeAPlan(t *testing.T) {
 		t.Fatalf("shown: %d %s", code, body)
 	}
 	due(false)
+}
+
+// The bell says once that a problem repeats, to the people whose tasks are counted, and points at the
+// repository's Suggestions, where anything is done about it.
+func TestTheBellSaysAProblemRepeats(t *testing.T) {
+	now := time.Now().UTC()
+	st := newFakeAdvice()
+	repeat(st, now, advice.OffCourse, "dev1", "dev1", "maint", "dev3")
+	e := setupAdviceFixes(t, st, &fakeAdviceFixSender{}, now)
+	bell := func(user string) (lines []repeatedLine, tips int) {
+		t.Helper()
+		code, body := doReq(t, e, http.MethodGet, "/api/advice", "", header(user))
+		var out struct {
+			Tips     []adviceTip    `json:"tips"`
+			Repeated []repeatedLine `json:"repeated"`
+		}
+		if err := json.Unmarshal([]byte(body), &out); code != http.StatusOK || err != nil || out.Repeated == nil {
+			t.Fatalf("%s: %d %s", user, code, body)
+		}
+		return out.Repeated, len(out.Tips)
+	}
+	act := func(method, path, body string) {
+		t.Helper()
+		if code, got := doReq(t, e, method, path, body, header("dev1")); code != http.StatusNoContent {
+			t.Fatalf("%s %s: %d %s", method, path, code, got)
+		}
+	}
+
+	line := repeatedLine{Repository: "acme/web", Entry: "repeated-off-course", Pain: advice.OffCourse, Count: 4, New: true}
+	for range 2 { // new until the bell is opened, and never a tip
+		if got, tips := bell("dev1"); !slices.Equal(got, []repeatedLine{line}) || tips != 0 {
+			t.Fatalf("dev1's bell holds %+v and %d tips", got, tips)
+		}
+	}
+	for _, user := range []string{"dev2", "dev3"} { // none of the tasks, or no longer a reader
+		if got, _ := bell(user); len(got) != 0 {
+			t.Fatalf("%s sees %+v", user, got)
+		}
+	}
+	// Only dismissed is accepted for repeated-* entries so advice_tips and metrics are not polluted.
+	for _, bad := range []string{"shown", "kept", "used"} {
+		body := `{"repository":"acme/web","entry":"repeated-off-course","act":"` + bad + `"}`
+		if code, got := doReq(t, e, http.MethodPost, "/api/advice/tips", body, header("dev1")); code != http.StatusBadRequest {
+			t.Fatalf("POST repeated act=%s: %d %s, want 400", bad, code, got)
+		}
+	}
+	if got, _ := bell("dev1"); !slices.Equal(got, []repeatedLine{line}) {
+		t.Fatalf("rejected acts altered dev1's bell: %+v", got)
+	}
+	act(http.MethodPost, "/api/advice/seen", "")
+	line.New = false
+	if got, _ := bell("dev1"); !slices.Equal(got, []repeatedLine{line}) {
+		t.Fatalf("once opened: %+v", got)
+	}
+	act(http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"repeated-off-course","act":"dismissed"}`)
+	if got, _ := bell("dev1"); len(got) != 0 {
+		t.Fatalf("once hidden: %+v", got)
+	}
+	if got, _ := bell("maint"); len(got) != 1 {
+		t.Fatalf("dev1 hid it for maint too: %+v", got)
+	}
+	if code, body := actOnFix(t, e, "maint", "agents-scope", "dismiss"); code != http.StatusNoContent {
+		t.Fatalf("dismiss: %d %s", code, body)
+	}
+	if got, _ := bell("maint"); len(got) != 0 {
+		t.Fatalf("nothing is left to do about it, and the bell says %+v", got)
+	}
 }
 
 func TestStartTipLine(t *testing.T) {

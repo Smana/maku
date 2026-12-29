@@ -404,23 +404,30 @@ func (s *Scheduler) renovateRed(ctx context.Context, rc *config.Repository, auth
 	return s.renovateRedFindings(ctx, gh, merger, author)
 }
 
-func (s *Scheduler) renovateRedFindings(ctx context.Context, gh ScheduleForge, merger ScheduleMerger, author string) (bool, string, error) {
+// redPR is an open pull request of a dependency bot with a failed check, and that check's name.
+type redPR struct {
+	number int
+	check  string
+}
+
+// renovateRedPRs are author's pull requests open for a day with a failed check, five at most.
+func (s *Scheduler) renovateRedPRs(ctx context.Context, gh ScheduleForge, merger ScheduleMerger, author string) ([]redPR, error) {
 	prs, err := gh.OpenPullRequests(ctx)
 	if err != nil {
-		return false, "", err
+		return nil, err
 	}
-	var red []string
+	var red []redPR
 	for _, p := range prs {
 		if p.Author != author || s.Now().Sub(p.Created) < 24*time.Hour {
 			continue
 		}
 		c, err := merger.PullRequestChecks(ctx, p.Number)
 		if err != nil {
-			return false, "", err
+			return nil, err
 		}
 		for _, x := range c.Runs {
 			if x.State == "FAILURE" {
-				red = append(red, fmt.Sprintf("#%d (%s)", p.Number, x.Name))
+				red = append(red, redPR{p.Number, x.Name})
 				break
 			}
 		}
@@ -428,9 +435,18 @@ func (s *Scheduler) renovateRedFindings(ctx context.Context, gh ScheduleForge, m
 			break
 		}
 	}
-	if len(red) == 0 {
-		return false, "", nil
+	return red, nil
+}
+
+func (s *Scheduler) renovateRedFindings(ctx context.Context, gh ScheduleForge, merger ScheduleMerger, author string) (bool, string, error) {
+	red, err := s.renovateRedPRs(ctx, gh, merger, author)
+	if err != nil || len(red) == 0 {
+		return false, "", err
 	}
-	return true, "Red Renovate PRs: " + strings.Join(red, ", ") +
+	named := make([]string, len(red))
+	for i, p := range red {
+		named[i] = fmt.Sprintf("#%d (%s)", p.number, p.check)
+	}
+	return true, "Red Renovate PRs: " + strings.Join(named, ", ") +
 		". Open one agent PR with the bump and the fix; never push to renovate/**.", nil
 }

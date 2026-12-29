@@ -147,6 +147,17 @@ routines:
 
 `maxModifiedLines: 90` ranks it stricter than the catalog's `docs` policy (100 lines), so it decides these pull requests. Nothing in a diff proves an entry is new rather than an edit: the maintainer's review and merge do, and `evidence: standard` asks for 20 agreed decisions before a promotion.
 
+## When Maku suggests a routine {#suggestions}
+
+The **Routines** page can show one line about a routine you have not set up: "3 Renovate pull requests
+have failed checks for more than a day." The repository's **Suggestions** tab shows it too. Maku ran
+that routine's own check, which reads GitHub and uses no model, and found at least two things to do.
+It covers failing Renovate pull requests, dead links and knowledge-gap issues.
+
+Only maintainers who can set the routine up see it. **Set it up** opens the editor and turns nothing on
+by itself. **Not now** hides it for everyone on that repository for 90 days, on both pages.
+`human.recommendations.enabled: false` turns it off.
+
 ## Manage routines {#manage}
 
 <span id="managing-routines-in-the-web-ui"></span><span id="cli-prompts-and-slack"></span>

@@ -13,6 +13,7 @@ Standing permissions, **Repositories** (`/policies`), **System** (`/system`), an
 - [Repositories and System](#settings)
 - [Routines](#routines)
 - [Skills tab](#skills-tab)
+- [Suggestions tab](#suggestions-tab)
 - [Theme](#theme)
 - [Forks](#forks)
 - [Install banner unsafe codes](#install-banner-unsafe-codes)
@@ -193,21 +194,30 @@ Example captures: overview ([light](/images/web-ui/routines-overview-1280-light.
 
 ## Skills tab {#skills-tab}
 
-On `/policies/<owner>/<name>`, the **Skills** tab (`?tab=skills`) serves run skills and recommendations for repositories the signed-in caller can read on GitHub (or any served repository for the local operator under `human.mode: local`). When policies are off and `skills` is on, `/policies` lists served repositories from `GET /api/handoffs/repositories` linking straight to `?tab=skills`. Legacy `/learning?repo=<owner>/<name>...` routes redirect to `/policies/<owner>/<name>?tab=skills[&skill=...]` (or `/policies`).
+On `/policies/<owner>/<name>`, the **Skills** tab (`?tab=skills`) serves run skills for repositories the signed-in caller can read on GitHub (or any served repository for the local operator under `human.mode: local`). When policies are off and `skills` is on, `/policies` lists served repositories from `GET /api/handoffs/repositories` linking straight to `?tab=skills`. Legacy `/learning?repo=<owner>/<name>...` routes redirect to `/policies/<owner>/<name>?tab=skills[&skill=...]` (or `/policies`).
 
 | Tab / route | Shows |
 |---|---|
-| **Skills** (`/policies/<owner>/<name>?tab=skills`) | Loads **Recommended** cards asynchronously above the default-branch skills list (`<repo> · <short sha>`). Each skill row displays its state pill (`Offered`, `Not offered` with refusal reason, or `Stopped` with actor/time/reason), offered/loaded/last-load counts, file count and `SKILL.md` size, `Never loaded` badge, optional 30-day outcome line (counts only, no score or cost), optional `Imported from <repo> at <sha>` provenance, and maintainer **Stop** (inline form requiring a reason up to 500 bytes, redacted) / **Resume** buttons. Stopped names removed from the default branch stay listed so maintainers can resume them |
+| **Skills** (`/policies/<owner>/<name>?tab=skills`) | The default-branch skills list (`<repo> · <short sha>`). Each skill row displays its state pill (`Offered`, `Not offered` with refusal reason, or `Stopped` with actor/time/reason), offered/loaded/last-load counts, file count and `SKILL.md` size, `Never loaded` badge, optional 30-day outcome line (counts only, no score or cost), optional `Imported from <repo> at <sha>` provenance, and maintainer **Stop** (inline form requiring a reason up to 500 bytes, redacted) / **Resume** buttons. Stopped names removed from the default branch stay listed so maintainers can resume them |
 | **Skill detail** (`/policies/<owner>/<name>?tab=skills&skill=<name>`) | Breadcrumb back to **All skills**, status card (state, offered/loaded/last-load counts, 30-day outcome line, **Stop** or **Resume**, and **Edit on GitHub** / **History on GitHub** links), rendered `SKILL.md` instructions (front matter split into a fact panel; HTML disabled, safe web links only), supporting files with byte sizes, **Runs that loaded it** (up to 50 room links), and **Stops and resumes** audit history |
 
-### Recommended cards on the Skills tab
+## Suggestions tab {#suggestions-tab}
 
-Above the skills list, the **Recommended** section shows cards computed by deterministic rules (`A recurring CI failure`, `Not loaded in 60 days`, `Runs with it do worse`) plus any cards stored by a **Find more** pass in the last 30 days. Every card links its underlying evidence (`Task <room>`, check name, skill detail link, or 60-day outcome line).
+The **Suggestions** tab (`/policies/<owner>/<name>?tab=suggestions`) is there when recommendations or skills are on. Each section is read when the tab opens, and shown in this order; a section with nothing to say is not shown, and one that cannot be read says so with a **Retry**. What each suggestion is for: [Suggestions for the whole repository]({{< relref "/docs/use/recommendations.md#repository-suggestions" >}}).
+
+| Section | Read from | Controls |
+|---|---|---|
+| **Problems that repeat** | `GET /api/advice/fixes?repository=` | **Send to maintainers** (the people whose tasks are counted); **Dismiss** (a maintainer among them). A sent one links to GitHub; a merged one adds the counts before and after |
+| **Setup checks** | `GET /api/advice/readiness?repository=` | **Dismiss** (maintainers), one for the whole list |
+| **Skills** | `GET /api/skills/recommendations?repo=` | Below |
+| **Upkeep routines** | `GET /api/routines/suggestions?repository=` | **Set it up**, **Not now** (maintainers who can set it up) |
+
+The **Skills** section shows cards computed by deterministic rules (`A recurring CI failure`, `From a trusted source`, `Not loaded in 60 days`, `Runs with it do worse`) plus any cards stored by a **Find more** pass in the last 30 days. Every card links its underlying evidence (`Task <room>`, check name, the trusted skill's folder, skill detail link, or 60-day outcome line).
 
 | Control | Who sees it | Behaviour |
 |---|---|---|
 | **Find more** | Maintainers, when `human.skillRecommendations` is configured | Calls `POST /api/skills/recommendations/find-more` for one bounded model pass over the repository's last 90 days of public summaries; disabled with the next eligible time during the 1-hour per-repository cooldown |
-| **Draft it** / **Draft removal pull request** | Maintainers, when the card carries a draft | Files the drafted issue via `/api/handoffs` so a task (or `skill: remove` handler) opens the pull request; under local sign-in or non-maintainer writer standing, opens a pre-filled GitHub new-issue form instead |
+| **Start a task to write it** / **Import it with a pull request** / **Draft removal pull request** | Maintainers, when the card carries a draft | Files the drafted issue via `/api/handoffs` so a task (or the `skill: import` or `skill: remove` handler) opens the pull request; under local sign-in or non-maintainer writer standing, opens a pre-filled GitHub new-issue form instead |
 | **Copy prompt** | Any reader | Copies a prompt for authoring the skill locally; falls back to a selected read-only textarea if clipboard access is unavailable |
 | **Dismiss** | Maintainers | Calls `POST /api/skills/recommendations/dismiss`; hides the card from everyone on the repository for 90 days |
 

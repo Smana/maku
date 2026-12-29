@@ -21,56 +21,33 @@ import (
 
 type fakeReadinessStore struct {
 	mu        sync.Mutex
-	dismissed map[string]map[string]bool // principal -> lower(repo) -> true
-	finished  map[string]int             // lower(repo) -> count
-	err       error
+	dismissed map[string]time.Time // lower(repo) -> the last dismissal
+	finished  map[string]int       // lower(repo) -> count
 }
 
 func newFakeReadinessStore(finished map[string]int) *fakeReadinessStore {
-	return &fakeReadinessStore{
-		dismissed: map[string]map[string]bool{},
-		finished:  finished,
-	}
+	return &fakeReadinessStore{dismissed: map[string]time.Time{}, finished: finished}
 }
 
-func (f *fakeReadinessStore) AdviceReadinessDismissals(_ context.Context, principal string) (map[string]bool, error) {
+func (f *fakeReadinessStore) AdviceReadinessDismissed(_ context.Context, repository string, since time.Time) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.err != nil {
-		return nil, f.err
-	}
-	out := map[string]bool{}
-	for k, v := range f.dismissed[principal] {
-		out[k] = v
-	}
-	return out, nil
+	return f.dismissed[strings.ToLower(repository)].After(since), nil
 }
 
-func (f *fakeReadinessStore) DismissAdviceReadiness(_ context.Context, principal, repository string) error {
+func (f *fakeReadinessStore) DismissAdviceReadiness(_ context.Context, _, repository string, now time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.err != nil {
-		return f.err
-	}
-	if f.dismissed[principal] == nil {
-		f.dismissed[principal] = map[string]bool{}
-	}
-	f.dismissed[principal][strings.ToLower(repository)] = true
+	f.dismissed[strings.ToLower(repository)] = now
 	return nil
 }
 
 func (f *fakeReadinessStore) FinishedTaskCounts(_ context.Context, repositories []string) (map[string]int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.err != nil {
-		return nil, f.err
-	}
 	out := map[string]int{}
 	for _, r := range repositories {
-		k := strings.ToLower(r)
-		if n := f.finished[k]; n > 0 {
-			out[k] = n
-		}
+		out[strings.ToLower(r)] = f.finished[strings.ToLower(r)]
 	}
 	return out, nil
 }
@@ -92,29 +69,22 @@ func (f *fakeReadinessInspector) InspectReadiness(_ context.Context, repository 
 	return f.byRepo[strings.ToLower(repository)], nil
 }
 
-func readinessEnv(t *testing.T, rs *fakeReadinessStore, insp *fakeReadinessInspector, repos []string) env {
+// readinessEnv is acme/fresh with two maintainers, bob and carol, and a reader, alice; mallory reads nothing.
+func readinessEnv(t *testing.T, rs *fakeReadinessStore, insp *fakeReadinessInspector) env {
 	t.Helper()
 	entries := mustCatalogue(t)
 	return setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) {
-		w := world(map[string][]string{
-			"acme/fresh":  {"alice", "bob"},
-			"acme/done":   {"alice", "bob"},
-			"acme/ready":  {"alice", "bob"},
-			"acme/broken": {"alice", "bob"},
-		})
-		// bob is a maintainer (write); alice only has read access.
-		w.writes = map[string][]string{
-			"acme/fresh":  {"bob"},
-			"acme/done":   {"bob"},
-			"acme/ready":  {"bob"},
-			"acme/broken": {"bob"},
+		read, write := map[string][]string{}, map[string][]string{}
+		for _, repo := range []string{"acme/fresh", "acme/done", "acme/broken"} {
+			read[repo], write[repo] = []string{"alice", "bob", "carol"}, []string{"bob", "carol"}
 		}
+		w := world(read)
+		w.writes = write
 		w.gate(s)
 		s.Advice = newFakeAdvice()
 		s.AdviceEntries = entries
 		s.Readiness = rs
 		s.ReadinessCheck = insp
-		s.Catalogue = NewCatalogueCache(factoryServing(repos...), nil, nil)
 	})
 }
 
@@ -124,62 +94,64 @@ func (a readinessStaticAuth) Authenticate(*http.Request) (authn.Principal, error
 	return a.p, nil
 }
 
-func TestAdviceReadinessMaintainerFlow(t *testing.T) {
-	rs := newFakeReadinessStore(map[string]int{
-		"acme/done": 2,
-	})
+func TestAdviceReadinessIsPerRepository(t *testing.T) {
+	rs := newFakeReadinessStore(map[string]int{"acme/done": 2})
 	insp := &fakeReadinessInspector{
-		byRepo: map[string]advice.ReadinessInput{
-			"acme/fresh": {HasAgentsMD: true, HasDeclaredChecks: false, HasAcceptanceIssueTemplate: false},
-			"acme/ready": {HasAgentsMD: true, HasDeclaredChecks: true, HasAcceptanceIssueTemplate: true},
-			"acme/done":  {},
-		},
-		errRepo: map[string]error{
-			"acme/broken": errors.New("github timeout"),
-		},
+		byRepo:  map[string]advice.ReadinessInput{"acme/fresh": {HasAgentsMD: true}},
+		errRepo: map[string]error{"acme/broken": errors.New("github timeout")},
 	}
-	e := readinessEnv(t, rs, insp, []string{"acme/fresh", "acme/done", "acme/ready", "acme/broken"})
+	e := readinessEnv(t, rs, insp)
+	read := func(who, repo string) (int, []string) {
+		t.Helper()
+		code, body := doReq(t, e, http.MethodGet, "/api/advice/readiness?repository="+repo, "", as(who, false))
+		var got struct {
+			Findings []advice.ReadinessFinding `json:"findings"`
+		}
+		if code == http.StatusOK {
+			if err := json.Unmarshal([]byte(body), &got); err != nil {
+				t.Fatalf("decode %s: %v", body, err)
+			}
+		}
+		ids := []string{}
+		for _, f := range got.Findings {
+			ids = append(ids, f.ID)
+		}
+		return code, ids
+	}
+	missing := []string{advice.ReadinessNoDeclaredChecks, advice.ReadinessNoAcceptanceTemplate}
 
-	// Maintainer (bob) sees only acme/fresh (0 finished tasks, missing 2 files); acme/done is skipped
-	// before GitHub inspection, acme/ready has no findings, acme/broken is skipped on error.
-	code, body := doReq(t, e, http.MethodGet, "/api/advice/readiness", "", as("bob", false))
-	if code != http.StatusOK {
-		t.Fatalf("GET readiness as maintainer: %d %s", code, body)
+	if code, ids := read("bob", "acme/fresh"); code != http.StatusOK || !slices.Equal(ids, missing) {
+		t.Fatalf("a maintainer reads %d %v, want %v", code, ids, missing)
 	}
-	var resp struct {
-		Items []readinessItem `json:"items"`
+	if code, ids := read("alice", "acme/fresh"); code != http.StatusOK || len(ids) != 0 {
+		t.Fatalf("a reader reads %d %v, want no finding", code, ids)
 	}
-	if err := json.Unmarshal([]byte(body), &resp); err != nil {
-		t.Fatalf("decode %s: %v", body, err)
+	if code, ids := read("bob", "acme/done"); code != http.StatusOK || len(ids) != 0 || slices.Contains(insp.called, "acme/done") {
+		t.Fatalf("a repository with finished tasks reads %d %v, inspected %v", code, ids, insp.called)
 	}
-	if len(resp.Items) != 1 || resp.Items[0].Repository != "acme/fresh" {
-		t.Fatalf("items = %+v, want single acme/fresh", resp.Items)
-	}
-	var ids []string
-	for _, f := range resp.Items[0].Findings {
-		ids = append(ids, f.ID)
-	}
-	if !slices.Equal(ids, []string{advice.ReadinessNoDeclaredChecks, advice.ReadinessNoAcceptanceTemplate}) {
-		t.Fatalf("finding ids = %v, want [no_declared_checks no_acceptance_template]", ids)
-	}
-	if slices.Contains(insp.called, "acme/done") {
-		t.Fatalf("inspector was called for repo with finished tasks: %v", insp.called)
-	}
-
-	// Non-maintainer (alice) gets an empty list and cannot dismiss.
-	if code, body := doReq(t, e, http.MethodGet, "/api/advice/readiness", "", as("alice", false)); code != http.StatusOK || strings.TrimSpace(body) != `{"items":[]}` {
-		t.Fatalf("GET readiness as non-maintainer: %d %s", code, body)
-	}
-	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/readiness/dismiss", `{"repository":"acme/fresh"}`, as("alice", false)); code != http.StatusForbidden {
-		t.Fatalf("POST dismiss as non-maintainer: %d, want 403", code)
+	for who, want := range map[string]int{"bob acme/broken": http.StatusServiceUnavailable, "mallory acme/fresh": http.StatusForbidden, "bob nonsense": http.StatusBadRequest} {
+		name, repo, _ := strings.Cut(who, " ")
+		if code, _ := read(name, repo); code != want {
+			t.Errorf("%s: %d, want %d", who, code, want)
+		}
 	}
 
-	// Maintainer dismisses acme/fresh -> 204; subsequent GET returns empty list.
-	if code, body := doReq(t, e, http.MethodPost, "/api/advice/readiness/dismiss", `{"repository":"acme/fresh"}`, as("bob", false)); code != http.StatusNoContent {
-		t.Fatalf("POST dismiss as maintainer: %d %s", code, body)
+	dismiss := func(who string) int {
+		code, _ := doReq(t, e, http.MethodPost, "/api/advice/readiness/dismiss", `{"repository":"acme/fresh"}`, as(who, false))
+		return code
 	}
-	if code, body := doReq(t, e, http.MethodGet, "/api/advice/readiness", "", as("bob", false)); code != http.StatusOK || strings.TrimSpace(body) != `{"items":[]}` {
-		t.Fatalf("GET readiness after dismiss: %d %s", code, body)
+	if code := dismiss("alice"); code != http.StatusForbidden {
+		t.Fatalf("a reader dismisses: %d, want 403", code)
+	}
+	if code := dismiss("bob"); code != http.StatusNoContent {
+		t.Fatalf("a maintainer dismisses: %d, want 204", code)
+	}
+	if _, ids := read("carol", "acme/fresh"); len(ids) != 0 {
+		t.Fatalf("the other maintainer still reads %v", ids)
+	}
+	rs.dismissed["acme/fresh"] = time.Now().Add(-91 * 24 * time.Hour)
+	if _, ids := read("carol", "acme/fresh"); !slices.Equal(ids, missing) {
+		t.Fatalf("after 90 days it reads %v, want %v", ids, missing)
 	}
 }
 
@@ -195,7 +167,7 @@ func TestAdviceReadinessRefusalsAndDisabled(t *testing.T) {
 
 	// Bad payloads on dismiss -> 400.
 	rs := newFakeReadinessStore(nil)
-	e := readinessEnv(t, rs, &fakeReadinessInspector{}, []string{"acme/fresh"})
+	e := readinessEnv(t, rs, &fakeReadinessInspector{})
 	for _, bad := range []string{`{}`, `{"repository":"not-a-repo"}`, `{"repository":"acme/fresh","extra":1}`} {
 		if code, _ := doReq(t, e, http.MethodPost, "/api/advice/readiness/dismiss", bad, as("bob", false)); code != http.StatusBadRequest {
 			t.Errorf("POST dismiss %s: %d, want 400", bad, code)

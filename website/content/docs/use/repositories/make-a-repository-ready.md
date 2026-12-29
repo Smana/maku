@@ -60,7 +60,7 @@ go = "1.27.4"
 golangci-lint = "2.14.0"
 ```
 
-### `.github/agent-checks.yaml`: what the sandbox runs when an implementer finishes
+### `.github/agent-checks.yaml`: what the sandbox runs when an implementer finishes {#agent-checks}
 
 The fast subset of your CI. The sandbox reads it from the default branch only, so a branch cannot change
 what it is held to. The harness runs the steps the diff selects once per implementer head, hands a
@@ -102,7 +102,7 @@ task names these steps, and says that CI is the judge of a merge.
 A test that needs a service should skip, not fail, when the service is absent (for example, skip when
 `DATABASE_URL` is unset). The sandbox removes `CI` from a step's environment so such tests skip.
 
-### `AGENTS.md`: how to work in this repository
+### `AGENTS.md`: how to work in this repository {#agents-md}
 
 A few lines: how to build, test and lint, where things live, and what a change must come with.
 

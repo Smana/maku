@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The Skills tab's Recommended section (run skills design, Recommendations, D37–D44): cards the
-// broker derives from runs and CI failures, and, on a maintainer's click, one model pass.
+// The skills on a repository's Suggestions tab (run skills design, Recommendations, D37–D44): cards the
+// broker derives from runs, CI failures and trusted sources, and, on a maintainer's click, one model pass.
 // A card's Start a task checks the broker's draft through the hand-off, says what the task may cost and,
 // on one confirm, files it (D38, D43), with GitHub's
 // pre-filled form under local sign-in (D36's fallback); Copy prompt copies a prompt for a local skill
 // creator; Dismiss hides it from everyone on the repository for 90 days. Every string enters the DOM as text.
 
+import { failed, hiddenLine } from "./advice-api";
 import { api, SignInRequired } from "./api";
 import { busy } from "./busy";
 import { el, renderFetchError } from "./controls";
@@ -29,7 +30,7 @@ const repoRE = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
 // One short label per skillrec rule, above a card's title.
 export const SKILL_RULE_LABELS: Record<string, string> = {
-  ci_check: "A recurring CI failure", remove_unloaded: "Not loaded in 60 days", remove_worse: "Runs with it do worse", model: "Find more",
+  ci_check: "A recurring CI failure", import: "From a trusted source", remove_unloaded: "Not loaded in 60 days", remove_worse: "Runs with it do worse", model: "Find more",
 };
 
 class Refused extends Error {
@@ -108,8 +109,9 @@ export async function checkDraft(repo: string, draft: { title: string; body: str
 }
 
 // What the confirm says a start does: the cost only as the plan gave it, never a guess.
-function startNote(repo: string, removal: boolean, ceilingUSD: number): string {
-  if (removal) return `Files an issue on ${repo}. The factory opens the pull request that removes the skill.`;
+function startNote(repo: string, c: RecCard, ceilingUSD: number): string {
+  if (c.removal) return `Files an issue on ${repo}. The factory opens the pull request that removes the skill.`;
+  if (c.rule === "import") return `Files an issue on ${repo}. The factory copies the skill into a pull request; it is scanned, and a person merges it.`;
   const cost = ceilingUSD ? `It costs up to ${usd(ceilingUSD * 1e6)}.` : "The plan gives no cost ceiling.";
   return `Files an issue on ${repo} and starts a task that writes the skill and opens a pull request. ${cost}`;
 }
@@ -146,13 +148,12 @@ function findMoreControl(repo: string, data: RecsResponse, get: typeof fetch, se
   const box = el("div", { className: "rec-actions rec-find" });
   const btn = actButton("Find more", "rec-find-more", "");
   const next = data.findMore?.nextAt;
-  if (next) {
-    btn.disabled = true;
-    const hint = el("p", { className: "rec-next", id: "rec-next",
-      textContent: `One pass per repository per hour: the next pass is possible at ${clockTime(next)}.` });
-    btn.setAttribute("aria-describedby", hint.id);
-    box.append(btn, hint);
-  } else box.append(btn);
+  btn.disabled = !!next;
+  const hint = el("p", { className: "rec-next", id: "rec-next", textContent: next
+    ? `One pass per repository per hour: the next pass is possible at ${clockTime(next)}.`
+    : "Asks a model for more ideas, from this repository's last 90 days of tasks. Once an hour at most." });
+  btn.setAttribute("aria-describedby", hint.id);
+  box.append(btn, hint);
   btn.addEventListener("click", async () => {
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
@@ -196,9 +197,17 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
   }
   row.append(ev);
   const acts = el("div", { className: "rec-actions" });
+  const clearCardError = () => row.querySelector(".suggestion-failed")?.remove();
+  const showCardError = (msg: string, focusTarget: HTMLButtonElement) => {
+    clearCardError();
+    const p = el("p", { className: "suggestion-failed", textContent: msg });
+    p.setAttribute("role", "alert");
+    row.append(p);
+    focusTarget.focus();
+  };
   if (maint && c.draft) {
     const draft = c.draft;
-    const label = c.removal ? "Draft removal pull request" : "Start a task to write it";
+    const label = c.removal ? "Draft removal pull request" : c.rule === "import" ? "Import it with a pull request" : "Start a task to write it";
     const b = actButton(label, "rec-draft", sid);
     // The press checks the draft, which files nothing and says what the task may cost; one confirm starts it.
     const ask = el("div", { className: "rec-confirm", hidden: true });
@@ -212,7 +221,8 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
         acts.append(outLink("Open the drafted issue on GitHub", err.url, "rec-github"));
         window.open(err.url, "_blank", "noopener,noreferrer");
         setNotice("This sign-in cannot start a task: file the drafted issue on GitHub, then label it factory/ready.", "ok");
-      } else if (!(err instanceof SignInRequired)) setNotice(errText(err), "bad");
+        b.focus();
+      } else if (!(err instanceof SignInRequired)) showCardError(failed, b);
     };
     const back = () => {
       ask.hidden = true;
@@ -221,20 +231,21 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
       b.focus();
     };
     const confirm = (checked: CheckedDraft) => {
-      const note = el("p", { className: "rec-next", id: `rec-${i}-cost`, textContent: startNote(repo, !!c.removal, checked.ceilingUSD) });
-      const go = actButton(c.removal ? "Open the removal" : "Start the task", "rec-start", note.id);
+      const note = el("p", { className: "rec-next", id: `rec-${i}-cost`, textContent: startNote(repo, c, checked.ceilingUSD) });
+      const go = actButton(c.removal ? "Open the removal" : c.rule === "import" ? "Import it" : "Start the task", "rec-start", note.id);
       go.classList.add("primary");
       const cancel = actButton("Cancel", "rec-start-cancel", "");
       cancel.onclick = back;
       go.onclick = async () => {
+        clearCardError();
         cancel.disabled = true;
         try {
           const out = await busy(go, "Starting…", checked.start);
           if (!isCurrent()) return;
           const url = safeHTTPS(out.url);
           const ref = `#${out.issue}${url ? ` (${url})` : ""}`;
-          setNotice(c.removal
-            ? `Filed removal issue ${ref}; the factory will open the pull request.`
+          setNotice(c.removal || c.rule === "import"
+            ? `Filed ${c.removal ? "removal " : ""}issue ${ref}; the factory will open the pull request.`
             : `Filed issue ${ref}; a run will open the pull request.`, "ok");
           reload();
         } catch (err) {
@@ -248,6 +259,7 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
       go.focus();
     };
     b.addEventListener("click", async () => {
+      clearCardError();
       try {
         const checked = await busy(b, "Checking…", () => checkDraft(repo, draft, get));
         if (isCurrent()) confirm(checked);
@@ -269,16 +281,17 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
   if (maint) {
     const b = actButton("Dismiss", "rec-dismiss", sid);
     b.addEventListener("click", async () => {
+      clearCardError();
       b.disabled = true;
       try {
         await dismissRecommendation(repo, c, get);
         if (!isCurrent()) return;
-        setNotice("Hidden for everyone on this repository for 90 days.", "ok");
+        setNotice(hiddenLine, "ok");
         reload();
       } catch (err) {
         if (!isCurrent()) return;
         b.disabled = false;
-        if (!(err instanceof SignInRequired)) setNotice(errText(err), "bad");
+        if (!(err instanceof SignInRequired)) showCardError(failed, b);
       }
     });
     acts.append(b);
@@ -295,16 +308,15 @@ export function renderRecommended(repo: string, data: RecsResponse, get: typeof 
   const maint = data.viewer?.maintainer ?? false;
   const canFind = maint && (data.findMore?.configured ?? false);
   if (data.unavailable) {
-    section.append(el("h2", { textContent: "Recommended" }),
-      renderFetchError("Recommendations could not be read right now.", reload));
+    section.append(renderFetchError("The skill suggestions could not be read.", reload));
     return section;
   }
   if (!data.enabled || (cards.length === 0 && !canFind)) return section;
   section.setAttribute("aria-labelledby", "skills-recommended-heading");
-  section.append(el("h2", { id: "skills-recommended-heading", textContent: "Recommended" }));
-  if (canFind) section.append(findMoreControl(repo, data, get, setNotice, reload, isCurrent));
+  section.append(el("h2", { id: "skills-recommended-heading", textContent: "Skills" }));
   const list = el("div", { className: "rec-list" });
   cards.forEach((c, i) => list.append(cardView(repo, c, i, maint, get, setNotice, reload, isCurrent)));
   if (cards.length) section.append(list);
+  if (canFind) section.append(findMoreControl(repo, data, get, setNotice, reload, isCurrent));
   return section;
 }

@@ -9,29 +9,34 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 )
 
-func TestAdviceReadinessDismissals(t *testing.T) {
+// One maintainer's dismissal counts for everyone on the repository, for as long as the caller says.
+func TestAdviceReadinessDismissed(t *testing.T) {
 	ctx := t.Context()
 	s, _, _, _ := open(t)
-
-	got, err := s.AdviceReadinessDismissals(ctx, "human:alice")
-	if err != nil || len(got) != 0 {
-		t.Fatalf("initial dismissals: %v, %v", got, err)
+	now := time.Now()
+	since := now.Add(-90 * 24 * time.Hour)
+	dismissed := func(repository string) bool {
+		t.Helper()
+		on, err := s.AdviceReadinessDismissed(ctx, repository, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return on
 	}
-	if err := s.DismissAdviceReadiness(ctx, "human:alice", "Acme/Web"); err != nil {
+	if dismissed("acme/web") {
+		t.Fatal("dismissed before anyone pressed it")
+	}
+	if err := s.DismissAdviceReadiness(ctx, "human:alice", "Acme/Web", now.Add(-91*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	// Repeating a dismissal is idempotent.
-	if err := s.DismissAdviceReadiness(ctx, "human:alice", "acme/web"); err != nil {
+	if dismissed("acme/web") {
+		t.Fatal("a dismissal of 91 days ago still hides it")
+	}
+	if err := s.DismissAdviceReadiness(ctx, "human:alice", "acme/web", now); err != nil { // again, on the same row
 		t.Fatal(err)
 	}
-	got, err = s.AdviceReadinessDismissals(ctx, "human:alice")
-	if err != nil || !got["acme/web"] || len(got) != 1 {
-		t.Fatalf("alice dismissals: %v, %v", got, err)
-	}
-	// Another maintainer still sees it.
-	bob, err := s.AdviceReadinessDismissals(ctx, "human:bob")
-	if err != nil || len(bob) != 0 {
-		t.Fatalf("bob dismissals: %v, %v", bob, err)
+	if !dismissed("Acme/Web") || dismissed("acme/api") {
+		t.Fatal("a dismissal hides its own repository only")
 	}
 }
 

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Skills tab of a repository's page: the default branch's run skills with what runs were offered and
-// loaded, a skill's detail, the maintainer's stop, and above them the Recommended section
-// (skill-recs.ts). Its only outcome is the broker's 30-day counts line (D41): no score, cost or
+// loaded, a skill's detail and the maintainer's stop. Its only outcome is the broker's 30-day counts line (D41): no score, cost or
 // rate; and no editor (D37). Every untrusted string enters the DOM as text.
 
 import { SignInRequired } from "./api";
@@ -15,8 +14,7 @@ import { statePill } from "./badges";
 import { outLink } from "./links";
 import { personOf } from "./person";
 import { markdown } from "./render";
-import { renderRecommended } from "./skill-recs";
-import { actOnSkill, fetchRecommendations, fetchSkill, fetchSkills, type SkillDetailResponse, type SkillView, type SkillViewer } from "./skills-api";
+import { actOnSkill, fetchSkill, fetchSkills, type SkillDetailResponse, type SkillView, type SkillViewer } from "./skills-api";
 import { repoPath } from "./summary";
 
 export type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
@@ -290,6 +288,13 @@ function skillLink(repo: string, name: string): string {
   return `/policies/${repoPath(repo)}?${new URLSearchParams({ tab: "skills", skill: name })}`;
 }
 
+// suggested points at the skills Maku suggests, on their own tab.
+function suggested(repo: string): HTMLElement {
+  const p = el("p", {});
+  p.append("Where a skill would help, Maku says so in ", el("a", { className: "suggested-link", href: `/policies/${repoPath(repo)}?tab=suggestions`, textContent: "Suggestions" }), ".");
+  return p;
+}
+
 // draws numbers each host's latest renderSkillsTab call.
 const draws = new WeakMap<HTMLElement, number>();
 
@@ -313,17 +318,8 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       host.replaceChildren(...skillDetail(repo, d, get, setNotice, reload));
       return true;
     }
-    // Recommendations never hold up the list: it is drawn first, and their section fills a slot.
-    const recsP = fetchRecommendations(repo, get);
     const data = await fetchSkills(repo, get);
     if (!isCurrent()) return false;
-    const slot = el("div", { className: "rec-slot" });
-    const fillRecs = async (): Promise<boolean> => {
-      const recs = await recsP;
-      if (!isCurrent()) return false;
-      slot.replaceWith(renderRecommended(repo, recs, get, setNotice, reload, isCurrent));
-      return true;
-    };
     if (!data.enabled) {
       const card = el("section", { className: "tab-off" });
       card.append(el("h2", { textContent: "Skills need the factory" }),
@@ -336,8 +332,9 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       const empty = el("section", { className: "tab-empty" });
       empty.append(el("h2", { textContent: "No run skills yet" }),
         el("p", { textContent: `Add a directory under .agents/skills/ on ${repo}'s default branch whose SKILL.md metadata has maku-roles, for example: maku-roles: "implementer tester".` }));
-      host.replaceChildren(slot, empty);
-      return fillRecs();
+      empty.append(suggested(repo));
+      host.replaceChildren(empty);
+      return true;
     }
     const viewer = data.viewer ?? { canStop: false, canResume: false };
     // The list opens with an h2 under the page's h1, naming the repository and the commit read.
@@ -345,7 +342,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
     if (data.commit) heading.append(" · ", el("code", { textContent: data.commit.slice(0, 7) }));
     const intro = el("p", { className: "skills-intro" });
     intro.append("Skills are written in the repository's ", el("code", { textContent: ".agents/skills/" }),
-      " folder. Runs read them. Maku does not edit skills: write them there. Maku recommends where a skill would help; drafting one files an issue a run turns into a pull request.");
+      " folder. Runs read them. Maku does not edit skills: write them there. ", ...suggested(repo).childNodes);
     const rows = el("div", { className: "skills-list" });
     for (const s of list) {
       const row = el("section", { className: "skill-row" });
@@ -360,8 +357,8 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       if (ctl) row.append(ctl);
       rows.append(row);
     }
-    host.replaceChildren(slot, heading, intro, rows);
-    return fillRecs();
+    host.replaceChildren(heading, intro, rows);
+    return true;
   } catch (err) {
     if (!isCurrent()) return false;
     if (err instanceof SignInRequired) host.replaceChildren();

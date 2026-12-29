@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One repository's page, /policies/<owner>/<name>, in tabs with an address each: its policies, what
-// they decided lately, the bindings to edit, and its skills. A tab is switched in place, so an edit not
-// checked yet survives a look at another one. Policies and skills have their own switches and their own
-// reads: an install with one of them off, or a failed read, still shows the other.
+// they decided lately, the bindings to edit, its skills, and what Maku suggests. A tab is switched in
+// place, so an edit not checked yet survives a look at another one. Policies, skills and suggestions have
+// their own switches and their own reads: an install with one of them off, or a failed read, still shows
+// the others.
 
 import { modeBadge } from "./badges";
 import { SignInRequired } from "./api";
@@ -23,11 +24,12 @@ import { bindingHealth, evidenceAge, failed, pending, poll, readRecent, settings
 import { conditionWords, fileLine, LADDER_LEGEND, moveLine, policyFile, policyState, read, servingStatus, timeText } from "./settings-api";
 import { loadingSkeleton, renderFetchError } from "./states";
 import { renderSkillsTab } from "./skills";
+import { renderSuggestions } from "./suggestions";
 import { repoPath } from "./summary";
 import type { ThemeController } from "./theme";
 
-type Tab = "policies" | "decisions" | "edit" | "skills";
-const TABS: [Tab, string][] = [["policies", "Policies"], ["decisions", "Decisions"], ["edit", "Edit"], ["skills", "Skills"]];
+type Tab = "policies" | "decisions" | "edit" | "skills" | "suggestions";
+const TABS: [Tab, string][] = [["policies", "Policies"], ["decisions", "Decisions"], ["edit", "Edit"], ["skills", "Skills"], ["suggestions", "Suggestions"]];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -45,7 +47,7 @@ export function tabOf(search: string, hash: string): Tab {
   if (hash.startsWith("#class-")) return "policies";
   if (hash.startsWith("#binding-")) return "edit";
   const asked = new URLSearchParams(search).get("tab");
-  return asked === "decisions" || asked === "edit" || asked === "skills" ? asked : "policies";
+  return TABS.find(([tab]) => tab === asked)?.[0] ?? "policies";
 }
 
 // hardeningLine is the repository's readiness as one sentence (H5). A reader is told ready, not ready
@@ -61,9 +63,9 @@ export async function repositoryPage(app: HTMLElement, repository: string, get: 
     { crumbs: [{ label: "Repositories", href: "/policies" }, { label: repository }], intro: INTROS.repository });
   main.replaceChildren(loadingSkeleton(`Loading ${repository}`));
   const caps = (await fetchInstall(get))?.capabilities;
-  const tabs = TABS.filter(([tab]) => tab === "skills" ? caps?.skills : caps?.policies !== false);
+  const tabs = TABS.filter(([tab]) => tab === "skills" ? caps?.skills : tab === "suggestions" ? caps?.skills || caps?.recommendations : caps?.policies !== false);
   if (tabs.length === 0) {
-    main.replaceChildren(el("p", "This install serves neither policies nor skills.", "notice"));
+    main.replaceChildren(el("p", "This install serves no policies, skills or suggestions.", "notice"));
     return;
   }
 
@@ -84,6 +86,7 @@ export async function repositoryPage(app: HTMLElement, repository: string, get: 
   if (loaded === null) return;
   main.replaceChildren(nav, ...panels.values());
   const openSkills = panels.has("skills") ? skillsPanel(panels.get("skills")!, repository, get) : undefined;
+  const suggestions = panels.get("suggestions");
 
   // route shows what the address asks for; focus takes the reader to what a link names.
   const route = (focus: boolean) => {
@@ -98,6 +101,7 @@ export async function repositoryPage(app: HTMLElement, repository: string, get: 
     if (tab === "decisions") loaded?.openDecisions();
     if (tab === "policies") loaded?.policies.shown();
     if (tab === "skills") openSkills?.(new URLSearchParams(search).get("skill") ?? "");
+    if (tab === "suggestions" && !suggestions!.childElementCount) renderSuggestions(suggestions!, repository, caps ?? {}, get);
     if (hash.startsWith("#class-")) loaded?.policies.open(named(hash));
     else if (hash.startsWith("#binding-")) reveal(document.getElementById(named(hash)));
     else if (focus) links.get(tab)!.focus();
@@ -135,7 +139,7 @@ async function policyTabs(app: HTMLElement, main: HTMLElement, panels: Map<Tab, 
     return { policies, openDecisions: decisionsPanel(panels.get("decisions")!, page, repository, get) };
   } catch (e) {
     const retry = () => void repositoryPage(app, repository, get, theme);
-    if (!panels.has("skills")) { failed(main, e, retry); return null; }
+    if (!panels.has("skills") && !panels.has("suggestions")) { failed(main, e, retry); return null; }
     for (const tab of ["policies", "decisions", "edit"] as const) failed(panels.get(tab)!, e, retry);
     return undefined;
   }

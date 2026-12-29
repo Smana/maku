@@ -185,7 +185,7 @@ type Server struct {
 	// Nil turns off the routes and reports capabilities.recommendations as false.
 	Advice        AdviceStore
 	AdviceEntries []advice.Entry
-	// Readiness persists day-one readiness dismissals and reads finished-task counts (R13).
+	// Readiness keeps the maintainers' dismissals of the setup checks and counts finished tasks (R13).
 	Readiness ReadinessStore
 	// ReadinessCheck inspects a repository's default branch for R13 readiness files.
 	ReadinessCheck ReadinessInspector

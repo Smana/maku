@@ -5,6 +5,8 @@ package store
 import (
 	"testing"
 	"time"
+
+	"github.com/Smana/maku/internal/advice"
 )
 
 func tipOf(t *testing.T, s *Store, principal, entry string) (Tip, bool) {
@@ -153,6 +155,28 @@ func TestATipGoesQuiet(t *testing.T) {
 	}
 	if ok, err := s.ActOnTip(ctx, "human:bob", "acme/web", "scope", "used"); ok || err != nil {
 		t.Fatalf("bob acts on alice's tip: %v %v", ok, err)
+	}
+}
+
+// The bell's line about a problem that repeats is kept as a tip is, from no one task: it stays as the
+// person left it, whatever is offered again.
+func TestARepeatedProblemKeepsItsMarks(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	for _, pain := range []string{advice.OffCourse, advice.NotDone, advice.HardToReview, advice.Stopped} {
+		line := Tip{Principal: "human:alice", Repository: "acme/web", Entry: advice.RepeatedEntry(pain), Pain: pain}
+		if changed, err := s.OfferTip(ctx, line); err != nil || !changed {
+			t.Fatalf("%s: changed %v, %v", pain, changed, err)
+		}
+		if err := s.MarkTipsSeen(ctx, line.Principal); err != nil {
+			t.Fatal(err)
+		}
+		if changed, err := s.OfferTip(ctx, line); err != nil || changed {
+			t.Fatalf("%s offered again: changed %v, %v", pain, changed, err)
+		}
+		if got, ok := tipOf(t, s, line.Principal, line.Entry); !ok || !got.Seen || got.State != "open" {
+			t.Fatalf("%s: %+v", pain, got)
+		}
 	}
 }
 

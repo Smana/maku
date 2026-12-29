@@ -229,7 +229,7 @@ export function sectionNav(current: Section, get: typeof fetch = fetch): HTMLEle
       if (am && current !== "/policies/approval-memory" && caps.approvalMemory === false) {
         am.hidden = true;
       }
-      if (caps.policies === false && !caps.skills && current === "/policies/approval-memory") {
+      if (caps.policies === false && !caps.skills && !caps.recommendations && current === "/policies/approval-memory") {
         const repos = links.get("/policies");
         if (repos) repos.hidden = true;
       }
