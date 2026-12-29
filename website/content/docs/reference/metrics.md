@@ -81,6 +81,7 @@ Prometheus metric series exported by the broker, its MCP servers, the Slack adap
 | `maku_rooms_advice_questions_total` | counter | — | Stage-1 recommendations questions asked for ended tasks. No repository or person label |
 | `maku_rooms_advice_answers_total` | counter | `answer` | Stage-1 recommendations answers (`off_course`, `not_done`, `hard_to_review`, `other`, `fine`, `closed`). No repository or person label |
 | `maku_rooms_advice_tips_total` | counter | `entry`, `result` | Stage-1 recommendations tips by catalogue entry id (`other` outside the built-in set) and result (`offered`, `shown`, `kept`, `used`, `dismissed`). No repository or person label |
+| `maku_rooms_advice_fixes_total` | counter | `kind`, `result` | Stage-2 recommendations repository fixes by kind (`rule`, `issue`, `other`) and result (`sent`, `dismissed`, `merged`, `error`, `other`). No repository or person label |
 
 
 ### MCP server metrics

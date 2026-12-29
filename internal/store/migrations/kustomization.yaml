@@ -52,6 +52,7 @@ configMapGenerator:
       - ./20261227214818_advice.sql
       - ./20261228215702_advice_fine.sql
       - ./20261229073000_advice_readiness.sql
+      - ./20261229080000_advice_fixes.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true

@@ -73,12 +73,21 @@ type Git interface {
 
 var _ Git = (*forge.GitHub)(nil)
 
-// Rule is what a person taught. Source is a link to where, Ref the issue or pull request; both may
-// be empty.
+// Rule is what a person taught or a recurring-pain fix proposes. Source is a link to where it was
+// taught, Evidence is an anonymous recurring-pain summary (R11), Ref is the issue or pull request;
+// any of them may be empty.
 type Rule struct {
-	Text   string
-	Source string
-	Ref    int
+	Text     string
+	Source   string
+	Evidence string
+	Ref      int
+}
+
+// ProposeOptions configures optional behavior when proposing a rule.
+type ProposeOptions struct {
+	// ReplaceFirst lists existing rule texts whose 30-day before/after impact showed no improvement
+	// (R12). When the section is full, matching rules are removed before older rules.
+	ReplaceFirst []string
 }
 
 // Result is where a rule is now. Number and URL are zero for AlreadyMerged.
@@ -176,6 +185,11 @@ func pick(ctx context.Context, git Git, ref string) (file, error) {
 // Propose adds rule to repository's open rules pull request, or opens one. The same rule twice writes
 // nothing. A *RefusedError or *FileTooLargeError is the person's to fix.
 func (s *Service) Propose(ctx context.Context, repository string, rule Rule) (Result, error) {
+	return s.ProposeWith(ctx, repository, rule, ProposeOptions{})
+}
+
+// ProposeWith is Propose with additional options such as R12 replacement priority for unhelpful rules.
+func (s *Service) ProposeWith(ctx context.Context, repository string, rule Rule, opts ProposeOptions) (Result, error) {
 	text, err := CleanText(rule.Text, s.Redact)
 	if err != nil {
 		return Result{}, err
@@ -187,16 +201,16 @@ func (s *Service) Propose(ctx context.Context, repository string, rule Rule) (Re
 	}
 	unlock := s.lock(repository)
 	defer unlock()
-	res, err := propose(ctx, git, rule)
+	res, err := propose(ctx, git, rule, opts)
 	if isRetryable(err) {
-		if res, err = propose(ctx, git, rule); isRetryable(err) {
+		if res, err = propose(ctx, git, rule, opts); isRetryable(err) {
 			return Result{}, ErrBusy
 		}
 	}
 	return res, err
 }
 
-func propose(ctx context.Context, git Git, rule Rule) (Result, error) {
+func propose(ctx context.Context, git Git, rule Rule, opts ProposeOptions) (Result, error) {
 	info, err := git.RepositoryInfo(ctx)
 	if err != nil {
 		return Result{}, fmt.Errorf("rulebook: read the default branch: %w", err)
@@ -221,7 +235,7 @@ func propose(ctx context.Context, git Git, rule Rule) (Result, error) {
 			return Result{Status: AlreadyProposed, File: f.path, Text: rule.Text, Number: pr.Number, URL: pr.URL}, nil
 		}
 	}
-	updated, removed := add(f.text, rule.Text, rule.Ref)
+	updated, removed := addWithPriority(f.text, rule.Text, rule.Ref, opts.ReplaceFirst)
 	if len(updated) > MaxFileBytes {
 		return Result{}, &FileTooLargeError{File: f.path, Size: len(updated)}
 	}
@@ -237,10 +251,11 @@ func propose(ctx context.Context, git Git, rule Rule) (Result, error) {
 	if err := git.UpdateFile(ctx, f.path, Branch, prTitle, []byte(updated), f.blob); err != nil {
 		return Result{}, fmt.Errorf("rulebook: write %s: %w", f.path, err)
 	}
+	item := entry(rule, removed, opts.ReplaceFirst)
 	if pr.Number == 0 {
-		pr, err = git.CreatePR(ctx, base, Branch, prTitle, newBody(f, entry(rule, removed)), false)
+		pr, err = git.CreatePR(ctx, base, Branch, prTitle, newBody(f, item), false)
 	} else {
-		pr, err = git.EditPR(ctx, pr.Number, pr.Title, extend(pr.Body, entry(rule, removed)))
+		pr, err = git.EditPR(ctx, pr.Number, pr.Title, extend(pr.Body, item))
 	}
 	if err != nil {
 		return Result{}, fmt.Errorf("rulebook: the rules pull request: %w", err)
@@ -268,15 +283,32 @@ func openPR(ctx context.Context, git Git, base string) (forge.PR, error) {
 }
 
 // entry is rule in the pull request's description, with what it removed.
-func entry(rule Rule, removed []string) string {
+func entry(rule Rule, removed, replaceFirst []string) string {
 	var b strings.Builder
 	b.WriteString("- " + rule.Text)
-	if rule.Source != "" {
+	if rule.Evidence == "" && rule.Source != "" {
 		fmt.Fprintf(&b, " ([where it was taught](%s))", rule.Source)
 	}
 	b.WriteString("\n")
+	if ev := strings.TrimSpace(rule.Evidence); ev != "" {
+		lines := strings.Split(ev, "\n")
+		fmt.Fprintf(&b, "  - %s\n", lines[0])
+		for _, extra := range lines[1:] {
+			fmt.Fprintf(&b, "  %s\n", extra)
+		}
+	}
+	unhelpful := make(map[string]bool, len(replaceFirst))
+	for _, u := range replaceFirst {
+		if trimmed := strings.TrimSpace(u); trimmed != "" {
+			unhelpful[trimmed] = true
+		}
+	}
 	for _, r := range removed {
-		fmt.Fprintf(&b, "  - Removes the oldest rule, to stay under %d bytes: %s\n", MaxSectionBytes, r)
+		if unhelpful[r] {
+			fmt.Fprintf(&b, "  - Removes a rule that did not help, to stay under %d bytes: %s\n", MaxSectionBytes, r)
+		} else {
+			fmt.Fprintf(&b, "  - Removes the oldest rule, to stay under %d bytes: %s\n", MaxSectionBytes, r)
+		}
 	}
 	return b.String()
 }

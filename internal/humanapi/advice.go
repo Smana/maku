@@ -20,11 +20,13 @@ import (
 	"github.com/Smana/maku/internal/store"
 )
 
-// AdviceStore keeps one person's answers, tips and switches. *store.Store implements it.
+// AdviceStore keeps recommendations answers, tips, switches and stage-2 repository fixes.
+// *store.Store implements it.
 type AdviceStore interface {
 	AskAdvice(ctx context.Context, principal, room string) (bool, error)
 	AdviceAnswer(ctx context.Context, principal, room string) (store.AdviceAnswer, bool, error)
 	AnswerAdvice(ctx context.Context, principal, room, answer string) error
+	RecordAdviceRepository(ctx context.Context, principal, room, repository string) error
 	OfferTip(ctx context.Context, t store.Tip) (bool, error)
 	Tips(ctx context.Context, principal string) ([]store.Tip, error)
 	ActOnTip(ctx context.Context, principal, repository, entry, act string) (bool, error)
@@ -32,6 +34,13 @@ type AdviceStore interface {
 	AdvicePrefs(ctx context.Context, principal string) (store.AdvicePrefs, error)
 	SetAdvicePrefs(ctx context.Context, principal string, p store.AdvicePrefs) error
 	AdviceDigest(ctx context.Context, repository string, roomIDs []string, since time.Time) (store.AdviceDigest, error)
+	RecurringPains(ctx context.Context, principal string, since time.Time, threshold int) ([]store.RecurringPain, error)
+	AdviceFixes(ctx context.Context, repositories []string) ([]store.AdviceFix, error)
+	AdviceFixByKey(ctx context.Context, repository, fixID string) (store.AdviceFix, bool, error)
+	MergedAdviceFixes(ctx context.Context) ([]store.AdviceFix, error)
+	RecordAdviceFixSent(ctx context.Context, fix store.AdviceFix, now time.Time) error
+	DismissAdviceFix(ctx context.Context, repository, fixID, pain, kind string, now time.Time) error
+	PainWindowCounts(ctx context.Context, repository, pain string, start, end time.Time) (store.PainCounts, error)
 }
 
 // answerClosed is the answer of someone who closed the question.
@@ -190,6 +199,9 @@ func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Tas
 			if err != nil {
 				return out, err
 			}
+			if err := s.Advice.RecordAdviceRepository(ctx, p.ID, room.Name, room.Spec.Repository); err != nil {
+				return out, err
+			}
 			if first {
 				s.Metrics.AdviceAsked(ctx)
 			}
@@ -300,6 +312,10 @@ func (s *Server) roomAdviceRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.Advice.AnswerAdvice(ctx, p.ID, room.Name, in.Answer); err != nil {
+			s.adviceDown(w, r, err)
+			return
+		}
+		if err := s.Advice.RecordAdviceRepository(ctx, p.ID, room.Name, room.Spec.Repository); err != nil {
 			s.adviceDown(w, r, err)
 			return
 		}
@@ -416,6 +432,9 @@ func (s *Server) persistStoppedAct(ctx context.Context, p authn.Principal, roomI
 		return false, nil
 	}
 	if err := s.Advice.AnswerAdvice(ctx, p.ID, room.Name, advice.Stopped); err != nil {
+		return false, err
+	}
+	if err := s.Advice.RecordAdviceRepository(ctx, p.ID, room.Name, repo); err != nil {
 		return false, err
 	}
 	changed, err := s.Advice.OfferTip(ctx, store.Tip{Principal: p.ID, Repository: repo, Entry: chosen.ID, Pain: advice.Stopped, RoomID: room.Name})
