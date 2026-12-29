@@ -224,7 +224,7 @@ inherits the guardrail's daily cap.
 
 ## Concepts
 
-![Concepts. mergeGuardrails; policyManagement.stage; Repository.spec.classAuthority; Catalog + platform MergePolicy objects; .github/maku.yaml, factory + optional mergePolicies; Watch, Parse → Validate → resolve each binding; Merge gate, DecideArm / select.go; Decision record, class= considered= policy= dual= grant=; and 3 more](/images/diagrams/docs-reference-merge-policies-concepts.svg)
+![Concepts. mergeGuardrails; policyManagement.stage; Repository.spec.classAuthority; Catalog + platform MergePolicy objects; .github/agent-factory.yaml, factory + optional mergePolicies; Watch, Parse → Validate → resolve each binding; Merge gate, DecideArm / select.go; Decision record, class= considered= policy= dual= grant=; and 3 more](/images/diagrams/docs-reference-merge-policies-concepts.svg)
 
 | Term | Meaning | Code |
 |---|---|---|
