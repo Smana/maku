@@ -185,7 +185,7 @@ With [isolated cloud capabilities]({{< relref "/docs/install/external-capabiliti
 
 ## Recommendations
 
-Three per-person tables live in the broker database: `advice_answers` (deleted with the room), `advice_tips` (deleted after 90 days idle; dismissing clears `room_id`), and `advice_prefs` (kept). Routes answer the caller only and refuse sponsored callers; nothing reaches GitHub, logs, traces or metric labels. An operator with database access can read these rows.
+A person's answers stay in the broker's database: `advice_answers` (deleted with the room), `advice_tips` (deleted after 90 days idle; dismissing clears `room_id`) and `advice_prefs` (kept). Routes answer the caller only, or a chat app [acting for a linked user]({{< relref "/docs/reference/slack.md#question-after-a-bad-task" >}}). GitHub, logs, traces and metric labels never get a name, answer or tip; a sent fix links its tasks, whose pages show who started them. An operator with database access can read these rows.
 
 ## Reporting a vulnerability
 

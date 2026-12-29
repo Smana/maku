@@ -37,8 +37,8 @@ The umbrella derives both the broker's `human.chat.providers.slack` config and t
 |---|---|
 | `global.slack` & `slack` | `global.slack` sets `enabled`, `teamID`, `transport`, `principal`, and optional `dmFeedChannel` / `allowPrivateRepos` / `allowUnsignedDecisions`; `slack` sets the image, `issuerURL`, `roomsURL`, `networkPolicy.mode`, and optional channel overrides (`config.channels`; DMs need none) |
 | `maku.broker.webhooks` | an entry named `global.slack.principal` (`slack-app`), `network: cluster`, `url: http://factory-slack-app.<namespace>.svc.<clusterDomain>:8081/webhooks`, `existingSecret` equal to `slack.webhookSecret`, including `room.team_comment` and `project.updated` in `events` |
-| `maku.broker.human.mcp.sponsored` | an entry named `slack-app` with `repositories` listing the repositories it may read for Project cards and coordination views (empty fails closed) |
-| `maku-factory.config.api.sponsored` | an entry named `slack-app` |
+| `maku.broker.human.mcp.sponsored` | an entry named `slack-app` with `repositories` listing the repositories it may read for Project cards, coordination views and the weekly suggestions line (empty fails closed) |
+| `maku-factory.config.api.sponsored` | an entry named `slack-app` with `repositories` listing the repositories whose sent fixes the weekly suggestions line may settle |
 
 `global.slack.enabled: false` with a broker subscriber that still targets `factory-slack-app` fails too: every event would go to a subscriber that does not exist, and the broker would disable it.
 
@@ -155,7 +155,7 @@ Replies (a reply re-plans a proposal, and a filed thread answers its closed phra
 | `channels.<id>.syncTeamComments` | Optional boolean (default `true` when `feedMode != "off"`, `false` when `feedMode == "off"`): mirrors human **Team** comments bidirectionally between the Web UI (`room.team_comment` webhook and `GET /api/chat/comments/{room}/{seq}`) and non-`@maku` human replies in bound non-DM threads (`POST /api/chat/comments`). Unlinked users who reply receive one private ephemeral nudge per thread |
 | `channels.<id>.projectCards` | Optional boolean (default `true` when `feedMode != "off"`, `false` when `feedMode == "off"`): maintains one debounced (5-second) live-edited Project card in this channel for each Project whose umbrella repository this channel serves (`project.updated` webhook, `GET /api/chat/projects/{id}`, `/api/chat/project-cards`) |
 | `channels.<id>.upkeep` | Optional: `{repositories, routines?, notify?, digest?: {cron}}`. Routes upkeep routine threads, breaker alerts, and periodic scorecards to this channel. `routines` filters by routine name when non-empty; `notify` defaults to `[room.pr_opened, room.waiting_for_human, room.ended, routine.paused]` and also admits `room.merged` and `room.reverted` (`[]` disables webhook posts); `digest.cron` is a 5-field UTC cron |
-| `channels.<id>.adviceDigest` | Optional (off by default): `{enabled?, cron?, repositories?}`. When `enabled: true`, posts a weekly aggregate-only recommendations digest (`GET /api/advice/digest?repository=<repo>&days=7`) in Block Kit for repositories with activity, skipping quiet weeks. `cron` defaults to `0 9 * * 1` (Monday 09:00 UTC); `repositories` defaults to the channel's `repositories`. Never names or lists any individual |
+| `channels.<id>.adviceDigest` | Optional (off by default): `{enabled?, cron?, repositories?}`. When `enabled: true`, posts one line for each repository that has [open suggestions]({{< relref "/docs/use/recommendations.md#slack-and-weekly-digest" >}}) (`GET /api/advice/digest`), with a link to its Suggestions tab, and nothing when there are none. `cron` is a 5-field UTC cron, `0 9 * * 1` (Monday 09:00) by default; `repositories` defaults to the channel's `repositories`. To settle sent fixes in the weekly line, `system:slack-app` must be configured in both the broker's `human.mcp.sponsored` and the factory's `api.sponsored[].repositories` |
 | `channels.<id>.approvals` | Optional, default `false`: a `forge.push` wait in that channel is drawn as [the card](#the-card), and a press on it reaches the broker. Under Socket Mode the card carries its buttons only with `allowUnsignedDecisions: true` (otherwise it is read-only and links the room page), because the broker refuses unsigned decisions unless its provider setting allows them. Off, the wait keeps the text line, and a press on a card posted while it was on is answered "approvals are not turned on in this channel" with the room link, without reaching the broker. Turning it off is the fast rollback; it is not the authority: the broker's `POST /api/chat/decisions` decides, and a broker that does not serve it (no chat provider, or a legacy install without `human.slackDecide`) answers 404, and a press then says the factory could not be reached |
 | `channels.<id>.intents` | **Deprecated (no-op):** Tier-1 natural-language LLM classification is retired. Accepted for one release cycle (`off`, `shadow`, or `on`) with a startup deprecation warning so existing configs do not fail on upgrade; filed threads stay silent unless `@maku` is mentioned or a button/modal is submitted |
 | `channels.<id>.collectReplies` | **Deprecated (no-op):** accepted for one release cycle with a startup deprecation warning; no reply samples are stored |
@@ -384,6 +384,28 @@ Channels with `upkeep` set receive scheduled routine activity without needing `@
 - **Top-level threads:** the first qualifying event (`room.pr_opened`, `room.waiting_for_human`, or escalated `room.ended`) opens a top-level channel message and binds the room in the broker's thread store, so subsequent `room.merged` or `room.reverted` transitions update the thread in place and interactive thread replies work as on interactive tasks.
 - **Breaker alerts:** `routine.paused` posts a channel alert naming the repository, routine, and breaker reason, with a direct link to `.github/maku/upkeep/<name>.md` on the default branch.
 - **Weekly scorecard (`upkeep.digest.cron`):** when the 5-field UTC cron matches, the App calls `<brokerURL>/api/routines/digest?window=7d` over its existing `brokerURL` connection (zero new NetworkPolicy egress) and posts `Weekly upkeep scorecard (7d):` summarizing runs, merge rate, spend, and paused state per active routine, skipping weeks where all counts are zero.
+
+### The question after a bad task {#question-after-a-bad-task}
+
+When a task that was started from Slack goes badly, the App may ask its starter
+[what went wrong]({{< relref "/docs/use/recommendations.md#slack-and-weekly-digest" >}}) in a private message.
+
+1. The App asks the broker first (`POST /api/rooms/{id}/advice/dm?user=<chat user>`). The broker says yes
+   at most once a day per person and once per task, and records the message as sent in the same
+   transaction, so a restart of the App never sends it twice.
+2. The five answers, **Close** and **Stop asking** are buttons. A press rewrites the message with its result.
+   When the broker does not save it, the message stays as it was and the person alone reads "That was not
+   saved. Try again."
+3. **Stop asking** turns off the same switch as `/system`.
+
+**What the broker trusts.** The App names the person in `?user=`, and the broker checks the App's token, that
+person's link and that the App serves the repository. It does not check the press again: Slack's signature is
+checked where the press arrives. So whoever steals the App's token could read a linked person's question,
+answer and tip, answer for them, or turn the question off, on the repositories the App serves. None of this
+starts, approves or merges work.
+
+**Weekly line setup.** For the weekly line to settle sent fixes against GitHub state, `system:slack-app`
+must be configured in both the broker's `human.mcp.sponsored` and the factory's `api.sponsored[].repositories`.
 
 ## State
 
