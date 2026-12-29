@@ -97,7 +97,8 @@ Where enabled for the channel (a DM enables planning, split, answer, queue, and 
 
 **Approvals.** A `forge.push` approval posts a card in the thread. Under Socket Mode (the default),
 it renders read-only with **Open in Maku** unless your platform enables unsigned decisions; under
-the Events API, buttons are broker-verified. Other approvals stay on the room page.
+the hardened Events API (`POST /slack/events`), events and button presses are broker-verified. Other
+approvals stay on the room page.
 
 ## Live Project cards {#project-cards}
 
@@ -123,9 +124,10 @@ The **Home** tab shows your link status, up to ten needs, and up to ten open roo
 team feed posts one read-only line per DM-filed task in a shared channel without quoting your DM.
 
 When a task you started from Slack goes badly, the App may ask you **What went wrong?** in a private
-message, at most once a day. **Stop asking** turns that off. A channel can also get a weekly line naming its
-repositories that have [open suggestions]({{< relref "/docs/use/recommendations.md#slack-and-weekly-digest" >}}),
-with `adviceDigest.enabled: true`.
+message, at most once a day. **Stop asking** turns that off. A channel can also get a weekly line
+naming its repositories that have
+[open suggestions]({{< relref "/docs/use/recommendations.md#slack-and-weekly-digest" >}}) (linking
+to `?tab=suggestions` with no pain counts), with `adviceDigest.enabled: true`.
 
 ## When Slack says no {#slack-says-no}
 

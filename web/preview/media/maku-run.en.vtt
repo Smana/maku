@@ -1,29 +1,21 @@
 WEBVTT
 
 1
-00:00:00.000 --> 00:00:06.000 line:-3
-The issue on GitHub: one section to add to a README. A label starts the work
+00:00:00.000 --> 00:00:09.800 line:-3
+Hand off from your coding agent via MCP: scoped, budgeted ($5.10 cap), and routed to a sandbox
 
 2
-00:00:06.000 --> 00:00:32.130 line:-3
-Implementer, in its room: plans, edits, opens PR #33 (6 min at 15x)
+00:00:09.800 --> 00:00:22.900 line:-3
+Live room: implementer runs declared checks in gVisor and hands off to an independent reviewer
 
 3
-00:00:32.130 --> 00:00:42.000 line:-3
-Reviewer: reads the diff against the issue, approves (2 min at 15x)
+00:00:22.900 --> 00:00:33.000 line:-3
+PR #44 on GitHub: minimal diff, sandbox evidence, green checks, and reviewer approval ($0.19 total)
 
 4
-00:00:42.000 --> 00:00:47.000 line:-3
-Needs you: the merge gate is in shadow, so a maintainer decides
+00:00:33.000 --> 00:00:40.100 line:-3
+Merge policies start in shadow across repositories and promote to live in Git
 
 5
-00:00:47.000 --> 00:00:54.000 line:-3
-The diff: seven lines in README.md
-
-6
-00:00:54.000 --> 00:01:00.000 line:-3
-A maintainer merges PR #33 on GitHub
-
-7
-00:01:00.000 --> 00:01:05.000 line:-3
-The merge closes the issue
+00:00:40.100 --> 00:00:48.600 line:-3
+Suggestions tab: setup checks, repeated problems, skills, and upkeep routines—nothing runs without you

@@ -66,9 +66,9 @@ No series, no alert: on a release without a gauge the expression is empty, so a 
 
 | Alert | Fires when | For | First step |
 |---|---|---|---|
-| `MakuFactoryPolicyDemoted` | A repository's file writes a policy live in a version no promotion covers, so it runs in shadow (`maku_factory_policy_demoted > 0`). It survives restarts until maku's promotion pull request is merged unchanged, or an edit restores the version last served live, or a tighter one | 15 min | Read `Repository.status.classes[]` for the `demotedHash` and the reason, then decide: promote it on **Policies**, or restore the version last served live. A merged promotion that was not recognised: read `status.promotions[].state` on the `Repository` |
+| `MakuFactoryPolicyDemoted` | A repository's file writes a policy live in a version no promotion covers, so it runs in shadow (`maku_factory_policy_demoted > 0`). It survives restarts until maku's promotion pull request is merged unchanged, or an edit restores the version last served live, or a tighter one | 15 min | Read `Repository.status.classes[]` for the `demotedHash` and the reason, then decide: promote it on **Repositories** (`/policies`), or restore the version last served live. A merged promotion that was not recognised: read `status.promotions[].state` on the `Repository` |
 | `MakuFactoryPolicyDivergence` | A repository's `.github/maku.yaml` merge policy differs from the central bindings, or dual evaluation recorded an `unexplained` disagreement in the last day | 1 h | `maku policy diff`, then the decision logs |
-| `MakuFactoryShadowDisagreement` (info) | A pull request a shadow class would have merged was changed before merge or reverted in the last day (`maku_factory_policy_shadow_tally` `changed` or `reverted`) | — | Review the class's conditions on **Policies** before promoting it |
+| `MakuFactoryShadowDisagreement` (info) | A pull request a shadow class would have merged was changed before merge or reverted in the last day (`maku_factory_policy_shadow_tally` `changed` or `reverted`) | — | Review the class's conditions on **Repositories** (`/policies`) before promoting it |
 
 ## Run path alerts
 

@@ -172,6 +172,7 @@ Broker, bridge and CLI, by pipeline stage:
 | `internal/fanout` | LISTEN/NOTIFY hub: coalesced per-room reads, a 1 s poll while the listener is down |
 | `internal/policy` | The permission matrix |
 | `internal/summary` | The pure fold of a room's log into `summary/v1`, the one object the room page and `maku status` render |
+| `internal/advice` | Recommendations: the built-in tips catalogue, task pain signals, day-one repository setup checks (`CheckFiles` / `CheckReadiness`), recurring-pain fixes and 30-day impact calculations; Kubernetes-free |
 | `internal/skills` | The Agent Skills rules shared by the factory and the broker: the `maku-roles` marker, limits, refusal codes and pin validation; Kubernetes-free |
 | `internal/skillrec` | Skill recommendations: deterministic rules, task outcomes for the 30-day/60-day lines, drafted issues and copy prompts, and **Find more**'s bounded model call; Kubernetes-free |
 | `internal/roomview` | The factory's four room views as `maku` renders them; the one place that makes untrusted text inert |

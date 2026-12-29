@@ -59,7 +59,7 @@ The factory answers a `factory/ready` it will not act on with a comment, and rem
 | `project_umbrella` | The issue is a project's umbrella, which never becomes a task: label a sub-issue instead |
 | `model_unknown`, `model_public_only` | The `model:` label names no gateway alias, or an outside model for internal work: fix the label |
 | `unsanitisable` | The text could not be made safe for an agent: simplify its markup |
-| `skill_request_…` | A `skill:` request broke the grammar, came from a non-maintainer, or asked to `import` (not acted on yet): see [Skill requests]({{< relref "/docs/use/learning/skill-authoring.md" >}}) |
+| `skill_request_…`, `skill_source_untrusted`, `skill_import_invalid` | A `skill:` request broke the grammar, came from a non-maintainer, named an untrusted source, or broke skill limits: see [Skill requests]({{< relref "/docs/use/learning/skill-authoring.md" >}}) |
 
 A task can also end without a pull request on purpose:
 
@@ -77,7 +77,7 @@ The agent commits its unfinished work on exit so the new run resumes where it st
 
 ## A run failed {#run-failed}
 
-A run that fails on its own is not restarted; the issue explains why and waits for `/factory retry`.
+A run that fails on its own is not restarted; the issue explains why and waits for `/factory retry`. On a red CI check, a CI fix run reads the failed GitHub Actions job logs through `forge_read` without direct access to GitHub's log storage.
 
 A model-provider refusal (rate limit, quota, billing, or auth) holds the task and retries after 1, 2, 4, 8, 16, and 30 minutes for any role (including the reviewer), escalating after six in a row. `maku approve` still works while a review is held.
 

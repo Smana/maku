@@ -7,6 +7,8 @@ diataxis: reference
 
 Reference for run skills (`internal/skills`, `internal/skillrec`, `internal/store/skills.go`, `internal/store/taskevidence.go`, `internal/store/skillrecs.go`, `internal/bridgeapi/skills.go`, `internal/bridgeapi/evidence.go`, `internal/humanapi/skills.go`, `internal/humanapi/skillrecs.go`, `internal/factory/api/skills.go`, `internal/metrics/metrics.go`). For walkthroughs, see [Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}}) and [Teach a rule]({{< relref "/docs/use/learning/lessons.md" >}}).
 
+Repository lessons (`learning:` broker config, `/api/lessons*`, `maku learning list|show|edit|stop|resume|codify`, `maku_learning_*` metrics) were retired in v0.67 in favor of `AGENTS.md` rules (`POST /api/rules`, `maku teach`) and recommendations (`GET /api/advice`, [API]({{< relref "/docs/reference/api.md#8080--human-api" >}})).
+
 ![Learning. .agents/skills/‹name›/, metadata.maku-roles on default branch; maku-factory, validates rules · pins commit; Broker PostgreSQL, skill_pins · skill_stops; Implementer, tester, reviewer, loads SKILL.md on demand; Agent-Skills: ‹name›@‹sha›; Repositories → Skills, inspect · stop · resume; and 5 more](/images/diagrams/docs-reference-learning-learning.svg)
 
 ## Run skills {#run-skills}

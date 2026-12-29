@@ -8,7 +8,7 @@ Documentation for **Maku** — the open-source software factory for Kubernetes (
 
 {{< cards >}}
   {{< card link="get-started/" title="Get started" icon="play" subtitle="Try Maku on your laptop in 15 minutes, connect your coding agent, start a Tier-1 Pilot, or evaluate with your team." >}}
-  {{< card link="use/" title="Use Maku" icon="terminal" subtitle="Core workflow, cheat sheet, repository readiness, projects, Web UI, CLI & MCP, Slack, merge policies, upkeep routines, rules in AGENTS.md, and run skills." >}}
+  {{< card link="use/" title="Use Maku" icon="terminal" subtitle="Core workflow, cheat sheet, repository readiness, projects, Web UI, CLI & MCP, Slack, merge policies, upkeep routines, rules in AGENTS.md, run skills, and recommendations." >}}
   {{< card link="concepts/" title="Concepts & architecture" icon="cube" subtitle="Glossary, architecture, agent roles, security threat model, providers, routing, RunLore SRE loop, and alternatives." >}}
   {{< card link="install/" title="Install on Kubernetes" icon="server" subtitle="Install topology, feature switches, Agent Substrate sandbox nodes, PostgreSQL, OIDC identity and the direct MCP connection, GitHub Apps, model gateway, cluster tools, and observability." >}}
   {{< card link="operate/" title="Operate" icon="shield-check" subtitle="The daily loop, the factory and its budgets, routines, merge-policy demotions, rooms, skills, failure triage, drills, and upgrades." >}}

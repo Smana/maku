@@ -15,6 +15,6 @@ Maku gives teams three ways to guide task runs in a repository. Choose the light
 {{< cards >}}
   {{< card link="lessons/" title="Teach a rule" subtitle="Propose one-line rules for AGENTS.md with /factory remember, the room page, or maku teach." >}}
   {{< card link="skills/" title="Skills for task runs" subtitle="Mark .agents/skills/ folders for implementer, tester, and reviewer runs, inspect loads, and stop a skill immediately." >}}
-  {{< card link="skill-authoring/" title="Author, draft & recommend" subtitle="File skill: generate or skill: remove requests and act on the skills Maku suggests." >}}
+  {{< card link="skill-authoring/" title="Author, draft & recommend" subtitle="File skill: generate, skill: import or skill: remove requests and act on the skills Maku suggests." >}}
   {{< card link="skill-security-scan/" title="Skill security scan" subtitle="Understand SkillSpector findings, authoring lint notes, and /factory skill-override on skill pull requests." >}}
 {{< /cards >}}

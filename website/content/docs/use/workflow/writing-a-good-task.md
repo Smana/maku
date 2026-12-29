@@ -149,9 +149,9 @@ Two choices stay separate: the **workflow** decides which roles run, and the **m
 | `workflow:quick` | Implementer alone, for mechanical fixes and scheduled runs |
 | `workflow:careful` | Scoper, optional tester (when `testFirst` is set), implementer (with repo search and completion judge), then reviewer |
 
-Every implementer also runs the [checks your repository declares]({{< relref "/docs/concepts/factory.md#sandbox-checks" >}}).
+Every workflow (`quick`, `standard`, `careful`) runs the [declared checks]({{< relref "/docs/concepts/factory.md#sandbox-checks" >}}) in `.github/agent-checks.yaml`, follows the default branch's merged `AGENTS.md`, and makes the smallest change (listing extras under `## What was left out`).
 
-The planner picks the workflow from the factory’s live catalogue, or a maintainer adds `workflow:quick` / `workflow:careful` before `factory/ready` (the issue’s first comment shows the chosen workflow, what will run and its cost). A failed run can step up the ladder once, and `plan-first` or `model:<alias>` labels change how it runs ([Plans, splits and deeper runs]({{< relref "/docs/use/workflow/plans-and-splits.md" >}})). Pre-specced issues with `## Scope` usually stay on `standard`: the factory forwards `Touches` and `Leave alone` to both implementer and reviewer without paying for a scoper run.
+The planner picks the workflow from the factory’s live catalogue, or a maintainer adds `workflow:quick` / `workflow:careful` before `factory/ready` (the issue’s first comment shows the workflow, stages, and cost). A failed run can step up once, and `plan-first` or `model:<alias>` changes how it runs ([Plans, splits and deeper runs]({{< relref "/docs/use/workflow/plans-and-splits.md" >}})). Issues with `## Scope` usually stay on `standard`: `Touches` and `Leave alone` reach both implementer and reviewer without a scoper run.
 
 When the PR opens, the merge gate matches its diff against the repository’s bound **merge policies**:
 
@@ -163,7 +163,7 @@ When the PR opens, the merge gate matches its diff against the repository’s bo
 
 Maku ships three starter policies (`docs-links`, `deps-patch`, `docs`) in `shadow` mode by default, and teams can add custom `MergePolicy` objects. Most work lands in a policy you merge by design ([chapter 7]({{< relref "/docs/use/workflow/merging.md" >}}), [Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}})). The workflow and its tier also set time and cost limits ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}})).
 
-To ask the factory to draft or remove a run skill, start the issue with `skill: generate` or `skill: remove` — drafting runs use the built-in `skill` class ([Author, draft and recommend skills]({{< relref "/docs/use/learning/skill-authoring.md" >}})).
+To draft, import or remove a run skill, start the issue with `skill: generate`, `skill: import` or `skill: remove` ([Author, draft and recommend skills]({{< relref "/docs/use/learning/skill-authoring.md" >}})).
 
 ## When the issue is not enough {#not-enough}
 

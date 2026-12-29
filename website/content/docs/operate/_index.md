@@ -20,7 +20,7 @@ and a stop when the fleet is unsafe.
 | Versions and skew between broker and factory, the install's environment | **System** (gear) in the web UI |
 | What is firing, and which rule group | Alertmanager, then [Failures]({{< relref "/docs/operate/failures.md" >}}) |
 | Tasks stopped, held or escalated, and why | `maku needs`, `maku why <room>`, [Why a task stopped]({{< relref "/docs/operate/failures.md#task-stops" >}}) |
-| How the gate would have decided, and any demoted policy | **Policies**, `maku policy list`, [Operating merge policies]({{< relref "/docs/operate/merge-policies.md" >}}) |
+| How the gate would have decided, and any demoted policy | **Repositories** (`/policies`), `maku policy list`, [Operating merge policies]({{< relref "/docs/operate/merge-policies.md" >}}) |
 | The day's spend against its caps | The factory dashboard, the [day ledger]({{< relref "/docs/operate/budgets.md#ledger" >}}) |
 | Routines paused or skipped | **Routines**, `maku routine list`, [Operating routines]({{< relref "/docs/operate/routines.md" >}}) |
 

@@ -126,21 +126,21 @@
     <a class="brand" href="https://github.com/Smana/maku"><img src="assets/svg/maku-mark-dark.svg" alt="">maku</a>
     <nav class="links" aria-label="Project">
       <a href="https://github.com/Smana/maku">GitHub</a>
-      <a href="https://github.com/Smana/maku/blob/main/docs/quickstart.md">Quickstart</a>
-      <a href="https://github.com/Smana/maku/blob/main/docs/README.md">Docs</a>
+      <a href="https://maku.build/docs/get-started/quickstart/">Quickstart</a>
+      <a href="https://maku.build/docs/">Docs</a>
     </nav>
   </header>
 
   <main>
     <section class="hero wrap" aria-labelledby="hero-title">
       <span class="eyebrow rise">Live demo · a real run</span>
-      <h1 id="hero-title" class="rise" style="--i:1">One issue in.<br><em>A reviewed, merged pull request</em> out.</h1>
-      <p class="rise" style="--i:2">A docs fix filed as a GitHub issue on 24 December 2026, on a real cluster: an implementer and a reviewer work in their sandboxes, then a maintainer reads the diff and merges. Nothing was staged; the agents are sped up and the wait for the maintainer is cut.</p>
+      <h1 id="hero-title" class="rise" style="--i:1">Hand off from your coding agent.<br><em>A reviewed, merged pull request</em> out.</h1>
+      <p class="rise" style="--i:2">A Node helper and unit tests handed off on 29 December 2026 on a real GKE cluster: an implementer runs declared Node and Maven checks in gVisor, an independent reviewer approves on a second model, and a maintainer merges PR #44.</p>
       <div class="stats rise" style="--i:3" aria-label="The run in numbers">
-        <div class="stat"><b>10 min</b><span>issue to reviewed PR</span></div>
-        <div class="stat"><b>2</b><span>agents</span></div>
-        <div class="stat"><b>1</b><span>human click</span></div>
-        <div class="stat"><b>$0.10</b><span>implementer's model spend</span></div>
+        <div class="stat"><b>8 min</b><span>handoff to reviewed PR</span></div>
+        <div class="stat"><b>2</b><span>models (glm-5.4 + gemini-4-neon)</span></div>
+        <div class="stat"><b>4</b><span>sandbox checks passed</span></div>
+        <div class="stat"><b>$0.19</b><span>total spend (of $5.10 cap)</span></div>
       </div>
     </section>
 
@@ -148,26 +148,24 @@
       <div class="window">
         <div class="chrome" aria-hidden="true">
           <span class="dots"><i></i><i></i><i></i></span>
-          <span class="title">issue #32 → PR #33 · Smana/maku-agent-ready-demo</span>
-          <span class="speed">1:05 · agents at 15×</span>
+          <span class="title">coding agent → PR #44 · Smana/maku-agent-ready-demo</span>
+          <span class="speed">0:49 · live cluster capture</span>
         </div>
         <video id="run" controls muted playsinline preload="metadata" poster="media/maku-run.jpg" width="1600" height="1000">
           <source src="media/maku-run.mp4" type="video/mp4">
           <track kind="captions" src="media/maku-run.en.vtt" srclang="en" label="English" default>
-          <a href="media/maku-run.mp4">Download the screencast (MP4, 1:05)</a>
+          <a href="media/maku-run.mp4">Download the screencast (MP4, 0:49)</a>
         </video>
       </div>
 
       <nav class="rail" aria-labelledby="rail-title">
         <h2 id="rail-title">The run, step by step</h2>
         <ol id="chapters">
-          <li class="k-you"><button data-t="0"><span class="node"></span><span class="label"><span class="who">you</span><b>File the issue</b><small>A label starts the work</small></span><time>0:00</time></button></li>
-          <li class="k-agent"><button data-t="6"><span class="node"></span><span class="label"><span class="who">implementer</span><b>Edit, check, PR</b><small>Its room shows every step</small></span><time>0:06</time></button></li>
-          <li class="k-agent"><button data-t="32.13"><span class="node"></span><span class="label"><span class="who">reviewer</span><b>Fresh eyes</b><small>Reads the diff, approves</small></span><time>0:32</time></button></li>
-          <li class="k-you"><button data-t="42"><span class="node"></span><span class="label"><span class="who">you</span><b>Needs you</b><small>The merge gate asks a maintainer</small></span><time>0:42</time></button></li>
-          <li class="k-you"><button data-t="47"><span class="node"></span><span class="label"><span class="who">you</span><b>Read the diff</b><small>Seven lines on GitHub</small></span><time>0:47</time></button></li>
-          <li class="k-done"><button data-t="54"><span class="node"></span><span class="label"><span class="who">you</span><b>Merged</b><small>A maintainer merges PR #33</small></span><time>0:54</time></button></li>
-          <li class="k-done"><button data-t="60"><span class="node"></span><span class="label"><span class="who">GitHub</span><b>Closed</b><small>The merge closes issue #32</small></span><time>1:00</time></button></li>
+          <li class="k-you"><button data-t="0"><span class="node"></span><span class="label"><span class="who">you</span><b>Hand off from coding agent</b><small>MCP scopes, caps budget &amp; opens #42</small></span><time>0:00</time></button></li>
+          <li class="k-agent"><button data-t="9.8"><span class="node"></span><span class="label"><span class="who">agents</span><b>Live room &amp; sandbox checks</b><small>Implementer + reviewer on two models</small></span><time>0:10</time></button></li>
+          <li class="k-done"><button data-t="22.9"><span class="node"></span><span class="label"><span class="who">GitHub</span><b>PR #44 &amp; merge gate</b><small>4 checks green, reviewer approved ($0.19)</small></span><time>0:23</time></button></li>
+          <li class="k-factory"><button data-t="33"><span class="node"></span><span class="label"><span class="who">factory</span><b>Merge policies</b><small>Shadow evidence before live promotion</small></span><time>0:33</time></button></li>
+          <li class="k-factory"><button data-t="40.1"><span class="node"></span><span class="label"><span class="who">factory</span><b>Repository suggestions</b><small>Setup checks &amp; upkeep routines on demand</small></span><time>0:40</time></button></li>
         </ol>
         <div class="legend" aria-hidden="true"><span class="k-you">you</span><span class="k-factory">factory</span><span class="k-agent">agents</span><span class="k-done">done</span></div>
       </nav>
@@ -189,7 +187,7 @@
 
   <footer class="wrap">
     <span>Maku runs coding agents on your own Kubernetes cluster without having to trust them.</span>
-    <span><a href="https://github.com/Smana/maku">GitHub</a> · <a href="https://github.com/Smana/maku/blob/main/docs/quickstart.md">Try it on a laptop</a></span>
+    <span><a href="https://github.com/Smana/maku">GitHub</a> · <a href="https://maku.build/docs/get-started/quickstart/">Try it on a laptop</a></span>
   </footer>
 
   <script>

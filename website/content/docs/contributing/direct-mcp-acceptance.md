@@ -49,7 +49,7 @@ that changes `/mcp`, and its filled results table is committed.
 
    Expected: `401` and `WWW-Authenticate: Bearer resource_metadata="…"`. A `302` to the identity provider means `/mcp` still passes oauth2-proxy.
 5. Note the client ID from the room list's setup view: `export MCP_CLIENT_ID=<its value>`.
-6. In a second terminal, forward the broker's metrics: `kubectl -n <namespace> port-forward deploy/maku-broker 9090:9090`. The checks below read `curl -s localhost:9090/metrics`.
+6. In a second terminal, forward the broker's metrics: `kubectl -n <namespace> port-forward deploy/room-broker 9090:9090`. The checks below read `curl -s localhost:9090/metrics`.
 
 ## The task
 

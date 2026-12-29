@@ -19,7 +19,7 @@ Field schemas, guardrails and worked recipes are in [Merge policies reference]({
 
 <span id="where"></span><span id="change-a-class"></span><span id="starter"></span><span id="by-hand"></span><span id="editor"></span><span id="promote"></span><span id="limits"></span>
 
-Open **Policies** (`/policies`) in the rooms web UI to see every bound policy, its mode, its conditions and its shadow evidence. From a terminal, `maku policy list --repository owner/name` prints the same.
+Open **Repositories** (`/policies`) in the web UI to see every bound policy, its mode, its conditions and its shadow evidence. From a terminal, `maku policy list --repository owner/name` prints the same.
 
 {{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1672" alt="The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before a promotion." >}}
 

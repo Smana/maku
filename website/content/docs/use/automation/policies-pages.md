@@ -8,15 +8,15 @@ aliases:
   - /docs/use/policies-pages/
 ---
 
-**Policies** in the header is where repository maintainers and reviewers see what the merge gate
-decided and why, and prepare a change to it. The pages write nothing on their own: each editor
+**Repositories** in the header is where repository maintainers and reviewers see what the merge gate
+decided and why, prepare policy changes, inspect run skills, and act on repository suggestions. The pages write nothing on their own: each editor
 answers with the file to commit, and promotion opens a pull request a maintainer merges. What a
 policy is: [Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}).
 
 | Tab | Page | Use it to |
 |---|---|---|
 | **Repositories** | `/policies` | See, per repository, what merged, how close each policy is to going live, and what comes next |
-| | `/policies/<owner>/<name>` | Read one repository's policies and decisions; check and backtest a change (three tabs) |
+| | `/policies/<owner>/<name>` | Read one repository's policies, decisions, bindings editor, run skills, and suggestions (five tabs) |
 | | `/policies/policies/<name>` | Read one reusable policy and who uses it |
 | **Approval memory** | `/policies/approval-memory` | Save, preview, renew and revoke approval rules |
 
@@ -53,9 +53,9 @@ and how many repositories use it.
 
 ## One repository {#repository}
 
-{{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="971" alt="One repository's page on its Policies tab, beside Decisions and Edit: each policy in plain words with its mode, progress and next step." >}}
+{{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="971" alt="One repository's page on its Policies tab, beside Decisions, Edit, Skills and Suggestions: each policy in plain words with its mode, progress and next step." >}}
 
-The page opens on one line, **Connected and valid**, or on each problem in words. Then three tabs, each
+The page opens on one line, **Connected and valid**, or on each problem in words. Then up to five tabs, each
 with its own address:
 
 | Tab | Address | Shows |
@@ -63,6 +63,10 @@ with its own address:
 | **Policies** | `/policies/<owner>/<name>` | One row per policy, the closest to going live first: what it merges without you, its mode, its progress and its next step. Open one for what checks the meaning of a change, what blocks its promotion, its raw file patterns and **How sure is this?**. Under the rows, once for the repository: its **Workflows**, its **Protected paths**, the factory's guardrails |
 | **Decisions** | `?tab=decisions` | One row per recent pull request, ten at a time: its latest outcome, the policy, the deciding criterion with the files and lines it measured, and its age, with its earlier decisions folded. A decision that waited for a person offers **Create approval rule** |
 | **Edit** | `?tab=edit` | First, what saving does here; then the bindings editor |
+| **Skills** | `?tab=skills` | The default branch's [run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}}), their offered/loaded counts, 30-day outcome lines, and maintainer **Stop** / **Resume** controls |
+| **Suggestions** | `?tab=suggestions` | What Maku suggests for the whole repository: repeated-problem fixes, day-one setup checks, skill suggestions, and upkeep routines, with 90-day repository-wide dismissals for maintainers ([Recommendations]({{< relref "/docs/use/recommendations.md#repository-suggestions" >}})) |
+
+{{< themed-img light="/images/web-ui/suggestions-1280-light.png" dark="/images/web-ui/suggestions-1280-dark.png" width="1280" height="800" alt="One repository's Suggestions tab: repeated problems, setup checks, skill suggestions, and upkeep routines, each with its action and Dismiss button." >}}
 
 A link to one policy, `#class-<policy>`, opens its row. A command to run names your repository and has a
 **Copy** button.

@@ -15,7 +15,7 @@ Every way to talk to Maku, on one page: GitHub, the room page, Slack, your codin
 |---|---|
 | `factory/ready` | Starts the issue as a task |
 | `workflow:<name>` | Before `factory/ready`: picks `workflow:quick`, `workflow:careful`, or another configured workflow (no label: triage picks one) |
-| `harness:<name>` | Before `factory/ready`: a maintainer picks `harness:openhands` or `harness:opencode` (no label runs the factory's default, `defaults.harness`, which is OpenHands when unset) |
+| `harness:<name>` | Before `factory/ready`: a maintainer picks `harness:openhands`, `harness:opencode` or `harness:codex` (no label runs the factory's default, `defaults.harness`, which is OpenHands when unset) |
 | `model:<alias>` | Before `factory/ready`: a maintainer pins the implementer and the reviewer to one gateway alias, such as `mistral-standard`; a provider alias needs a public task |
 | `factory/stop` | Ends the task's runs; its branch stays. On the pinned control issue, it stops every task |
 | `factory/revert` | On a pull request merged automatically, within 7 days: opens the revert |
@@ -32,6 +32,7 @@ Start an issue body with these lines and label it `factory/ready` (maintainers o
 | First lines | What happens |
 |---|---|
 | `skill: generate <sentence>` | Drafts a new run skill in `.agents/skills/` via a pull request |
+| `skill: import <owner/repo> <path[@ref]>` + `roles: <roles>` | Copies a pinned skill from `skills.trustedSources` into a pull request (no model, scanned by SkillSpector) |
 | `skill: remove <name>` | Opens a pull request deleting `.agents/skills/<name>/` directly (no run, no model) |
 
 ## Comments you write {#comments}
@@ -151,6 +152,7 @@ maku checkout <task>              # the branch in a worktree beside the repo
 maku watch <task>                 # follow a room live
 maku routine list                 # bound upkeep routines and yield
 maku repo lint                    # check the factory's files in your checkout
+maku repo check <owner/name>      # check fence, readiness files, merge target, Apps, and ruleset
 maku teach "<rule>"              # propose a rule for AGENTS.md (alias: maku learning teach)
 maku skills                       # list repository run skills (alias: maku learning skills)
 maku skill <name> stop --reason "<why>" # stop a skill immediately (alias: maku learning skill)

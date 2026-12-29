@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [Recommendations and five new advice migrations](#recommendations)
 - [Declared checks run in every workflow](#declared-checks)
 - [Repository lessons are gone](#lessons-removed)
 - [Runs read failed CI job logs](#ci-job-logs)
@@ -125,6 +126,13 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## Recommendations and five new advice migrations {#recommendations}
+
+Recommendations are **on by default** in v0.67 (`human.recommendations.enabled: true`): the optional question after an ended task that went badly, personal tips from the built-in catalogue, the header bell, each repository's **Suggestions** tab (`/policies/<owner>/<name>?tab=suggestions`), and the Slack DM question and weekly line.
+
+- **Database migrations.** Five additive migrations (`20261227214818_advice.sql`, `20261228215702_advice_fine.sql`, `20261229073000_advice_readiness.sql`, `20261229080000_advice_fixes.sql`, `20261229120000_advice_dm.sql`) add `advice_answers`, `advice_tips`, `advice_prefs`, `advice_readiness_dismissals` and `advice_fixes` with row-level security and retention grants. Upgrade the broker (its `migrate` init container applies them before `serve`) before the factory.
+- **Turning it off or omitting entries.** Set `human.recommendations.enabled: false` in the broker config to disable recommendations (`404` on `/api/advice*` and `/api/routines/suggestions`), or list built-in catalogue ids under `human.recommendations.disabledEntries` to omit specific tips (unknown ids fail startup).
+
 ## Declared checks run in every workflow {#declared-checks}
 
 A public repository that has `.github/agent-checks.yaml` on its default branch now gets those checks in every
@@ -160,7 +168,7 @@ maku learning list --repo owner/name --json | jq -r '.lessons[] | select(.state 
 ```
 
 - **Rulesets (safe order).** Repositories enforcing Maku's `agent-branches` (`~ALL` excluding `agent/**`, `main`, `revert-*`, `maku/codify-*`, `factory/promote-*`) and `agent-merge` rulesets reject `refs/heads/maku/rules` with HTTP 422 until allowed. Update them in this order: (1) add `refs/heads/maku/rules` to `agent-merge` `ref_name.include`, (2) add `refs/heads/maku/rules` to `agent-branches` `ref_name.exclude`, and (3) mirror both changes in the repository's `.github/rulesets/`.
-- **The chart.** Remove `learning` from your values: `maku-core` refuses to render with it.
+- **The chart and broker config.** Remove `learning` from your `maku-core` chart values (`maku-core` refuses to render with it) and remove any top-level `learning:` block from a hand-managed `room-broker` config file (`ROOMS_CONFIG`): the broker decodes its config strictly and fails startup on unknown keys.
 - **The database.** The lesson tables stay in this release, unread, so a rollback finds them. The next minor release drops them.
 - **CRDs and GitOps.** `spec.learning` and `spec.skillRequest.lessons` are removed from the `Task` CRD (including its `XValidation` rule). Existing objects in etcd are pruned on next write; remove those fields from any static or GitOps `Task` manifests.
 - **Local mode.** Under `human.mode: local`, proposing rules uses the broker's factory token and requires `api.systemRepositories.system:broker` in the factory config alongside `api.systemIssuerMode` / `api.systemPrincipals`.

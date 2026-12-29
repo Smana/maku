@@ -47,14 +47,16 @@ One card per thing waiting for you, deadlines first. Most cards act in place:
 | **Approval** (a protected push, a pull request, a write tool, a flagged command, a new host) | Read its redacted `details`, then **approve** or **deny**. Unanswered, it denies itself after 30 min (attended) or 4 h (unattended). Under four-eyes, whoever prompted the turn cannot approve it |
 | **Question**, **plan**, **recovery** | Answer, approve the plan, retry or **Run again deeper**, where the broker allows room acts |
 | **Mention** | Open the **Team** tab where a teammate `@mentioned` you (opening the tab marks mentions read) |
-| **Merge** or **review** | Follow the link to GitHub: merges and reviews happen there ([Merging]({{< relref "/docs/use/workflow/merging.md" >}})) |
+| **Merge** or **review** | Read **Where to look first** (when the reviewer named it), then follow the link to GitHub ([Merging]({{< relref "/docs/use/workflow/merging.md" >}})) |
 
 After you act, **Next waiting room** takes you to the next room that needs you, while there is one.
 
 ## A room whose run has ended {#ended}
 
-The page opens on the **Outcome**: the result, the pull request, its checks, the cost, and why it
-stopped. A merge names who made it. What the agent says of its own work is labelled as its report.
+The page opens on the **Outcome**: the result, pull request, checks, cost, and why it
+stopped. When a task had to be redone or stopped on a cap, its starter sees one optional
+[recommendation]({{< relref "/docs/use/recommendations.md" >}}) line here. A merge names who made
+it; agent prose is labelled as its report.
 
 Below it, each run is one row with its role, duration, tool calls, failures, verdict and cost. Press a
 row to read that run. Your team's messages and decisions sit between the rows. **Show the whole log**

@@ -36,7 +36,8 @@ files, before you commit.
 | Capability | Turn it on | Default | Also needs |
 |---|---|---|---|
 | Taught rules in `AGENTS.md` (`/factory remember`, **Remember this**, `maku teach`) | Always on when the factory App can write to the repository | on | nothing ([teach a rule]({{< relref "/docs/use/learning/lessons.md" >}})); under `human.mode: local`, `localSkills.tokenFile` and `api.systemRepositories.system:broker` |
-| Skill recommendations, **Find more** | `maku.broker.human.skillRecommendations: {}` | off: rule cards only | `maku-gateway.clients.recommender`; `.internal` for private repositories ([skills]({{< relref "/docs/operate/skills.md" >}})) |
+| Recommendations (post-task question, bell tips, repository **Suggestions** tab, Slack DM and weekly line) | `maku.broker.human.recommendations` (`enabled: false` turns off; `disabledEntries` omits built-in ids) | on | nothing for web; `global.slack.enabled` for Slack DM questions and weekly lines ([config]({{< relref "/docs/reference/config.md#broker-fields" >}})) |
+| Skill recommendations, **Find more** (on a repository's **Suggestions** tab) | `maku.broker.human.skillRecommendations: {}` | off: rule cards only | `maku-gateway.clients.recommender`; `.internal` for private repositories ([skills]({{< relref "/docs/operate/skills.md" >}})) |
 | The skill security scan (`maku/skill-scan`) | `maku-factory.config.skillScan: {enabled: true, image: <maku-skillspector by digest>}` | off | the factory App's `statuses: write` ([GitHub Apps]({{< relref "/docs/install/github-apps.md#the-factory-app" >}})) |
 | Run skills (`.agents/skills/`) | **Repository**: ship the skills; nothing to switch | on | the factory pins them per role ([skills]({{< relref "/docs/use/learning/skills.md" >}})) |
 
@@ -45,6 +46,7 @@ files, before you commit.
 | Capability | Turn it on | Default | Also needs |
 |---|---|---|---|
 | The OpenCode harness | `maku.runController.images.opencode.tag: <version>@sha256:<digest>`, then choose it: `maku-factory.config.defaults.harness: opencode`, a cohort, or a maintainer's `harness:opencode` label | OpenHands | ([OpenCode harness]({{< relref "/docs/use/repositories/opencode-harness.md" >}})) |
+| The Codex harness | `maku.runController.images.codex.tag: <version>@sha256:<digest>`, then choose it: `maku-factory.config.defaults.harness: codex`, a cohort, or a maintainer's `harness:codex` label | OpenHands | an `openai` preset alias in `maku-gateway` ([Codex harness]({{< relref "/docs/use/repositories/codex-harness.md" >}})) |
 | Browser verification and screenshots | `maku.runController.images.browser.tag`, then **Repository** `spec.screenshots: {enabled: true}` | off | quota for the sidecar ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md#size-the-runs-namespace" >}})); `runController.model.gateway.vision` for aliases that read images ([browser verification]({{< relref "/docs/use/repositories/browser-verification.md" >}})) |
 | Loopback Postgres or Redis for tests | `maku.runController.images.postgres.tag` / `.redis.tag`, then **Repository** `spec.runtime.services` | off | quota per service |
 | A repository's own run image and size | `maku.runController.runtime.allowedImages: ["ghcr.io/acme/maku-harness-"]`, then **Repository** `spec.runtime: {image, size}` | every runtime image refused | the image built `FROM` the harness, pinned by digest |

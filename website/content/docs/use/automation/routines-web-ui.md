@@ -26,7 +26,11 @@ One row per bound routine, those that need attention (`paused`, `half-open`) fir
 | **Next check** | The next scheduled slot |
 | **14 days** | Merged, closed, escalated and no-op runs, day by day |
 
-Filter by repository, mode or state. **Browse catalog** opens the catalog.
+Filter by repository, mode or state. **Browse catalog** opens the catalog. For maintainers, the
+page also surfaces one **Suggested routine** line at a time when an unbound routine would have work
+(**Set it up** opens the configurator; **Not now** hides it repository-wide for 90 days, here and on
+the repository's **Suggestions** tab — see
+[When Maku suggests a routine]({{< relref "/docs/use/automation/upkeep-routines.md#suggestions" >}})).
 
 ## Run now, pause and resume {#run-now}
 
