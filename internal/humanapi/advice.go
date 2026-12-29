@@ -35,13 +35,14 @@ type AdviceStore interface {
 	AdvicePrefs(ctx context.Context, principal string) (store.AdvicePrefs, error)
 	SetAdvicePrefs(ctx context.Context, principal string, ask, start *bool) error
 	AdviceDigest(ctx context.Context, repository string, roomIDs []string, since time.Time) (store.AdviceDigest, error)
-	RecurringPains(ctx context.Context, principal string, since time.Time, threshold int) ([]store.RecurringPain, error)
+	RecurringPains(ctx context.Context, principal, repository string, since time.Time, threshold int) ([]store.RecurringPain, error)
 	AdviceFixes(ctx context.Context, repositories []string) ([]store.AdviceFix, error)
 	AdviceFixByKey(ctx context.Context, repository, fixID string) (store.AdviceFix, bool, error)
-	MergedAdviceFixes(ctx context.Context) ([]store.AdviceFix, error)
 	RecordAdviceFixSent(ctx context.Context, fix store.AdviceFix, now time.Time) error
 	DismissAdviceFix(ctx context.Context, repository, fixID, pain, kind string, now time.Time) error
-	PainWindowCounts(ctx context.Context, repository, pain string, start, end time.Time) (store.PainCounts, error)
+	SettleAdviceFix(ctx context.Context, repository, fixID, state string, at time.Time) (bool, error)
+	RecordAdviceFixAfter(ctx context.Context, repository, fixID string, after store.PainCounts) error
+	PainWindowCounts(ctx context.Context, w store.PainWindow) (store.PainCounts, error)
 }
 
 // answerClosed is the answer of someone who closed the question.
@@ -188,8 +189,18 @@ func (s *Server) adviceOf(ctx context.Context, room *v1alpha1.Room, t advice.Tas
 		if !prefs.Ask {
 			return out, nil
 		}
-		// Compute stopped tips purely on read (idempotent under Ingress/Envoy retries); POST /api/advice/tips
-		// persists the row once the user keeps or dismisses it.
+		// Maku knows the answer, and keeps it so that a repository's repeated problems count this task: a
+		// retried GET writes the same row. RecordAdviceRepository runs even when AnswerAdvice already
+		// succeeded so a transient error recording the repository is retried on the next read. The tip is
+		// computed on read; POST /api/advice/tips persists it once the user keeps or dismisses it.
+		if said.Answer != advice.Stopped {
+			if err := s.Advice.AnswerAdvice(ctx, p.ID, room.Name, advice.Stopped); err != nil {
+				return out, err
+			}
+		}
+		if err := s.Advice.RecordAdviceRepository(ctx, p.ID, room.Name, room.Spec.Repository); err != nil {
+			return out, err
+		}
 		out.Answer = advice.Stopped
 	case said.Answer == "":
 		if !prefs.Ask {

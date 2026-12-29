@@ -40,6 +40,23 @@ describe("disclosure", () => {
     act(m);
     expect(m.panel.hidden).toBe(true);
   });
+  it("stays open and keeps focus inside when the press repaints the panel, though the button pressed is gone from it", () => {
+    const { btn, panel } = mount();
+    btn.click();
+    const act = document.createElement("button");
+    const status = document.createElement("p");
+    status.tabIndex = -1;
+    status.textContent = "Done.";
+    act.addEventListener("click", () => {
+      panel.replaceChildren(status);
+      status.focus();
+    });
+    panel.append(act);
+    act.focus();
+    act.click();
+    expect([panel.textContent, panel.hidden, panel.contains(document.activeElement)]).toEqual(["Done.", false, true]);
+    expect(document.activeElement).toBe(status);
+  });
   it("slides an open panel back into the window", () => {
     const { btn, panel } = mount();
     vi.spyOn(panel, "getBoundingClientRect").mockReturnValue({ left: -144, right: 121 } as DOMRect);

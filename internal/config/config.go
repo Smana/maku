@@ -20,7 +20,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/robfig/cron/v3"
 	"sigs.k8s.io/yaml"
 
 	"github.com/Smana/maku/internal/advice"
@@ -154,99 +153,15 @@ type HumanConfig struct {
 	RoomActs []string `json:"roomActs,omitempty"`
 }
 
-// Default values for human.recommendations.modelPass (stage 3).
-const (
-	DefaultModelPassSchedule       = "0 9 * * 1" //nolint:gosec // G101: cron schedule expression, not a credential
-	DefaultModelPassModel          = "tier-standard"
-	DefaultModelPassMaxTokens      = 600
-	DefaultModelPassMinCorrections = 3
-	MaxModelPassTokens             = 4096
-)
-
-// ModelPassConfig configures the optional scheduled model pass (recommendations stage 3): off by
-// default. When enabled, it turns repeated human corrections into one proposed rule for AGENTS.md,
-// submitted through the standard maintainer approval / rules PR flow.
-type ModelPassConfig struct {
-	Enabled        bool   `json:"enabled,omitempty"`
-	Schedule       string `json:"schedule,omitempty"`
-	Endpoint       string `json:"endpoint,omitempty"`
-	Model          string `json:"model,omitempty"`
-	APIKeyFile     string `json:"apiKeyFile,omitempty"`
-	MaxTokens      int    `json:"maxTokens,omitempty"`
-	MinCorrections int    `json:"minCorrections,omitempty"`
-}
-
-// WithDefaults returns m with omitted optional fields filled with their stage-3 defaults.
-func (m ModelPassConfig) WithDefaults() ModelPassConfig {
-	out := m
-	if strings.TrimSpace(out.Schedule) == "" {
-		out.Schedule = DefaultModelPassSchedule
-	}
-	if out.Model == "" {
-		out.Model = DefaultModelPassModel
-	}
-	if out.MaxTokens == 0 {
-		out.MaxTokens = DefaultModelPassMaxTokens
-	}
-	if out.MinCorrections == 0 {
-		out.MinCorrections = DefaultModelPassMinCorrections
-	}
-	return out
-}
-
-func (m ModelPassConfig) validate(recommendationsOn bool) []error {
-	if !m.Enabled {
-		return nil
-	}
-	var errs []error
-	if !recommendationsOn {
-		errs = append(errs, errors.New("human.recommendations.modelPass.enabled: requires human.recommendations.enabled"))
-	}
-	sched := strings.TrimSpace(m.Schedule)
-	if sched == "" {
-		sched = DefaultModelPassSchedule
-	}
-	if _, err := cron.ParseStandard(sched); err != nil {
-		errs = append(errs, fmt.Errorf("human.recommendations.modelPass.schedule %q: must be a 5-field cron expression: %w", m.Schedule, err))
-	}
-	if u, err := url.Parse(m.Endpoint); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		errs = append(errs, fmt.Errorf("human.recommendations.modelPass.endpoint %q: an http(s) URL is required", m.Endpoint))
-	}
-	if m.APIKeyFile == "" {
-		errs = append(errs, errors.New("human.recommendations.modelPass.apiKeyFile: is required when enabled"))
-	}
-	if m.Model != "" && !slices.Contains(RecModels, m.Model) {
-		errs = append(errs, fmt.Errorf("human.recommendations.modelPass.model %q: one of %s", m.Model, strings.Join(RecModels, ", ")))
-	}
-	if m.MaxTokens < 0 || m.MaxTokens > MaxModelPassTokens {
-		errs = append(errs, fmt.Errorf("human.recommendations.modelPass.maxTokens: must be between 1 and %d", MaxModelPassTokens))
-	}
-	if m.MinCorrections < 0 {
-		errs = append(errs, errors.New("human.recommendations.modelPass.minCorrections: must be 1 or more"))
-	}
-	return errs
-}
-
 // RecommendationsConfig is the question after a task that went badly, and its tips. On unless enabled is false.
 type RecommendationsConfig struct {
 	Enabled *bool `json:"enabled,omitempty"`
 	// DisabledEntries are ids of the built-in catalogue this install does not offer.
 	DisabledEntries []string `json:"disabledEntries,omitempty"`
-	// ModelPass configures the optional scheduled model pass (off by default).
-	ModelPass ModelPassConfig `json:"modelPass,omitzero"`
 }
 
 // On reports whether the install asks and offers tips.
 func (r RecommendationsConfig) On() bool { return r.Enabled == nil || *r.Enabled }
-
-// AdviceModelPass returns human.recommendations.modelPass with defaults applied, and whether it is enabled.
-func (c Config) AdviceModelPass() (ModelPassConfig, bool) {
-	m := c.Human.Recommendations.ModelPass
-	if !m.Enabled || !c.Human.Recommendations.On() {
-		return ModelPassConfig{}, false
-	}
-	return m.WithDefaults(), true
-}
 
 // KnownRoomActs are the valid entries of human.roomActs (phase G).
 var KnownRoomActs = []string{"answer", "retry", "split", "plan", "file", "stop"}
@@ -1510,7 +1425,6 @@ func (h HumanConfig) validate(system []string) []error {
 	if _, err := advice.Catalogue(h.Recommendations.DisabledEntries); err != nil {
 		errs = append(errs, fmt.Errorf("human.recommendations.disabledEntries: %w", err))
 	}
-	errs = append(errs, h.Recommendations.ModelPass.validate(h.Recommendations.On())...)
 	seenActs := map[string]bool{}
 	for i, a := range h.RoomActs {
 		switch {

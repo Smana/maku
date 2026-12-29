@@ -146,8 +146,8 @@ func (s *Server) cardsFor(ctx context.Context, w http.ResponseWriter, p authn.Pr
 	return cards, true
 }
 
-// cardsForRepo reads repo's inputs and runs skillrec's rules without writing an HTTP response, so
-// both /api/skills/recommendations and /api/advice/skills share the exact same evaluation.
+// cardsForRepo reads repo's inputs and runs skillrec's rules without writing an HTTP response; what
+// names the read that failed.
 func (s *Server) cardsForRepo(ctx context.Context, p authn.Principal, repo string) ([]skillrec.Card, string, error) {
 	now := s.now()
 	in := skillrec.Inputs{Now: now}

@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -211,6 +212,8 @@ type Server struct {
 	SkillSources func(ctx context.Context, repository string) *skillsource.Resolver
 	// forgeReads is forge_read's per-(run, target) answer cache (forgeReadTTL).
 	forgeReads *forgeReadCache
+	// fixMu holds one repository-fix issue at a time: two presses at once would each file one.
+	fixMu sync.Mutex
 }
 
 // SlackLinkReader is the broker's self-serve link records: the ZITADEL sub a Slack user linked;
@@ -342,6 +345,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST /v1/rules", s.proposeRule)
 	}
 	mux.HandleFunc(AdviceFixesRoute, s.sendAdviceFix)
+	mux.HandleFunc(AdviceFixStateRoute, s.adviceFixState)
 	mux.HandleFunc(CapabilitiesRoute, s.capabilityAction)
 	mux.HandleFunc(PendingCapabilitiesRoute, s.pendingCapabilities)
 	mux.HandleFunc(CapabilityEventsRoute, s.capabilityEvent)

@@ -69,12 +69,6 @@ func has(text, rule string) bool {
 // add is text with rule appended to its section, and the oldest rules it removed to keep the section
 // within MaxSectionBytes. A line a person wrote under a rule goes with that rule.
 func add(text, rule string, ref int) (updated string, removed []string) {
-	return addWithPriority(text, rule, ref, nil)
-}
-
-// addWithPriority is add, preferring to remove any existing rule whose text appears in replaceFirst
-// (R12: a rule that did not help is replaced before older rules) when the section exceeds MaxSectionBytes.
-func addWithPriority(text, rule string, ref int, replaceFirst []string) (updated string, removed []string) {
 	before, body, after, _ := split(text)
 	var intro []string // what a person wrote above the first rule
 	var rules [][]string
@@ -100,24 +94,9 @@ func addWithPriority(text, rule string, ref int, replaceFirst []string) (updated
 		}
 		return strings.Join(out, "\n") + "\n"
 	}
-	unhelpful := make(map[string]bool, len(replaceFirst))
-	for _, u := range replaceFirst {
-		if trimmed := strings.TrimSpace(u); trimmed != "" {
-			unhelpful[trimmed] = true
-		}
-	}
 	for len(rules) > 1 && len(render()) > MaxSectionBytes {
-		evict := 0
-		if len(unhelpful) > 0 {
-			for i := 0; i < len(rules)-1; i++ {
-				if unhelpful[ruleOf(rules[i][0])] {
-					evict = i
-					break
-				}
-			}
-		}
-		removed = append(removed, ruleOf(rules[evict][0]))
-		rules = slices.Delete(rules, evict, evict+1)
+		removed = append(removed, ruleOf(rules[0][0]))
+		rules = rules[1:]
 	}
 	if before = strings.TrimRight(before, "\n"); before != "" {
 		before += "\n\n"

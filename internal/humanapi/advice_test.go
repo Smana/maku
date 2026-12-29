@@ -4,6 +4,7 @@ package humanapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -25,12 +26,15 @@ type fakeAdviceRow struct {
 }
 
 type fakeAdvice struct {
-	mu      sync.Mutex
-	answers map[string]fakeAdviceRow     // key: principal|room
-	tips    map[string]store.Tip         // key: principal|repo|entry
-	prefs   map[string]store.AdvicePrefs // key: principal
-	dms     map[string]time.Time         // key: principal
-	fixes   map[string]store.AdviceFix   // key: repo|fixId
+	mu            sync.Mutex
+	answers       map[string]fakeAdviceRow     // key: principal|room
+	tips          map[string]store.Tip         // key: principal|repo|entry
+	prefs         map[string]store.AdvicePrefs // key: principal
+	dms           map[string]time.Time         // key: principal
+	fixes         map[string]store.AdviceFix   // key: repo|fixId
+	counted       store.PainCounts             // what PainWindowCounts answers
+	windows       []store.PainWindow           // what it was asked
+	recordRepoErr error                        // transient error returned by RecordAdviceRepository
 }
 
 func newFakeAdvice() *fakeAdvice {
@@ -107,6 +111,9 @@ func (f *fakeAdvice) AnswerAdvice(_ context.Context, principal, room, answer str
 func (f *fakeAdvice) RecordAdviceRepository(_ context.Context, principal, room, repository string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.recordRepoErr != nil {
+		return f.recordRepoErr
+	}
 	k := principal + "|" + room
 	if row, ok := f.answers[k]; ok {
 		row.repository = strings.ToLower(repository)
@@ -115,7 +122,7 @@ func (f *fakeAdvice) RecordAdviceRepository(_ context.Context, principal, room, 
 	return nil
 }
 
-func (f *fakeAdvice) RecurringPains(_ context.Context, principal string, since time.Time, threshold int) ([]store.RecurringPain, error) {
+func (f *fakeAdvice) RecurringPains(_ context.Context, principal, repository string, since time.Time, threshold int) ([]store.RecurringPain, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	type groupKey struct{ repo, pain string }
@@ -125,7 +132,7 @@ func (f *fakeAdvice) RecurringPains(_ context.Context, principal string, since t
 	}
 	groups := map[groupKey]*group{}
 	for k, row := range f.answers {
-		if row.repository == "" || row.askedAt.Before(since) {
+		if row.repository == "" || repository != "" && row.repository != repository || row.askedAt.Before(since) {
 			continue
 		}
 		switch row.Answer {
@@ -190,18 +197,6 @@ func (f *fakeAdvice) AdviceFixByKey(_ context.Context, repository, fixID string)
 	return fix, ok, nil
 }
 
-func (f *fakeAdvice) MergedAdviceFixes(_ context.Context) ([]store.AdviceFix, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []store.AdviceFix
-	for _, fix := range f.fixes {
-		if fix.State == "merged" {
-			out = append(out, fix)
-		}
-	}
-	return out, nil
-}
-
 func (f *fakeAdvice) RecordAdviceFixSent(_ context.Context, fix store.AdviceFix, now time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -238,26 +233,38 @@ func (f *fakeAdvice) DismissAdviceFix(_ context.Context, repository, fixID, pain
 	return nil
 }
 
-func (f *fakeAdvice) PainWindowCounts(_ context.Context, repository, pain string, start, end time.Time) (store.PainCounts, error) {
+func (f *fakeAdvice) SettleAdviceFix(_ context.Context, repository, fixID, state string, at time.Time) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	repo := strings.ToLower(repository)
-	painRooms := map[string]bool{}
-	totalRooms := map[string]bool{}
-	for k, row := range f.answers {
-		if row.repository != repo || row.askedAt.Before(start) || !row.askedAt.Before(end) {
-			continue
-		}
-		if row.Answer == "" || row.Answer == answerClosed {
-			continue
-		}
-		_, roomID, _ := strings.Cut(k, "|")
-		totalRooms[roomID] = true
-		if row.Answer == pain {
-			painRooms[roomID] = true
-		}
+	k := repository + "|" + fixID
+	fix, ok := f.fixes[k]
+	if !ok || fix.State != "sent" {
+		return false, nil
 	}
-	return store.PainCounts{Pain: len(painRooms), Total: len(totalRooms)}, nil
+	fix.State, fix.UpdatedAt = state, at
+	if state == "merged" {
+		fix.MergedAt = &at
+	}
+	f.fixes[k] = fix
+	return true, nil
+}
+
+func (f *fakeAdvice) RecordAdviceFixAfter(_ context.Context, repository, fixID string, after store.PainCounts) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := repository + "|" + fixID
+	fix := f.fixes[k]
+	fix.AfterPain, fix.AfterTotal = after.Pain, after.Total
+	f.fixes[k] = fix
+	return nil
+}
+
+// PainWindowCounts answers counted, once per window asked for.
+func (f *fakeAdvice) PainWindowCounts(_ context.Context, w store.PainWindow) (store.PainCounts, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.windows = append(f.windows, w)
+	return f.counted, nil
 }
 
 func (f *fakeAdvice) OfferTip(_ context.Context, t store.Tip) (bool, error) {
@@ -496,14 +503,43 @@ func TestAStoppedTaskBringsATipAndNoQuestion(t *testing.T) {
 	f.Phase, f.Reason = "Escalated", "budget-task"
 	st := newFakeAdvice()
 	e := endedRoom(t, st, f)
-	if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"ask":false`) || !strings.Contains(body, `"entry":"smaller"`) || st.rows() != 0 {
-		t.Fatalf("%s, %d rows (GET on stopped must not write)", body, st.rows())
+	for range 2 { // a retried GET writes the same row, and never the tip
+		if _, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); !strings.Contains(body, `"ask":false`) || !strings.Contains(body, `"entry":"smaller"`) || len(st.tips) != 0 {
+			t.Fatalf("%s, %d tips", body, len(st.tips))
+		}
+	}
+	// Kept without a word from the person: three such tasks are a repeated problem of the repository.
+	if got := st.answers["human:dev1|"+roomID]; len(st.answers) != 1 || got.Answer != advice.Stopped || got.repository != "acme/web" {
+		t.Fatalf("recorded %+v", st.answers)
 	}
 	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"scope","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNotFound {
 		t.Fatalf("unmatched entry for stopped room: %d, want 404", code)
 	}
 	if code, _ := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"smaller","act":"kept","room":"`+roomID+`"}`, header("dev1")); code != http.StatusNoContent || st.rows() == 0 {
 		t.Fatalf("keeping stopped tip: %d, %d rows", code, st.rows())
+	}
+}
+
+func TestAStoppedTaskRetriesRecordingRepository(t *testing.T) {
+	f := closedUnmerged()
+	f.Phase, f.Reason = "Escalated", "budget-task"
+	st := newFakeAdvice()
+	st.recordRepoErr = errors.New("transient db error")
+	e := endedRoom(t, st, f)
+	if code, _ := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); code != http.StatusServiceUnavailable {
+		t.Fatalf("first GET with RecordAdviceRepository error: %d, want 503", code)
+	}
+	if got := st.answers["human:dev1|"+roomID]; got.Answer != advice.Stopped || got.repository != "" {
+		t.Fatalf("after first GET: %+v, want stopped with empty repository", got)
+	}
+	st.mu.Lock()
+	st.recordRepoErr = nil
+	st.mu.Unlock()
+	if code, body := doReq(t, e, http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); code != http.StatusOK || !strings.Contains(body, `"entry":"smaller"`) {
+		t.Fatalf("second GET: %d %s", code, body)
+	}
+	if got := st.answers["human:dev1|"+roomID]; got.Answer != advice.Stopped || got.repository != "acme/web" {
+		t.Fatalf("after retry: %+v, want stopped with acme/web", got)
 	}
 }
 
@@ -526,8 +562,8 @@ func TestTheAskSwitchCoversAStoppedTask(t *testing.T) {
 	f.Phase, f.Reason = "Escalated", "budget-task"
 	st := newFakeAdvice()
 	st.prefs["human:dev1"] = store.AdvicePrefs{Start: true}
-	if _, body := doReq(t, endedRoom(t, st, f), http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); strings.TrimSpace(body) != `{"ask":false}` {
-		t.Fatalf("switched off, still shown: %s", body)
+	if _, body := doReq(t, endedRoom(t, st, f), http.MethodGet, "/api/rooms/"+roomID+"/advice", "", header("dev1")); strings.TrimSpace(body) != `{"ask":false}` || st.rows() != 0 {
+		t.Fatalf("switched off, still shown or recorded: %s, %d rows", body, st.rows())
 	}
 }
 

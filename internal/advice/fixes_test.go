@@ -3,6 +3,7 @@
 package advice
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -101,12 +102,14 @@ func TestAnonymousFixPayloads(t *testing.T) {
 	}
 
 	issueFix, _ := FixForPain(NotDone)
-	title, body := BuildFixIssue(issueFix, 4, urls)
+	title, body := BuildFixIssue(issueFix, 3, urls)
 	if title == "" {
 		t.Fatal("empty issue title")
 	}
 	for _, want := range []string{
-		"4 tasks in this repository were not really done over the last 30 days.",
+		"3 tasks in this repository were not really done over the last 30 days.",
+		"### Affected tasks",
+		FixMarker("declared-checks"),
 		".github/agent-checks.yaml",
 		"https://rooms.example.com/r/aaaaaaaa",
 		"without a `factory/ready` label",
@@ -119,5 +122,17 @@ func TestAnonymousFixPayloads(t *testing.T) {
 		if strings.Contains(body, forbidden) {
 			t.Errorf("issue body leaked %q:\n%s", forbidden, body)
 		}
+	}
+}
+
+func TestAFixLinksTheLatestTasksAndCountsThemAll(t *testing.T) {
+	urls := make([]string, 0, MaxFixTasks+5)
+	for i := range MaxFixTasks + 5 {
+		urls = append(urls, fmt.Sprintf("https://rooms.example.com/r/%08d", i))
+	}
+	fix, _ := FixForPain(OffCourse)
+	got := FormatRuleFixEvidence(fix, len(urls), urls)
+	if !strings.HasPrefix(got, "25 tasks in the last 30 days went off course. The latest 20:") || strings.Count(got, "/r/") != MaxFixTasks || !strings.Contains(got, urls[0]) {
+		t.Fatalf("evidence:\n%s", got)
 	}
 }

@@ -149,15 +149,6 @@ Each card lists its evidence and offers:
 - **Find more** (maintainers, when `human.skillRecommendations` is configured): runs the on-demand
   90-day model pass described above.
 
-### Maintainer suggestions in the bell {#maintainer-bell-suggestions}
-
-When `human.recommendations.enabled` is on, maintainers can also fetch their skill recommendations
-across all maintained repositories via `GET /api/advice/skills`. It reuses the same `skillrec` cards
-from the Skills tab, adds commit-pinned `skill: import` drafts when a configured trusted source in
-`skills.trustedSources` matches a recurring failing check or repository stack, and provides a
-browser-only GitHub search link (for example, **Browse public Terraform skills on GitHub**) built
-from sanitized stack names without running any server-side search or fetching external text.
-
 ## The outcome line {#the-outcome-line}
 
 Each skill shows its last 30 days of ended public-room tasks (internal-class rooms are excluded):

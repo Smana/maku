@@ -3,10 +3,11 @@
 package store
 
 import (
-	"fmt"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/Smana/maku/internal/envelope"
 )
 
 func TestRecurringPainsAndPrivacy(t *testing.T) {
@@ -38,123 +39,150 @@ func TestRecurringPainsAndPrivacy(t *testing.T) {
 		}
 	}
 	forge(t, super, `UPDATE advice_answers SET asked_at = now() - interval '35 days' WHERE repository = 'acme/old'`)
+	forge(t, super, `UPDATE advice_answers SET asked_at = now() - interval '5 days' WHERE room_id = 'a2b3c4d5'`)
+	forge(t, super, `UPDATE advice_answers SET asked_at = now() - interval '9 days' WHERE room_id = 'c2d3e4f5'`)
 
 	since := now.Add(-30 * 24 * time.Hour)
-	alicePains, err := s.RecurringPains(ctx, "human:alice", since, 3)
+	alicePains, err := s.RecurringPains(ctx, "human:alice", "", since, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(alicePains) != 1 || alicePains[0].Repository != "acme/web" || alicePains[0].Pain != "off_course" || alicePains[0].Count != 3 {
 		t.Fatalf("alice recurring = %+v", alicePains)
 	}
-	if !slices.Equal(alicePains[0].RoomIDs, []string{"a2b3c4d5", "b2c3d4e5", "c2d3e4f5"}) {
-		t.Fatalf("alice rooms = %v", alicePains[0].RoomIDs)
+	if !slices.Equal(alicePains[0].RoomIDs, []string{"b2c3d4e5", "a2b3c4d5", "c2d3e4f5"}) {
+		t.Fatalf("alice rooms = %v, want the latest first", alicePains[0].RoomIDs)
+	}
+	if other, err := s.RecurringPains(ctx, "human:alice", "acme/api", since, 3); err != nil || len(other) != 0 {
+		t.Fatalf("another repository = %+v, %v", other, err)
 	}
 
-	bobPains, err := s.RecurringPains(ctx, "human:bob", since, 3)
+	bobPains, err := s.RecurringPains(ctx, "human:bob", "Acme/Web", since, 3)
 	if err != nil || len(bobPains) != 1 || bobPains[0].Count != 3 {
 		t.Fatalf("bob recurring = %+v, %v", bobPains, err)
 	}
 
 	// Carol had none of the three acme/web tasks and her acme/old tasks are outside the 30-day window.
-	carolPains, err := s.RecurringPains(ctx, "human:carol", since, 3)
+	carolPains, err := s.RecurringPains(ctx, "human:carol", "", since, 3)
 	if err != nil || len(carolPains) != 0 {
 		t.Fatalf("carol recurring = %+v, %v", carolPains, err)
 	}
 }
 
-func TestAdviceFixesLifecycleAndImpactCounts(t *testing.T) {
+func TestAdviceFixLifecycle(t *testing.T) {
 	ctx := t.Context()
 	s, _, retention, super := open(t)
 	now := time.Now().UTC().Truncate(time.Second)
+	fix := func(id string) AdviceFix {
+		t.Helper()
+		f, ok, err := s.AdviceFixByKey(ctx, "Acme/Web", id)
+		if err != nil || !ok {
+			t.Fatalf("%s: found %v, %v", id, ok, err)
+		}
+		return f
+	}
 
-	// Dismissing an open fix records dismissed; sending transitions open/dismissed to sent.
 	if err := s.DismissAdviceFix(ctx, "acme/web", "declared-checks", "not_done", "issue", now); err != nil {
 		t.Fatal(err)
 	}
-	got, ok, err := s.AdviceFixByKey(ctx, "Acme/Web", "declared-checks")
-	if err != nil || !ok || got.State != "dismissed" {
-		t.Fatalf("dismissed = %+v %v %v", got, ok, err)
+	if got := fix("declared-checks"); got.State != "dismissed" {
+		t.Fatalf("dismissed = %+v", got)
 	}
 
-	sent := AdviceFix{
-		Repository: "Acme/Web",
-		FixID:      "agents-scope",
-		Pain:       "off_course",
-		Kind:       "rule",
-		URL:        "https://github.com/acme/web/pull/57",
-		TaskRooms:  []string{"a2b3c4d5", "b2c3d4e5", "c2d3e4f5"},
+	for _, id := range []string{"agents-scope", "agents-small-diffs"} {
+		if err := s.RecordAdviceFixSent(ctx, AdviceFix{Repository: "Acme/Web", FixID: id, Pain: "off_course", Kind: "rule",
+			URL: "https://github.com/acme/web/pull/57", BeforePain: 3, BeforeTotal: 10}, now); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := s.RecordAdviceFixSent(ctx, sent, now); err != nil {
-		t.Fatal(err)
-	}
-	// Dismiss must not overwrite a sent fix.
 	if err := s.DismissAdviceFix(ctx, "acme/web", "agents-scope", "off_course", "rule", now); err != nil {
 		t.Fatal(err)
 	}
-	got, ok, err = s.AdviceFixByKey(ctx, "acme/web", "agents-scope")
-	if err != nil || !ok || got.State != "sent" || got.URL != sent.URL || got.SentAt == nil {
-		t.Fatalf("sent = %+v %v %v", got, ok, err)
+	if got := fix("agents-scope"); got.State != "sent" || got.SentAt == nil || got.BeforePain != 3 || got.BeforeTotal != 10 {
+		t.Fatalf("a sent fix is never dismissed: %+v", got)
 	}
 
-	// PainWindowCounts before and after merge.
-	for _, r := range []struct {
-		id, ans string
-		ageDays int
-	}{
-		{"a2b3c4d5", "off_course", 40},
-		{"b2c3d4e5", "off_course", 38},
-		{"c2d3e4f5", "fine", 36},
-		{"d2e3f4a5", "off_course", 10},
-		{"e2f3a4b5", "fine", 8},
-		{"f2a3b4c5", "closed", 7}, // closed is excluded from total
-	} {
-		if err := s.AnswerAdvice(ctx, "human:alice", r.id, r.ans); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.RecordAdviceRepository(ctx, "human:alice", r.id, "acme/web"); err != nil {
-			t.Fatal(err)
-		}
-		forge(t, super, fmt.Sprintf(`UPDATE advice_answers SET asked_at = now() - interval '%d days' WHERE room_id = '%s'`, r.ageDays, r.id))
-	}
+	// Merged: dated, and its counts after are kept once.
 	mergedAt := now.Add(-31 * 24 * time.Hour)
-	before, err := s.PainWindowCounts(ctx, "acme/web", "off_course", mergedAt.Add(-30*24*time.Hour), mergedAt)
-	if err != nil || before.Pain != 2 || before.Total != 3 {
-		t.Fatalf("before = %+v %v, want {2 3}", before, err)
+	if first, err := s.SettleAdviceFix(ctx, "acme/web", "agents-scope", "merged", mergedAt); err != nil || !first {
+		t.Fatalf("settle = %v %v, want the first", first, err)
 	}
-	after, err := s.PainWindowCounts(ctx, "acme/web", "off_course", mergedAt, mergedAt.Add(30*24*time.Hour))
-	if err != nil || after.Pain != 1 || after.Total != 2 {
-		t.Fatalf("after = %+v %v, want {1 2}", after, err)
+	for _, after := range []PainCounts{{1, 20}, {0, 4}} {
+		if err := s.RecordAdviceFixAfter(ctx, "acme/web", "agents-scope", after); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := fix("agents-scope"); got.State != "merged" || got.MergedAt == nil || !got.MergedAt.Equal(mergedAt) || got.AfterPain != 1 || got.AfterTotal != 20 {
+		t.Fatalf("merged = %+v", got)
+	}
+	if again, err := s.SettleAdviceFix(ctx, "acme/web", "agents-scope", "dismissed", now); err != nil || again || fix("agents-scope").State != "merged" {
+		t.Fatalf("only a sent fix settles: %v %v %+v", again, err, fix("agents-scope"))
 	}
 
-	if err := s.RecordAdviceFixMerged(ctx, "acme/web", "agents-scope", mergedAt, before, after, now); err != nil {
+	// Closed without merging: hidden, its URL kept, until the purge lets it come back.
+	if _, err := s.SettleAdviceFix(ctx, "acme/web", "agents-small-diffs", "dismissed", now); err != nil {
 		t.Fatal(err)
 	}
-	merged, err := s.MergedAdviceFixes(ctx)
-	if err != nil || len(merged) != 1 || merged[0].BeforePain != 2 || merged[0].AfterPain != 1 {
-		t.Fatalf("merged = %+v %v", merged, err)
+	if got := fix("agents-small-diffs"); got.State != "dismissed" || got.URL == "" || got.MergedAt != nil {
+		t.Fatalf("closed = %+v", got)
 	}
 
-	// Empty repository filter fails closed.
 	if empty, err := s.AdviceFixes(ctx, nil); err != nil || len(empty) != 0 {
-		t.Fatalf("empty repos = %+v %v", empty, err)
+		t.Fatalf("no repository = %+v %v", empty, err)
 	}
-
-	// Retention purges dismissed fixes older than 90 days only.
-	forge(t, super, `UPDATE advice_fixes SET updated_at = now() - interval '91 days' WHERE fix_id = 'declared-checks'`)
+	forge(t, super, `UPDATE advice_fixes SET updated_at = now() - interval '91 days' WHERE fix_id <> 'declared-checks'`)
 	ret, err := Open(ctx, retention, RoleRetention)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ret.Close()
 	if n, err := ret.PurgeAdviceFixes(ctx, now); err != nil || n != 1 {
-		t.Fatalf("purged = %d %v, want 1", n, err)
+		t.Fatalf("purged = %d %v, want the closed one only", n, err)
 	}
-	if _, ok, err := s.AdviceFixByKey(ctx, "acme/web", "declared-checks"); err != nil || ok {
-		t.Fatalf("old dismissed fix survived purge: ok=%v err=%v", ok, err)
+	if left, err := s.AdviceFixes(ctx, []string{"acme/web"}); err != nil || len(left) != 2 {
+		t.Fatalf("left = %+v %v", left, err)
 	}
-	if _, ok, err := s.AdviceFixByKey(ctx, "acme/web", "agents-scope"); err != nil || !ok {
-		t.Fatalf("merged fix was purged: ok=%v err=%v", ok, err)
+}
+
+// R12: the total is every finished task a person asked for, not only the ones somebody answered about.
+func TestPainWindowCountsFinishedTasks(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, super := open(t)
+	web := &envelope.PRFact{Number: 2, URL: "https://github.com/Acme/Web/pull/2"}
+	for id, f := range map[string]envelope.TaskFacts{
+		"a2b3c4d5": {Phase: "Done", PR: web}, // off course
+		"b2c3d4e5": {Phase: "Done", PR: web}, // nobody answered
+		"c2d3e4f5": {Phase: "Escalated", Issue: &envelope.IssueFact{Number: 3, URL: "https://github.com/acme/web/issues/3"}},
+		"d2e3f4a5": {Phase: "Implementing", PR: web},                                                       // not over
+		"e2f3a4b5": {Phase: "Done", PR: web, Source: "routine", Routine: "tidy"},                           // nobody asked for it
+		"f2a3b4c5": {Phase: "Done", PR: &envelope.PRFact{Number: 4, URL: "https://github.com/a/b/pull/4"}}, // elsewhere
+		"g2a3b4c5": {Phase: "Done", PR: web},                                                               // too old
+	} {
+		if _, err := s.EnsureRoom(ctx, NewRoom{ID: id, Driver: "system:factory", Retention: 90 * 24 * time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		appendTaskFacts(t, s, id, 1, f)
+	}
+	forge(t, super, `UPDATE events SET ts = now() - interval '40 days' WHERE room_id = 'g2a3b4c5'`)
+	// A fork's copy of its source's task is not another task.
+	if _, err := s.Fork(ctx, "b2c3d4e5", 1, NewRoom{ID: "h2a3b4c5", Driver: "system:factory", Retention: 90 * 24 * time.Hour},
+		envelope.Draft{Actor: envelope.Actor{Kind: envelope.ActorSystem, ID: "system:broker"}, Origin: envelope.OriginBroker, OriginClient: "fork", OriginSeq: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Off course; the second one's log is already gone.
+	for _, id := range []string{"a2b3c4d5", "j2a3b4c5"} {
+		if err := s.AnswerAdvice(ctx, "human:alice", id, "off_course"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RecordAdviceRepository(ctx, "human:alice", id, "acme/web"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	got, err := s.PainWindowCounts(ctx, PainWindow{Repository: "Acme/Web", Pain: "off_course", Start: now.Add(-30 * 24 * time.Hour), End: now.Add(time.Hour),
+		Ended: []string{"Done", "Escalated"}, Nobody: []string{"routine"}})
+	if err != nil || got != (PainCounts{Pain: 2, Total: 4}) {
+		t.Fatalf("counts = %+v %v, want 2 of 4", got, err)
 	}
 }
 

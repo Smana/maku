@@ -41,6 +41,12 @@ var handedBackReasons = []string{"not_met", "ci_red", "review_rounds_exhausted"}
 // ended are the phases a task stays in.
 var ended = []string{"Merged", "Done", "Reverted", "Escalated", "Closed"}
 
+// Countable is what a repository's finished tasks are counted by: the phases a task stays in, and the
+// sources to leave out, whose tasks no person asked for.
+func Countable() (phases, notSources []string) {
+	return slices.Clone(ended), slices.Clone(writtenByNobody)
+}
+
 // Why a person is asked: the first signal that holds, as the page words it.
 const (
 	WhyClosed       = "closed"
