@@ -13,11 +13,17 @@ import (
 )
 
 const (
-	adviceTipsPath   = "/api/advice/tips"
-	adviceDigestPath = "/api/advice/digest"
+	adviceTipsPath     = "/api/advice/tips"
+	adviceSwitchesPath = "/api/advice/switches"
+	adviceDigestPath   = "/api/advice/digest"
 )
 
-// AdviceTip is one recommendation tip returned by GET/POST /api/rooms/{id}/advice.
+func roomAdvicePath(room string) string { return "/api/rooms/" + url.PathEscape(room) + "/advice" }
+
+// actAs is path for the linked person behind the chat user.
+func actAs(path, user string) string { return path + "?" + url.Values{"user": {user}}.Encode() }
+
+// AdviceTip is one thing to try next time.
 type AdviceTip struct {
 	Repository string    `json:"repository"`
 	Entry      string    `json:"entry"`
@@ -34,7 +40,7 @@ type AdviceTip struct {
 	At         time.Time `json:"at"`
 }
 
-// RoomAdvice is GET/POST /api/rooms/{id}/advice's answer for one person.
+// RoomAdvice is what the broker says of one task to one person: ask them, or here is a tip.
 type RoomAdvice struct {
 	Ask    bool       `json:"ask"`
 	Why    string     `json:"why,omitempty"`
@@ -62,44 +68,35 @@ type AdviceDigest struct {
 	FixesSent     int            `json:"fixesSent"`
 }
 
-// RoomAdvice fetches GET /api/rooms/{room}/advice on behalf of the linked chat user.
-// When recommendations are disabled (404) or the user is not permitted/unlinked (403), it returns
-// an empty RoomAdvice (Ask == false) with nil error so callers quietly skip messaging.
-func (b Broker) RoomAdvice(ctx context.Context, room, user string) (RoomAdvice, error) {
-	path := "/api/rooms/" + url.PathEscape(room) + "/advice"
-	if user != "" {
-		path += "?" + url.Values{"user": {user}}.Encode()
-	}
-	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
-	if err != nil {
+// ClaimAdviceDM asks whether user gets room's question as a private message now
+// (POST /api/rooms/{room}/advice/dm). A yes is their one message of the day, so the caller sends it. With
+// recommendations off (404) or a user the broker does not know (403) the answer is no.
+func (b Broker) ClaimAdviceDM(ctx context.Context, room, user string) (RoomAdvice, error) {
+	path := roomAdvicePath(room) + "/dm"
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: actAs(path, user)})
+	switch {
+	case err != nil:
 		return RoomAdvice{}, err
-	}
-	if status == http.StatusNotFound || status == http.StatusForbidden {
+	case status == http.StatusNotFound || status == http.StatusForbidden:
 		return RoomAdvice{}, nil
-	}
-	if status != http.StatusOK {
+	case status != http.StatusOK:
 		return RoomAdvice{}, routeError(path, status, raw)
 	}
 	var out RoomAdvice
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return RoomAdvice{}, fmt.Errorf("chat: room advice decode: %w", err)
+		return RoomAdvice{}, fmt.Errorf("chat: advice message decode: %w", err)
 	}
 	return out, nil
 }
 
-// AnswerRoomAdvice posts an answer to POST /api/rooms/{room}/advice on behalf of the linked chat user.
+// AnswerRoomAdvice records user's answer about room, and returns the tip it brings, if any.
 func (b Broker) AnswerRoomAdvice(ctx context.Context, room, user, answer string) (RoomAdvice, error) {
-	path := "/api/rooms/" + url.PathEscape(room) + "/advice"
-	if user != "" {
-		path += "?" + url.Values{"user": {user}}.Encode()
-	}
-	body, err := json.Marshal(struct {
-		Answer string `json:"answer"`
-	}{Answer: answer})
+	body, err := json.Marshal(map[string]string{"answer": answer})
 	if err != nil {
 		return RoomAdvice{}, err
 	}
-	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: path, body: body, json: true})
+	path := roomAdvicePath(room)
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: actAs(path, user), body: body, json: true})
 	if err != nil {
 		return RoomAdvice{}, err
 	}
@@ -113,23 +110,27 @@ func (b Broker) AnswerRoomAdvice(ctx context.Context, room, user, answer string)
 	return out, nil
 }
 
-// ActOnAdviceTip posts a tip action (kept/dismissed/used/shown) to POST /api/advice/tips on behalf
-// of the linked chat user.
+// ActOnAdviceTip records what user did with a tip: kept or dismissed.
 func (b Broker) ActOnAdviceTip(ctx context.Context, user string, act AdviceTipAction) error {
-	path := adviceTipsPath
-	if user != "" {
-		path += "?" + url.Values{"user": {user}}.Encode()
-	}
-	body, err := json.Marshal(act)
+	return b.adviceSend(ctx, http.MethodPost, adviceTipsPath, user, act)
+}
+
+// StopAdvice turns the question off for user, in the chat and on the web.
+func (b Broker) StopAdvice(ctx context.Context, user string) error {
+	return b.adviceSend(ctx, http.MethodPut, adviceSwitchesPath, user, map[string]bool{"ask": false})
+}
+
+func (b Broker) adviceSend(ctx context.Context, method, path, user string, in any) error {
+	body, err := json.Marshal(in)
 	if err != nil {
 		return err
 	}
-	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: path, body: body, json: true})
+	raw, status, err := b.roundTrip(ctx, request{method: method, path: actAs(path, user), body: body, json: true})
 	if err != nil {
 		return err
 	}
-	if status != http.StatusNoContent && status != http.StatusOK {
-		return routeError(adviceTipsPath, status, raw)
+	if status != http.StatusNoContent {
+		return routeError(path, status, raw)
 	}
 	return nil
 }
