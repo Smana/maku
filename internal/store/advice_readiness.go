@@ -6,36 +6,27 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 )
 
-// AdviceReadinessDismissals returns the set of lowercased repositories whose day-one readiness
-// check principal has dismissed.
-func (s *Store) AdviceReadinessDismissals(ctx context.Context, principal string) (map[string]bool, error) {
-	rows, err := s.pool.Query(ctx, `SELECT repository FROM advice_readiness_dismissals WHERE principal = $1`, principal)
-	if err != nil {
-		return nil, fmt.Errorf("store: advice readiness dismissals: %w", err)
+// AdviceReadinessDismissed reports whether a maintainer dismissed repository's setup checks after since.
+func (s *Store) AdviceReadinessDismissed(ctx context.Context, repository string, since time.Time) (bool, error) {
+	var on bool
+	if err := s.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM advice_readiness_dismissals WHERE repository = $1 AND dismissed_at > $2)`,
+		strings.ToLower(repository), since).Scan(&on); err != nil {
+		return false, fmt.Errorf("store: advice readiness dismissed: %w", err)
 	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var repo string
-		if err := rows.Scan(&repo); err != nil {
-			return nil, fmt.Errorf("store: advice readiness dismissals: %w", err)
-		}
-		out[repo] = true
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: advice readiness dismissals: %w", err)
-	}
-	return out, nil
+	return on, nil
 }
 
-// DismissAdviceReadiness records that principal dismissed the day-one readiness check for
-// repository. Repeated dismissals are a no-op.
-func (s *Store) DismissAdviceReadiness(ctx context.Context, principal, repository string) error {
+// DismissAdviceReadiness records that principal dismissed repository's setup checks at now; the last
+// press counts.
+func (s *Store) DismissAdviceReadiness(ctx context.Context, principal, repository string, now time.Time) error {
 	if _, err := s.pool.Exec(ctx,
-		`INSERT INTO advice_readiness_dismissals (principal, repository) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-		principal, strings.ToLower(repository)); err != nil {
+		`INSERT INTO advice_readiness_dismissals (principal, repository, dismissed_at) VALUES ($1, $2, $3)
+		 ON CONFLICT (principal, repository) DO UPDATE SET dismissed_at = excluded.dismissed_at`,
+		principal, strings.ToLower(repository), now); err != nil {
 		return fmt.Errorf("store: dismiss advice readiness: %w", err)
 	}
 	return nil
