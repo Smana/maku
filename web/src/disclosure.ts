@@ -25,7 +25,9 @@ export function disclosure(btn: HTMLButtonElement, panel: HTMLElement): Disclosu
     const dx = inWindow(r.left, r.right, document.documentElement.clientWidth);
     if (dx) panel.style.translate = `${dx}px 0`;
   };
-  const away = (e: Event) => { if (!inside(e.target)) show(false); };
+  // The press's own path, not the page as it is now: a panel that repaints on a press has already
+  // removed the button pressed when this runs.
+  const away = (e: Event) => { if (!e.composedPath().some((n) => n === panel || n === btn)) show(false); };
   const show = (on: boolean) => {
     panel.hidden = !on;
     btn.setAttribute("aria-expanded", String(on));
