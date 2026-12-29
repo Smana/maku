@@ -57,7 +57,8 @@ type adviceFixStateResponse struct {
 	At    time.Time `json:"at,omitzero"`
 }
 
-// adviceFixCaller is a person, or the broker for its local human. It writes the refusal otherwise.
+// adviceFixCaller is a person, or the broker for its local human; to read, also a chat app. It writes the
+// refusal otherwise.
 func (s *Server) adviceFixCaller(w http.ResponseWriter, r *http.Request) (authn.Principal, bool) {
 	p, err := s.Auth.Authenticate(r)
 	switch {
@@ -65,7 +66,7 @@ func (s *Server) adviceFixCaller(w http.ResponseWriter, r *http.Request) (authn.
 		refuse(w, http.StatusForbidden, "not_permitted")
 	case err != nil:
 		refuse(w, http.StatusUnauthorized, "unauthenticated")
-	case brokerRead(p):
+	case brokerRead(p), p.Sponsored && !p.Internal && r.Method == http.MethodGet:
 		return p, true
 	case p.Kind != envelope.ActorHuman || p.Sponsored || p.Internal || p.Sub == "":
 		refuse(w, http.StatusForbidden, "human_only")
@@ -75,12 +76,13 @@ func (s *Server) adviceFixCaller(w http.ResponseWriter, r *http.Request) (authn.
 	return p, false
 }
 
-// adviceFixRepository is the repository asked for, as the config spells it: one the caller reads and
-// this factory owns. It writes the refusal and returns "" otherwise.
+// adviceFixRepository is the repository asked for, as the config spells it: one this factory owns, and that
+// a person reads on GitHub, or the config lists for a caller that is no person. It writes the refusal and
+// returns "" otherwise.
 func (s *Server) adviceFixRepository(cfg *config.Config, w http.ResponseWriter, r *http.Request, p authn.Principal, asked string) string {
-	broker := brokerRead(p)
+	person := !p.Sponsored && p.Kind == envelope.ActorHuman
 	repo := s.configured(cfg, asked)
-	if !broker {
+	if person {
 		if repo = s.readable(cfg, w, r, p, asked); repo == "" {
 			return ""
 		}
@@ -89,7 +91,15 @@ func (s *Server) adviceFixRepository(cfg *config.Config, w http.ResponseWriter, 
 		refuse(w, http.StatusNotFound, "not_found")
 		return ""
 	}
-	if broker && !slices.ContainsFunc(cfg.API.SystemRepositories[BrokerPrincipal], func(allowed string) bool { return strings.EqualFold(allowed, repo) }) {
+	var listed []string
+	if p.Sponsored {
+		if sp := cfg.SponsoredBy(p.ID); sp != nil {
+			listed = sp.Repositories
+		}
+	} else {
+		listed = cfg.API.SystemRepositories[p.ID]
+	}
+	if !person && !slices.ContainsFunc(listed, func(allowed string) bool { return strings.EqualFold(allowed, repo) }) {
 		refuse(w, http.StatusForbidden, "not_permitted")
 		return ""
 	}
