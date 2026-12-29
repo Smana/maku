@@ -1005,7 +1005,7 @@ dialog.maku-diagram-zoom::backdrop {
   max-width: 66ch;
 }
 
-/* Hero: real-run screencast window */
+/* Hero: overview video window */
 .maku-window {
   border-radius: var(--radius-stage);
   overflow: hidden;
@@ -1054,7 +1054,7 @@ dialog.maku-diagram-zoom::backdrop {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 1600 / 996;
+  aspect-ratio: 16 / 9;
   background: #070b22;
 }
 .maku-window video::cue {
