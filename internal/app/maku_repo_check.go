@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/factory/fence"
 	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/httpx"
@@ -57,20 +58,21 @@ var repoCheckFixes = map[string]string{
 	"repository_refused":   "kubectl describe repository the object: its Accepted message names the field to change.",
 	"bindings_invalid":     "kubectl describe repository the object: its BindingsValid message names the binding to change.",
 
-	preflight.Undecided:       "the check could not decide: run again once the factory has read the repository, or read the factory's log.",
-	"app_not_installed":       "install the App on the repository (the links maku repo add printed).",
-	"app_permission_missing":  "accept the App's requested permissions in its installation's settings on GitHub.",
-	"merge_gate_not_required": "run github/apply-ruleset.sh (written by maku repo add), or require the maku/merge-gate status on the default branch.",
-	"rulesets_unavailable":    "make the repository public, or upgrade the account's plan (GitHub Pro or Team), then run github/apply-ruleset.sh.",
-	"merge_gate_rules_unread": "let the factory App read the default branch's rules (its installation's permissions), then run again.",
-	"checks_missing":          "write .github/agent-checks.yaml: https://maku.build/docs/use/repositories/make-a-repository-ready/ says how, and examples/agent-ready/ has one per stack.",
-	"toolchain_missing":       "pin the checks' tools in mise.toml: the sandbox installs them from it.",
-	"agents_missing":          "add AGENTS.md: how to build, test and lint this repository, in a few lines.",
-	"branch_not_main":         "rename the default branch to main (GitHub redirects the old name), or merge this repository's pull requests by hand.",
-	"checks_not_actions":      "require a check that a GitHub Actions workflow posts, or merge this repository's pull requests by hand.",
-	"merge_target_unread":     "run gh auth login with an account that can read the repository's checks, then run again.",
-	"merge_checks_unread":     "apply the Repository, wait until it is Accepted, then run again.",
-	"readiness_unread":        "run gh auth login with an account that can read the repository, then run again.",
+	preflight.Undecided:                  "the check could not decide: run again once the factory has read the repository, or read the factory's log.",
+	"app_not_installed":                  "install the App on the repository (the links maku repo add printed).",
+	"app_permission_missing":             "accept the App's requested permissions in its installation's settings on GitHub.",
+	"merge_gate_not_required":            "run github/apply-ruleset.sh (written by maku repo add), or require the maku/merge-gate status on the default branch.",
+	"rulesets_unavailable":               "make the repository public, or upgrade the account's plan (GitHub Pro or Team), then run github/apply-ruleset.sh.",
+	"merge_gate_rules_unread":            "let the factory App read the default branch's rules (its installation's permissions), then run again.",
+	advice.ReadinessNoDeclaredChecks:     "write .github/agent-checks.yaml: https://maku.build/docs/use/repositories/make-a-repository-ready/ says how, and examples/agent-ready/ has one per stack.",
+	"toolchain_missing":                  "pin the checks' tools in mise.toml: the sandbox installs them from it.",
+	advice.ReadinessNoAgentsMD:           "add AGENTS.md: how to build, test and lint this repository, in a few lines.",
+	advice.ReadinessNoAcceptanceTemplate: "add an issue template under .github/ISSUE_TEMPLATE/ with an acceptance check field so tasks state how to verify done.",
+	"branch_not_main":                    "rename the default branch to main (GitHub redirects the old name), or merge this repository's pull requests by hand.",
+	"checks_not_actions":                 "require a check that a GitHub Actions workflow posts, or merge this repository's pull requests by hand.",
+	"merge_target_unread":                "run gh auth login with an account that can read the repository's checks, then run again.",
+	"merge_checks_unread":                "apply the Repository, wait until it is Accepted, then run again.",
+	"readiness_unread":                   "run gh auth login with an account that can read the repository, then run again.",
 
 	"private_code_unacknowledged": "set spec.privateCode.acknowledged: true on the Repository once its owner agrees its code goes to the model provider (maku repo add --acknowledge-private-code).",
 }
@@ -243,17 +245,13 @@ func capabilitiesLine(name string, raw []byte) (repoLine, bool) {
 	}, true
 }
 
-// readiness are the files that make a repository ready for agent runs (docs/make-a-repository-ready.md),
-// in the order they are reported, each with the code of its fix.
-var readiness = []struct{ path, code string }{
-	{".github/agent-checks.yaml", "checks_missing"},
-	{"mise.toml", "toolchain_missing"},
-	{"AGENTS.md", "agents_missing"},
-}
+// maxIssueTemplates bounds how many files under .github/ISSUE_TEMPLATE/ readinessLine inspects.
+const maxIssueTemplates = 20
 
 // readinessLine reads the readiness files on repo's default branch with the developer's gh: a WARN
-// naming every missing one, with the fix of the first. A run still starts without them; it cannot
-// check its own work.
+// naming every missing one, with the fix of the first. Shares the three R13 rules (AGENTS.md,
+// .github/agent-checks.yaml and an acceptance check issue template) with advice.CheckFiles, plus
+// mise.toml for sandbox toolchains. A run still starts without them; it cannot check its own work.
 func (r Maku) readinessLine(ctx context.Context, repo string) repoLine {
 	warn := func(code, msg string) repoLine {
 		return repoLine{check: "readiness", outcome: preflight.Warn, code: code, message: msg}
@@ -262,26 +260,138 @@ func (r Maku) readinessLine(ctx context.Context, repo string) repoLine {
 	if err != nil {
 		return warn("readiness_unread", err.Error())
 	}
+	exists := func(filePath string) (bool, string) {
+		p := "repos/" + repo + "/contents/" + filePath + "?ref=" + url.QueryEscape(g.DefaultBranch)
+		switch status, body, err := r.gh()(ctx, p); {
+		case err != nil:
+			return false, "cannot read " + filePath + ": " + err.Error()
+		case status == http.StatusNotFound:
+			return false, ""
+		case status != http.StatusOK:
+			return false, fmt.Sprintf("cannot read %s: HTTP %d: %s", filePath, status, ghMessage(body))
+		default:
+			return true, ""
+		}
+	}
+	hasChecks, errMsg := exists(".github/agent-checks.yaml")
+	if errMsg != "" {
+		return warn("readiness_unread", errMsg)
+	}
+	hasMise, errMsg := exists("mise.toml")
+	if errMsg != "" {
+		return warn("readiness_unread", errMsg)
+	}
+	hasAgents, errMsg := exists("AGENTS.md")
+	if errMsg != "" {
+		return warn("readiness_unread", errMsg)
+	}
+	hasTemplate, errMsg := r.hasAcceptanceTemplate(ctx, repo, g.DefaultBranch)
+	if errMsg != "" {
+		return warn("readiness_unread", errMsg)
+	}
+
+	findings := advice.CheckFiles(advice.ReadinessInput{
+		Repository:                 repo,
+		HasAgentsMD:                hasAgents,
+		HasDeclaredChecks:          hasChecks,
+		HasAcceptanceIssueTemplate: hasTemplate,
+	})
+	byID := make(map[string]bool, len(findings))
+	for _, f := range findings {
+		byID[f.ID] = true
+	}
 	var missing []string
 	code := ""
-	for _, f := range readiness {
-		path := "repos/" + repo + "/contents/" + f.path + "?ref=" + url.QueryEscape(g.DefaultBranch)
-		switch status, body, err := r.gh()(ctx, path); {
-		case err != nil:
-			return warn("readiness_unread", "cannot read "+f.path+": "+err.Error())
-		case status == http.StatusNotFound:
-			missing = append(missing, f.path)
-			if code == "" {
-				code = f.code
-			}
-		case status != http.StatusOK:
-			return warn("readiness_unread", fmt.Sprintf("cannot read %s: HTTP %d: %s", f.path, status, ghMessage(body)))
+	add := func(item, c string) {
+		missing = append(missing, item)
+		if code == "" {
+			code = c
 		}
+	}
+	if byID[advice.ReadinessNoDeclaredChecks] {
+		add(".github/agent-checks.yaml", advice.ReadinessNoDeclaredChecks)
+	}
+	if !hasMise {
+		add("mise.toml", "toolchain_missing")
+	}
+	if byID[advice.ReadinessNoAgentsMD] {
+		add("AGENTS.md", advice.ReadinessNoAgentsMD)
+	}
+	if byID[advice.ReadinessNoAcceptanceTemplate] {
+		add("an issue template with an acceptance check", advice.ReadinessNoAcceptanceTemplate)
 	}
 	if len(missing) > 0 {
 		return warn(code, "missing on the default branch: "+strings.Join(missing, ", "))
 	}
-	return repoLine{check: "readiness", outcome: preflight.Pass, message: ".github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch"}
+	return repoLine{check: "readiness", outcome: preflight.Pass, message: ".github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch (with an acceptance check issue template)"}
+}
+
+// hasAcceptanceTemplate inspects .github/ISSUE_TEMPLATE on repo's default branch with the
+// developer's gh and reports whether any issue template asks for an acceptance check.
+func (r Maku) hasAcceptanceTemplate(ctx context.Context, repo, ref string) (bool, string) {
+	dirPath := "repos/" + repo + "/contents/.github/ISSUE_TEMPLATE?ref=" + url.QueryEscape(ref)
+	status, body, err := r.gh()(ctx, dirPath)
+	switch {
+	case err != nil:
+		return false, "cannot read .github/ISSUE_TEMPLATE: " + err.Error()
+	case status == http.StatusNotFound:
+		return false, ""
+	case status != http.StatusOK:
+		return false, fmt.Sprintf("cannot read .github/ISSUE_TEMPLATE: HTTP %d: %s", status, ghMessage(body))
+	}
+	var entries []struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		// Legacy single-file .github/ISSUE_TEMPLATE.
+		var single struct {
+			Encoding string `json:"encoding"`
+			Content  string `json:"content"`
+		}
+		if json.Unmarshal(body, &single) == nil && single.Encoding == "base64" {
+			if raw, decErr := base64.StdEncoding.DecodeString(strings.ReplaceAll(single.Content, "\n", "")); decErr == nil {
+				return advice.TemplateHasAcceptanceCheck(string(raw)), ""
+			}
+		}
+		return false, ""
+	}
+	inspected := 0
+	for _, entry := range entries {
+		if entry.Type != "file" || !advice.IsIssueTemplateFile(entry.Name) {
+			continue
+		}
+		if inspected >= maxIssueTemplates {
+			break
+		}
+		inspected++
+		fp := "repos/" + repo + "/contents/" + entry.Path + "?ref=" + url.QueryEscape(ref)
+		fStatus, fBody, fErr := r.gh()(ctx, fp)
+		switch {
+		case fErr != nil:
+			return false, "cannot read " + entry.Path + ": " + fErr.Error()
+		case fStatus == http.StatusNotFound:
+			continue
+		case fStatus != http.StatusOK:
+			return false, fmt.Sprintf("cannot read %s: HTTP %d: %s", entry.Path, fStatus, ghMessage(fBody))
+		}
+		var f struct {
+			Encoding string `json:"encoding"`
+			Content  string `json:"content"`
+		}
+		if json.Unmarshal(fBody, &f) != nil || f.Encoding != "base64" {
+			continue
+		}
+		raw, decErr := base64.StdEncoding.DecodeString(strings.ReplaceAll(f.Content, "\n", ""))
+		if decErr != nil {
+			continue
+		}
+		if advice.TemplateHasAcceptanceCheck(string(raw)) {
+			return true, ""
+		}
+	}
+	return false, ""
 }
 
 // rulesetsLine warns that GitHub offers no ruleset on repo, a private repository of a Free account, so

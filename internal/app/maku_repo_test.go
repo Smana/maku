@@ -29,11 +29,11 @@ var (
 // fakeGH stands in for the developer's gh: a reply per API path, the public repository
 // acme/my-service on main with no required check and both Apps by default. Never the real API.
 type fakeGH struct {
-	repo, rules, protection, fence, newFence ghReply
-	checks, mise, agents                     ghReply // the readiness files: present unless set
-	runs, statuses, statuses2                ghReply // main's head: the check runs named ci (GitHub Actions' unless set), the statuses' two pages
-	rulesets                                 ghReply // the repository's rulesets: none unless set
-	calls                                    *[]string
+	repo, rules, protection, fence, newFence      ghReply
+	checks, mise, agents, templates, templateBody ghReply // the readiness files: present unless set
+	runs, statuses, statuses2                     ghReply // main's head: the check runs named ci (GitHub Actions' unless set), the statuses' two pages
+	rulesets                                      ghReply // the repository's rulesets: none unless set
+	calls                                         *[]string
 }
 
 func (f fakeGH) api(_ context.Context, path string) (int, []byte, error) {
@@ -73,6 +73,10 @@ func (f fakeGH) api(_ context.Context, path string) (int, []byte, error) {
 		return or(f.mise, ghReply{200, `{"type":"file"}`})
 	case "repos/acme/my-service/contents/AGENTS.md?ref=main":
 		return or(f.agents, ghReply{200, `{"type":"file"}`})
+	case "repos/acme/my-service/contents/.github/ISSUE_TEMPLATE?ref=main":
+		return or(f.templates, ghReply{200, `[{"name":"task.yaml","path":".github/ISSUE_TEMPLATE/task.yaml","type":"file"}]`})
+	case "repos/acme/my-service/contents/.github/ISSUE_TEMPLATE/task.yaml?ref=main":
+		return or(f.templateBody, ghReply{200, `{"encoding":"base64","content":"` + b64("name: Task\nbody:\n  - type: textarea\n    id: acceptance_check\n    attributes:\n      label: Acceptance check\n") + `"}`})
 	case "user":
 		return 200, []byte(`{"login":"alice"}`), nil
 	case "apps/acme-factory":

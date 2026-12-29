@@ -8,6 +8,7 @@ package github
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,7 +43,8 @@ const (
 	perPage  = 30
 	maxPages = 100
 	maxPage  = 16 << 20
-	maxReply = 64 << 10 // an App, installation, token or created-comment reply
+	maxReply = 64 << 10  // an App, installation, token or created-comment reply
+	maxFile  = 256 << 10 // a single repository file or directory listing read via contents API
 )
 
 // ErrTooManyComments reports a pull request with more comments than the client
@@ -591,9 +593,21 @@ func (a *App) Repository(ctx context.Context, owner, repo string) (Repository, e
 	})
 }
 
-// repoFilePath is a repository path the planner may look up: slash-separated segments of the
-// characters a quoted path is made of, none of them "." or "..", so it cannot leave contents/.
-var repoFilePath = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$`)
+// repoPathSegment is one segment of a repository path. Dot-prefixed names like ".github" are
+// allowed; "." and ".." are rejected by validRepoPath so no path can escape contents/.
+var repoPathSegment = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+func validRepoPath(p string) bool {
+	if p == "" || len(p) > 1024 {
+		return false
+	}
+	for seg := range strings.SplitSeq(p, "/") {
+		if seg == "" || seg == "." || seg == ".." || !repoPathSegment.MatchString(seg) {
+			return false
+		}
+	}
+	return true
+}
 
 // PathExists is whether owner/repo's default branch holds path, as GitHub's contents API answers a
 // HEAD with a short-lived read-only installation token (contents: read, zero write permissions;
@@ -603,7 +617,7 @@ func (a *App) PathExists(ctx context.Context, owner, repo, path string) (bool, e
 	if !validRepo(owner, repo) {
 		return false, ErrNotAPullRequest
 	}
-	if len(path) > 1024 || !repoFilePath.MatchString(path) || strings.Contains(path, "..") {
+	if !validRepoPath(path) {
 		return false, errors.New("github: not a repository path")
 	}
 	api, err := a.api()
@@ -625,6 +639,100 @@ func (a *App) PathExists(ctx context.Context, owner, repo, path string) (bool, e
 		}
 		return true, nil
 	})
+}
+
+// ListDir returns the paths of regular files directly inside path on owner/repo's default branch,
+// read with a short-lived read-only installation token (contents: read). GitHub's 404 or a
+// non-directory path returns nil, nil.
+func (a *App) ListDir(ctx context.Context, owner, repo, path string) ([]string, error) {
+	if !validRepo(owner, repo) {
+		return nil, ErrNotAPullRequest
+	}
+	if !validRepoPath(path) {
+		return nil, errors.New("github: not a repository path")
+	}
+	api, err := a.api()
+	if err != nil {
+		return nil, err
+	}
+	return retry401Read(a, owner, repo, func() ([]string, error) {
+		tok, err := a.readOnlyInstallation(ctx, api, owner, repo)
+		if err != nil {
+			return nil, err
+		}
+		var raw json.RawMessage
+		err = a.do(ctx, api, http.MethodGet, "repos/"+owner+"/"+repo+"/contents/"+path, "", tok, nil, &raw, maxFile)
+		var ae *APIError
+		switch {
+		case errors.As(err, &ae) && ae.Status == http.StatusNotFound:
+			return nil, nil
+		case err != nil:
+			return nil, err
+		}
+		var entries []struct {
+			Path string `json:"path"`
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(raw, &entries) != nil {
+			return nil, nil
+		}
+		var out []string
+		for _, e := range entries {
+			if e.Type == "file" && e.Path != "" {
+				out = append(out, e.Path)
+			}
+		}
+		return out, nil
+	})
+}
+
+// ReadFile returns the decoded bytes of a file at path on owner/repo's default branch, read with a
+// short-lived read-only installation token (contents: read). GitHub's 404 or a non-file returns
+// nil, false, nil.
+func (a *App) ReadFile(ctx context.Context, owner, repo, path string) ([]byte, bool, error) {
+	if !validRepo(owner, repo) {
+		return nil, false, ErrNotAPullRequest
+	}
+	if !validRepoPath(path) {
+		return nil, false, errors.New("github: not a repository path")
+	}
+	api, err := a.api()
+	if err != nil {
+		return nil, false, err
+	}
+	type fileRes struct {
+		data []byte
+		ok   bool
+	}
+	res, err := retry401Read(a, owner, repo, func() (fileRes, error) {
+		tok, err := a.readOnlyInstallation(ctx, api, owner, repo)
+		if err != nil {
+			return fileRes{}, err
+		}
+		var raw json.RawMessage
+		err = a.do(ctx, api, http.MethodGet, "repos/"+owner+"/"+repo+"/contents/"+path, "", tok, nil, &raw, maxFile)
+		var ae *APIError
+		switch {
+		case errors.As(err, &ae) && ae.Status == http.StatusNotFound:
+			return fileRes{}, nil
+		case err != nil:
+			return fileRes{}, err
+		}
+		var f struct {
+			Type     string `json:"type"`
+			Encoding string `json:"encoding"`
+			Content  string `json:"content"`
+		}
+		if json.Unmarshal(raw, &f) != nil || f.Encoding != "base64" || (f.Type != "" && f.Type != "file") {
+			return fileRes{}, nil
+		}
+		data, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(f.Content, "\n", ""))
+		if err != nil {
+			return fileRes{}, fmt.Errorf("github: decode %s: %w", path, err)
+		}
+		return fileRes{data: data, ok: true}, nil
+	})
+	return res.data, res.ok, err
 }
 
 // Permission is login's permission on owner/repo as GitHub's collaborator API states it (admin,

@@ -51,6 +51,7 @@ configMapGenerator:
       - ./20261226120000_drop_slack_links.sql
       - ./20261227214818_advice.sql
       - ./20261228215702_advice_fine.sql
+      - ./20261229073000_advice_readiness.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true

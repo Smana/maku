@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/maku"
 	"github.com/Smana/maku/internal/preflight"
@@ -161,6 +162,18 @@ func TestRepoCheck(t *testing.T) {
 		"nothing ready": {with(healthy, func(w *fakeWorld) { w.gh.checks, w.gh.mise, w.gh.agents = notFound, notFound, notFound }), 1,
 			"WARN  readiness      missing on the default branch: .github/agent-checks.yaml, mise.toml, AGENTS.md"},
 		"only AGENTS.md missing": {with(healthy, func(w *fakeWorld) { w.gh.agents = notFound }), 1, "Fix: add AGENTS.md"},
+		"no acceptance template dir": {with(healthy, func(w *fakeWorld) { w.gh.templates = notFound }), 1,
+			"WARN  readiness      missing on the default branch: an issue template with an acceptance check"},
+		"no acceptance template fix": {with(healthy, func(w *fakeWorld) { w.gh.templates = notFound }), 1,
+			"Fix: add an issue template under .github/ISSUE_TEMPLATE/ with an acceptance check field"},
+		"issue template without acceptance check": {with(healthy, func(w *fakeWorld) {
+			w.gh.templateBody = ghReply{200, `{"encoding":"base64","content":"` + b64("name: Bug\nbody:\n  - type: textarea\n    id: what\n    attributes:\n      label: What happened?\n") + `"}`}
+		}), 1, "WARN  readiness      missing on the default branch: an issue template with an acceptance check"},
+		"issue template with markdown acceptance heading": {with(healthy, func(w *fakeWorld) {
+			w.gh.templateBody = ghReply{200, `{"encoding":"base64","content":"` + b64("---\nname: Task\n---\n\n## Acceptance check\nRun task check.\n") + `"}`}
+		}), 0, "PASS  readiness      .github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch"},
+		"templates unreadable": {with(healthy, func(w *fakeWorld) { w.gh.templates = ghReply{500, `{"message":"boom"}`} }), 1,
+			"WARN  readiness      cannot read .github/ISSUE_TEMPLATE: HTTP 500"},
 		"readiness unreadable": {with(healthy, func(w *fakeWorld) { w.gh.mise = ghReply{500, `{"message":"boom"}`} }), 1,
 			"WARN  readiness      cannot read mise.toml: HTTP 500"},
 		"repository unknown": {with(healthy, func(w *fakeWorld) { w.repositories = nil }), 1, "FAIL  repository     no Repository serves acme/my-service"},
@@ -205,7 +218,7 @@ func TestRepoCheck(t *testing.T) {
 }
 
 // Every FAIL code maps to exactly one fix sentence: the table covers each code the three factory
-// checks can fail or warn with, from the catalog.
+// checks can fail or warn with, from the catalog, and every shared R13 readiness finding ID.
 func TestRepoCheckEveryCodeHasAFix(t *testing.T) {
 	for _, c := range preflight.Catalog {
 		if c.ID != "apps" && c.ID != "merge-gate" && c.ID != "private-code" {
@@ -215,6 +228,11 @@ func TestRepoCheckEveryCodeHasAFix(t *testing.T) {
 			if repoCheckFixes[code] == "" {
 				t.Errorf("%s: %s has no fix", c.ID, code)
 			}
+		}
+	}
+	for _, f := range advice.CheckFiles(advice.ReadinessInput{}) {
+		if repoCheckFixes[f.ID] == "" {
+			t.Errorf("readiness: %s has no fix", f.ID)
 		}
 	}
 }

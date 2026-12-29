@@ -446,6 +446,8 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 			return err
 		}
 		humans.Advice, humans.AdviceEntries = st, entries
+		humans.Readiness = st
+		humans.ReadinessCheck = readinessInspector(apps.visibility)
 	}
 	humans.Mentions = st
 	humans.IssueStarter = issueStarterApp(apps.full)
