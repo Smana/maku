@@ -272,10 +272,10 @@ func (s *Store) AdvicePrefs(ctx context.Context, principal string) (AdvicePrefs,
 	return p, nil
 }
 
-// SetAdvicePrefs records principal's switches.
-func (s *Store) SetAdvicePrefs(ctx context.Context, principal string, p AdvicePrefs) error {
-	if _, err := s.pool.Exec(ctx, `INSERT INTO advice_prefs (principal, ask, at_start) VALUES ($1, $2, $3)
-		ON CONFLICT (principal) DO UPDATE SET ask = EXCLUDED.ask, at_start = EXCLUDED.at_start`, principal, p.Ask, p.Start); err != nil {
+// SetAdvicePrefs turns principal's switches on or off; a nil one stays as it is.
+func (s *Store) SetAdvicePrefs(ctx context.Context, principal string, ask, start *bool) error {
+	if _, err := s.pool.Exec(ctx, `INSERT INTO advice_prefs (principal, ask, at_start) VALUES ($1, COALESCE($2::boolean, true), COALESCE($3::boolean, true))
+		ON CONFLICT (principal) DO UPDATE SET ask = COALESCE($2, advice_prefs.ask), at_start = COALESCE($3, advice_prefs.at_start)`, principal, ask, start); err != nil {
 		return fmt.Errorf("store: set advice switches: %w", err)
 	}
 	return nil

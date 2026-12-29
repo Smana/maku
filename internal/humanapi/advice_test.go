@@ -350,9 +350,16 @@ func (f *fakeAdvice) AdvicePrefs(_ context.Context, principal string) (store.Adv
 	return p, nil
 }
 
-func (f *fakeAdvice) SetAdvicePrefs(_ context.Context, principal string, p store.AdvicePrefs) error {
+func (f *fakeAdvice) SetAdvicePrefs(ctx context.Context, principal string, ask, start *bool) error {
+	p, _ := f.AdvicePrefs(ctx, principal)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if ask != nil {
+		p.Ask = *ask
+	}
+	if start != nil {
+		p.Start = *start
+	}
 	f.prefs[principal] = p
 	return nil
 }
@@ -578,9 +585,9 @@ func TestThePageShowsTheTipBeforeAPlan(t *testing.T) {
 		}
 	}
 	due(true)
-	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", store.AdvicePrefs{Ask: true})
+	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", nil, new(false))
 	due(false)
-	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", store.AdvicePrefs{Ask: true, Start: true})
+	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", nil, new(true))
 	if code, body := doReq(t, e, http.MethodPost, "/api/advice/tips", `{"repository":"acme/web","entry":"scope","act":"shown"}`, header("dev1")); code != http.StatusNoContent {
 		t.Fatalf("shown: %d %s", code, body)
 	}

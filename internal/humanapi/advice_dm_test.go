@@ -11,6 +11,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/store"
 )
 
 // asSlack is the Slack App's own token.
@@ -98,5 +99,35 @@ func TestTheSlackAppIsToldNothing(t *testing.T) {
 				t.Errorf("it used the day's message: %+v", st.dms)
 			}
 		})
+	}
+}
+
+func TestASwitchChangesAlone(t *testing.T) {
+	const path = "/api/advice/switches"
+	st := newFakeAdvice()
+	e := slackAdvice(t, st, "public", closedUnmerged())
+	for _, c := range []struct {
+		name, path, body string
+		h                http.Header
+		code             int
+		want             store.AdvicePrefs // dev1's, afterwards
+	}{
+		{"Stop asking, in Slack", path + "?user=U01DEV", `{"ask":false}`, asSlack, http.StatusNoContent, store.AdvicePrefs{Start: true}},
+		{"the Slack App for nobody", path, `{"ask":true}`, asSlack, http.StatusForbidden, store.AdvicePrefs{Start: true}},
+		{"for somebody not linked", path + "?user=U09NEW", `{"ask":true}`, asSlack, http.StatusForbidden, store.AdvicePrefs{Start: true}},
+		{"on the web, both", path, `{"ask":true,"start":false}`, header("dev1"), http.StatusNoContent, store.AdvicePrefs{Ask: true}},
+		{"neither", path, `{}`, header("dev1"), http.StatusBadRequest, store.AdvicePrefs{Ask: true}},
+	} {
+		if code, body := doReq(t, e, http.MethodPut, c.path, c.body, c.h); code != c.code {
+			t.Errorf("%s: %d %s, want %d", c.name, code, body, c.code)
+		}
+		if got, _ := st.AdvicePrefs(t.Context(), "human:dev1"); got != c.want {
+			t.Errorf("%s: dev1's switches are %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	// Once it is off, no message goes out.
+	_ = st.SetAdvicePrefs(t.Context(), "human:dev1", new(false), nil)
+	if code, body := doReq(t, e, http.MethodPost, "/api/rooms/"+roomID+"/advice/dm?user=U01DEV", "", asSlack); code != http.StatusOK || strings.TrimSpace(body) != `{"ask":false}` {
+		t.Errorf("a message after Stop asking: %d %s", code, body)
 	}
 }

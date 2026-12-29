@@ -121,7 +121,7 @@ func TestTheMessageFollowsThePersonsSwitches(t *testing.T) {
 		{"the question is off", "human:alice", AdvicePrefs{Start: true}, false},
 		{"only the tip at a start is off", "human:bob", AdvicePrefs{Ask: true}, true},
 	} {
-		if err := s.SetAdvicePrefs(ctx, c.principal, c.prefs); err != nil {
+		if err := s.SetAdvicePrefs(ctx, c.principal, &c.prefs.Ask, &c.prefs.Start); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := s.ClaimAdviceDM(ctx, c.principal, "aaaaaaaa", time.Now()); err != nil || got != c.want {

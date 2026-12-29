@@ -33,7 +33,7 @@ type AdviceStore interface {
 	ActOnTip(ctx context.Context, principal, repository, entry, act string) (bool, error)
 	MarkTipsSeen(ctx context.Context, principal string) error
 	AdvicePrefs(ctx context.Context, principal string) (store.AdvicePrefs, error)
-	SetAdvicePrefs(ctx context.Context, principal string, p store.AdvicePrefs) error
+	SetAdvicePrefs(ctx context.Context, principal string, ask, start *bool) error
 	AdviceDigest(ctx context.Context, repository string, roomIDs []string, since time.Time) (store.AdviceDigest, error)
 	RecurringPains(ctx context.Context, principal string, since time.Time, threshold int) ([]store.RecurringPain, error)
 	AdviceFixes(ctx context.Context, repositories []string) ([]store.AdviceFix, error)
@@ -83,7 +83,7 @@ func (s *Server) adviceCaller(w http.ResponseWriter, r *http.Request) (authn.Pri
 	return p, true
 }
 
-// adviceActor resolves the person for room advice and tip actions: either a signed-in human calling
+// adviceActor resolves the person for room advice, tip actions and the switches: either a signed-in human calling
 // directly, or a configured chat provider's sponsored principal acting for a linked, active chat
 // user passed as ?user=<chatUser>. Arbitrary sponsored callers (or unlinked/inactive chat users)
 // are refused with 403.
@@ -497,20 +497,25 @@ func (s *Server) adviceSeen(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// adviceSwitches serves PUT /api/advice/switches.
+// adviceSwitches serves PUT /api/advice/switches {"ask"?, "start"?}: one left out stays as it is. A chat app
+// turns the question off this way for the person who pressed Stop asking.
 func (s *Server) adviceSwitches(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adviceCaller(w, r)
+	p, _, _, ok := s.adviceActor(w, r)
 	if !ok {
 		return
 	}
 	var in struct {
-		Ask   bool `json:"ask"`
-		Start bool `json:"start"`
+		Ask   *bool `json:"ask"`
+		Start *bool `json:"start"`
 	}
 	if !adviceBody(w, r, &in) {
 		return
 	}
-	if err := s.Advice.SetAdvicePrefs(r.Context(), p.ID, store.AdvicePrefs{Ask: in.Ask, Start: in.Start}); err != nil {
+	if in.Ask == nil && in.Start == nil {
+		http.Error(w, "ask or start is true or false", http.StatusBadRequest)
+		return
+	}
+	if err := s.Advice.SetAdvicePrefs(r.Context(), p.ID, in.Ask, in.Start); err != nil {
 		s.adviceDown(w, r, err)
 		return
 	}
