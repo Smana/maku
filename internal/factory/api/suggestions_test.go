@@ -29,8 +29,12 @@ func TestRoutineSuggestions(t *testing.T) {
 		coordOther:   {{Repository: coordOther, Routine: "doc-drift", ProbeKind: "renovate-red", Count: 9}},
 	}
 	h := s.Handler()
-	list := func(token string) string {
-		w := doRoutineReq(h, http.MethodGet, token, "/v1/routines/suggestions", "")
+	list := func(token string, repository ...string) string {
+		path := "/v1/routines/suggestions"
+		if len(repository) > 0 {
+			path += "?repository=" + repository[0]
+		}
+		w := doRoutineReq(h, http.MethodGet, token, path, "")
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", token, w.Code, w.Body)
 		}
@@ -38,6 +42,17 @@ func TestRoutineSuggestions(t *testing.T) {
 	}
 	if got := list("maint"); !strings.Contains(got, `"count":3`) || strings.Contains(got, coordOther) {
 		t.Fatalf("a maintainer sees their repositories only: %s", got)
+	}
+	if got := list("maint", strings.ToUpper(coordPrimary)); !strings.Contains(got, `"count":3`) {
+		t.Fatalf("one repository's own suggestions: %s", got)
+	}
+	if got := list("maint", "acme/none"); !strings.Contains(got, `"suggestions":[]`) {
+		t.Fatalf("another repository's suggestions: %s", got)
+	}
+	for _, bad := range []string{"../evil", "not-a-repo", "a/b/c", "acme/..", strings.Repeat("a", 71) + "/" + strings.Repeat("b", 71)} {
+		if w := doRoutineReq(h, http.MethodGet, "maint", "/v1/routines/suggestions?repository="+bad, ""); w.Code != http.StatusBadRequest {
+			t.Fatalf("bad repository %q: got %d %s, want 400", bad, w.Code, w.Body)
+		}
 	}
 	if got := list("nowrite"); !strings.Contains(got, `"suggestions":[]`) {
 		t.Fatalf("someone who cannot write is offered a routine: %s", got)

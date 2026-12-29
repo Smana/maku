@@ -6,6 +6,7 @@
 import { api } from "./api";
 import { button, el } from "./controls";
 import { outLink } from "./links";
+import { repoPath } from "./summary";
 
 export interface RoutineSuggestion { repository: string; routine: string; probeKind: string; count: number; refs?: number[] }
 
@@ -26,13 +27,15 @@ export function mountRoutineSuggestion(get: typeof fetch = fetch): HTMLElement {
     const text = el("p");
     text.append(el("strong", { textContent: `${s.repository}:` }), ` ${FOUND[s.probeKind](s.count)} `);
     const kind = s.probeKind === "renovate-red" ? "pull" : "issues";
-    for (const n of s.refs ?? []) text.append(outLink(`#${n}`, `https://github.com/${s.repository}/${kind}/${n}`), " ");
+    const repo = repoPath(s.repository);
+    const routine = encodeURIComponent(s.routine);
+    for (const n of s.refs ?? []) text.append(outLink(`#${n}`, `https://github.com/${repo}/${kind}/${n}`), " ");
     text.append(`The ${s.routine} routine works on these.`);
-    const setUp = el("a", { className: "routine-suggestion-set-up", href: `/routines/${s.repository}/${s.routine}/edit?from=catalog`, textContent: "Set it up" });
+    const setUp = el("a", { className: "routine-suggestion-set-up", href: `/routines/${repo}/${routine}/edit?from=catalog`, textContent: "Set it up" });
     const notNow = button("Not now", "suggestion-dismiss", () => void (async () => {
       notNow.disabled = true;
       try {
-        const r = await api(`/api/routines/${s.repository}/${s.routine}/suggestion/dismiss`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }, get);
+        const r = await api(`/api/routines/${repo}/${routine}/suggestion/dismiss`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }, get);
         if (!r.ok) throw new Error();
         left = left.slice(1);
         paint();

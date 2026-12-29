@@ -25,7 +25,7 @@ import (
 type RoutinesGateway interface {
 	ListRoutines(ctx context.Context, accessToken, repo string) (json.RawMessage, error)
 	CatalogRoutines(ctx context.Context, accessToken string) (json.RawMessage, error)
-	RoutineSuggestions(ctx context.Context, accessToken string) (json.RawMessage, error)
+	RoutineSuggestions(ctx context.Context, accessToken, repository string) (json.RawMessage, error)
 	DismissRoutineSuggestion(ctx context.Context, accessToken, owner, name, routine string) (json.RawMessage, error)
 	RoutineDigest(ctx context.Context, accessToken string, repos []string, window string) (json.RawMessage, error)
 	GetRoutine(ctx context.Context, accessToken, owner, name, routine string) (json.RawMessage, error)
@@ -193,8 +193,8 @@ func validDigestWindow(window string) bool {
 	return err == nil && n >= 1 && n <= 30 && strconv.Itoa(n)+"d" == window
 }
 
-// routineSuggestions serves GET /api/routines/suggestions; not found when the install has
-// recommendations off.
+// routineSuggestions serves GET /api/routines/suggestions[?repository=owner/name]; not found when the
+// install has recommendations off.
 func (s *Server) routineSuggestions(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.policyCaller(w, r)
 	if !ok {
@@ -204,7 +204,12 @@ func (s *Server) routineSuggestions(w http.ResponseWriter, r *http.Request) {
 		refuseJSON(w, http.StatusNotFound, "routines_unavailable")
 		return
 	}
-	raw, err := s.Routines.RoutineSuggestions(r.Context(), p.AccessToken)
+	repo := r.URL.Query().Get("repository")
+	if repo != "" && (len(repo) > 140 || !validRoutineRepoString(repo)) {
+		refuseJSON(w, http.StatusBadRequest, "bad_repository")
+		return
+	}
+	raw, err := s.Routines.RoutineSuggestions(r.Context(), p.AccessToken, repo)
 	writeRoutineAnswer(w, http.StatusOK, raw, err)
 }
 

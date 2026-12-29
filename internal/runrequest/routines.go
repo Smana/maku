@@ -163,9 +163,20 @@ func (f Factory) CatalogRoutines(ctx context.Context, accessToken string) (json.
 	return raw, err
 }
 
-// RoutineSuggestions forwards GET /v1/routines/suggestions with the caller's token.
-func (f Factory) RoutineSuggestions(ctx context.Context, accessToken string) (json.RawMessage, error) {
-	_, raw, err := f.callRoutines(ctx, http.MethodGet, accessToken, "/v1/routines/suggestions", "", nil)
+// RoutineSuggestions forwards GET /v1/routines/suggestions[?repository=owner/name] with the caller's token,
+// for repository, or for every repository of theirs when it is empty.
+func (f Factory) RoutineSuggestions(ctx context.Context, accessToken, repository string) (json.RawMessage, error) {
+	if accessToken == "" {
+		return nil, ErrForbidden
+	}
+	path := "/v1/routines/suggestions"
+	if repository != "" {
+		if len(repository) > 140 || !validRoutineRepoString(repository) {
+			return nil, fmt.Errorf("runrequest: invalid repository %q", repository)
+		}
+		path += "?repository=" + url.QueryEscape(repository)
+	}
+	_, raw, err := f.callRoutines(ctx, http.MethodGet, accessToken, path, "", nil)
 	return raw, err
 }
 

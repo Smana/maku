@@ -44,3 +44,14 @@ test("a failed not now keeps the line and says so", async () => {
 test("nothing to suggest, an unknown probe or no answer shows nothing", async () => {
   for (const { root } of [await page([]), await page([{ ...red, probeKind: "later" }]), await page([red], 200, 404)]) expect(root.hidden).toBe(true);
 });
+
+test("repository path segments are encoded in links and dismiss calls", async () => {
+  const { root, sent, notNow } = await page([{ ...red, repository: "acme/web app" }]);
+  expect([...root.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+    "https://github.com/acme/web%20app/pull/12",
+    "https://github.com/acme/web%20app/pull/15",
+    "/routines/acme/web%20app/renovate-red/edit?from=catalog",
+  ]);
+  await notNow();
+  expect(sent).toEqual(["/api/routines/acme/web%20app/renovate-red/suggestion/dismiss"]);
+});

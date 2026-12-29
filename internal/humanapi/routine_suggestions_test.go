@@ -13,9 +13,9 @@ import (
 	"github.com/Smana/maku/internal/fanout"
 )
 
-func (f *fakeRoutinesGateway) RoutineSuggestions(_ context.Context, token string) (json.RawMessage, error) {
+func (f *fakeRoutinesGateway) RoutineSuggestions(_ context.Context, token, repository string) (json.RawMessage, error) {
 	f.tokens = append(f.tokens, token)
-	return json.RawMessage(`{"suggestions":[{"routine":"renovate-red","count":3}]}`), f.err
+	return json.RawMessage(`{"suggestions":[{"repository":"` + repository + `","routine":"renovate-red","count":3}]}`), f.err
 }
 
 func (f *fakeRoutinesGateway) DismissRoutineSuggestion(_ context.Context, token, owner, name, routine string) (json.RawMessage, error) {
@@ -29,6 +29,18 @@ func TestRoutineSuggestionsFollowTheRecommendationsSwitch(t *testing.T) {
 	on := setup(t, func(s *Server, h *fanout.Hub, v *hubView) { routinesOn(gw)(s, h, v); s.Advice = newFakeAdvice() })
 	if code, body := sendJSON(t, on, http.MethodGet, "/api/routines/suggestions", header("maint"), ""); code != http.StatusOK || !strings.Contains(body, `"count":3`) {
 		t.Fatalf("on: %d %s", code, body)
+	}
+	if code, body := sendJSON(t, on, http.MethodGet, "/api/routines/suggestions?repository=Smana%2Fmaku", header("maint"), ""); code != http.StatusOK || !strings.Contains(body, `"repository":"Smana/maku"`) {
+		t.Fatalf("the repository is not forwarded: %d %s", code, body)
+	}
+	tokensBefore := len(gw.tokens)
+	for _, bad := range []string{"../evil", "not-a-repo", "a/b/c", "acme/.."} {
+		if code, body := sendJSON(t, on, http.MethodGet, "/api/routines/suggestions?repository="+bad, header("maint"), ""); code != http.StatusBadRequest {
+			t.Fatalf("bad repository %q: got %d %s, want 400", bad, code, body)
+		}
+	}
+	if len(gw.tokens) != tokensBefore {
+		t.Fatalf("invalid repository reached gateway: %d -> %d", tokensBefore, len(gw.tokens))
 	}
 	dismiss := "/api/routines/Smana/maku/renovate-red/suggestion/dismiss"
 	if code, _ := sendJSON(t, on, http.MethodPost, dismiss, web("maint"), "{}"); code != http.StatusOK || !slices.Contains(gw.targets, "Smana/maku/renovate-red") {

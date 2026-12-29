@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
 
@@ -59,8 +60,9 @@ func (o *suggested) end(repository string, done func(routine string) bool) []str
 	return kinds
 }
 
-// routineSuggestions serves GET /v1/routines/suggestions: only for repositories the caller can set a routine
-// up on, the most work first. A repository that cannot be read is left out: a suggestion is a bonus.
+// routineSuggestions serves GET /v1/routines/suggestions[?repository=owner/name]: only for repositories the
+// caller can set a routine up on, the most work first. A repository that cannot be read is left out: a
+// suggestion is a bonus.
 func (s *Server) routineSuggestions(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Cfg.Current()
 	p, ok := s.routineReader(w, r)
@@ -71,6 +73,11 @@ func (s *Server) routineSuggestions(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusNotFound, "not_found")
 		return
 	}
+	only := r.URL.Query().Get("repository")
+	if only != "" && (len(only) > 140 || !validDigestRepo(only)) {
+		refuse(w, http.StatusBadRequest, "bad_repository")
+		return
+	}
 	states, err := s.RoutineState.List(r.Context())
 	if err != nil {
 		s.log().WarnContext(r.Context(), "routine state list failed", "error", err)
@@ -78,6 +85,9 @@ func (s *Server) routineSuggestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	repos := s.readableRepoList(r.Context(), cfg, p)
+	if only != "" {
+		repos = slices.DeleteFunc(repos, func(rc config.Repository) bool { return !strings.EqualFold(rc.Name, only) })
+	}
 	found := make([][]upkeep.Suggestion, len(repos))
 	var wg errgroup.Group
 	wg.SetLimit(repoCheckLimit)
