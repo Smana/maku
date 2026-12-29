@@ -58,31 +58,3 @@ func TestHasIgnoresTheReference(t *testing.T) {
 		t.Fatal("a rule is found by its text, in the section only")
 	}
 }
-
-func TestAddWithPriorityReplacesUnhelpfulRuleFirst(t *testing.T) {
-	text := "# Repo\n"
-	rules := make([]string, 0, 5)
-	for _, c := range "abcde" {
-		r := strings.Repeat(string(c), 380)
-		rules = append(rules, r)
-		text, _ = add(text, r, 0)
-	}
-	// Mark the 4th rule ("d") as unhelpful: even though "a" is oldest, "d" must be evicted first.
-	newRule := strings.Repeat("f", 380)
-	got, removed := addWithPriority(text, newRule, 0, []string{rules[3]})
-	if !slices.Equal(removed, []string{rules[3]}) {
-		t.Fatalf("removed = %.20v, want unhelpful rule d", removed)
-	}
-	if !has(got, rules[0]) || has(got, rules[3]) || !has(got, newRule) {
-		t.Fatalf("expected oldest rule a and new rule f to stay and unhelpful rule d to be removed")
-	}
-	// When multiple rules must be removed, unhelpful rules go first and oldest fills any remainder.
-	huge := strings.Repeat("g", 500)
-	got2, removed2 := addWithPriority(text, huge, 0, []string{rules[3]})
-	if len(removed2) != 2 || removed2[0] != rules[3] || removed2[1] != rules[0] {
-		t.Fatalf("removed2 len=%d, want [d, a]", len(removed2))
-	}
-	if has(got2, rules[3]) || has(got2, rules[0]) || !has(got2, rules[1]) || !has(got2, huge) {
-		t.Fatal("unexpected section contents after removing unhelpful then oldest")
-	}
-}

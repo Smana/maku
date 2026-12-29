@@ -24,7 +24,8 @@ const (
 	// FixKindIssue opens a plain GitHub issue without the factory/ready label.
 	FixKindIssue = "issue"
 
-	maxFixTaskLinks = 20
+	// MaxFixTasks bounds the tasks a fix links: the latest ones. Its count is of all of them.
+	MaxFixTasks = 20
 )
 
 // Fix is one built-in stage-2 repository fix proposed when a pain recurs (R11).
@@ -38,6 +39,17 @@ type Fix struct {
 	IssueBody string
 	Source    string
 }
+
+// Text is what a fix puts in front of the maintainers: the rule, or the issue's advice.
+func (f Fix) Text() string {
+	if f.Kind == FixKindRule {
+		return f.RuleText
+	}
+	return f.IssueBody
+}
+
+// FixMarker names, in an issue Maku filed, the fix it is for: a second press finds it by this.
+func FixMarker(id string) string { return "<!-- maku:advice-fix " + id + " -->" }
 
 var builtInFixes = []Fix{
 	{
@@ -144,7 +156,7 @@ func painClause(pain string) string {
 
 // safeTaskURLs keeps only valid http(s) URLs, deduplicated and bounded.
 func safeTaskURLs(raw []string) []string {
-	out := make([]string, 0, min(len(raw), maxFixTaskLinks))
+	out := make([]string, 0, min(len(raw), MaxFixTasks))
 	seen := make(map[string]bool, len(raw))
 	for _, s := range raw {
 		s = strings.TrimSpace(s)
@@ -157,11 +169,19 @@ func safeTaskURLs(raw []string) []string {
 		}
 		seen[s] = true
 		out = append(out, u.String())
-		if len(out) >= maxFixTaskLinks {
+		if len(out) >= MaxFixTasks {
 			break
 		}
 	}
 	return out
+}
+
+// tasksTitle introduces links tasks out of count.
+func tasksTitle(links, count int) string {
+	if count > links {
+		return fmt.Sprintf("The latest %d", links)
+	}
+	return "Affected tasks"
 }
 
 // FormatRuleFixEvidence formats the anonymous evidence summary for a rules pull request (R11).
@@ -172,7 +192,7 @@ func FormatRuleFixEvidence(fix Fix, taskCount int, taskURLs []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d tasks in the last 30 days %s.", taskCount, painClause(fix.Pain))
 	if len(links) > 0 {
-		b.WriteString(" Affected tasks:")
+		b.WriteString(" " + tasksTitle(len(links), taskCount) + ":")
 		for _, u := range links {
 			fmt.Fprintf(&b, "\n  - %s", u)
 		}
@@ -193,12 +213,12 @@ func BuildFixIssue(fix Fix, taskCount int, taskURLs []string) (title, body strin
 		b.WriteString("\n\n")
 	}
 	if len(links) > 0 {
-		b.WriteString("### Affected tasks\n\n")
+		b.WriteString("### " + tasksTitle(len(links), taskCount) + "\n\n")
 		for _, u := range links {
 			fmt.Fprintf(&b, "- %s\n", u)
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("Maku opened this issue without a `factory/ready` label so maintainers can decide whether to adopt this change.\n")
+	b.WriteString("Maku opened this issue without a `factory/ready` label so maintainers can decide whether to adopt this change.\n\n" + FixMarker(fix.ID) + "\n")
 	return title, b.String()
 }
