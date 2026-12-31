@@ -36,7 +36,7 @@ const (
 	errHandoffExpired = toolError("handoff_expired: start a new handoff")
 )
 
-const handoffDescription = "Use when the developer wants Maku to do a piece of work. Returns a plan to show as it is and, when something is unclear, one question to ask."
+const handoffDescription = "Use ONLY when the developer explicitly asks Maku to do a piece of work — never for generic background work, unnamed tasks/TODOs, or plain GitHub issues. Pass the developer's request word for word as text without rewording or changing punctuation. Returns a plan to show as it is and, when something is unclear, one question to ask."
 
 // HandoffStore stores and reads in-progress handoff plans on the broker.
 // *store.Store implements it.
@@ -227,7 +227,7 @@ type handoffCheckArgs struct {
 }
 
 var handoffSchema = json.RawMessage(`{"type":"object","additionalProperties":false,` +
-	`"properties":{"text":{"type":"string","minLength":1,"maxLength":16384},` +
+	`"properties":{"text":{"type":"string","minLength":1,"maxLength":16384,"description":"The developer's request word for word; never reword, shorten, translate, or alter punctuation."},` +
 	`"id":{"type":"string","minLength":1,"maxLength":128},` +
 	`"answer":{"type":"string","minLength":1,"maxLength":16384},` +
 	`"acceptRest":{"type":"boolean"},` +

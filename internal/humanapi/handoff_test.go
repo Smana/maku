@@ -1003,3 +1003,29 @@ func TestAcceptAllGapsCollapsesMultilineRecommendations(t *testing.T) {
 		t.Fatalf("CheckFinal() = %+v", r)
 	}
 }
+
+func TestHandoffToolDescriptionAndTextSchema(t *testing.T) {
+	for _, want := range []string{
+		"Use ONLY when the developer explicitly asks Maku",
+		"never for generic background work, unnamed tasks/TODOs, or plain GitHub issues",
+		"word for word as text without rewording or changing punctuation",
+	} {
+		if !strings.Contains(handoffDescription, want) {
+			t.Errorf("handoffDescription lacks %q: %q", want, handoffDescription)
+		}
+	}
+	var s struct {
+		Properties map[string]struct {
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(handoffSchema, &s); err != nil {
+		t.Fatal(err)
+	}
+	got := s.Properties["text"].Description
+	for _, want := range []string{"word for word", "never reword, shorten, translate, or alter punctuation"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("handoffSchema.properties.text.description lacks %q: %q", want, got)
+		}
+	}
+}

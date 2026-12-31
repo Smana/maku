@@ -136,6 +136,20 @@ tasks:
     env:
       MAKU_MCP_CONFORMANCE: "1"
 
+  handoff:probe:
+    desc: Probe installed coding agents inside the bwrap baseline sandbox before running the handoff baseline (not part of check).
+    cmds:
+      - go test -count=1 -run '^TestBaselineProbe$' -v ./internal/humanapi
+    env:
+      BASELINE_PROBE: "1"
+
+  handoff:baseline:
+    desc: Ask Claude Code, Codex and OpenCode for Maku in 13 ways, and check the first call. Calls models; needs their logins and BASELINE_CODEX_MODEL (not part of check).
+    cmds:
+      - go test -count=1 -timeout 6h -run '^TestBaselineRun$' -v ./internal/humanapi
+    env:
+      BASELINE_RUN: "1"
+
   migrations:
     desc: atlas.sum matches the migration directory, as the Atlas operator checks it. Offline.
     cmds:

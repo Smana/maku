@@ -1,7 +1,7 @@
 ---
 name: maku-handoff
 description: >-
-  Hand a piece of work to Maku and follow it. Use whenever the user says "hand this to Maku", "let Maku do it", "file this for Maku", "what is Maku doing on #N", "how is my task going", or "anything waiting on me in Maku?", in any language. For a small side task, call handoff at once with no design detour; for an existing spec or a multi-file feature, compile 1 to 5 Default Spec PR slices and submit them through handoff.
+  Hand a piece of work to Maku and follow it. Use ONLY when the user explicitly asks for Maku — e.g. "hand this to Maku", "let Maku do it", "file this for Maku", "what is Maku doing on #N", or "anything waiting on me in Maku?", in any language. Do not use for unnamed background work, generic tasks/TODOs, or plain GitHub issues. For a small side task handed to Maku, call handoff at once with no design detour; for an existing spec or a multi-file feature, compile 1 to 5 Default Spec PR slices and submit them through handoff.
 compatibility: Requires the maku MCP server (the broker itself, or maku mcp). No maku binary is needed.
 allowed-tools: Bash(maku doctor:*)
 metadata:
@@ -11,8 +11,8 @@ metadata:
 
 # Hand work to Maku
 
-Maku runs work you do not want to babysit (docs, bug fixes, side tasks, planned multi-PR features):
-sandboxed, reviewed and budgeted. Never hand off an unplanned change the user is editing now.
+Maku runs work the developer explicitly hands to Maku (docs, bug fixes, side tasks, planned multi-PR features):
+sandboxed, reviewed and budgeted. Never use Maku for unnamed background work, TODOs, plain GitHub issues, or an unplanned change they are editing now.
 
 ## How to speak
 
