@@ -74,11 +74,14 @@ func TestWorkflowsRoute(t *testing.T) {
 			if tc.code != http.StatusOK {
 				return
 			}
-			var out struct {
-				Workflows []catalogue.Workflow `json:"workflows"`
-			}
+			var out catalogue.WorkflowList
 			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 				t.Fatal(err)
+			}
+			// What a change to a stage may name: what this config accepts.
+			if c := out.Choices; c == nil || !slices.Contains(c.Models, "gemini-standard") || slices.Contains(c.Models, "deepseek-light") ||
+				!slices.Contains(c.Judges, "mistral-light") || slices.Contains(c.Judges, "gemini-standard") {
+				t.Fatalf("choices %+v", c)
 			}
 			if len(out.Workflows) != 4 || !slices.Equal(out.Workflows[1].DefaultIn, tc.want) {
 				t.Fatalf("workflows %+v", out.Workflows)

@@ -3,8 +3,8 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,10 +12,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
-	"github.com/Smana/maku/internal/authn"
-	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/meter"
 	"github.com/Smana/maku/internal/factory/stages"
 )
 
@@ -25,89 +24,64 @@ const workflowDryRunRoute = "POST /v1/workflows/dry-run"
 // maxDryRunBody bounds a POST /v1/workflows/dry-run request body.
 const maxDryRunBody = 128 << 10
 
-// workflowDryRun is POST /v1/workflows/dry-run (WR11, Task I5): simulates a named workflow (or an
-// unstored candidate YAML definition compiled in memory without mutating config or cluster state)
-// over recent ended Tasks readable by the caller.
+// workflowDryRun is POST /v1/workflows/dry-run (WR11, WP3): a workflow as it is, as a definition writes it or with changes
+// to its stages, over recent ended tasks. Its callers are the people who see the Workflows page, and its tasks are those of
+// the repositories they read. It writes nothing.
 func (s *Server) workflowDryRun(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Cfg.Current()
-	p, err := s.Auth.Authenticate(r)
-	switch {
-	case errors.Is(err, authn.ErrForbidden):
-		refuse(w, http.StatusForbidden, "not_permitted")
-		return
-	case err != nil:
-		refuse(w, http.StatusUnauthorized, "unauthenticated")
-		return
-	case p.Kind != envelope.ActorHuman || p.Sponsored || p.Internal || p.Sub == "":
-		refuse(w, http.StatusForbidden, "human_only")
+	// Authenticate once inside readableRepositories with allowSponsored=false (rejects sponsored principals with human_only).
+	readable, ok, unverified := s.readableRepositories(w, r, cfg, false)
+	if !ok {
 		return
 	}
-	if (s.Groups.Member != "" || s.Groups.Admin != "") &&
-		!slices.Contains(p.Groups, s.Groups.Member) && !slices.Contains(p.Groups, s.Groups.Admin) {
-		refuse(w, http.StatusForbidden, "not_permitted")
-		return
-	}
-
 	var req stages.DryRunRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDryRunBody))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
+	if derr := dec.Decode(&req); derr != nil {
 		refuse(w, http.StatusBadRequest, "bad_json")
 		return
 	}
-	if req.Workflow == "" {
+	if req.Repository != "" {
+		readable = slices.DeleteFunc(readable, func(name string) bool { return !strings.EqualFold(name, req.Repository) })
+		if len(readable) > 0 {
+			unverified = nil // another one's
+		}
+	}
+	_, exists := cfg.Workflow(req.Workflow)
+	defined := strings.TrimSpace(req.Definition) != ""
+	switch {
+	case req.Workflow == "":
 		refuse(w, http.StatusBadRequest, "workflow_required")
 		return
-	}
-	if req.Last < 0 {
+	case req.Last < 0:
 		refuse(w, http.StatusBadRequest, "bad_last")
 		return
-	}
-	last := req.Last
-	if last == 0 {
-		last = stages.DefaultDryRunLast
-	}
-	if last > stages.MaxLast {
-		last = stages.MaxLast
-	}
-
-	// Validate & compile the candidate definition in memory without ever storing it,
-	// or resolve an existing workflow from the current config.
-	var profile config.HarnessProfile
-	if strings.TrimSpace(req.Definition) != "" {
-		compiled, _, cerr := cfg.CompileCandidate(req.Workflow, []byte(req.Definition))
-		if cerr != nil {
-			reply(w, http.StatusBadRequest, map[string]string{
-				"error":  "invalid_definition",
-				"detail": cerr.Error(),
-			})
-			return
-		}
-		profile = compiled
-	} else {
-		wf, ok := cfg.Workflow(req.Workflow)
-		if !ok {
-			refuse(w, http.StatusNotFound, "unknown_workflow")
-			return
-		}
-		profile = wf
+	case defined && len(req.Changes) > 0:
+		refuse(w, http.StatusBadRequest, "changes_or_definition")
+		return
+	case len(readable) == 0 && unverified != nil:
+		refuse(w, http.StatusServiceUnavailable, reasonLinkUnverified)
+		return
+	case len(readable) == 0:
+		refuse(w, http.StatusNotFound, "not_found")
+		return
+	case !exists && !defined:
+		refuse(w, http.StatusNotFound, "unknown_workflow")
+		return
 	}
 
-	// Resolve readable repositories for this caller.
-	var repoFilter string
-	readableRepos := map[string]bool{}
-	if req.Repository != "" {
-		repoFilter = s.readable(cfg, w, r, p, req.Repository)
-		if repoFilter == "" {
-			return
-		}
-		readableRepos[strings.ToLower(repoFilter)] = true
-	} else {
-		for _, name := range catalogue.Repositories(cfg) {
-			if can, rerr := s.reads(r.Context(), p, name); rerr == nil && can {
-				readableRepos[strings.ToLower(name)] = true
-			}
-		}
+	// What is tried is checked in memory and never stored. Changes are checked as the document to copy, so that it loads.
+	tried, entry := cfg, ""
+	var err error
+	if len(req.Changes) > 0 {
+		entry, err = cfg.ChangedWorkflow(req.Workflow, req.Changes)
+	}
+	if text := cmp.Or(entry, req.Definition); err == nil && strings.TrimSpace(text) != "" {
+		tried, err = cfg.CompileCandidate(req.Workflow, []byte(text))
+	}
+	if err != nil {
+		reply(w, http.StatusBadRequest, map[string]string{"error": "invalid_definition", "detail": err.Error()})
+		return
 	}
 
 	reader := s.taskReader()
@@ -120,16 +94,44 @@ func (s *Server) workflowDryRun(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusServiceUnavailable, "tasks_unavailable")
 		return
 	}
+	visible := slices.DeleteFunc(list.Items, func(t v1alpha1.Task) bool {
+		return !slices.ContainsFunc(readable, func(name string) bool { return strings.EqualFold(name, t.Spec.Repository) })
+	})
 
-	// Filter tasks strictly to repositories the caller can read.
-	visible := make([]v1alpha1.Task, 0, len(list.Items))
-	for _, tk := range list.Items {
-		if readableRepos[strings.ToLower(tk.Spec.Repository)] {
-			visible = append(visible, tk)
+	last := min(cmp.Or(req.Last, stages.DefaultDryRunLast), stages.MaxLast)
+	res := stages.DryRun(tried, req.Workflow, tried.HarnessProfiles[req.Workflow], "", visible, last)
+	if req.Repository != "" {
+		res.Repository = readable[0]
+	}
+	if tried != cfg {
+		after, _ := catalogue.WorkflowOf(tried, readable, req.Workflow)
+		res.Entry, res.After = entry, &after
+		// GitHub did not answer for a repository: an estimate without its tasks would read as one from all of them.
+		if before, ok := catalogue.WorkflowOf(cfg, nil, req.Workflow); ok && unverified == nil {
+			res.Estimate = stages.EstimateOf(cfg, before, after, visible, last, priceOf(cfg, visible))
 		}
 	}
-
-	res := stages.DryRun(cfg, req.Workflow, profile, repoFilter, visible, last)
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusOK, res)
+}
+
+// priceOf is what a run's tokens cost on the model an alias names, as the meter prices what serves it. A provider's alias
+// pins that model. Only the gateway knows it for a name of its own, such as agent-default: it is then the one that
+// answered the last implementer of tasks that asked for that name.
+func priceOf(cfg *config.Config, tasks []v1alpha1.Task) stages.Price {
+	type asked struct{ alias, dataClass string }
+	last := map[asked]v1alpha1.RunRecord{}
+	for _, t := range tasks {
+		for _, run := range t.Status.Runs[min(int(t.Status.RunsBeforeStep), len(t.Status.Runs)):] { // the ones on this budget
+			k := asked{t.Spec.Budget.Model, t.Spec.DataClass}
+			if run.Role == "implementer" && run.Provenance.ModelSource == v1alpha1.ModelSourceTier && len(run.Provenance.ServedModels) == 1 &&
+				run.Started != nil && (last[k].Started == nil || last[k].Started.Before(run.Started)) {
+				last[k] = run
+			}
+		}
+	}
+	return func(alias, dataClass string, n v1alpha1.TokenKinds) (int64, bool) {
+		models := append([]string{config.ServedModel(alias)}, last[asked{alias, dataClass}].Provenance.ServedModels...)
+		return meter.PriceOf(cfg.Meter.Prices, meter.ModelUsage{Input: n.Input, CacheRead: n.CacheRead, CacheWrite: n.CacheWrite, Output: n.Output}, append(models, alias)...)
+	}
 }

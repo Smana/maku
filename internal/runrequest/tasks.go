@@ -49,10 +49,12 @@ var sponsorLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
 // ErrRefused is the factory refusing a task request: its status and its code, "refused" for a
 // code outside POST /v1/tasks's closed list. A value, so errors.As matches it as written.
 // Blockers are a refusal's bounded codes, such as a not_eligible promotion's, when it names any.
+// Detail is what the factory's loader says of a definition it refuses (invalid_definition), for the person who wrote it.
 type ErrRefused struct {
 	Status   int
 	Reason   string
 	Blockers []string
+	Detail   string
 }
 
 func (e ErrRefused) Error() string {

@@ -13,35 +13,48 @@ type Workflow = offer.Workflow
 // WorkflowStage is a stage of a Workflow, with where each setting comes from.
 type WorkflowStage = offer.WorkflowStage
 
+// WorkflowList is every Workflow, with the Choices that a change to one has.
+type WorkflowList = offer.WorkflowList
+
+// Choices are the models that a change to a stage may name.
+type Choices = offer.Choices
+
 // Workflows are the factory's workflows, from the lightest, then the platform's own by name, as a person who reads the
 // readable repositories sees them: no other one is named.
 func Workflows(cfg *config.Config, readable []string) []Workflow {
 	out := []Workflow{}
 	for _, name := range cfg.WorkflowNames() {
-		p, ok := cfg.Workflow(name)
-		if !ok {
-			continue
+		if w, ok := WorkflowOf(cfg, readable, name); ok {
+			out = append(out, w)
 		}
-		settings := cfg.WorkflowSettings(name)
-		o := profileOf(cfg, nil, name, p) // for no repository: the workflow as it is written
-		w := Workflow{Name: name, Description: o.Description, CeilingUSD: o.CeilingUSD, StepUp: o.StepUp,
-			StepUpCeilingUSD: o.StepUpCeilingUSD, Escalation: o.Escalation, From: origins(settings, "", "")}
-		if o.Offered { // else triage chooses them
-			for _, s := range cfg.CompiledStages(name) {
-				w.Stages = append(w.Stages, stageOf(cfg, name, o.Template, s, settings))
-				if s.Judge != "" {
-					w.Stages = append(w.Stages, judgeOf(cfg, name, p, settings))
-				}
-			}
-		}
-		for _, repo := range readable {
-			if rc := cfg.RepositoryFor(repo); rc != nil && rc.DefaultWorkflow() == name {
-				w.DefaultIn = append(w.DefaultIn, rc.Name)
-			}
-		}
-		out = append(out, w)
 	}
 	return out
+}
+
+// WorkflowOf is the one of Workflows called name, false when cfg has none.
+func WorkflowOf(cfg *config.Config, readable []string, name string) (Workflow, bool) {
+	p, ok := cfg.Workflow(name)
+	if !ok {
+		return Workflow{}, false
+	}
+	settings := cfg.WorkflowSettings(name)
+	o := profileOf(cfg, nil, name, p) // for no repository: the workflow as it is written
+	w := Workflow{Name: name, Description: o.Description, CeilingUSD: o.CeilingUSD, StepUp: o.StepUp,
+		StepUpCeilingUSD: o.StepUpCeilingUSD, Escalation: o.Escalation, From: origins(settings, "", "")}
+	if o.Offered { // else triage chooses them
+		for _, s := range cfg.CompiledStages(name) {
+			w.Stages = append(w.Stages, stageOf(cfg, name, o.Template, s, settings))
+			if s.Judge != "" {
+				w.Stages = append(w.Stages, judgeOf(cfg, name, p, settings))
+			}
+		}
+	}
+	for _, repo := range readable {
+		if rc := cfg.RepositoryFor(repo); rc != nil && rc.DefaultWorkflow() == name {
+			w.DefaultIn = append(w.DefaultIn, rc.Name)
+		}
+	}
+	return w, true
 }
 
 // origins is where each setting of stage comes from, for its runs at tier; stage "" is the workflow itself.

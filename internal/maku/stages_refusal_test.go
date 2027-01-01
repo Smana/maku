@@ -58,17 +58,18 @@ func TestStagesAndDryRunExplainARepositoryNotFound(t *testing.T) {
 
 // Any other reason the refusal names is said as the broker said it; a bare 404 off a room route is "not found".
 func TestARefusalSaysTheReasonItsBodyNames(t *testing.T) {
-	cases := []struct{ body, want string }{
-		{`{"error":"unknown_workflow"}`, "workflow dry-run: 404: unknown_workflow"},
-		{`{"error":"link_unverified"}`, "link_unverified: the factory could not check your GitHub link"},
-		{"", "workflow dry-run: 404: not found"}, // not a room route: never "no such room"
+	cases := []struct {
+		status     int
+		body, want string
+	}{
+		{http.StatusNotFound, `{"error":"unknown_workflow"}`, "workflow dry-run: 404: unknown_workflow"},
+		{http.StatusServiceUnavailable, `{"error":"link_unverified"}`, "link_unverified: the factory could not check your GitHub link"},
+		{http.StatusNotFound, "", "workflow dry-run: 404: not found"}, // not a room route: never "no such room"
+		{http.StatusBadRequest, `{"error":"invalid_definition","detail":"workflows.x.effort.reviewer \"top\" is low, medium or high\nworkflows.x: \u001b[2Jstages is empty"}`,
+			"workflow dry-run: 400: invalid_definition: workflows.x.effort.reviewer \"top\" is low, medium or high\n  workflows.x: [2Jstages is empty"},
 	}
 	for _, tc := range cases {
-		status := http.StatusNotFound
-		if strings.Contains(tc.body, "link_unverified") {
-			status = http.StatusServiceUnavailable
-		}
-		_, err := refusingBroker(t, status, tc.body).WorkflowDryRun(t.Context(), stages.DryRunRequest{Workflow: "x", Repository: "Smana/a"})
+		_, err := refusingBroker(t, tc.status, tc.body).WorkflowDryRun(t.Context(), stages.DryRunRequest{Workflow: "x", Repository: "Smana/a"})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", tc.body, err, tc.want)
 		}

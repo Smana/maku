@@ -13,10 +13,11 @@ import type { Condition, Evidence, Rate, Report } from "./settings";
 // Moved to format.ts; the policy pages still import it from here.
 export { timeText } from "./format";
 
-// Refusal is a refused call: its message is the broker's bounded code, else the status, and
-// blockers are a not_eligible's blocker codes, each bounded the same way.
+// Refusal is a refused call: its message is the broker's bounded code, else the status,
+// blockers are a not_eligible's blocker codes, each bounded the same way, and detail is an
+// invalid_definition's own words, a line for each problem.
 export class Refusal extends Error {
-  constructor(code: string, readonly blockers: string[] = []) { super(code); }
+  constructor(code: string, readonly blockers: string[] = [], readonly detail = "") { super(code); }
 }
 
 // A blocker code: the evidence's are lower case, the meaning's (Unchecked) are not.
@@ -24,10 +25,10 @@ const BLOCKER = /^[a-z][a-z0-9_]{0,47}$/i;
 
 async function refusal(r: Response): Promise<Refusal> {
   try {
-    const body = (await r.json()) as { error?: unknown; blockers?: unknown };
+    const body = (await r.json()) as { error?: unknown; blockers?: unknown; detail?: unknown };
     if (typeof body.error === "string" && /^[a-z][a-z0-9_]{0,47}$/.test(body.error)) {
       const blockers = Array.isArray(body.blockers) ? body.blockers.filter((b): b is string => typeof b === "string" && BLOCKER.test(b)).slice(0, 8) : [];
-      return new Refusal(body.error, blockers);
+      return new Refusal(body.error, blockers, typeof body.detail === "string" ? body.detail : "");
     }
   } catch { /* not JSON */ }
   return new Refusal(`HTTP ${r.status}`);

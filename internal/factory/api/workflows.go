@@ -20,8 +20,8 @@ import (
 const workflowsRoute = "GET /v1/workflows"
 
 // workflows is GET /v1/workflows: every workflow, with what its stages run on, where each setting comes from and how it
-// has done, for a human caller (or the broker on behalf of a local-mode human) that reads one of this factory's
-// repositories. It names and counts only the ones they read.
+// has done, and what a change may name, for a human caller (or the broker on behalf of a local-mode human) that reads
+// one of this factory's repositories. It names and counts only the ones they read.
 func (s *Server) workflows(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Cfg.Current()
 	readable, ok, err := s.readableRepositories(w, r, cfg, false)
@@ -33,7 +33,8 @@ func (s *Server) workflows(w http.ResponseWriter, r *http.Request) {
 			s.addResults(r.Context(), cfg, readable, out)
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		reply(w, http.StatusOK, map[string][]catalogue.Workflow{"workflows": out})
+		reply(w, http.StatusOK, catalogue.WorkflowList{Workflows: out,
+			Choices: &catalogue.Choices{Models: cfg.ModelChoices(), Judges: cfg.JudgeChoices()}})
 	case err != nil:
 		refuse(w, http.StatusServiceUnavailable, reasonLinkUnverified)
 	default:

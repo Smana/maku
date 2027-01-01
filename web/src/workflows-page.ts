@@ -9,12 +9,13 @@ import { el } from "./controls";
 import { plural, usd } from "./format";
 import { icon } from "./icons";
 import { INTROS } from "./intros";
-import { outLink } from "./links";
 import { readQuery, syncQuery } from "./query";
 import { repositoryHref } from "./repository-page";
 import { failed, settingsFrame, type CatalogueProfile } from "./settings";
 import { read } from "./settings-api";
-import { loadingSkeleton } from "./states";
+import { mark, marked, stagePanel, type Tries } from "./stage-panel";
+import { modelWords, type Choices } from "./stage-settings";
+import { emptyState, loadingSkeleton } from "./states";
 import type { ThemeController } from "./theme";
 import { workflowResults, type Results } from "./workflow-results";
 import { nextWorkflow, stageDoes, stageName, type WorkflowStage } from "./workflow-words";
@@ -39,19 +40,7 @@ export interface Workflow extends Pick<CatalogueProfile, "stepUp" | "stepUpCeili
 const COLUMNS = new Map([["scoper", 1], ["tester", 2], ["implementer", 3], ["triager", 3], ["judge", 4], ["reviewer", 5]]);
 const columnOf = (s: Stage): number => COLUMNS.get(s.role) ?? 4;
 
-const CHANGE_DOCS = "https://maku.build/docs/reference/config/#change-a-shipped-workflow";
-
 const line = (text: string) => el("span", { textContent: text });
-
-// mark is the sign of what the platform wrote, and marked is parts with it when yours.
-const mark = () => el("span", { className: "yours", textContent: "yours" });
-const marked = (yours: boolean, ...parts: (string | Node)[]): (string | Node)[] => yours ? [...parts, " ", mark()] : parts;
-
-// modelWords is what a stage's runs run on: the size its workflow's budget gives, or the model a config names.
-function modelWords(s: Stage): string {
-  const size = s.from.model === "budget" ? s.tier : s.model?.match(/^tier-(.+)$/)?.[1];
-  return size ? `${size} model` : s.model ?? "";
-}
 
 // does is what a stage does, in a few words; "" for one that only does its work.
 function does(s: Stage, before: Stage[]): string {
@@ -67,7 +56,7 @@ function does(s: Stage, before: Stage[]): string {
 }
 
 // stageItem is one stage of w: a button that opens its settings in panel.
-function stageItem(w: Workflow, s: Stage, before: Stage[], panel: HTMLElement): HTMLLIElement {
+function stageItem(w: Workflow, s: Stage, before: Stage[], panel: HTMLElement, tries?: Tries): HTMLLIElement {
   const li = el("li", { className: "stage" });
   li.style.setProperty("--column", String(columnOf(s)));
   if (s.when) li.dataset.asked = "";
@@ -76,7 +65,7 @@ function stageItem(w: Workflow, s: Stage, before: Stage[], panel: HTMLElement): 
   box.dataset.stage = s.role;
   box.setAttribute("aria-expanded", "false");
   box.setAttribute("aria-controls", panel.id);
-  box.onclick = () => toggle(w, s, box, panel);
+  box.onclick = () => toggle(w, s, box, panel, tries);
   const name = el("strong");
   name.append(...marked(w.from.stages !== "yours" && Object.values(s.from).includes("yours"), stageName(s.role),
     el("span", { className: "sr-only", textContent: ` in ${w.name}` })));
@@ -85,51 +74,28 @@ function stageItem(w: Workflow, s: Stage, before: Stage[], panel: HTMLElement): 
   return li;
 }
 
-// ORIGINS are the words for where a setting comes from; "yours" has its mark, and "shipped" says itself.
-const ORIGINS: Record<string, string> = { budget: "follows the budget", agent: "the agent's own", private: "providers read public code only" };
+const opened = (card: HTMLElement) => card.querySelector<HTMLElement>('.stage-box[aria-expanded="true"]');
 
-// settingsOf is what may be set on a stage: where it comes from, its name here and its value. One the stage does not
-// take comes from nowhere.
-function settingsOf(s: Stage): [from: string | undefined, name: string, value: string][] {
-  const judge = s.role === "judge", words = modelWords(s), onOff = (on?: boolean) => on ? "on" : "off";
-  return [
-    [judge ? s.from.judge : s.from.model, "Model", words === s.model ? words : `${words} (${s.model})`],
-    [s.privateModel && "private", "On private code", s.privateModel ?? ""],
-    [s.from.effort, "Effort", s.effort ?? ""],
-    [s.from.split, "Splits", s.maxParts ? `into up to ${s.maxParts} parts` : "never"],
-    [s.from.when, "Runs", s.when ? "only where a repository asks" : "always"],
-    [s.from.checks, "Your checks", onOff(s.checks)],
-    [s.from.search, "Code search", onOff(s.search)],
-    [s.from.stallSteps === "yours" ? "yours" : s.from.stall, "If it stalls", s.stallSteps ? `ends after ${s.stallSteps} steps without a commit` : "goes on"],
-    [judge ? undefined : s.from.judge, "Judge", "none"], // one that is on is a stage of its own
-    [s.from.maxRounds, "Rounds", String(s.rounds ?? 0)],
-  ];
+// inColumn is the width at which the stages are in one column (app.css). place then puts the open stage of a card under
+// its own box, and else at the foot of the card.
+const inColumn = () => typeof matchMedia === "function" ? matchMedia("(max-width: 900px)") : undefined;
+function place(card: HTMLElement): void {
+  const panel = card.querySelector(".stage-panel")!, box = opened(card);
+  if (box && inColumn()?.matches) box.after(panel); else card.append(panel);
 }
 
-// stagePanel is stage s of w, open under its row: its settings, and how to change one.
-function stagePanel(w: Workflow, s: Stage): HTMLElement[] {
-  const list = el("dl", { className: "stage-settings" });
-  for (const [from, name, value] of settingsOf(s)) {
-    if (!from) continue;
-    const row = el("div"), at = el("dd", { className: "stage-from" });
-    at.append(from === "yours" ? mark() : ORIGINS[from] ?? from);
-    row.append(el("dt", { textContent: name }), el("dd", { textContent: value }), at);
-    list.append(row);
-  }
-  const facts = el("div"), change = el("p", { className: "stage-change" });
-  facts.append(el("h3", { className: "stage-title", textContent: `${stageName(s.role)} in ${w.name}` }), list);
-  change.append("To change a setting, write it under ", el("code", { textContent: `workflows.${w.name}` }), " in your platform's config. ", outLink("Docs", CHANGE_DOCS));
-  return [facts, change];
-}
+// choosing is whether a select has its list open: Escape is then for that list. Firefox tells the page of it too.
+const choosing = (e: Element): boolean => { try { return e.matches("select:open"); } catch { return false; } };
 
 // toggle opens stage s of w under its row, in place of the one open there, or closes it. The address names the last one
 // opened, and its workflow is the marked one.
-function toggle(w: Workflow, s: Stage, box: HTMLElement, panel: HTMLElement): void {
+function toggle(w: Workflow, s: Stage, box: HTMLElement, panel: HTMLElement, tries?: Tries): void {
   const on = box.getAttribute("aria-expanded") !== "true";
   const card = panel.closest<HTMLElement>(".workflow")!;
   for (const b of card.querySelectorAll(".stage-box")) b.setAttribute("aria-expanded", String(on && b === box));
-  panel.replaceChildren(...(on ? stagePanel(w, s) : []));
+  panel.replaceChildren(...(on ? stagePanel(w, s.role, tries) : []));
   panel.hidden = !on;
+  place(card);
   for (const c of card.parentElement!.querySelectorAll(".workflow")) c.toggleAttribute("data-linked", on && c === card);
   syncQuery({ workflow: on ? w.name : "", stage: on ? s.role : "" });
   if (on) panel.scrollIntoView?.({ block: "nearest" });
@@ -174,7 +140,7 @@ function arrow(w: Workflow, below: string | undefined): string {
 
 // workflowCard is one workflow's row: its name and what it may spend, its stages, how it has done, where a failed task
 // goes when that is not the workflow below, and under them the stage that is open.
-function workflowCard(w: Workflow, elsewhere: boolean): HTMLElement {
+function workflowCard(w: Workflow, elsewhere: boolean, tries?: Tries): HTMLElement {
   const card = el("section", { className: "workflow" });
   card.dataset.workflow = w.name;
   const top = el("div", { className: "workflow-top" });
@@ -190,7 +156,7 @@ function workflowCard(w: Workflow, elsewhere: boolean): HTMLElement {
     const columns = stages.map(columnOf); // the line that joins the boxes goes from the first column to the last
     ol.style.setProperty("--first", String(Math.min(...columns)));
     ol.style.setProperty("--last", String(Math.max(...columns) + 1));
-    ol.append(...stages.map((s, i) => stageItem(w, s, stages.slice(0, i), panel)));
+    ol.append(...stages.map((s, i) => stageItem(w, s, stages.slice(0, i), panel, tries)));
     card.append(ol);
   } else card.append(el("p", { className: "workflow-triage", textContent: "Triage chooses its stages for each task." }));
   card.append(...workflowResults(w.results));
@@ -201,15 +167,22 @@ function workflowCard(w: Workflow, elsewhere: boolean): HTMLElement {
     card.append(p);
   }
   card.append(panel);
+  card.onkeydown = (e) => {
+    const box = opened(card), on = e.target as Element;
+    if (e.key !== "Escape" || !box || !(box.contains(on) || panel.contains(on)) || choosing(on)) return;
+    box.click(); // closes it
+    box.focus();
+  };
   return card;
 }
 
 // page is every workflow in one column, with an arrow down to the next one where a failed task goes there.
-function page(workflows: Workflow[]): Node[] {
+function page(workflows: Workflow[], tries?: Tries): Node[] {
+  if (!workflows.length) return [emptyState({ title: "No workflows to show.", body: "No configured workflows are visible for your repositories." })];
   const out: HTMLElement[] = [];
   for (const [i, w] of workflows.entries()) {
     const why = arrow(w, workflows[i + 1]?.name);
-    out.push(workflowCard(w, !why));
+    out.push(workflowCard(w, !why, tries));
     if (!why) continue;
     const p = el("p", { className: "workflow-next" });
     const short = el("span");
@@ -231,10 +204,12 @@ export async function mountWorkflows(app: HTMLElement, get: typeof fetch = fetch
     { crumbs: [{ label: "System", href: "/system" }, { label: "Workflows" }], intro: INTROS.workflows });
   main.append(loadingSkeleton("Loading the workflows"));
   try {
-    main.replaceChildren(...page((await read<{ workflows: Workflow[] }>("/api/workflows", get)).workflows));
+    const { workflows, choices } = await read<{ workflows: Workflow[]; choices?: Choices }>("/api/workflows", get);
+    main.replaceChildren(...page(workflows, choices && { choices, get, trials: new Map() }));
   } catch (e) {
     return failed(main, e, () => void mountWorkflows(app, get, theme));
   }
+  inColumn()?.addEventListener("change", () => main.querySelectorAll<HTMLElement>(".workflow").forEach(place));
   const linked = [...main.querySelectorAll<HTMLElement>(".workflow")].find((c) => c.dataset.workflow === readQuery("workflow"));
   if (!linked) return;
   linked.dataset.linked = "";

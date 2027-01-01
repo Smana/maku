@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/catalogue/offer"
 	"github.com/Smana/maku/internal/factory/config"
 )
 
@@ -19,12 +20,15 @@ const (
 	MinMedianSamples = 5
 )
 
-// DryRunRequest is the body of POST /v1/workflows/dry-run and POST /api/workflows/dry-run.
+// DryRunRequest is the body of POST /v1/workflows/dry-run and POST /api/workflows/dry-run. Without a definition or
+// changes, it is for the workflow as it is.
 type DryRunRequest struct {
 	Workflow   string `json:"workflow"`
 	Definition string `json:"definition,omitempty"`
-	Repository string `json:"repository,omitempty"`
-	Last       int    `json:"last,omitempty"`
+	// Changes are what to change in the workflow as it is, by stage.
+	Changes    map[string]config.StageChange `json:"changes,omitempty"`
+	Repository string                        `json:"repository,omitempty"`
+	Last       int                           `json:"last,omitempty"`
 }
 
 // DryRunResult is the output of simulating a workflow definition over recent ended tasks.
@@ -38,6 +42,12 @@ type DryRunResult struct {
 	MedianUsed   int         `json:"medianUsed"`
 	UnknownCount int         `json:"unknownCount,omitempty"`
 	Rows         []DryRunRow `json:"rows"`
+	// Entry is the document to write in the platform's config for the changes asked (WP3).
+	Entry string `json:"entry,omitempty"`
+	// After is the workflow that the definition or the changes make, as the Workflows page shows it. Estimate is what
+	// that does to the cost of a task of the workflow as it is, if there is one.
+	After    *offer.Workflow `json:"after,omitempty"`
+	Estimate *Estimate       `json:"estimate,omitempty"`
 }
 
 // DryRunRow is one ended task's actual stages vs simulated stages and cost estimate.
@@ -101,26 +111,10 @@ func DryRun(cfg *config.Config, workflowName string, p config.HarnessProfile, re
 		last = MaxLast
 	}
 
-	var ended []v1alpha1.Task
-	for _, t := range tasks {
-		if !v1alpha1.TerminalPhase(t.Status.Phase) {
-			continue
-		}
-		if repository != "" && !strings.EqualFold(t.Spec.Repository, repository) {
-			continue
-		}
-		ended = append(ended, t)
+	ended := newestEnded(tasks)
+	if repository != "" {
+		ended = slices.DeleteFunc(ended, func(t v1alpha1.Task) bool { return !strings.EqualFold(t.Spec.Repository, repository) })
 	}
-	slices.SortFunc(ended, func(a, b v1alpha1.Task) int {
-		ta, tb := taskTime(&a), taskTime(&b)
-		if !ta.Equal(tb) {
-			if ta.After(tb) {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(b.Name, a.Name)
-	})
 
 	// Build per-(class, stage) dollar sample distributions across all ended tasks in scope.
 	samples := map[string]map[string][]float64{}
@@ -249,6 +243,20 @@ func DryRun(cfg *config.Config, workflowName string, p config.HarnessProfile, re
 	res.ActualUSD = roundCents(actualTotal)
 	res.EstimatedUSD = roundCents(estTotal)
 	return res
+}
+
+// newestEnded are the tasks that have ended, the newest first.
+func newestEnded(tasks []v1alpha1.Task) []v1alpha1.Task {
+	var ended []v1alpha1.Task
+	for _, t := range tasks {
+		if v1alpha1.TerminalPhase(t.Status.Phase) {
+			ended = append(ended, t)
+		}
+	}
+	slices.SortFunc(ended, func(a, b v1alpha1.Task) int {
+		return cmp.Or(taskTime(&b).Compare(taskTime(&a)), cmp.Compare(b.Name, a.Name))
+	})
+	return ended
 }
 
 // actualTaskStages extracts the ordered canonical stage keys that ran on t and each stage's

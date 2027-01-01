@@ -150,6 +150,27 @@ cost $0.63, typical time 41 min.` It covers the repositories you can read, so tw
 The [public record]({{< relref "/docs/concepts/record.md#by-workflow" >}}) counts a task in the workflow it **started**
 in, so its numbers differ.
 
+### Try a change to a workflow {#try-a-change}
+
+In an open stage of [the Workflows page](#workflows-page), give a setting another value. The page says what that does to
+the cost of a task, and writes the workflow's entry. **Nothing is saved**: your changes last until you leave or reload the
+page. To keep them, press **Copy careful**: the entry starts at `workflows:`. Merge it into your platform's config at its
+top level, which is `spec` in a `Factory` object, in place of any `careful` there.
+
+| You see | Means |
+|---|---|
+| `About $0.12 less per task, if it uses as many tokens as in your last 20 tasks` | The same tokens at the new model's price. The tasks are the last ones that ended in this workflow, in the repositories you can read: two people may see different amounts |
+| `Maku can't estimate this` | Past tokens don't tell: another effort or judge, more rounds or a split use other ones. Another model has an estimate |
+| `It has no price for tier-light` | Add the name to [`meter.prices`]({{< relref "/docs/reference/budgets.md" >}}), as you would a served model. Maku knows the price of a name by itself once a task's implementer has run on it |
+| `Maku can't estimate this now` | GitHub did not say whether you can read one of the repositories. An estimate without its tasks would mislead: change the setting again in a moment |
+| `No finished task shows how many tokens this stage uses` | The stage has not run yet in this workflow, or only before Maku kept its tokens |
+| The entry | All your settings of this workflow, of its other stages too. The factory has loaded it as it loads its config. What it leaves out [comes from Maku]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}). A workflow of your own is written whole |
+| `Your platform's config would refuse this` | The reason is under the setting, or under this line, in the words the factory would use at its start |
+| **Back to shipped** | The entry without your settings of this stage |
+
+The implementer's model and effort have no list: its model comes from the workflow's budget (`tiers`), which other
+workflows share. `maku workflow dry-run careful --file definition.yaml` tries a definition with another budget.
+
 ### A policy's page, in words
 
 A policy's page opens with the sentence the factory builds about it: what it merges without you,

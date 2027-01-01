@@ -14,6 +14,7 @@ const quoted = /"([a-z]+(?:_[a-z]+)*)"/g;
 const SENT: [string, () => string[]][] = [
   ["a refused API call", () => readdirSync(join(__dirname, "../../internal/humanapi")).filter((f) => f.endsWith(".go") && !f.endsWith("_test.go"))
     .flatMap((f) => all(go(`humanapi/${f}`), /refuseJSON\(\w+, [^,]+, "(\w+)"/g))],
+  ["a refused change to a workflow", () => all(go("factory/api/dryrun.go"), /(?:refuse\(w, [^,]+, |"error": )"(\w+)"/g)],
   ["a refused room act", () => all(go("humanapi/acts.go"), /reject\w+\s*=\s*"(\w+)"/g)],
   ["a refused workflow", () => all(block(go("envelope/policy.go"), "var ProfileRefusalCodes"), quoted)],
   ["a stopped output", () => [...all(go("hardening/outputs.go"), /Refusal\s*=\s*"(\w+)"/g), ...all(go("hardening/shadow.go"), /WouldWait\s+ShadowVerdict = "(\w+)"/g)]],

@@ -94,6 +94,8 @@ type Refusal struct {
 	// Refusal is why the factory would refuse the binding live, as the broker said it: print it
 	// only with its control runes dropped.
 	Refusal string
+	// Detail is what the factory's loader says of a definition it refuses (invalid_definition), a line for each fault.
+	Detail string
 	// Repository is the repository the request asked about: set, a not_found refusal names it and
 	// how to make it readable, never "no such room". Broker is the broker's URL, which a not_linked
 	// or a repository's not_found sends the developer to (<broker>/link/github).
@@ -117,9 +119,10 @@ func refusal(op string, resp *http.Response) *Refusal {
 			Error    string   `json:"error"`
 			Blockers []string `json:"blockers"`
 			Refusal  string   `json:"refusal"`
+			Detail   string   `json:"detail"`
 		}
 		if json.Unmarshal(body, &j) == nil && refusalCodeRE.MatchString(j.Error) {
-			r.Refused, r.Refusal = j.Error, j.Refusal
+			r.Refused, r.Refusal, r.Detail = j.Error, j.Refusal, j.Detail
 			for _, b := range j.Blockers {
 				if refusalCodeRE.MatchString(b) {
 					r.Blockers = append(r.Blockers, b)
@@ -173,6 +176,8 @@ func (r *Refusal) Error() string {
 		why = "not in an agents group, or not allowed in this room"
 	case r.Code == http.StatusNotFound && r.Room && (r.Refused == "" || r.Refused == "not_found"):
 		why = "no such room"
+	case r.Refused != "" && r.Detail != "":
+		why = r.Refused + ": " + strings.ReplaceAll(SafeText(r.Detail), "\n", "\n  ")
 	case r.Refused != "":
 		why = r.Refused
 	case r.Code == http.StatusNotFound:

@@ -201,16 +201,20 @@ func TestACandidateStartsFromTheShippedWorkflow(t *testing.T) {
 		"an override":     "{models: {reviewer: gemini-standard}, overrides: {reviewer: {maxRounds: 1}}}",
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, st, err := c.CompileCandidate(WorkflowCareful, []byte(def))
-			if err != nil || !st.Plan || !st.Search || st.Judge != DefaultJudge || p.Models["reviewer"] != "gemini-standard" {
-				t.Fatalf("got %+v %+v %v", p, st, err)
+			cand, err := c.CompileCandidate(WorkflowCareful, []byte(def))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, st := cand.HarnessProfiles[WorkflowCareful], cand.StagesFor(nil, WorkflowCareful, "")
+			if !st.Plan || !st.Search || st.Judge != DefaultJudge || p.Models["reviewer"] != "gemini-standard" {
+				t.Fatalf("got %+v %+v", p, st)
 			}
 		})
 	}
-	if _, _, err := c.CompileCandidate(WorkflowQuick, []byte("overrides: {reviewer: {maxRounds: 1}}")); err == nil || !strings.Contains(err.Error(), "workflows.quick.overrides.reviewer: quick has no reviewer") {
+	if _, err := c.CompileCandidate(WorkflowQuick, []byte("overrides: {reviewer: {maxRounds: 1}}")); err == nil || !strings.Contains(err.Error(), "workflows.quick.overrides.reviewer: quick has no reviewer") {
 		t.Fatalf("got %v", err)
 	}
-	if _, _, err := c.CompileCandidate("mine", []byte("models: {reviewer: gemini-standard}")); err == nil || !strings.Contains(err.Error(), "workflows.mine: stages is empty") {
+	if _, err := c.CompileCandidate("mine", []byte("models: {reviewer: gemini-standard}")); err == nil || !strings.Contains(err.Error(), "workflows.mine: stages is empty") {
 		t.Fatalf("got %v", err)
 	}
 }

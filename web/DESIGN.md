@@ -375,6 +375,13 @@ and no arrow up or down. It states facts and never ranks.
 At 900 px and below the boxes stack in one column. A box is a button: it opens its stage at the foot of the
 card, on the page's surface (`.stage-panel`), one in each card, and a 10 % blue tint marks it.
 
+The open stage (`web/src/stage-panel.ts`) is where a person tries a change. Every setting that a workflow may set has
+a select, all of one width, with where its value comes from, or what it was, beside it. What the changes do stands at
+their right from 1100 px on, and under them below that: one sentence with its first words bold, the code to copy, which
+scrolls in its own box, and one primary button. It answers in place: the page never moves, and after 300 ms of waiting
+the old answer dims. A refused setting says why under it, in `--destructive-text`. Opening a stage moves no focus,
+Escape closes it and goes back to its box, and in one column it is a band under that box.
+
 ### Inputs / Fields
 - **Label:** always visible, 8 px from its control (`labelled`, `label.field`). A placeholder is an
   example, never the label. A group of fields is a hairline box, never the browser's groove.

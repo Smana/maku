@@ -1740,6 +1740,10 @@ func IsAlias(model string) bool {
 // agent-gateway: moonshot, mistral, vertex); "" for a C5 name or an unknown alias.
 func ProviderOf(model string) string { return providerModels()[model].provider }
 
+// ServedModel is the model that the gateway backend of a provider alias pins, as a by-model meter prices it; "" for a C5
+// name, whose model only the gateway knows, or an unknown alias.
+func ServedModel(model string) string { return providerModels()[model].served }
+
 // ServesHarness reports whether a task may run on the harness called name here: its image is
 // configured (runs.harnesses).
 func (c *Config) ServesHarness(name string) bool {

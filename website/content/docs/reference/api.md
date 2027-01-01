@@ -2117,7 +2117,9 @@ of the repositories gets `404 not_found`, or `503 link_unverified` when GitHub c
                                            "typicalUSD": 0.58, "typicalMinutes": 38}}},
       "from": {"description": "shipped", "budget": "shipped", "stepUp": "shipped", "stages": "shipped"}
     }
-  ]
+  ],
+  "choices": {"models": ["agent-default", "tier-light", "tier-standard", "tier-frontier", "gemini-standard"],
+              "judges": ["agent-default", "tier-light", "tier-standard", "tier-frontier"]}
 }
 ```
 
@@ -2141,6 +2143,8 @@ of the repositories gets `404 not_found`, or `503 link_unverified` when GitHub c
   one in their [`status.profile.hash`]({{< relref "/docs/reference/task-crd.md" >}}) and one of them had ended before it.
   `from` is `yours` for a change of the platform's config and `shipped` for an upgrade of Maku. `firstUsed` is when a task
   first ran on today's settings, absent until one has.
+- **`choices`:** the models that [a change](#post-v1workflowsdry-run) may give to a stage, and to an implementer's judge: those
+  that this config accepts. `models` is empty without a model gateway (`runs.gatewayIdentity`).
 
 `results` is left out when the factory cannot read its tasks, or when GitHub does not answer for one of the repositories.
 The broker proxies this route at `GET /api/workflows` for the page at `/workflows`, with its own token under
@@ -2149,28 +2153,39 @@ and the route are a `404`.
 
 ### `POST /v1/workflows/dry-run`
 
-Simulates a workflow definition over recent ended `Task` objects readable by the caller without
-mutating configuration or storing anything (`Cache-Control: no-store`). Requires a human token with
-the member role (`403 not_permitted` with no role, `403 human_only` for non-human callers,
-`400 workflow_required` without `workflow`, `400 bad_last` for negative `last`,
-`400 invalid_definition` when `definition` YAML fails validation or compilation,
-`404 unknown_workflow` when `definition` is omitted and `workflow` is not defined).
+Tries a workflow on recent ended tasks: as it is, as a definition writes it, or with changes to its stages. It writes
+nothing (`Cache-Control: no-store`). Its callers are the people who read [`GET /v1/workflows`](#get-v1workflows), and its
+tasks are those of the repositories they read.
+
+| Refused | When |
+|---|---|
+| `400 workflow_required`, `bad_last` | there is no `workflow`, or `last` is negative |
+| `400 changes_or_definition` | both are given |
+| `400 invalid_definition` | the factory would refuse the workflow in its config: `detail` has the same words |
+| `403 human_only` | the caller is a program, a sponsored one included |
+| `404 unknown_workflow` | no workflow has that name, and there is no `definition` |
+| `404 not_found`, `503 link_unverified` | the caller cannot read `repository`, or any at all, or GitHub could not be asked |
 
 Request body (at most 128 KiB):
 
 ```json
 {
-  "workflow": "thorough",
-  "definition": "budget: frontier\nstages:\n  - {role: implementer, stall: true}\n  - {role: reviewer, maxRounds: 2}\n  - {role: security-reviewer}\n",
+  "workflow": "careful",
+  "changes": {"reviewer": {"model": "tier-light", "maxRounds": 1}, "scoper": {"shipped": true}},
   "repository": "owner/repo",
   "last": 20
 }
 ```
 
-- `workflow` (required): workflow name to simulate (or key inside `definition.workflows`).
-- `definition` (optional): raw candidate YAML validated and compiled in memory by the factory and never stored.
-- `repository` (optional): restrict simulation to one `owner/name` readable by the caller; omitted spans all served repositories the caller can read.
-- `last` (optional): newest ended tasks to return (default `20`, cap `500`); class medians are computed across all readable ended tasks in scope.
+- `workflow` (required): its name, or its key in `definition`'s `workflows`.
+- `changes` (optional): what to change in the workflow as it is, by stage: `model` and `effort` (`""` removes the
+  platform's), `checks`, `search`, `stall`, `judge` (`none` removes it), `maxRounds` and `split: {maxParts}`, as an
+  [override]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}) has them. `shipped: true` first puts the
+  stage back to Maku's own.
+- `definition` (optional): the workflow in YAML, or a document with `workflows` and `roles`.
+- `repository` (optional): only the tasks of this `owner/name`.
+- `last` (optional): how many of the newest ended tasks to read (default `20`, cap `500`). The medians of a class are over
+  all of them.
 
 Response `200`:
 
@@ -2200,7 +2215,30 @@ Response `200`:
 
 An added stage with fewer than 5 recorded runs in the task's class sets `"unknown": true`, omits
 `estimateUSD`, and is excluded from `estimatedUSD` (`unknownCount` reports how many rows were
-unknown). The broker proxies this route at `POST /api/workflows/dry-run` for `maku workflow dry-run`.
+unknown).
+
+With `changes` or a `definition`, the answer also has:
+
+```json
+{
+  "entry": "workflows:\n  careful:\n    models: {reviewer: tier-light}\n    overrides:\n      reviewer: {maxRounds: 1}\n",
+  "after": {"name": "careful", "ceilingUSD": 13.6, "stages": [], "from": {}},
+  "estimate": {"tasks": 20, "usdPerTask": -0.12, "unknown": [{"stage": "reviewer", "name": "maxRounds"}]}
+}
+```
+
+- **`entry`:** what to write in the platform's config for these `changes`: only the settings that are not shipped ones, or
+  the whole of a workflow that is the platform's own. The factory has loaded it before it answers.
+- **`after`:** the workflow it makes, as [`GET /v1/workflows`](#get-v1workflows) shows one.
+- **`estimate`:** what it does to the cost of a task, `usdPerTask`, below 0 for less: the tokens of the last `tasks` that
+  ended in the workflow, at the `meter.prices` of its new models and not of its present ones. `unknown` are the changes that
+  past tokens do not price: any setting that is not a model, a model with no price (`unpriced`), and the model of an
+  implementer whose tokens are counted with its `judge`'s or its code `search`'s (`countedWith`). A new workflow has no
+  estimate, and there is none when GitHub did not say whether the caller can read one of the repositories.
+
+The broker proxies this route at `POST /api/workflows/dry-run` for the page at `/workflows` and `maku workflow dry-run`,
+with its own token under `human.mode: local`. `invalid_definition` keeps its `detail`, cut at 2 KiB. It answers
+`503 dry_run_unavailable` when the factory does not answer.
 - **`mode`:** `live`, `shadow` or `off`; `unarmed` for every class while the merge gate is off for the
   whole factory. `approveToMerge` is true only with the gate on and `merge.approveToMerge` set.
 - **`ceilingUSD`:** the task cap of the tier the class's floor profile runs at, else of the factory's
