@@ -85,6 +85,32 @@ type GateDef struct {
 	When string `json:"when"`
 }
 
+// StageOverride changes settings of one stage of a shipped workflow (WS1): a key left out keeps the stage's own.
+// The implementer takes checks, search, stall, judge and maxRounds, the reviewer maxRounds and the scoper split.
+// +kubebuilder:object:generate=true
+type StageOverride struct {
+	Checks *bool `json:"checks,omitempty"`
+	Search *bool `json:"search,omitempty"`
+	Stall  *bool `json:"stall,omitempty"`
+	// Judge is evidence, a model alias, or none for no judge.
+	// +kubebuilder:validation:MaxLength=253
+	Judge *string `json:"judge,omitempty"`
+	// MaxRounds is 1 to 5 for the implementer, whose judge starts each round, and 0 to 5 for the reviewer.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=5
+	MaxRounds *int32         `json:"maxRounds,omitempty"`
+	Split     *SplitOverride `json:"split,omitempty"`
+}
+
+// SplitOverride changes how many parts the scoper may split a task into.
+// +kubebuilder:object:generate=true
+type SplitOverride struct {
+	// MaxParts is the most parts a split may hold: 2 to 5, or 1 to never split.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=5
+	MaxParts int32 `json:"maxParts"`
+}
+
 // HarnessProfile is one workflow (WF1, WF7, WR11): either the readable list form (budget and
 // stages) or the legacy bundle (template, tier, checks and loop), plus description, step-up and
 // per-role tuning. An entry called quick, standard or careful with none of stages, template, tier,
@@ -124,6 +150,10 @@ type HarnessProfile struct {
 	// tier-light, tier-standard and tier-frontier aliases; provider aliases are public only.
 	// +kubebuilder:validation:MaxProperties=4
 	Models map[string]ModelAlias `json:"models,omitempty"`
+	// Overrides changes settings of a shipped workflow's stages, role by role, and keeps the rest (WS1). Only an
+	// entry that starts from a shipped workflow takes it: set stages in any other.
+	// +kubebuilder:validation:MaxProperties=4
+	Overrides map[string]StageOverride `json:"overrides,omitempty"`
 }
 
 // EffectiveTier is the workflow's tier: Budget when set, else Tier.
@@ -296,7 +326,11 @@ func (c *Config) validateMergePolicy(bad func(string, ...any)) {
 		if p.Template == TemplateNone && (p.Checks != nil || p.Tier != "" || p.Budget != "" || len(p.Stages) > 0 || p.Loop != "" || p.Escalation != nil || p.StepUp != "" || len(p.Effort) > 0 || len(p.Models) > 0) {
 			bad("workflows.%s: template none runs nothing, so it takes no other key", name)
 		}
-		if len(p.Stages) > 0 {
+		problems := c.overrideProblems(name, c.written.workflows[name])
+		for _, problem := range problems {
+			bad("%s", problem)
+		}
+		if len(p.Stages) > 0 && len(problems) == 0 {
 			c.validateWorkflowStages(bad, name, p)
 		}
 		if p.Template != "" && p.Template != TemplateNone {

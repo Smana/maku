@@ -3,8 +3,10 @@
 package config
 
 import (
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // shippedNames are the shipped workflows a task may run, from the lightest to the deepest.
@@ -18,8 +20,8 @@ func startsFromShipped(name string, e HarnessProfile) bool {
 }
 
 // MergeWorkflow is e laid over shipped, the shipped workflow of its name (WS1): each key e writes wins, models and
-// effort role by role, and the others are the shipped one's. stepUp none removes the shipped step-up, and so does
-// escalation, which is set in its place. Neither argument is changed.
+// effort role by role and overrides setting by setting, and the others are the shipped one's. stepUp none removes the
+// shipped step-up, and so does escalation, which is set in its place. Neither argument is changed.
 func MergeWorkflow(shipped, e HarnessProfile) HarnessProfile {
 	out := shipped
 	if e.Description != "" {
@@ -41,6 +43,10 @@ func MergeWorkflow(shipped, e HarnessProfile) HarnessProfile {
 	}
 	out.Effort = overlay(shipped.Effort, e.Effort)
 	out.Models = overlay(shipped.Models, e.Models)
+	out.Stages = slices.Clone(shipped.Stages)
+	for i, s := range out.Stages {
+		out.Stages[i] = e.Overrides[s.Role].over(s)
+	}
 	return out
 }
 
@@ -52,6 +58,129 @@ func overlay[V any](base, top map[string]V) map[string]V {
 	out := make(map[string]V, len(base)+len(top))
 	maps.Copy(out, base)
 	maps.Copy(out, top)
+	return out
+}
+
+// over is s with the settings o changes: judge none removes the judge, and split.maxParts 1 the split.
+func (o StageOverride) over(s StageDef) StageDef {
+	if o.Checks != nil {
+		s.Checks = o.Checks
+	}
+	if o.Search != nil {
+		s.Search = *o.Search
+	}
+	if o.Stall != nil {
+		s.Stall = *o.Stall
+	}
+	if o.Judge != nil {
+		s.Judge = *o.Judge
+		if s.Judge == NoJudge {
+			s.Judge = ""
+		}
+	}
+	if o.MaxRounds != nil {
+		s.MaxRounds = *o.MaxRounds
+	}
+	if o.Split != nil {
+		s.Split = nil
+		if o.Split.MaxParts > 1 {
+			s.Split = &SplitDef{MaxParts: o.Split.MaxParts}
+		}
+	}
+	return s
+}
+
+// keys are the settings o changes, as the config spells them.
+func (o StageOverride) keys() []string {
+	var out []string
+	for _, k := range []struct {
+		key string
+		set bool
+	}{
+		{"checks", o.Checks != nil}, {"search", o.Search != nil}, {"stall", o.Stall != nil},
+		{"judge", o.Judge != nil}, {"maxRounds", o.MaxRounds != nil}, {"split", o.Split != nil},
+	} {
+		if k.set {
+			out = append(out, k.key)
+		}
+	}
+	return out
+}
+
+// overrideProblems is why the overrides of e, the entry called name as the platform wrote it, are refused; none when
+// it has none.
+func (c *Config) overrideProblems(name string, e HarnessProfile) []string {
+	if len(e.Overrides) == 0 {
+		return nil
+	}
+	at, base := "workflows."+name, shippedBases(c.written.loops, c.canSplit())[name]
+	switch {
+	case !slices.Contains(shippedNames(), name):
+		return []string{at + ".overrides: only quick, standard and careful take it: set the stage's keys in stages"}
+	case len(e.Stages) > 0:
+		return []string{at + ": set overrides or stages, not both"}
+	case !startsFromShipped(name, e):
+		return []string{at + ": set overrides or the legacy keys (template, tier, loop, checks), not both"}
+	case len(base.Stages) == 0:
+		row := "default"
+		if _, ok := c.written.loops[name]; ok {
+			row = name
+		}
+		return []string{fmt.Sprintf("%s.overrides: loops.%s replaces the shipped workflow: move the row's keys here and remove it", at, row)}
+	}
+	var out []string
+	for _, role := range slices.Sorted(maps.Keys(e.Overrides)) {
+		s, ok := stageByRole(base, role)
+		if !ok {
+			out = append(out, fmt.Sprintf("%s.overrides.%s: %s has no %s: to add one, write stages", at, role, name, role))
+			continue
+		}
+		for _, problem := range e.Overrides[role].problems(s) {
+			out = append(out, fmt.Sprintf("%s.overrides.%s.%s", at, role, problem))
+		}
+	}
+	return out
+}
+
+// problems is why o cannot change s, a stage of a shipped workflow: a setting s does not take, a value out of range,
+// or one that would change nothing.
+func (o StageOverride) problems(s StageDef) []string {
+	takes := map[string][]string{
+		"scoper": {"split"}, "implementer": {"checks", "search", "stall", "judge", "maxRounds"}, "reviewer": {"maxRounds"},
+	}[s.Role]
+	var out []string
+	bad := func(f string, a ...any) { out = append(out, fmt.Sprintf(f, a...)) }
+	for _, k := range o.keys() {
+		switch {
+		case len(takes) == 0:
+			bad("%s: the %s takes no override", k, s.Role)
+		case !slices.Contains(takes, k):
+			bad("%s: the %s takes %s only", k, s.Role, strings.Join(takes, ", "))
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	judged := o.over(s).Judge != ""
+	if j := o.Judge; j != nil && *j != NoJudge && *j != JudgeEvidence && !slices.Contains(judges(), *j) {
+		bad("judge %q is none, evidence or one of %v", *j, judges())
+	}
+	if n := o.MaxRounds; n != nil {
+		switch {
+		case s.Role == "reviewer" && (*n < 0 || *n > MaxStageReviewRounds):
+			bad("maxRounds must be 0..%d, got %d", MaxStageReviewRounds, *n)
+		case s.Role == "implementer" && (*n < 1 || *n > MaxContinuations): // a stage's 0 is unset: the default, 2
+			bad("maxRounds must be 1..%d, got %d", MaxContinuations, *n)
+		case s.Role == "implementer" && !judged:
+			bad("maxRounds: only a judge starts another round: set judge too")
+		}
+	}
+	if o.Stall != nil && !*o.Stall && judged {
+		bad("stall: a run with a judge always has the stall rule: set judge to none too")
+	}
+	if p := o.Split; p != nil && (p.MaxParts < 1 || p.MaxParts > 5) {
+		bad("split.maxParts must be 1..5, got %d", p.MaxParts)
+	}
 	return out
 }
 

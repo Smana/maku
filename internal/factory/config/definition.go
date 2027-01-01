@@ -454,6 +454,9 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 			return HarnessProfile{}, Stages{}, fmt.Errorf("invalid workflow definition: %w", err)
 		}
 	}
+	if problems := c.overrideProblems(name, p); len(problems) > 0 {
+		return HarnessProfile{}, Stages{}, errors.New(strings.Join(problems, "\n"))
+	}
 	if startsFromShipped(name, p) {
 		p = MergeWorkflow(shippedBases(c.written.loops, c.canSplit())[name], p)
 	}

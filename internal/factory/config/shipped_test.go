@@ -5,6 +5,7 @@ package config
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -74,6 +75,74 @@ func TestMergeWorkflowMergesRoleByRole(t *testing.T) {
 	}
 }
 
+// stage is p's stage for role, for a test to change.
+func stage(p *HarnessProfile, role string) *StageDef {
+	return &p.Stages[slices.IndexFunc(p.Stages, func(s StageDef) bool { return s.Role == role })]
+}
+
+// WS1: an override changes one setting of one stage of a shipped workflow, and keeps every other.
+func TestAnOverrideChangesOneSetting(t *testing.T) {
+	for name, tc := range map[string]struct {
+		workflow, overrides string
+		change              func(*HarnessProfile)
+	}{
+		"no judge":         {"careful", "{implementer: {judge: none}}", func(p *HarnessProfile) { stage(p, "implementer").Judge = "" }},
+		"another judge":    {"careful", "{implementer: {judge: tier-standard}}", func(p *HarnessProfile) { stage(p, "implementer").Judge = "tier-standard" }},
+		"a judge's rounds": {"careful", "{implementer: {maxRounds: 1}}", func(p *HarnessProfile) { stage(p, "implementer").MaxRounds = 1 }},
+		"no checks":        {"careful", "{implementer: {checks: false}}", func(p *HarnessProfile) { stage(p, "implementer").Checks = new(bool) }},
+		"no search":        {"careful", "{implementer: {search: false}}", func(p *HarnessProfile) { stage(p, "implementer").Search = false }},
+		"no stall rule":    {"quick", "{implementer: {stall: false}}", func(p *HarnessProfile) { stage(p, "implementer").Stall = false }},
+		"review rounds":    {"standard", "{reviewer: {maxRounds: 3}}", func(p *HarnessProfile) { stage(p, "reviewer").MaxRounds = 3 }},
+		"no second round":  {"standard", "{reviewer: {maxRounds: 0}}", func(p *HarnessProfile) { stage(p, "reviewer").MaxRounds = 0 }},
+		"fewer parts":      {"careful", "{scoper: {split: {maxParts: 2}}}", func(p *HarnessProfile) { stage(p, "scoper").Split = &SplitDef{MaxParts: 2} }},
+		"never split":      {"careful", "{scoper: {split: {maxParts: 1}}}", func(p *HarnessProfile) { stage(p, "scoper").Split = nil }},
+		"three stages": {"careful", "{implementer: {judge: none}, reviewer: {maxRounds: 3}, scoper: {split: {maxParts: 1}}}", func(p *HarnessProfile) {
+			stage(p, "implementer").Judge, stage(p, "reviewer").MaxRounds, stage(p, "scoper").Split = "", 3, nil
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := mustParse(t, metered).HarnessProfiles[tc.workflow]
+			tc.change(&want)
+			if got := mustParse(t, metered+"workflows: {"+tc.workflow+": {overrides: "+tc.overrides+"}}\n").HarnessProfiles[tc.workflow]; !reflect.DeepEqual(got, want) {
+				t.Fatalf("got  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
+// An override that names no stage of the workflow, or would change nothing, is refused at load, once, with
+// what to write.
+func TestAnOverrideIsRefused(t *testing.T) {
+	for name, tc := range map[string]struct{ entry, want string }{
+		"beside stages":             {"careful: {stages: [{role: implementer}], overrides: {implementer: {judge: none}}}", "workflows.careful: set overrides or stages, not both"},
+		"beside a legacy key":       {"careful: {template: pair, overrides: {implementer: {judge: none}}}", "workflows.careful: set overrides or the legacy keys (template, tier, loop, checks), not both"},
+		"a platform's workflow":     {"mine: {stages: [{role: implementer}], overrides: {implementer: {judge: none}}}", "workflows.mine.overrides: only quick, standard and careful take it: set the stage's keys in stages"},
+		"a stage it lacks":          {"quick: {overrides: {reviewer: {maxRounds: 3}}}", "workflows.quick.overrides.reviewer: quick has no reviewer: to add one, write stages"},
+		"another stage's setting":   {"careful: {overrides: {reviewer: {judge: none}}}", "workflows.careful.overrides.reviewer.judge: the reviewer takes maxRounds only"},
+		"the scoper's own":          {"careful: {overrides: {scoper: {checks: false}}}", "workflows.careful.overrides.scoper.checks: the scoper takes split only"},
+		"the tester":                {"careful: {overrides: {tester: {checks: false}}}", "workflows.careful.overrides.tester.checks: the tester takes no override"},
+		"not a judge":               {"careful: {overrides: {implementer: {judge: gpt}}}", `workflows.careful.overrides.implementer.judge "gpt" is none, evidence or one of`},
+		"too many parts":            {"careful: {overrides: {scoper: {split: {maxParts: 6}}}}", "workflows.careful.overrides.scoper.split.maxParts must be 1..5, got 6"},
+		"no part":                   {"careful: {overrides: {scoper: {split: {maxParts: 0}}}}", "workflows.careful.overrides.scoper.split.maxParts must be 1..5, got 0"},
+		"too many review rounds":    {"careful: {overrides: {reviewer: {maxRounds: 6}}}", "workflows.careful.overrides.reviewer.maxRounds must be 0..5, got 6"},
+		"no round of the judge":     {"careful: {overrides: {implementer: {maxRounds: 0}}}", "workflows.careful.overrides.implementer.maxRounds must be 1..5, got 0"},
+		"rounds without a judge":    {"quick: {overrides: {implementer: {maxRounds: 3}}}", "workflows.quick.overrides.implementer.maxRounds: only a judge starts another round: set judge too"},
+		"no stall rule but a judge": {"careful: {overrides: {implementer: {stall: false}}}", "workflows.careful.overrides.implementer.stall: a run with a judge always has the stall rule: set judge to none too"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse([]byte(metered + "workflows: {" + tc.entry + "}\n"))
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "stages[") {
+				t.Fatalf("got %v\nwant %s", err, tc.want)
+			}
+		})
+	}
+	// A loops row that replaces the shipped workflow leaves no stage to override.
+	_, err := Parse([]byte(metered + "workflows: {careful: {overrides: {implementer: {judge: none}}}}\nloops: {careful: {scope: scoper}}\n"))
+	if want := "workflows.careful.overrides: loops.careful replaces the shipped workflow: move the row's keys here and remove it"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %v\nwant %s", err, want)
+	}
+}
+
 // The reference platform's 19 lines and the six that change the same settings give the same workflows.
 func TestSixLinesCompileToWhatNineteenDo(t *testing.T) {
 	whole, err := os.ReadFile("testdata/platform-workflows.yaml")
@@ -129,6 +198,7 @@ func TestACandidateStartsFromTheShippedWorkflow(t *testing.T) {
 	for name, def := range map[string]string{
 		"the entry alone": "models: {reviewer: gemini-standard}",
 		"a document":      "workflows: {careful: {models: {reviewer: gemini-standard}}}",
+		"an override":     "{models: {reviewer: gemini-standard}, overrides: {reviewer: {maxRounds: 1}}}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, st, err := c.CompileCandidate(WorkflowCareful, []byte(def))
@@ -136,6 +206,9 @@ func TestACandidateStartsFromTheShippedWorkflow(t *testing.T) {
 				t.Fatalf("got %+v %+v %v", p, st, err)
 			}
 		})
+	}
+	if _, _, err := c.CompileCandidate(WorkflowQuick, []byte("overrides: {reviewer: {maxRounds: 1}}")); err == nil || !strings.Contains(err.Error(), "workflows.quick.overrides.reviewer: quick has no reviewer") {
+		t.Fatalf("got %v", err)
 	}
 	if _, _, err := c.CompileCandidate("mine", []byte("models: {reviewer: gemini-standard}")); err == nil || !strings.Contains(err.Error(), "workflows.mine: stages is empty") {
 		t.Fatalf("got %v", err)

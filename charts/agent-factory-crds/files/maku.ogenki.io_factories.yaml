@@ -856,6 +856,48 @@ spec:
                         tier-light, tier-standard and tier-frontier aliases; provider aliases are public only.
                       maxProperties: 4
                       type: object
+                    overrides:
+                      additionalProperties:
+                        description: |-
+                          StageOverride changes settings of one stage of a shipped workflow (WS1): a key left out keeps the stage's own.
+                          The implementer takes checks, search, stall, judge and maxRounds, the reviewer maxRounds and the scoper split.
+                        properties:
+                          checks:
+                            type: boolean
+                          judge:
+                            description: Judge is evidence, a model alias, or none
+                              for no judge.
+                            maxLength: 253
+                            type: string
+                          maxRounds:
+                            description: MaxRounds is 1 to 5 for the implementer,
+                              whose judge starts each round, and 0 to 5 for the reviewer.
+                            format: int32
+                            maximum: 5
+                            minimum: 0
+                            type: integer
+                          search:
+                            type: boolean
+                          split:
+                            description: SplitOverride changes how many parts the
+                              scoper may split a task into.
+                            properties:
+                              maxParts:
+                                description: 'MaxParts is the most parts a split may
+                                  hold: 2 to 5, or 1 to never split.'
+                                format: int32
+                                maximum: 5
+                                minimum: 1
+                                type: integer
+                            type: object
+                          stall:
+                            type: boolean
+                        type: object
+                      description: |-
+                        Overrides changes settings of a shipped workflow's stages, role by role, and keeps the rest (WS1). Only an
+                        entry that starts from a shipped workflow takes it: set stages in any other.
+                      maxProperties: 4
+                      type: object
                     stages:
                       description: 'Stages is the workflow''s ordered stage list (WR11):
                         mutually exclusive with template, tier and loop.'

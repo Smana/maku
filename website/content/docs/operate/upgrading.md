@@ -136,6 +136,7 @@ its split, its code search and its judge, with no warning.
 
 - **Such an entry gets the rest back.** `careful` with only `models` plans, searches and is judged again,
   and a task may spend up to $13.60. To keep what you run today, write the workflow whole, with `stages`.
+  To turn off one part, such as the judge, write it in `overrides`.
 - **An entry that writes `stages`, `template`, `tier`, `loop` or `checks` does not change.**
 
 See [change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}).
