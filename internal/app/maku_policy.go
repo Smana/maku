@@ -50,7 +50,7 @@ func (r Maku) policy(ctx context.Context, args []string) error {
 	}
 	cfg, err := loadServed(*cfgPath, manifests)
 	if err != nil {
-		return err
+		return fmt.Errorf("policy: %w", err)
 	}
 	var rc *config.Repository
 	for _, c := range cfg.Repos() {
@@ -137,8 +137,8 @@ func (m *manifestList) String() string     { return strings.Join(*m, ",") }
 func (m *manifestList) Set(v string) error { *m = append(*m, v); return nil }
 
 // loadServed is the config the factory would serve: the file alone, or the file with the manifests
-// over it, as `maku config validate` assembles them. A refused manifest is an error: the policy
-// would be read against a config the factory does not serve.
+// over it, as `maku config validate` assembles them. A refused manifest is an error: what is read
+// next would come from a config the factory does not serve.
 func loadServed(cfgPath string, manifests []string) (*config.Config, error) {
 	if len(manifests) == 0 {
 		return config.Load(cfgPath)
@@ -149,18 +149,18 @@ func loadServed(cfgPath string, manifests []string) (*config.Config, error) {
 	}
 	objs, err := readManifests(manifests)
 	if err != nil {
-		return nil, fmt.Errorf("policy: %w", err)
+		return nil, err
 	}
 	res, err := resources.Assemble(file, objs)
 	if err != nil {
-		return nil, fmt.Errorf("policy: %w", err)
+		return nil, err
 	}
 	if len(res.Refused) > 0 {
 		var lines []string
 		for _, f := range res.Refused {
 			lines = append(lines, fmt.Sprintf("%s/%s: %s: %s", f.Kind, f.Name, f.Reason, f.Message))
 		}
-		return nil, fmt.Errorf("policy: the factory would refuse:\n%s", strings.Join(lines, "\n"))
+		return nil, fmt.Errorf("the factory would refuse:\n%s", strings.Join(lines, "\n"))
 	}
 	return res.Config, nil
 }

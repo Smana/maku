@@ -67,7 +67,8 @@ workflows:
 A custom role binds the `read` capability only: `tests` and `write` stay with the built-in tester and
 implementer. Its brief is a file under the factory's configuration directory, at most 16 KiB. A
 repository narrows which workflows it offers; `maku workflow dry-run <name> --file def.yaml`
-replays a workflow over recent ended tasks and estimates its cost before you ship it.
+replays a workflow over recent ended tasks and estimates its cost before you ship it, and
+`maku workflow show <name>` prints every setting of one.
 
 ## A task's life {#lifecycle}
 

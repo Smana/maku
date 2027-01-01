@@ -225,7 +225,11 @@ func (r Maku) config(ctx context.Context, args []string) error {
 		}
 		// An error means no servable config; its refusals are still printed first.
 		res, assembleErr := resources.Assemble(file, objs)
-		for _, w := range res.Warnings {
+		warnings := res.Warnings
+		if res.Config != nil {
+			warnings = slices.Concat(warnings, res.Config.Warnings) // what the factory logs when it starts
+		}
+		for _, w := range warnings {
 			if _, err := fmt.Fprintf(info, "warning: %s\n", w); err != nil {
 				return err
 			}

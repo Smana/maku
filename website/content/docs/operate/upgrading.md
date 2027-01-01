@@ -21,6 +21,7 @@ otherwise:
 
 | Step | What happens | How to check it |
 |---|---|---|
+| Your files | Check them with the new release's `maku`: whether the factory accepts them, and what changes in the settings you take from the shipped workflows | `maku config validate --config FILE MANIFEST...`, then `maku workflow show --since vX.Y.Z --config FILE MANIFEST...` with the release you run now |
 | CRDs | `helm upgrade` of `agent-factory-crds`. Additive fields only within a minor; an older CRD refuses objects the new factory writes | `kubectl get crd tasks.maku.ogenki.io -o yaml` carries the new field |
 | Broker | The `migrate` init container applies the schema as the owner role before the broker serves; migrations are additive | The broker pod is `Running`; the init container's log lists the applied files |
 | Factory | Reads the CRDs and the broker's new routes; an older broker refuses only the new posts, logged, never the task. Upgrade both together, the broker first: until it is upgraded, a room misses the facts the new factory writes, such as who merged its pull request | `maku_factory_build_info{version}` |
@@ -132,7 +133,8 @@ a cluster.
 
 An entry named `quick`, `standard` or `careful` that writes only some keys now takes the others from the
 shipped workflow. Before, one key replaced the whole workflow: `careful` with only `models` lost its plan,
-its split, its code search and its judge, with no warning.
+its split, its code search and its judge, with no warning. Before you upgrade, the new release's
+`maku workflow show --since v0.67.0 --config FILE MANIFEST...` prints what each such entry gets back.
 
 - **Such an entry gets the rest back.** `careful` with only `models` plans, searches and is judged again,
   and a task may spend up to $13.60. To keep what you run today, write the workflow whole, with `stages`.
@@ -142,8 +144,8 @@ its split, its code search and its judge, with no warning.
   `models` and `stallSteps`. The workflow gets its stages back.
 - **`loops.default.stallSteps` now counts for every workflow that stops a run that commits nothing.** One
   written as `stages` stopped at 80 steps before, whatever the row said.
-- **Any other row for a shipped workflow still replaces it**, and the factory now warns at load, with what is
-  lost. Write the change in `workflows.<name>.overrides` and remove the row: it will be refused together
+- **Any other row for a shipped workflow still replaces it.** `maku config validate`, `maku workflow show` and the
+  factory's log now say what it loses. Write the change in `workflows.<name>.overrides` and remove the row: it will be refused together
   with `templates`.
 
 See [change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}).

@@ -322,6 +322,22 @@ workflows:
 To add or remove a stage, write `stages`. `overrides` is refused beside `stages`, for a stage the workflow
 does not have, and in a workflow of your own.
 
+`maku workflow show` prints every setting of a workflow, and whether it is yours or comes from Maku:
+
+```console
+$ maku workflow show careful --config factory.yaml resources/*.yaml
+careful, up to $13.60
+  description                Planned first, judged before review. For wide or unclear tasks.   shipped
+  budget                     frontier                                shipped
+  models.scoper              gemini-standard                         yours
+  effort.scoper              low                                     yours
+  stages                     scoper, tester, implementer, reviewer   shipped
+  ...
+```
+
+Before an upgrade, run it from the new release with `--since` and the release you run now: it prints only
+the shipped settings that change, with the old value and the new one.
+
 ## Loops
 
 Each entry under `loops` configures a workflow's stage switches, loop policy, split budget,
@@ -336,7 +352,7 @@ A row can still change them:
 |---|---|
 | `loops.<workflow>` or `loops.default` with only `models` | Changes the models, nothing else |
 | `loops.default` with `stallSteps`, alone or beside `models` | Also sets after how many steps a run that commits nothing ends, in every workflow that has the stall rule, the ones written as `stages` included |
-| Any other row, the workflow's own or `default`'s | Replaces the workflow with the older form, which reads the row. The factory warns at load, and names what is lost |
+| Any other row, the workflow's own or `default`'s | Replaces the workflow with the older form, which reads the row. `maku config validate`, `maku workflow show` and the factory's log name what is lost |
 
 In place of a row of the last kind, write `workflows.<name>.overrides` ([above](#change-a-shipped-workflow)):
 the row will be refused together with `templates`.

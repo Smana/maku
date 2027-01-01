@@ -118,7 +118,7 @@ agent may say when Maku cannot answer is in
 ```bash
 maku help                 # the everyday commands
 maku help <command>       # one command
-maku help admin           # the platform team's: stages, routine, repo, policy, install, db, preflight
+maku help admin           # the platform team's: stages, workflow, routine, repo, policy, install, db, preflight
 source <(maku completion bash)   # or zsh, fish
 ```
 
