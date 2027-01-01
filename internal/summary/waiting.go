@@ -469,7 +469,7 @@ func WaitingWithPolicyBot(f *envelope.TaskFacts, policyBot bool) (reason, next s
 	return waiting(f, policyBot)
 }
 
-// waitsFor is why a task waits for another issue, and what ends the wait.
+// waitsFor is why a task waits for another issue, or for its release, and what ends the wait.
 func waitsFor(w envelope.WaitsForFact) (reason, next string) {
 	const anyway = ". To start it anyway, a maintainer comments `/factory retry`"
 	name, is, again := AwaitedWords(w), "it is still open", ""
@@ -478,6 +478,9 @@ func waitsFor(w envelope.WaitsForFact) (reason, next string) {
 		return name + " comes first, and it waits for this one too", "remove one of the links between them on GitHub" + anyway
 	case envelope.WaitHidden:
 		return name + " comes first", "remove that link on GitHub once its work is done" + anyway
+	case envelope.WaitRelease: // a person makes it
+		return name + " comes first, and it is not out yet",
+			"the project's page says what that release still needs: this task starts by itself once its checks have passed" + anyway
 	case envelope.WaitReverted:
 		is, again = "its change was reverted", " again"
 	}
@@ -488,12 +491,14 @@ func waitsFor(w envelope.WaitsForFact) (reason, next string) {
 	return reason, fmt.Sprintf("nothing to do: it starts once %s is merged%s, or closed as completed%s", name, again, again) + anyway
 }
 
-// AwaitedWords names the issue w is about. A room does not name one of another repository, which its readers may not
-// be able to read.
+// AwaitedWords names the issue w is about, or its release. A room does not name one of another repository, which its
+// readers may not be able to read.
 func AwaitedWords(w envelope.WaitsForFact) string {
 	switch {
 	case w.Why == envelope.WaitHidden:
 		return "an issue Maku can't see"
+	case w.Why == envelope.WaitRelease:
+		return "a release of another repository"
 	case w.Elsewhere:
 		return "an issue in another repository"
 	}

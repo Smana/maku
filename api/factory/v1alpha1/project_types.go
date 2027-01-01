@@ -204,7 +204,8 @@ type ProjectMember struct {
 	// +optional
 	BlockedBy []ProjectBlocker `json:"blockedBy,omitempty"`
 	// HiddenBlockers counts the issues that block this one without being named here: GitHub does not show
-	// them to this factory, or this factory does not serve their repository and they are not completed.
+	// them to this factory, this factory does not serve their repository and they are not completed, or it
+	// has not read that repository's file yet.
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	HiddenBlockers int32 `json:"hiddenBlockers,omitempty"`
@@ -242,6 +243,27 @@ type ProjectBlocker struct {
 	// +kubebuilder:validation:Enum=done;dropped;reverted
 	// +optional
 	Work string `json:"work,omitempty"`
+	// Release is set when it is in another repository than the issue it holds back, and that repository says in
+	// its own file that it publishes releases: until it is done, the release holds the other issue back too.
+	// +optional
+	Release *ProjectRelease `json:"release,omitempty"`
+}
+
+// ProjectRelease is how far what an issue brought is on its way into a version of its repository.
+type ProjectRelease struct {
+	// State is waiting while no version has it, then what the checks of the version say: running, failed, or
+	// passed for their first minutes. It is done once the version counts, and unseen when this factory has no
+	// merger App, which is what reads checks.
+	// +kubebuilder:validation:Enum=waiting;running;failed;passed;done;unseen
+	State string `json:"state"`
+	// Version is the tag of the version, absent while none has it.
+	// +kubebuilder:validation:MaxLength=256
+	// +optional
+	Version string `json:"version,omitempty"`
+	// Check is the check that failed.
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	Check string `json:"check,omitempty"`
 }
 
 // ProjectTask is one Task of a member, kept after the Task is gone.

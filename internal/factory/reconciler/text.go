@@ -251,6 +251,7 @@ var briefFencePrefixes = []string{
 	"QUEUED-DATA-",
 	"JUDGE-DATA-",
 	"OVERLAP-DATA-",
+	"HANDOVER-DATA-",
 }
 
 func isBriefFenceLine(line string) (string, bool) {

@@ -38,6 +38,13 @@ func elsewhere(work string) v1alpha1.ProjectBlocker {
 	return v1alpha1.ProjectBlocker{Repository: "acme/web", Issue: 7, Work: work}
 }
 
+// released is that issue, done, and how far the version that has it is: its repository publishes releases.
+func released(state, version string) v1alpha1.ProjectBlocker {
+	b := elsewhere(v1alpha1.WorkDone)
+	b.Release = &v1alpha1.ProjectRelease{State: state, Version: version}
+	return b
+}
+
 // started is a project of members, and the Start that names them all.
 func started(members ...v1alpha1.ProjectMember) *v1alpha1.Project {
 	pr := &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: projectID, Namespace: "agent-system"},
@@ -151,6 +158,9 @@ func TestWhenAProjectsIssueStarts(t *testing.T) {
 		}, waiting + "#12 reverted"},
 		"an issue in another repository comes first": {[]v1alpha1.ProjectMember{member(13, elsewhere(""))}, nil, waiting + "acme/web#7 open"},
 		"that one is done, the project says":         {[]v1alpha1.ProjectMember{member(13, elsewhere(v1alpha1.WorkDone))}, nil, runs},
+		"that one is done, and no version has it":    {[]v1alpha1.ProjectMember{member(13, released(v1alpha1.ReleaseWaiting, ""))}, nil, waiting + "acme/web#7 release"},
+		"a version has it, and a check failed":       {[]v1alpha1.ProjectMember{member(13, released(v1alpha1.ReleaseFailed, "v1"))}, nil, waiting + "acme/web#7 release"},
+		"a version that has it counts":               {[]v1alpha1.ProjectMember{member(13, released(v1alpha1.ReleaseDone, "v1"))}, nil, runs},
 		"that one was reverted":                      {[]v1alpha1.ProjectMember{member(13, elsewhere(v1alpha1.WorkReverted))}, nil, waiting + "acme/web#7 reverted"},
 		"that one was dropped":                       {[]v1alpha1.ProjectMember{member(13, elsewhere(v1alpha1.WorkDropped))}, nil, "Escalated dependency_dropped: acme/web#7 dropped"},
 		"its own text names an issue too": {[]v1alpha1.ProjectMember{member(13)}, func(t *testing.T, g *rig) {
@@ -221,7 +231,8 @@ func (g *rig) change(t *testing.T, name string, edit func(tk *v1alpha1.Task)) {
 func TestAProjectsIssueIsStartedAnyway(t *testing.T) {
 	for without, m := range map[string]v1alpha1.ProjectMember{
 		"#12": member(13, after(12)), "#14": member(13, after(14)), "an issue in another repository": member(13, elsewhere("")),
-		"an issue Maku can't see": {Repository: home, Issue: 13, State: v1alpha1.ProjectOpen, HiddenBlockers: 1},
+		"a release of another repository": member(13, released(v1alpha1.ReleaseUnseen, "")),
+		"an issue Maku can't see":         {Repository: home, Issue: 13, State: v1alpha1.ProjectOpen, HiddenBlockers: 1},
 	} {
 		t.Run(without, func(t *testing.T) {
 			g := projectRig(t, started(member(12), m, member(14, after(13))))
@@ -328,7 +339,12 @@ func TestAnIssueOfAnotherRepositoryIsNotNamed(t *testing.T) {
 	if f := g.log.facts[got.Status.Facts.Seq]; f.WaitsFor == nil || *f.WaitsFor != (envelope.WaitsForFact{Elsewhere: true, Why: envelope.WaitOpen}) {
 		t.Fatalf("the room reads %+v", f.WaitsFor)
 	}
-	g.project(t, func(pr *v1alpha1.Project) { pr.Status.Members[0].BlockedBy[0].Work = v1alpha1.WorkDropped })
+	g.project(t, func(pr *v1alpha1.Project) { pr.Status.Members[0].BlockedBy[0] = released(v1alpha1.ReleaseFailed, "v1") })
+	got = g.reconcile(t, projectTask(13), 1)
+	if f := g.log.facts[got.Status.Facts.Seq]; f.WaitsFor == nil || *f.WaitsFor != (envelope.WaitsForFact{Elsewhere: true, Why: envelope.WaitRelease}) {
+		t.Fatalf("once it is done and its release is not, the room reads %+v", f.WaitsFor)
+	}
+	g.project(t, func(pr *v1alpha1.Project) { pr.Status.Members[0].BlockedBy[0] = elsewhere(v1alpha1.WorkDropped) })
 	g.reconcile(t, projectTask(13), 2)
 	said := eventCommentBodies(g.f, 13)
 	if len(said) != 1 || !strings.HasPrefix(said[0], "An issue in another repository was dropped. ") || strings.Contains(said[0], "acme") || strings.Contains(said[0], "#7") {

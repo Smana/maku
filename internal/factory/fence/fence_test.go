@@ -36,6 +36,8 @@ func TestParse(t *testing.T) {
 		"invalid bindings still own": {"factory: aws-0\nmergePolicies: {not: a list}\n", "aws-0", true},
 		"a workflow beside factory":  {"factory: aws-0\nworkflow: {default: careful}\n", "aws-0", true},
 		"an invalid one still owns":  {"factory: aws-0\nworkflow: [careful]\n", "aws-0", true},
+		"releases beside factory":    {"factory: aws-0\nreleases: v*\n", "aws-0", true},
+		"invalid ones still own":     {"factory: aws-0\nreleases: [v*]\n", "aws-0", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := Parse([]byte(tc.in))
@@ -281,6 +283,34 @@ func TestFenceMissing(t *testing.T) {
 	if f.FenceMissing("o/absent") {
 		t.Fatal("stale entry reported FenceMissing=true")
 	}
+}
+
+// A fresh read says whose a repository is, this factory's or not.
+func TestUnread(t *testing.T) {
+	clock := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	repos := []string{"O/Owned", "o/other", "o/absent", "o/invalid"}
+	fs := &files{by: map[string]file{
+		"O/Owned": {body: "factory: aws-0\n", found: true}, "o/other": {body: "factory: gcp-0\n", found: true},
+		"o/absent": {found: false}, "o/invalid": {body: "not: [yaml", found: true},
+	}}
+	f := &Fence{Name: "aws-0", Read: fs.read, Repositories: func() []string { return append(repos, "o/unreachable") }, Stale: time.Hour,
+		Now: func() time.Time { return clock }}
+	all := func(want bool, when string) {
+		t.Helper()
+		for _, repo := range repos {
+			if got := f.Unread(repo); got != want {
+				t.Errorf("%s: Unread(%s) = %v", when, repo, got)
+			}
+		}
+		if !f.Unread("o/unreachable") || !f.Unread("o/not-listed") {
+			t.Errorf("%s: one that no read answered for is unread", when)
+		}
+	}
+	all(true, "before the first read")
+	_ = f.Refresh(t.Context())
+	all(false, "after it")
+	clock = clock.Add(time.Hour)
+	all(true, "once it is stale")
 }
 
 // D6a + A2: an invalid fence file keeps the last valid owner indefinitely while reads succeed;

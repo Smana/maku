@@ -151,6 +151,31 @@ func TestConfigCheckValidFactoryFilePostsSuccessWithBaseDiff(t *testing.T) {
 	}
 }
 
+func TestConfigCheckSaysWhatReleasesChanges(t *testing.T) {
+	f := forgetest.NewFake()
+	f.SetOpenPRs(forge.PRSummary{Number: 21, BaseRef: "main", BaseSHA: ccBaseSHA, HeadSHA: ccHeadSHA})
+	f.SetCompareFiles(ccBaseSHA, ccHeadSHA, forge.FilePatch{Path: ".github/maku.yaml", Status: "modified"})
+	f.SetFileContentAt(ccBaseSHA, forge.FileContent{
+		Path:  ".github/maku.yaml",
+		Bytes: []byte("factory: aws-0\n"),
+	})
+	f.SetFileContentAt(ccHeadSHA, forge.FileContent{
+		Path:  ".github/maku.yaml",
+		Bytes: []byte("factory: aws-0\nreleases: v*\n"),
+	})
+
+	cc, cnt := newTestConfigChecker(f, config.ConfigCheckAdvisory, true, nil)
+	cc.Pass(t.Context())
+
+	sts := f.Statuses(ccHeadSHA)
+	if len(sts) != 1 || sts[0].State != "success" || !strings.Contains(sts[0].Description, `valid: publishes releases: the tags that match "v*"`) {
+		t.Fatalf("status = %+v, want success naming releases", sts)
+	}
+	if cnt.get("success") != 1 {
+		t.Fatalf("success metric = %d, want 1", cnt.get("success"))
+	}
+}
+
 func TestConfigCheckInvalidFactoryFilePostsFailureAndSingleComment(t *testing.T) {
 	f := forgetest.NewFake()
 	f.SetOpenPRs(forge.PRSummary{Number: 33, BaseRef: "main", BaseSHA: ccBaseSHA, HeadSHA: ccHeadSHA})

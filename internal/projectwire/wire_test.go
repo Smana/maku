@@ -16,7 +16,7 @@ import (
 const specExample = `{"schema":"project/v1","id":"k3f7a2qz","title":"SSO for tenants","url":"https://github.com/acme/platform/issues/412","repository":"acme/platform","issue":412,"state":"open","observedAt":"2026-12-16T10:02:11Z","progress":{"done":4,"total":6},"needsYou":1,"costMicroUSD":8420000,"restricted":0,"unserved":1,"truncated":0,` +
 	`"amount":{"approvedMicroUSD":35700000,"spentMicroUSD":9550000,"leftMicroUSD":1200000,"moreMicroUSD":15300000},"paused":{"by":"sam","at":"2026-12-16T09:00:00Z"},"pending":3,` +
 	`"start":{"issues":[{"repository":"acme/web","issue":19}],"amountMicroUSD":5100000,"others":[{"repository":"acme/infra","issues":2}]},"mayControl":true,` +
-	`"steps":[{"number":1,"state":"now","members":[` + memberExample + `],"restricted":1}],"notStarted":[` + addedExample + `],"groups":[{"repository":"acme/platform","members":[` + memberExample + `]}]}`
+	`"steps":[{"number":1,"state":"now","releases":[{"repository":"acme/web","state":"waiting","title":"You release web","text":"now that #19 is merged. Maku sees the new version by itself.","waitedBy":2,"need":"Release web"}],"members":[` + memberExample + `],"restricted":1}],"notStarted":[` + addedExample + `],"groups":[{"repository":"acme/platform","members":[` + memberExample + `]}]}`
 
 const addedExample = `{"repository":"acme/web","issue":19,"title":"Login button","url":"https://github.com/acme/web/issues/19","state":"open","status":{"kind":"not-started","icon":"○","text":"Not started"},"reason":"not_started","needsYou":false,"costMicroUSD":0}`
 
@@ -37,7 +37,8 @@ func example() View {
 		Paused: &Act{By: "sam", At: time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)}, Pending: 3,
 		Start:      &Start{Issues: []StartIssue{{Repository: "acme/web", Issue: 19}}, AmountMicroUSD: 5_100_000, Others: []StartOthers{{Repository: "acme/infra", Issues: 2}}},
 		MayControl: true,
-		Steps:      []Step{{Number: 1, State: StepNow, Members: []Member{oidc}, Restricted: 1}},
+		Steps: []Step{{Number: 1, State: StepNow, Members: []Member{oidc}, Restricted: 1, Releases: []Release{{Repository: "acme/web", State: "waiting",
+			Title: "You release web", Text: "now that #19 is merged. Maku sees the new version by itself.", WaitedBy: 2, Need: "Release web"}}}},
 		NotStarted: []Member{{Repository: "acme/web", Issue: 19, Title: "Login button", URL: "https://github.com/acme/web/issues/19", State: "open",
 			Status: &Status{Kind: "not-started", Icon: "○", Text: "Not started"}, Reason: ReasonNotStarted}},
 		Groups: []Group{{Repository: "acme/platform", Members: []Member{oidc}}}}

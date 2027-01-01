@@ -73,7 +73,7 @@ func (s *Server) projects(ctx context.Context) ([]factoryv1.Project, error) {
 	return items, nil
 }
 
-// projectRepos is every repository projects name, once each: the umbrellas' and the members'.
+// projectRepos is every repository projects name, once each: the umbrellas', the members' and toRelease's.
 func projectRepos(projects []factoryv1.Project) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -89,7 +89,62 @@ func projectRepos(projects []factoryv1.Project) []string {
 			add(m.Repository)
 		}
 	}
+	for _, repo := range toRelease(projects) {
+		add(repo)
+	}
 	return out
+}
+
+// toRelease is every repository that has to publish a version before an issue of projects can start, once each.
+func toRelease(projects []factoryv1.Project) (out []string) {
+	seen := map[string]bool{}
+	for i := range projects {
+		for _, m := range projects[i].Status.Members {
+			for _, b := range m.BlockedBy {
+				if b.Release == nil || b.Done() {
+					continue
+				}
+				lower := strings.ToLower(b.Repository)
+				if !seen[lower] {
+					seen[lower] = true
+					out = append(out, b.Repository)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// releaser is whether p may push a tag to a repository that projects wait for, which is what makes a release:
+// write access on GitHub, bounded by accessWait and roomRepoCheckLimit. What GitHub cannot say is no.
+func (s *Server) releaser(ctx context.Context, p authn.Principal, projects []factoryv1.Project) func(repository string) bool {
+	repos := toRelease(projects)
+	if len(repos) == 0 {
+		return func(string) bool { return false }
+	}
+	actx, cancel := context.WithTimeout(ctx, accessWait)
+	defer cancel()
+	allowed := make([]bool, len(repos))
+	var g errgroup.Group
+	g.SetLimit(roomRepoCheckLimit)
+	for i, repo := range repos {
+		g.Go(func() error {
+			ok, err := s.writesRepository(actx, repo, p)
+			if err != nil {
+				s.log().Warn("who may release is unverified, so nobody is asked", "repository", repo, errAttr(err))
+			}
+			allowed[i] = ok
+			return nil
+		})
+	}
+	_ = g.Wait()
+	may := make(map[string]bool, len(repos))
+	for i, repo := range repos {
+		may[strings.ToLower(repo)] = allowed[i]
+	}
+	return func(repo string) bool {
+		return may[strings.ToLower(repo)]
+	}
 }
 
 // namedRepos is every repository p's page may name: projectRepos', then those of the issues its members wait
@@ -238,6 +293,7 @@ func (s *Server) projectIndex(ctx context.Context, p authn.Principal, withClosed
 	}
 	viewer, access, _ := s.projectViewer(ctx, p, projectRepos(kept), nil)
 	viewer.MayStart = s.projectStarters(ctx, p, amountsUsedUp(kept))
+	viewer.CanRelease = s.releaser(ctx, p, kept)
 	live := s.projectLive(ctx, p, kept, viewer)
 	subs, _ := s.loadSubscriptions(ctx, p)
 	rows := []projectwire.Row{}
@@ -329,6 +385,7 @@ func (s *Server) projectFor(ctx context.Context, id string, p authn.Principal) (
 	one := []factoryv1.Project{project}
 	viewer, access, unverified := s.projectViewer(ctx, p, namedRepos(project), nil)
 	viewer.MayStart = s.projectStarters(ctx, p, projectview.StartRepos(project))
+	viewer.CanRelease = s.releaser(ctx, p, one)
 	view, ok := projectview.Filter(project, viewer, s.projectLive(ctx, p, one, viewer))
 	switch {
 	case ok:

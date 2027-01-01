@@ -35,7 +35,8 @@ project back.
 ## The order of the steps {#the-order-of-the-steps}
 
 The order is GitHub's: the **blocked by** links between the issues. A member that nothing blocks is in
-step 1. Any other member comes one step after the last of those that block it. The web page,
+step 1. Any other member comes one step after the last of those that block it, and after the release
+[between them](#between-two-repositories) when there is one. The web page,
 `maku project` and a coding agent's `project` tool read the same order.
 
 What blocks a member is done once its work is merged, or once its issue is closed as completed. An
@@ -55,11 +56,12 @@ Otherwise it is the first of these that holds:
 | **Not started** | No Start covers it. An issue added after a Start needs one of its own |
 | **Paused by @sam** | Nothing new starts until the project is resumed |
 | **#12 and #14 wait for each other** | The links make a circle. Remove one |
-| **Waits for an issue Maku can't see** | GitHub counts a blocker it does not show to Maku, or one in a repository the factory does not serve is still open. Open the issue on GitHub to see which |
+| **Waits for an issue Maku can't see** | GitHub counts a blocker it does not show to Maku, or one in a repository the factory does not serve is still open. Open the issue on GitHub to see which. Just after a restart, it is one in a repository whose file Maku has not read yet |
 | **Waits for an issue you can't see** | It is in a repository your GitHub account cannot read |
 | **Waits for #413 and web#88** | They come first. Nothing to do |
 | **Waits for #413: its change was reverted** | #413 was merged, then undone. Finish it, or remove the link on GitHub |
 | **Waits for #413: it was closed without being done** | #413 was closed as a duplicate, or as not planned. Reopen it, or remove the link |
+| **Waits for a web release with #88** | See [below](#between-two-repositories) |
 | **$1.20 of $35.70 left** | Too little of the amount for its next run. It goes on once a running task leaves some of its share, or once somebody adds to the amount |
 | **Starts tomorrow: today's 30 tasks are used** | The factory's limit for a day. It starts by itself the next day |
 | **Starting**, **Next in line** | Its task comes within a few minutes, or waits for a free place. Nothing to do |
@@ -77,6 +79,51 @@ To start an issue that waits for another without it, press **Start anyway** in i
   umbrella's repository adds what the waiting issues could still cost, or stops the project there.
 - **When an issue fails, only what comes after it waits.** The rest goes on.
 - **A project never changes how a repository merges.** Every pull request follows its repository's rules.
+
+## Between two repositories {#between-two-repositories}
+
+Inside one repository a merge is enough. Between two, the next issue often needs what the first repository publishes:
+an image, a chart, a package. A repository that says in its `.github/maku.yaml` which tags are its releases
+(`releases: "v*"`) tells Maku so, and what comes after its issues waits for a version that has their changes.
+
+The page shows each release between the issues it gathers and those that come after it. Once all of the first are
+merged and one of the others is started, it asks whoever may push a tag there: **Release web**. Maku makes no release,
+and sees the new tag by itself. On the web page, a version's name opens its workflow runs on GitHub:
+
+| The page says | What it means, and what to do |
+|---|---|
+| **Waits for a web release with #88** | No version has #88 yet |
+| **Waits for web v1.4.0: its checks are running** | The version has it. Nothing to do |
+| **Waits for web v1.4.0: its checks have just passed** | Another may still start: the version counts after five minutes. Nothing to do |
+| **Waits for web v1.4.0: image failed** | The check named `image` failed. Run it again, push another tag, or start the issue anyway from its room |
+
+A release candidate counts as any other version. An issue closed without a pull request is in the first version tagged
+after that.
+
+Maku reads the tags and their checks with the App that merges. A factory that has none cannot see a version: the page
+says so, and you start what waits for it from its room.
+
+## What the next agent is told {#what-the-next-agent-is-told}
+
+Each agent works in one repository. So when an issue of a project starts, its agent is told what the issues before it
+did:
+
+> This task waited for acme/web#88, "Add the export page". It was merged in pull request #91 and is in v1.4.0. Its
+> description (first 2,000 characters) and its changed files (first 50) follow.
+
+It is told of each issue done in another repository, and of each one done in its own since the project was started:
+what is older is in the code it reads. The texts are cut to the room its brief has, and given as untrusted text, like
+an issue's. A title or a description that changed after the merge is left out, unless someone whom that repository
+trusts wrote it.
+
+| From | To | What passes |
+|---|---|---|
+| A public repository | Any | All of it |
+| A private repository | A private one of the same owner | All of it |
+| A private repository | A public one, or another owner's | The version, and nothing else |
+
+Nothing passes from a repository that this Maku does not serve. An agent's brief is in the room of its task: someone
+who may read that repository, and not the private one before it, reads there what that one left.
 
 ## Who sees what
 

@@ -99,6 +99,9 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 		}
 		text := resumed(t, trigger) + cont + firstBriefWithRoutine(t, nonce, sc, rp, history, sr)
 		text, refs := forThisRun(text+amendBlock(amends, nonce, reviseCap-len(text)), q, nonce)
+		if text, err = r.handOver(ctx, t, text, nonce); err != nil {
+			return runs.Spec{}, nil, "", err
+		}
 		s := r.implementerSpec(cfg, t, text)
 		return s, refs, trigger, nil
 	}

@@ -27,6 +27,9 @@ type Viewer struct {
 	Hides func(repository string, issue int32) bool
 	// MayStart is where the viewer may start tasks, asked for StartRepos' repositories alone. nil: nowhere.
 	MayStart func(repository string) bool
+	// CanRelease answers true for a repository where the viewer may push a tag, and so make a release. Nil, or
+	// false when nobody can tell, makes a release a fact and not something to do.
+	CanRelease func(repository string) bool
 }
 
 // reads fails closed: no repository, or no check, reads nothing.
@@ -131,6 +134,7 @@ func Filter(p v1alpha1.Project, v Viewer, live map[string]Live) (projectwire.Vie
 	for i := range view.Steps {
 		slices.SortStableFunc(view.Steps[i].Members, func(a, b projectwire.Member) int { return cmp.Compare(rank(settled(a)), rank(settled(b))) })
 	}
+	addReleases(&p, places, apart, v, &view)
 	if view.Restricted == 0 {
 		view.CostMicroUSD = &cost
 	}

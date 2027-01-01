@@ -2516,6 +2516,7 @@ spec:
                     - missing
                     - circle
                     - hidden
+                    - release
                     type: string
                 required:
                 - why

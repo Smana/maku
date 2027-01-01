@@ -475,6 +475,10 @@ steps, then what is not started.
   mark is decorative; the step's `h2`, set as an eyebrow, says the same.
 - **A finished step is one line:** its issue, or "3 issues done · $9.20", a fold that opens on them. Finished
   issues of a step with work left go the same way, under its cards.
+- **A release is a line between two steps** (`releaseItem`), with a tag in its mark: dashed while there is no
+  version, blue while the version's checks run, a red cross when one failed, the green check once it is out. Its
+  mark is amber when the viewer can make the release now, and the same ask stands on top as a banner with no
+  button: nobody releases from here. In both, a version's name is the link to what GitHub ran for its tag.
 - **Every other issue is a card** (`memberCard`): its number (GitHub) and cost, its title (its task, from
   anywhere on the card), then the line that says where it stands. `data-reason` picks the look. An issue that
   waits for its turn (`data-held`) has no fill and an hourglass; the clock is for what waits for a person.

@@ -123,7 +123,11 @@ func comesAfter(pr *v1alpha1.Project, t *v1alpha1.Task) (own []int, others []dep
 	for _, b := range pr.Status.Members[i].BlockedBy {
 		switch n := int(b.Issue); {
 		case !strings.EqualFold(b.Repository, t.Spec.Repository):
-			others = append(others, dependency.Issue{Repository: b.Repository, Number: n, Why: whyOf(b.Work)})
+			d := dependency.Issue{Repository: b.Repository, Number: n, Why: whyOf(b)}
+			if b.Release != nil {
+				d.Version = b.Release.Version
+			}
+			others = append(others, d)
 		case !slices.Contains(own, n):
 			own = append(own, n)
 		}
@@ -131,15 +135,18 @@ func comesAfter(pr *v1alpha1.Project, t *v1alpha1.Task) (own []int, others []dep
 	return own, others
 }
 
-// whyOf is a blocker's work, as the project's poller writes it, in the words of a wait: empty once it is done.
-func whyOf(work string) string {
-	switch work {
-	case "":
-		return v1alpha1.WaitOpen
-	case v1alpha1.WorkDone:
+// whyOf is what b still holds back for, as the project's poller wrote it, in the words of a wait: empty once its work
+// is done and, where its repository publishes releases, a version that counts has it.
+func whyOf(b v1alpha1.ProjectBlocker) string {
+	switch {
+	case b.Done():
 		return ""
+	case b.Work == v1alpha1.WorkDone:
+		return v1alpha1.WaitRelease
+	case b.Work == "":
+		return v1alpha1.WaitOpen
 	}
-	return work // dropped and reverted are the same words
+	return b.Work // dropped and reverted are the same words
 }
 
 // heldByLinks is what t waits for before any issue it comes after is read: one it waits for in a circle, then one

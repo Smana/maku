@@ -100,6 +100,8 @@ type TaskForge interface {
 	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
 	// LinkedPullRequests are the pull requests that close an issue: a revert names one of them, never the issue.
 	LinkedPullRequests(ctx context.Context, number int) ([]forge.LinkedPR, error)
+	// PullFiles are the files a pull request changed: a task is told those of what it waited for.
+	PullFiles(ctx context.Context, number int) ([]forge.FilePatch, error)
 	// LabelEvents verifies who added factory/drill to a revert PR (AM6), as intake verifies factory/revert.
 	LabelEvents(ctx context.Context, number int, label string) ([]forge.LabelEvent, error)
 	// LabelHistory verifies who removed factory/hold before a held task re-enters the gate.
@@ -2116,7 +2118,8 @@ func (r *Reconciler) briefWithQueue(ctx context.Context, t *v1alpha1.Task, build
 		return text, refs, nil
 	}
 	text, refs := forThisRun(build(nonce), q, nonce)
-	return text, refs, nil
+	text, err = r.handOver(ctx, t, text, nonce)
+	return text, refs, err
 }
 
 // startConsuming starts s and, once the run exists, consumes the queued messages its brief quoted

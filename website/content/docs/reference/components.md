@@ -176,7 +176,7 @@ Broker, bridge and CLI, by pipeline stage:
 | `internal/skills` | The Agent Skills rules shared by the factory and the broker: the `maku-roles` marker, limits, refusal codes and pin validation; Kubernetes-free |
 | `internal/skillrec` | Skill recommendations: deterministic rules, task outcomes for the 30-day/60-day lines, drafted issues and copy prompts, and **Find more**'s bounded model call; Kubernetes-free |
 | `internal/roomview` | The factory's four room views as `maku` renders them; the one place that makes untrusted text inert |
-| `internal/projectorder` | The order of a project's issues: each one's step, and what its "blocked by" links say holds it back; pure, the same whoever looks |
+| `internal/projectorder` | The order of a project's issues: each one's step, what its "blocked by" links say holds it back, and the releases between two repositories; pure, the same whoever looks |
 | `internal/projectstart` | What a project's Start means: the issues it covers, what its tasks take from the amount approved, and the first thing an issue still waits for; pure, one rule for the factory and whoever looks |
 | `internal/projectwire`, `internal/projectview` | A project's filtered view as its JSON reads (`project/v1`), and the broker's live read of `Project` objects with the per-viewer filter |
 | `internal/ghidentity`, `internal/repoaccess` | A member's GitHub login from their IdP link; whether it may read a room's repository, cached, failing closed |
@@ -202,9 +202,10 @@ The factory, by the same stages. Its wiring is `internal/app/factory.go`.
 | Tasks | `internal/factory/triage`, `internal/factory/reconciler` | Template, tier and budget; the `Task` state machine |
 | Tasks | `internal/factory/runs`, `internal/factory/killswitch` | The `AgentRun` claim; the stop object |
 | Tasks | `internal/factory/steering` | A task class's steering note, read on the default branch at triage; an agent pull request that changes one is refused |
+| Tasks | `internal/factory/releases` | When work merged in one repository is released to another: the tags that match the pattern in its `.github/maku.yaml`, which of them has a commit, and whether that version's checks have passed |
 | Tasks | `internal/factory/ledger` | The budget ledger: one ConfigMap per UTC day, its resourceVersion the transaction; admission reserves a run's ceiling, the run's end releases it, the meter owns the spent and settled columns; `api`, `intake`, `meter` and `reconciler` import it |
 | Tasks | `internal/factory/dependency` | Whether the work on an issue is done, for what comes after it: merged, or closed as completed, and not reverted since; one rule for a waiting task and for a project's issue that waits for another repository |
-| Tasks | `internal/factory/project` | The project poller: each open issue carrying `projects.label` in an owned repository mirrored, with its sub-issue tree, into a `Project`, its members joined to the tasks that work on them, each with what became of it and the issues it comes after; keeps the record of its Starts and takes each one to GitHub once, the start labels last; leader-only, bounded |
+| Tasks | `internal/factory/project` | The project poller: each open issue carrying `projects.label` in an owned repository mirrored, with its sub-issue tree, into a `Project`, its members joined to the tasks that work on them, each with what became of it, the issues it comes after and how far the release of each is; keeps the record of its Starts and takes each one to GitHub once, the start labels last; leader-only, bounded |
 | Tasks | `internal/factory/stages` | Ended tasks' per-stage costs and effects folded into the report `maku stages` prints, and a workflow's dry-run |
 | Gate | `internal/factory/filefence`, `internal/factory/mdlinks`, `internal/factory/semverdiff` | A class's file conditions on a diff, one implementation for the gate and the adopt poller; Markdown link targets as the links-only shape reads them; whether a diff is a dependency bump of one kind |
 | Gate | `internal/factory/skillpin` | Default-branch run skills offered to a role: head commit, each skill validated once per git tree, at most 20 by name |

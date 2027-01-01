@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mountProject, mountProjects, progressWords, projectRoute, staleWords, type ProjectMember, type ProjectRow, type ProjectView } from "../src/projects";
+import { mountProject, mountProjects, progressWords, projectRoute, staleWords, type ProjectMember, type ProjectRelease, type ProjectRow, type ProjectView } from "../src/projects";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -278,6 +278,70 @@ describe("mountProject", () => {
     expect(text(card.querySelector(".project-title"))).toBe("Audit events");
     expect([...card.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["https://github.com/acme/platform/issues/415"]);
     expect(card.querySelector(".project-card-cost, .project-card-more")).toBeNull();
+  });
+
+  const release = (state: ProjectRelease["state"], title: string, words: string, over: Partial<ProjectRelease> = {}): ProjectRelease =>
+    ({ repository: "acme/platform", state, title, text: words, ...over });
+  const between = (...releases: ProjectRelease[]) => view({ steps: [view().steps[1], { number: 3, state: "later", releases, members: [
+    member(10, "Use it", { repository: "acme/web", reason: "release", status: { kind: "waiting", icon: "⏳", text: "Waits for a platform release" } })] }] });
+
+  it("puts a release between what it gathers and what waits for it, with how far it is", async () => {
+    const app = await page(between(release("waiting", "You release platform", "once #414 is merged.", { waitedBy: 1 })));
+    const items = [...app.querySelectorAll<HTMLElement>("ol.project-steps > li")];
+    expect(items.map((li) => li.dataset.keep)).toEqual(["step 2", "release acme/platform 3", "step 3"]);
+    expect(text(items[1])).toBe("You release platform once #414 is merged.");
+    expect(items[1].querySelector("strong")?.textContent).toBe("You release platform");
+    expect([items[1].getAttribute("aria-current"), items[1].dataset.asks]).toEqual([null, "false"]);
+    const card = cardOf(app, "acme/web#10");
+    expect([card.dataset.reason, text(card.querySelector(".row-status-words"))]).toEqual(["release", "Waits for a platform release"]);
+    expect(card.querySelector(".icon-hourglass")).not.toBeNull();
+    expect(app.querySelectorAll(".project-need")).toHaveLength(1); // the issue's alone: nothing is to be released yet
+  });
+
+  it("marks a release by how far it is, beside the words that say it", async () => {
+    const app = await page(between(
+      release("waiting", "platform needs a release", "now that #414 is merged."), release("unseen", "lib needs a release", "now that #2 is merged."),
+      release("running", "platform v1", "is tagged, and its checks are running."), release("passed", "platform v1", "passed its checks."),
+      release("failed", "platform v1: <img src=x> failed.", "It needs a rerun or another tag."), release("done", "platform v1", "is out")));
+    const marks = [...app.querySelectorAll<HTMLElement>(".project-release")].map((li) => {
+      const mark = li.querySelector(".project-mark")!;
+      return [li.dataset.state, mark.getAttribute("aria-hidden"), mark.querySelector("svg")?.getAttribute("class")];
+    });
+    expect(marks).toEqual([["waiting", "true", "icon icon-tag"], ["unseen", "true", "icon icon-tag"], ["running", "true", "icon icon-tag"],
+      ["passed", "true", "icon icon-tag"], ["failed", "true", "icon icon-x"], ["done", "true", "icon icon-check"]]);
+    expect(app.querySelector(".project-steps img")).toBeNull();
+    expect(text(app.querySelector('.project-release[data-state="done"]'))).toBe("platform v1 ↗ is out");
+  });
+
+  it("makes a version's name the link to what GitHub ran for it, in the steps and on top", async () => {
+    const runs = (repository: string, tag: string) => `https://github.com/${repository}/actions?query=branch%3A${tag}`;
+    const elsewhere = { repository: "octo/lib" };
+    const app = await page(between(
+      release("waiting", "You release platform", "now that #414 is merged.", { need: "Release platform" }), release("unseen", "platform needs a release", "now that #2 is merged."),
+      release("running", "platform v1", "is tagged, and its checks are running."), release("passed", "octo/lib v1", "passed its checks.", elsewhere),
+      release("failed", "platform v1-rc.1: a, b and v2: c failed.", "Rerun it, or push another tag.", { need: "platform v1-rc.1: a, b and v2: c failed" }),
+      release("done", "octo/lib v1, v2 and v3&x=#<img>", "are out", elsewhere),
+      release("running", "Unexpected title without prefix", "is tagged.")));
+    const links = (at: string) => [...app.querySelectorAll<HTMLElement>(at)].map((li) => [text(li), ...[...li.querySelectorAll("a")].map((a) => a.getAttribute("href"))]);
+    expect(links(".project-release strong")).toEqual([["You release platform"], ["platform needs a release"],
+      ["platform v1 ↗", runs("acme/platform", "v1")], ["octo/lib v1 ↗", runs("octo/lib", "v1")],
+      ["platform v1-rc.1 ↗: a, b and v2: c failed.", runs("acme/platform", "v1-rc.1")],
+      ["octo/lib v1 ↗, v2 ↗ and v3&x=#<img> ↗", runs("octo/lib", "v1"), runs("octo/lib", "v2"), runs("octo/lib", "v3%26x%3D%23%3Cimg%3E")],
+      ["Unexpected title without prefix"]]);
+    expect(links(".project-need-ask").slice(1)).toEqual([["Release platform"], ["platform v1-rc.1 ↗: a, b and v2: c failed", runs("acme/platform", "v1-rc.1")]]);
+    expect(app.querySelector<HTMLAnchorElement>(".project-release a")?.getAttribute("aria-label")).toBe("v1 (opens in a new tab)");
+    expect(app.querySelector(".project img")).toBeNull();
+  });
+
+  it("asks for a release on top, in the steps' order, with nothing to press: it is made outside Maku", async () => {
+    const due = release("waiting", "You release platform", "now that #414 is merged.", { waitedBy: 2, need: "Release platform" });
+    const app = await page(between(due, release("failed", "lib v2: cli failed.", "Rerun it, or push another tag.", { repository: "acme/lib", need: "lib v2: cli failed" })));
+    const needs = [...app.querySelectorAll<HTMLElement>(".project-needs > li")];
+    expect(needs.map((li) => [li.dataset.keep, text(li)])).toEqual([
+      ["need acme/platform#414", "Approve pull request #421platform#414 <b>Docs</b> · 2 issues wait for itReview"],
+      ["need release acme/platform 3", "Release platform2 issues wait for it"], ["need release acme/lib 3", "lib v2 ↗: cli failed"]]);
+    expect(needs.slice(1).flatMap((li) => [...li.querySelectorAll("button, a.primary")])).toEqual([]);
+    expect([...app.querySelectorAll<HTMLElement>(".project-release")].map((li) => li.dataset.asks)).toEqual(["true", "true"]);
   });
 
   it("links a member that is itself a project to that project, and names another owner's in full", async () => {

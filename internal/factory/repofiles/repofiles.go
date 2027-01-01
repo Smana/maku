@@ -44,6 +44,7 @@ const (
 	CodeHardeningInvalid    Code = "hardening_invalid"
 	CodeCapabilitiesInvalid Code = "capabilities_invalid"
 	CodeWorkflowInvalid     Code = "workflow_invalid"
+	CodeReleasesInvalid     Code = "releases_invalid"
 	CodeChecksInvalid       Code = "checks_invalid"
 	CodeTestsInvalid        Code = "tests_invalid"
 	CodeSteeringInvalid     Code = "steering_invalid"
@@ -69,6 +70,7 @@ const (
 	ChangeOwnershipLost     ChangeKind = "ownership_lost"
 	ChangeOwnershipMoved    ChangeKind = "ownership_moved"
 	ChangeWorkflow          ChangeKind = "workflow_changed"
+	ChangeReleases          ChangeKind = "releases_changed"
 	ChangeCapabilityAdded   ChangeKind = "capability_added"
 	ChangeCapabilityRemoved ChangeKind = "capability_removed"
 	ChangeSteeringAdded     ChangeKind = "steering_added"
@@ -225,6 +227,11 @@ func lintFence(path string, raw []byte) []Finding {
 		}
 	}
 
+	if value, has := root["releases"]; has {
+		if _, err := config.ParseReleases(value); err != nil {
+			out = append(out, Finding{Path: path, Code: CodeReleasesInvalid, Message: err.Error()})
+		}
+	}
 	return out
 }
 
@@ -330,6 +337,9 @@ func diffFence(baseRaw, headRaw []byte) []Change {
 			Message: fmt.Sprintf("ownership moved from %q to %q", baseOwner, headOwner),
 		})
 	}
+	if ch := releasesChange(baseRaw, headRaw); ch != "" {
+		out = append(out, Change{Path: repopath.File, Kind: ChangeReleases, Message: ch})
+	}
 	var baseCaps, headCaps []string
 	if len(baseRaw) > 0 {
 		baseCaps, _ = fence.CapabilityIDs(baseRaw)
@@ -364,6 +374,23 @@ func diffFence(baseRaw, headRaw []byte) []Change {
 		}
 	}
 	return out
+}
+
+// releasesChange says what head changes in the versions the repository publishes: "" for nothing. A pattern with a
+// fault is Lint's to name.
+func releasesChange(baseRaw, headRaw []byte) string {
+	was, _ := config.ReadReleases(baseRaw)
+	now, err := config.ReadReleases(headRaw)
+	switch {
+	case err != nil || now == was:
+		return ""
+	case now == "":
+		return "publishes no releases any more"
+	case was == "":
+		return fmt.Sprintf("publishes releases: the tags that match %q", now)
+	default:
+		return fmt.Sprintf("publishes releases: the tags that match %q, no longer %q", now, was)
+	}
 }
 
 func diffSteering(base, head map[string][]byte) []Change {

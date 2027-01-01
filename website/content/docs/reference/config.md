@@ -245,7 +245,7 @@ factory: aws-0
 
 Every replica reads each listed repository's file at start and every 5 minutes, with the factory
 App. Absent, unparsable (the file names the factory with `factory: <name>`, and may also hold
-`mergePolicies`, a [`workflow`](#a-repository-picks-its-workflow) and a [`hardening`]({{< relref "/docs/concepts/hardening.md#the-repositorys-hardening-block" >}}) block, none of which
+`mergePolicies`, a [`workflow`](#a-repository-picks-its-workflow), [`releases`](#a-repository-publishes-releases), and a [`hardening`]({{< relref "/docs/concepts/hardening.md#the-repositorys-hardening-block" >}}) block, none of which
 decides ownership) or naming another factory, the repository
 gets no trigger-label or revert intake, no orphan scan, no routines or schedules, no RunLore issues
 (`409 repository_not_owned`), no API runs (`409 repository_not_owned`) and no merges (gate step
@@ -287,6 +287,28 @@ still wins for one issue.
 - **A block with a fault keeps the last good one**, and never changes who owns the repository. The `Repository`'s
   `ConfigValid` condition says what is wrong.
 
+## A repository publishes releases
+
+A repository whose releases other repositories use, such as an image, a chart or a package, says which of its tags
+are versions:
+
+```yaml
+# .github/maku.yaml
+factory: aws-0
+releases: "v*"   # v1.4.0 and v1.4.0-rc.1, not chart-1.4.0
+```
+
+In a [project]({{< relref "/docs/concepts/projects.md" >}}), an issue of another repository that comes after one of
+this repository's then waits for a version that has its changes. Without the key, a merge is enough.
+
+- **The pattern** is matched against the whole tag: `*` is any text without a slash, `?` is one character, and `[0-9]`
+  is one of a range. A regular expression is refused.
+- **Tags, not GitHub releases.** A release candidate is a version like any other.
+- **The checks of the version must pass.** Maku reads them, and the tags, with the App that merges: the
+  [merger App]({{< relref "/docs/install/github-apps.md#the-optional-merger-app" >}}), or the factory App in its
+  place. A factory that has neither sees no version.
+- **It is live within five minutes of the merge**, and the pull request's `maku/config` status says what changes. A
+  pattern with a fault keeps the last good one, and never changes who owns the repository.
 ## Who may start work on a repository
 
 | Path | Bound to | GitHub check |

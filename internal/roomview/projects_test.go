@@ -71,7 +71,7 @@ func projectDetailView() projectwire.View {
 	cost := int64(3_400_000)
 	return projectwire.View{
 		Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "SSO for tenants", URL: "https://github.com/acme/platform/issues/412",
-		Repository: "acme/platform", Issue: 412, State: "open", Progress: projectwire.Progress{Done: 3, Total: 8}, NeedsYou: 1, CostMicroUSD: &cost,
+		Repository: "acme/platform", Issue: 412, State: "open", Progress: projectwire.Progress{Done: 3, Total: 8}, NeedsYou: 2, CostMicroUSD: &cost,
 		Amount: &projectwire.Amount{ApprovedMicroUSD: 35_700_000, SpentMicroUSD: 3_400_000, LeftMicroUSD: 22_100_000}, Pending: 1, MayControl: true,
 		Start: &projectwire.Start{Issues: []projectwire.StartIssue{{Repository: "acme/platform", Issue: 416}}, AmountMicroUSD: 5_100_000,
 			Others: []projectwire.StartOthers{{Repository: "octo/lib", Issues: 1}}},
@@ -81,7 +81,9 @@ func projectDetailView() projectwire.View {
 					Room: "huwttc64", Author: "alice", Reason: projectwire.ReasonDone, Status: &projectwire.Status{Kind: "done", Icon: "✓", Text: "Merged in #58"},
 					PullRequests: []projectwire.PullRequest{{Repository: "acme/platform", Number: 58, State: "merged", URL: "https://github.com/acme/platform/pull/58"}}},
 			}},
-			{Number: 2, State: projectwire.StepNow, Members: []projectwire.Member{
+			{Number: 2, State: projectwire.StepNow, Releases: []projectwire.Release{
+				{Repository: "acme/platform", State: "done", Title: "platform v1.4.0-rc.1", Text: "is out"},
+			}, Members: []projectwire.Member{
 				{Repository: "acme/platform", Issue: 414, Title: "Session cookie", URL: "https://github.com/acme/platform/issues/414", State: "open",
 					Room: "26zfnuxm", Author: "bob", Reason: projectwire.ReasonNeedsYou, NeedsYou: true, WaitedBy: 2,
 					Status: &projectwire.Status{Kind: "waiting-you", Icon: "⏳", Text: "Waiting for you — approve a pending action"},
@@ -89,9 +91,12 @@ func projectDetailView() projectwire.View {
 				{Repository: "acme/web", Issue: 19, Title: "Login button", URL: "https://github.com/acme/web/issues/19", State: "open", Room: "k3vlmkwq",
 					Author: "alice", Reason: projectwire.ReasonRunning, Status: &projectwire.Status{Kind: "running", Icon: "●", Text: "Running — implementer, 12 min"}},
 			}},
-			{Number: 3, State: projectwire.StepLater, Members: []projectwire.Member{
+			{Number: 3, State: projectwire.StepLater, Releases: []projectwire.Release{
+				{Repository: "octo/lib", State: "waiting", Title: "You release octo/lib", Text: "now that #2 is merged. Maku sees the new version by itself.", WaitedBy: 1, Need: "Release octo/lib"},
+				{Repository: "acme/web", State: "waiting", Title: "web needs a release", Text: "once #19 is merged.", WaitedBy: 1},
+			}, Members: []projectwire.Member{
 				{Repository: "acme/platform", Issue: 415, Title: "Audit events", URL: "https://github.com/acme/platform/issues/415", State: "open",
-					Reason: projectwire.ReasonBlocked, Status: &projectwire.Status{Kind: "waiting", Icon: "⏳", Text: "Waits for #414 and web#19"}},
+					Reason: projectwire.ReasonBlocked, Status: &projectwire.Status{Kind: "waiting", Icon: "⏳", Text: "Waits for #414, an octo/lib release and a web release"}},
 			}},
 			{Number: 4, State: projectwire.StepDone, Members: []projectwire.Member{
 				{Repository: "acme/web", Issue: 20, Title: "Logout button", State: "closed", Reason: projectwire.ReasonDone},
@@ -132,7 +137,7 @@ func TestProjectDetailView(t *testing.T) {
 		v.Steps = append(v.Steps, projectwire.Step{Number: 5, State: projectwire.StepLater}) // a kind of step from a later broker
 		out := projectDetail1(t, v, textOpts(now))
 		for _, want := range []string{"\nStep 1 · done · platform#413 and 1 issue you can't see\n", "\nStep 4 · done · 1 issue you can't see\n",
-			"\nStep 3\n- platform#415 Audit events · Waits for #414 and web#19\n- 2 issues you can't see\n"} {
+			"\nStep 3\n- platform#415 Audit events · Waits for #414, an octo/lib release and a web release\n- 2 issues you can't see\n"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("missing %q in:\n%s", want, out)
 			}
@@ -213,6 +218,9 @@ func TestProjectDetailKeepsTextInert(t *testing.T) {
 			{
 				Number: 1,
 				State:  "[now](https://evil.example)",
+				Releases: []projectwire.Release{{
+					Title: "maku v1[x](https://evil.example)<b>", Text: "[cli](https://evil.example) <b>\x1b[31m", Need: "maku [v1](https://evil.example)<b>\x1b[31m",
+				}},
 				Members: []projectwire.Member{
 					{
 						Repository: "acme/[x](https://evil.example)",

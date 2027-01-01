@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/dependency"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/releases"
 	"github.com/Smana/maku/internal/factory/taskid"
 	"github.com/Smana/maku/internal/projectstart"
 )
@@ -69,8 +70,14 @@ type Poller struct {
 	Repositories func() []string
 	// Forges is a repository's forge; false when this factory has no connection to it.
 	Forges func(repository string) (Forge, bool)
+	// Publishes is the pattern of the tags a repository publishes as versions; false when it publishes none.
+	Publishes func(repository string) (config.Releases, bool)
+	// Versions is what reads a repository's versions; false when this factory cannot read their checks.
+	Versions func(repository string) (releases.Forge, bool)
 	// Owned is the ownership fence: a repository another factory owns is never read.
 	Owned func(repository string) bool
+	// Unread reports whether that fence does not know yet whose a repository is: it may be this factory's.
+	Unread func(repository string) bool
 	// Tasks lists the namespace's Tasks: the manager's cached client.
 	Tasks client.Reader
 	// Projects reads and writes Projects: an uncached client, so no informer needs the CRD.
@@ -94,6 +101,8 @@ type Poller struct {
 	// The last GraphQL reads, replaced each pass by the entries that pass used: at most
 	// MaxOpenProjects x MaxMembers. Poll runs on one goroutine, so they need no lock.
 	linked map[key]linkedRead
+	// versions remembers since when the checks of each version have passed.
+	versions releases.Reader
 }
 
 // linkedRead is one member's linked pull requests as last read.
@@ -110,6 +119,7 @@ type pass struct {
 	now    time.Time
 	period time.Duration
 	served map[string]string // lowercased name: the configured spelling, owned and connected
+	unread map[string]bool   // lowercased name: configured, and not known yet to be owned or not
 	tasks  []v1alpha1.Task
 	live   map[key][]*v1alpha1.Task
 	linked map[key]linkedRead
@@ -192,17 +202,18 @@ func (p *Poller) Poll(ctx context.Context) error {
 	if err := p.Tasks.List(ctx, &tasks, client.InNamespace(p.Namespace)); err != nil {
 		return fmt.Errorf("list tasks: %w", err)
 	}
-	ps := &pass{cfg: cfg, label: cfg.Projects.Label, now: now(), period: cfg.Poll.ProjectsInterval(), served: map[string]string{},
+	ps := &pass{cfg: cfg, label: cfg.Projects.Label, now: now(), period: cfg.Poll.ProjectsInterval(), served: map[string]string{}, unread: map[string]bool{},
 		tasks: tasks.Items, live: byIssue(tasks.Items), linked: map[key]linkedRead{}}
 
 	var found []umbrella
 	unread, full := map[string]bool{}, map[string]bool{}
 	for _, repo := range p.Repositories() {
 		f, ok := p.Forges(repo)
+		lower := strings.ToLower(repo)
 		if !ok || !p.Owned(repo) {
+			ps.unread[lower] = !ok || (p.Unread != nil && p.Unread(repo))
 			continue
 		}
-		lower := strings.ToLower(repo)
 		ps.served[lower] = repo
 		items, err := f.Labeled(ctx, ps.label)
 		if err != nil {
@@ -378,6 +389,7 @@ func (p *Poller) members(ctx context.Context, ps *pass, pr *v1alpha1.Project) (t
 		}
 	}
 	t.members = join(t.members, ps.tasks, pr.Status.Members, linked)
+	p.toRelease(t.members, pr.Status.Members)
 	return t, p.across(ctx, ps, t.members)
 }
 

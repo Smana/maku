@@ -4,6 +4,8 @@ package v1alpha1
 
 import (
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -325,5 +327,23 @@ func TestAProjectsTaskSpendsTheDayItStarts(t *testing.T) {
 				t.Errorf("SpendsDailyCap = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// A wait that the CRD does not take makes the API server refuse the whole status, and the task with it.
+func TestTaskCRDTakesEveryWait(t *testing.T) {
+	raw, err := os.ReadFile("../../../config/crd/maku.ogenki.io_tasks.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var crd apiextensionsv1.CustomResourceDefinition
+	if err := yaml.UnmarshalStrict(raw, &crd); err != nil {
+		t.Fatal(err)
+	}
+	why := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["status"].Properties["waitsFor"].Properties["why"]
+	for _, w := range []string{WaitOpen, WaitReverted, WaitDropped, WaitMissing, WaitCircle, WaitHidden, WaitRelease} {
+		if !slices.ContainsFunc(why.Enum, func(j apiextensionsv1.JSON) bool { return string(j.Raw) == strconv.Quote(w) }) {
+			t.Errorf("status.waitsFor.why does not take %q", w)
+		}
 	}
 }

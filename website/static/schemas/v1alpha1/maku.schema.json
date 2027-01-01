@@ -2,7 +2,7 @@
   "$id": "https://maku.build/schemas/v1alpha1/maku.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Single-owner fence, choice of workflow, merge policy bindings, and hardening overrides for a repository (.github/maku.yaml). See https://maku.build/docs/reference/config/#the-ownership-fence, https://maku.build/docs/reference/config/#loops, and https://maku.build/docs/reference/config/#steering.",
+  "description": "Single-owner fence, choice of workflow, published releases, merge policy bindings, and hardening overrides for a repository (.github/maku.yaml). See https://maku.build/docs/reference/config/#the-ownership-fence, https://maku.build/docs/reference/config/#loops, and https://maku.build/docs/reference/config/#steering.",
   "properties": {
     "capabilities": {
       "description": "Versioned external capability binding IDs opted into by this repository (1 to 32 unique DNS labels ending in -v<N>).",
@@ -132,6 +132,13 @@
       },
       "maxItems": 32,
       "type": "array"
+    },
+    "releases": {
+      "description": "The pattern of the tags this repository publishes as versions, such as v*: * is anything but a slash, ? is one character and [0-9] is one of a range. See https://maku.build/docs/reference/config/#a-repository-publishes-releases.",
+      "maxLength": 100,
+      "minLength": 1,
+      "pattern": "^[^$+(){}|\\\\ ^]+$",
+      "type": "string"
     },
     "workflow": {
       "additionalProperties": false,

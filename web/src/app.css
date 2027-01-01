@@ -1424,6 +1424,13 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 }
 [data-state="done"] > .project-mark { border-color: var(--success); color: var(--success); }
 [data-state="now"] > .project-mark { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+/* A release stands on the same line: dashed until a version is tagged, amber when the viewer can make it now, then
+   in the tone of its checks. */
+.project-release:is([data-state="waiting"], [data-state="unseen"]) > .project-mark { border-style: dashed; }
+.project-release[data-asks="true"] > .project-mark { border-color: var(--warning-border); color: var(--warning-border); }
+.project-release:is([data-state="running"], [data-state="passed"]) > .project-mark { border-color: var(--primary); color: var(--primary); }
+.project-release[data-state="failed"] > .project-mark { border-color: var(--destructive); color: var(--destructive); }
+.project-release > p { padding-top: 1px; }
 .project-step-name { align-self: center; color: var(--muted-foreground); }
 .project-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 12px; }
 .project-card {

@@ -137,8 +137,8 @@ func TestLinkedPullRequests(t *testing.T) {
 		body = string(b)
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{"issueOrPullRequest": map[string]any{
 			"closedByPullRequestsReferences": map[string]any{"nodes": []map[string]any{
-				{"number": 431, "state": "MERGED", "url": "https://github.com/owner/repo/pull/431", "mergedAt": "2026-12-02T10:00:00Z", "repository": map[string]any{"nameWithOwner": "owner/repo"}},
-				{"number": 12, "state": "OPEN", "url": "https://github.com/owner/web/pull/12", "repository": map[string]any{"nameWithOwner": "owner/web"}},
+				{"number": 431, "state": "MERGED", "url": "https://github.com/owner/repo/pull/431", "mergedAt": "2026-12-02T10:00:00Z", "mergeCommit": map[string]any{"oid": "m431"}, "repository": map[string]any{"nameWithOwner": "owner/repo"}},
+				{"number": 12, "state": "OPEN", "url": "https://github.com/owner/web/pull/12", "mergeCommit": nil, "repository": map[string]any{"nameWithOwner": "owner/web"}},
 			}}}}}})
 	})
 	g := connectToMux(t, mux)
@@ -147,7 +147,7 @@ func TestLinkedPullRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []LinkedPR{
-		{Repository: "owner/repo", Number: 431, State: "merged", URL: "https://github.com/owner/repo/pull/431", MergedAt: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)},
+		{Repository: "owner/repo", Number: 431, State: "merged", URL: "https://github.com/owner/repo/pull/431", MergedAt: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC), MergeCommitSHA: "m431"},
 		{Repository: "owner/web", Number: 12, State: "open", URL: "https://github.com/owner/web/pull/12"},
 	}
 	if !reflect.DeepEqual(got, want) {

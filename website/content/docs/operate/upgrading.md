@@ -44,6 +44,8 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [A repository publishes releases](#repository-releases)
+- [A project's next agent is told what came before](#project-handover)
 - [Tasks started from New task move on by themselves](#new-task-steps-up)
 - [A repository picks its workflow](#repository-workflow)
 - [A shipped workflow keeps what you leave out](#shipped-workflow-keys)
@@ -131,6 +133,23 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## A repository publishes releases {#repository-releases}
+
+A repository can now say, in its own `.github/maku.yaml`, which of its tags are versions
+([how]({{< relref "/docs/reference/config.md#a-repository-publishes-releases" >}})). In a project, what comes after its
+issues in another repository then waits for a version that has their changes. Nothing changes until one does.
+
+**Upgrade the factory first.** An older factory does not know the `releases` key: it relies on its last-valid-owner
+fallback to keep existing owned repositories (a new repository, or one restarted without fallback state, loses
+ownership) and pauses automatic merges until the key is gone or the factory is upgraded.
+
+## A project's next agent is told what came before {#project-handover}
+
+When an issue of a project starts, its agent now reads what the issues before it did: the pull request's description
+and the files it changed ([what passes]({{< relref "/docs/concepts/projects.md#what-the-next-agent-is-told" >}})).
+**Between two private repositories of one owner, that text can be read in a room of the second**, by someone who may
+not read the first. To a public repository, or another owner's, only the version passes. There is nothing to set.
+
 ## Tasks started from New task move on by themselves {#new-task-steps-up}
 
 A task that fails in a way a deeper workflow can fix runs once more under it. One started from **New task** asked
@@ -151,6 +170,7 @@ A repository can now choose among the platform's workflows in its own `.github/m
   stops its automatic merges until the key is gone or the factory is upgraded.
 - **Whoever can merge in a repository can now raise what its tasks may spend**: with `default: careful`, from $5.10 to
   $13.60 a task. To keep the limit, set `spec.workflow.budget: standard` on its `Repository` before you upgrade.
+
 ## A shipped workflow keeps what you leave out {#shipped-workflow-keys}
 
 An entry named `quick`, `standard` or `careful` that writes only some keys now takes the others from the

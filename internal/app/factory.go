@@ -517,8 +517,8 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			m.ForgetPolicyDivergence(repo)
 		}
 	}
-	choices := &workflowChoices{cfg: live}
-	live.Prepare(func(c *config.Config) { c.SetWorkflowSource(choices.of) }) // every published config
+	choices := &ownChoices{cfg: live}
+	live.Prepare(func(c *config.Config) { c.SetWorkflowSource(choices.workflow) }) // every published config
 	followOwnFile(fenced, configFiles, choices)
 	fenced.OnForget = func(_ context.Context, repo string) {
 		m.ForgetRepository(repo)
@@ -938,7 +938,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	if broker != nil {
 		notifyProjectUpdated = broker.ProjectUpdated
 	}
-	runnables = append(runnables, projectPoller(live, conns, fenced.Owned, stopped, mgr.GetClient(), ledgers, ns, notifyProjectUpdated, m, log))
+	runnables = append(runnables, projectPoller(live, conns, choices, fenced, stopped, mgr.GetClient(), ledgers, ns, notifyProjectUpdated, m, log))
 	// #784 (D11): leader-only poller answering factory/ready once on unserved or fence-missing repositories.
 	runnables = append(runnables, &intake.Unserved{
 		App: &forge.AppClient{API: githubAPIURL(), HTTP: httpx.New(githubTimeout, nil),

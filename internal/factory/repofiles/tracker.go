@@ -23,6 +23,7 @@ import (
 const (
 	FileFence    = "fence"
 	FileWorkflow = "workflow"
+	FileReleases = "releases"
 	FileMerge    = "merge"
 	FileSteering = "steering"
 	FileUpkeep   = "upkeep"

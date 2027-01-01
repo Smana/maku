@@ -58,6 +58,9 @@ func Parse(raw []byte) (string, error) {
 		// Workflow is the repository's choice among the platform's workflows (config.WorkflowChoice): a
 		// block that does not parse leaves the last valid one in place, and the owner with it.
 		Workflow json.RawMessage `json:"workflow"`
+		// Releases is the pattern of the tags the repository publishes as versions (config.Releases), and
+		// keeps its last valid value the same way.
+		Releases json.RawMessage `json:"releases"`
 	}
 	if err := dec.Decode(&f); err != nil {
 		return "", errors.New("fence: not {factory: <name>}")
@@ -158,6 +161,15 @@ func (f *Fence) Owned(repository string) bool {
 	e, ok := f.state[strings.ToLower(repository)]
 	f.mu.RUnlock()
 	return ok && e.owned && f.Now().Sub(e.at) < f.Stale
+}
+
+// Unread reports whether no fence read within Stale says whose repository is: it is not owned, and the next read may
+// say that it is.
+func (f *Fence) Unread(repository string) bool {
+	f.mu.RLock()
+	at := f.state[strings.ToLower(repository)].at
+	f.mu.RUnlock()
+	return f.Now().Sub(at) >= f.Stale
 }
 
 // FenceMissing reports whether repository's last fresh fence read found no .github/maku.yaml

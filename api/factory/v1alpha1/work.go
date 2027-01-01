@@ -14,6 +14,16 @@ const (
 	WorkReverted = WaitReverted // done, then its change was reverted
 )
 
+// How far work that is done is on its way to the other repositories, when its own publishes releases.
+const (
+	ReleaseWaiting = "waiting" // no version has it
+	ReleaseRunning = "running" // a version has it, and its checks have not all ended
+	ReleaseFailed  = "failed"  // a version has it, and a check of that version failed or was cancelled
+	ReleasePassed  = "passed"  // they all passed some minutes ago: another may still begin
+	ReleaseDone    = "done"    // a version has it, and counts
+	ReleaseUnseen  = "unseen"  // this factory cannot tell: it has no merger App, which is what reads checks
+)
+
 const (
 	// ReasonChildrenMerged ends a split task whose parts all merged.
 	ReasonChildrenMerged = "children_merged"
@@ -70,4 +80,15 @@ func WorkOf(merged, reverted, begun time.Time, closed bool, closedAt time.Time, 
 		return WorkReverted
 	}
 	return ""
+}
+
+// Done reports whether b holds nothing back any more: its work is done and, where it has to be released, a version
+// that counts has it.
+func (b ProjectBlocker) Done() bool {
+	return b.Work == WorkDone && (b.Release == nil || b.Release.State == ReleaseDone)
+}
+
+// ToRelease reports whether all that is left is for a version to have it: its work is done, or on its way.
+func (b ProjectBlocker) ToRelease() bool {
+	return b.Release != nil && (b.Work == WorkDone || b.Work == "")
 }
