@@ -23,8 +23,8 @@ export interface StatusIn {
   now?: number; // ms since the epoch
 }
 
-// WaitsFor names an issue by its number in the room's repository. One of another repository (elsewhere), or one that
-// Maku can't see (hidden), has no number here.
+// WaitsFor names an issue by its number in the room's repository. One of another repository (elsewhere), its release,
+// or one that Maku can't see (hidden), has no number here.
 export interface WaitsFor { issue?: number; why: string; elsewhere?: boolean; behind?: number; url?: string }
 
 // FAILURES is why a task failed, in words, by the factory's reason code.
@@ -49,9 +49,9 @@ const WAITS: Record<string, string> = {
 
 const ROLE = /^[a-z][a-z0-9-]{0,23}$/;
 
-// awaitedWords names the issue w is about: internal/summary/waiting.go's AwaitedWords.
-export const awaitedWords = (w: WaitsFor): string =>
-  w.why === "hidden" ? "an issue Maku can't see" : w.elsewhere ? "an issue in another repository" : `#${w.issue}`;
+// awaitedWords names the issue w is about, or its release: internal/summary/waiting.go's AwaitedWords.
+export const awaitedWords = (w: WaitsFor): string => w.why === "hidden" ? "an issue Maku can't see"
+  : w.why === "release" ? "a release of another repository" : w.elsewhere ? "an issue in another repository" : `#${w.issue}`;
 
 // anywayWords is what a task no longer waits for once it starts anyway: internal/summary/waiting.go's AnywayWords.
 export const anywayWords = (w?: WaitsFor): string =>

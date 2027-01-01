@@ -101,7 +101,7 @@ The room page and `maku status` show the reason and the next step below; the fac
 
 | Reason | Why |
 |---|---|
-| `waiting_dependency` | Another issue comes first, and its work is not done yet. Next step: nothing to do, the task starts once that issue is merged, or closed as completed; `/factory retry` starts it anyway |
+| `waiting_dependency` | Another issue comes first, and its work is not done yet. Next step: nothing to do, the task starts once that issue is merged, or closed as completed; `/factory retry` starts it anyway. In a project, one of another repository may also have to be [released]({{< relref "/docs/concepts/projects.md#between-two-repositories" >}}): the project's page says what that still needs |
 | `waiting_project_paused` | Someone paused the project that the task belongs to, or its umbrella issue is closed. Next step: resume the project on its page |
 | `waiting_project_amount` | What is left of the [amount of its project]({{< relref "/docs/reference/budgets.md#project-amount" >}}) does not cover its next run. A task in the middle of its work waits here too. Next step: add to the amount on the project's page, or wait for a running task of the project to leave enough |
 | `waiting_task_limit` | `caps.tasksPerDay` tasks started today, and this one belongs to a project (any other is refused, `daily_task_cap`). It starts after 00:00 UTC |

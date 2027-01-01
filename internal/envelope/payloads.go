@@ -641,12 +641,13 @@ const (
 	WaitMissing  = "missing"  // it was deleted, or moved to another repository
 	WaitCircle   = "circle"   // it waits for the task's own issue, directly or through others
 	WaitHidden   = "hidden"   // GitHub counts it and does not show it
+	WaitRelease  = "release"  // its work is done, and no version of its repository that counts has it: always Elsewhere
 )
 
 func (w WaitsForFact) valid() bool {
 	named := w.Issue > 0
-	return w.Issue >= 0 && w.Behind >= 0 && named != (w.Elsewhere || w.Why == WaitHidden) &&
-		slices.Contains([]string{WaitOpen, WaitReverted, WaitDropped, WaitMissing, WaitCircle, WaitHidden}, w.Why)
+	return w.Issue >= 0 && w.Behind >= 0 && named != (w.Elsewhere || w.Why == WaitHidden) && (w.Elsewhere || w.Why != WaitRelease) &&
+		slices.Contains([]string{WaitOpen, WaitReverted, WaitDropped, WaitMissing, WaitCircle, WaitHidden, WaitRelease}, w.Why)
 }
 
 var (

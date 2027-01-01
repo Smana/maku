@@ -986,6 +986,7 @@ const (
 	WaitMissing  = envelope.WaitMissing
 	WaitCircle   = envelope.WaitCircle
 	WaitHidden   = envelope.WaitHidden
+	WaitRelease  = envelope.WaitRelease
 )
 
 // What else holds back a task that a project's Start began (status.reason), once no issue does.
@@ -1007,7 +1008,7 @@ type WaitsFor struct {
 	// +kubebuilder:validation:Minimum=1
 	// +optional
 	Issue int32 `json:"issue,omitempty"`
-	// +kubebuilder:validation:Enum=open;reverted;dropped;missing;circle;hidden
+	// +kubebuilder:validation:Enum=open;reverted;dropped;missing;circle;hidden;release
 	Why string `json:"why"`
 	// How many tasks that never ran wait behind this one, directly or through one another, while it asks
 	// about a dropped or a missing issue: a discard drops them with it.

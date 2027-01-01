@@ -63,6 +63,7 @@ func TestTaskFactsValidate(t *testing.T) {
 		"waits, in other words":    {TaskFacts{Phase: "Triaged", WaitsFor: &WaitsForFact{Issue: 12, Why: "soon"}}, "waitsFor"},
 		"elsewhere, yet numbered":  {TaskFacts{Phase: "Triaged", WaitsFor: &WaitsForFact{Issue: 12, Elsewhere: true, Why: WaitOpen}}, "waitsFor"},
 		"hidden, yet numbered":     {TaskFacts{Phase: "Triaged", WaitsFor: &WaitsForFact{Issue: 12, Why: WaitHidden}}, "waitsFor"},
+		"a release, of its own":    {TaskFacts{Phase: "Triaged", WaitsFor: &WaitsForFact{Issue: 12, Why: WaitRelease}}, "waitsFor"},
 		"over cap used":            {TaskFacts{Phase: "Queued", Spend: &SpendFact{UsedMicroUSD: MaxMicroUSD + 1}}, "usedMicroUSD"},
 		"over cap limit":           {TaskFacts{Phase: "Queued", Spend: &SpendFact{LimitMicroUSD: MaxMicroUSD + 1}}, "limitMicroUSD"},
 		"over cap run":             {TaskFacts{Phase: "Queued", Runs: []RunFact{{ID: "r", MicroUSD: MaxMicroUSD + 1}}}, "microUSD"},
@@ -106,6 +107,11 @@ func TestTaskFactsValidate(t *testing.T) {
 		Parent: &ParentFact{Room: "k2mqx7bc", Issue: 4, Index: 2, Of: 3}}
 	if err := rich.Validate(); err != nil {
 		t.Fatalf("persona, plan, split and parent refused: %v", err)
+	}
+	for _, w := range []WaitsForFact{{Issue: 12, Why: WaitOpen}, {Elsewhere: true, Why: WaitOpen}, {Elsewhere: true, Why: WaitRelease}, {Why: WaitHidden}} {
+		if err := (TaskFacts{Phase: "Triaged", WaitsFor: &w}).Validate(); err != nil {
+			t.Errorf("%+v refused: %v", w, err)
+		}
 	}
 	if err := (TaskFacts{Phase: "Queued", Runs: runs(MaxRuns)}).Validate(); err != nil {
 		t.Fatalf("%d runs refused: %v", MaxRuns, err)

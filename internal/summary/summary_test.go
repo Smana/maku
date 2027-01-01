@@ -434,6 +434,8 @@ func TestAWaitingTaskSaysWhatFor(t *testing.T) {
 			"#12 comes first, and its change was reverted", "nothing to do: it starts once #12 is merged again, or closed as completed again." + anyway}},
 		"an issue in another repository": {"waiting_dependency", &envelope.WaitsForFact{Elsewhere: true, Why: envelope.WaitOpen}, [3]string{"⏳ Waits for an issue in another repository",
 			"an issue in another repository comes first, and it is still open", "nothing to do: it starts once that issue is merged, or closed as completed." + anyway}},
+		"a release": {"waiting_dependency", &envelope.WaitsForFact{Elsewhere: true, Why: envelope.WaitRelease}, [3]string{"⏳ Waits for a release of another repository",
+			"a release of another repository comes first, and it is not out yet", "the project's page says what that release still needs: this task starts by itself once its checks have passed." + anyway}},
 		"a circle": {"waiting_dependency", &envelope.WaitsForFact{Issue: 14, Why: envelope.WaitCircle}, [3]string{"⏳ Waits for #14, which waits for it too",
 			"#14 comes first, and it waits for this one too", "remove one of the links between them on GitHub." + anyway}},
 		"one Maku can't see": {"waiting_dependency", &envelope.WaitsForFact{Why: envelope.WaitHidden}, [3]string{"⏳ Waits for an issue Maku can't see",
