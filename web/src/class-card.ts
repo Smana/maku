@@ -27,6 +27,7 @@ import { nextStep, stepNode } from "./policy-progress";
 import { blockerLine, blockerLines, blockerList } from "./promote-blockers";
 import { explain, explainRefusal, LADDER_LEGEND, policyState, post, timeText, trackRecord } from "./settings-api";
 import type { Catalogue, CatalogueProfile, ClassReport, Evidence, Exception, Promotion, PromotionIntent, Proposal, RepositoryPage, WrongCall } from "./settings";
+import { nextWorkflow, stageDoes, stageName, type WorkflowStage } from "./workflow-words";
 
 export const READING = "Reading evidence from GitHub…";
 
@@ -132,43 +133,44 @@ function lastDecisionWords(code: string): string {
   return `${what.replaceAll("_", " ")}${why ? ` (${reasonText(why)})` : ""}`;
 }
 
-// rolesOf is the roles a workflow runs, in run order: its resolved path (a scoper, a tester, custom
-// read roles included; Maku #698, #704) without CI and the merge gate, else its template's roles
-// from a broker that predates the path.
-function rolesOf(p: CatalogueProfile): string[] {
-  if (p.path?.length) return p.path.filter((r) => r !== "CI" && r !== "merge gate");
-  return p.roles ?? [];
+// stagesOf is a workflow's stages in run order: the factory's own list, else, from one that predates it, the roles it
+// names (its path without CI and the merge gate, or its template's), with nothing said of what each does.
+function stagesOf(p: CatalogueProfile): WorkflowStage[] {
+  const roles = p.path?.length ? p.path.filter((r) => r !== "CI" && r !== "merge gate") : p.roles ?? [];
+  return p.stages ?? roles.map((role) => ({ role }));
 }
 
-// profileLine is one workflow in words: its roles, description, ceiling and tests-first flag (no tier).
-// The text is set as text, never as markup: a description is a maintainer's.
-function profileLine(cat: Catalogue, name: string): string {
+// workflowItem is one workflow: its name and ceiling, what it is for, its stages with what each does here, and where a
+// failed task goes next. A description and a role are a maintainer's words, set as text, never as markup.
+function workflowItem(cat: Catalogue, name: string): DocumentFragment {
+  const item = document.createDocumentFragment();
   const p = cat.profiles[name];
-  if (!p) return `${name}: not in the factory's list of workflows`;
-  const roles = rolesOf(p);
-  const parts = [p.offered && roles.length ? `roles ${roles.join(" \u2192 ")}` : "roles chosen at triage"];
-  if (p.description) parts.push(p.description);
-  if (p.ceilingUSD && p.ceilingUSD > 0) parts.push(`up to ${usd(p.ceilingUSD * 1e6)}`);
-  if (p.testFirst) parts.push("tests first");
-  return `${name}: ${parts.join(" \u00b7 ")}`;
+  const head = el("p");
+  const words = !p ? ": not in the factory's list of workflows" : p.ceilingUSD ? ` \u00b7 up to ${usd(p.ceilingUSD * 1e6)}` : "";
+  head.append(el("strong", name), `${name === cat.defaultWorkflow ? " (default)" : ""}${words}`);
+  item.append(head);
+  if (!p) return item;
+  if (p.description) item.append(el("p", p.description));
+  const stages = stagesOf(p);
+  if (p.offered && stages.length) {
+    const list = el("ol", undefined, "workflow-stages");
+    list.append(...stages.map((s) => {
+      const does = stageDoes(s).join(", ");
+      return el("li", `${stageName(s.role)}${does && `: ${does}`}`);
+    }));
+    item.append(list);
+  } else item.append(el("p", "Triage chooses its stages for each task."));
+  const next = nextWorkflow(p);
+  if (next) item.append(el("p", next));
+  return item;
 }
 
-// escalationWords is where a workflow's failed run steps, or "" without an escalation.
-function escalationWords(p: CatalogueProfile | undefined): string {
-  const e = p?.escalation;
-  if (!e || (!e.outOfBudget && !e.notConverged)) return "";
-  const to = [e.outOfBudget && `out of budget goes to ${e.outOfBudget}`, e.notConverged && `not converged goes to ${e.notConverged}`].filter(Boolean);
-  return ` \u00b7 ${to.join("; ")}`;
-}
-
-// workflowLines are the workflows a repository's tasks may run, its default first, then every other one a
-// maintainer may pin, the same for every policy (WF4), each with where its failed run escalates.
-// Read-only (factory resources D9); empty without a catalogue.
-export function workflowLines(cat: Catalogue | null | undefined): string[] {
+// workflowLines are the workflows a repository's tasks may run, its default first, then every other one a maintainer may
+// pin, the same for every policy (WF4). Read-only (factory resources D9); empty without a catalogue.
+export function workflowLines(cat: Catalogue | null | undefined): DocumentFragment[] {
   if (!cat) return [];
   const def = cat.defaultWorkflow;
-  const line = (name: string) => `${profileLine(cat, name)}${escalationWords(cat.profiles[name])}`;
-  return [...(def ? [`Default ${line(def)}`] : []), ...Object.keys(cat.profiles).sort().filter((name) => name !== def).map(line)];
+  return [...(def ? [def] : []), ...Object.keys(cat.profiles).sort().filter((name) => name !== def)].map((name) => workflowItem(cat, name));
 }
 
 // defaultWorkflowLine says where the repository's default workflow comes from, and how to pick another when it is the

@@ -2053,6 +2053,11 @@ a.mode-badge:hover { text-decoration: underline; }
 /* A time inside a settings sentence reads as part of it, not as the log's mono timestamp. */
 .settings p time { font: inherit; font-variant-numeric: tabular-nums; }
 .workflow-list, .raw-pattern-list { margin: 0 0 8px; padding-left: 20px; }
+/* A workflow's parts stay close together, and each workflow stands apart from the next. */
+.workflow-list { overflow-wrap: anywhere; }
+.workflow-list > li + li { margin-top: 16px; }
+.workflow-list p, .workflow-stages { margin: 4px 0; }
+.workflow-stages { padding-left: 20px; }
 .raw-pattern-list { font-size: var(--text-small); overflow-wrap: anywhere; }
 /* A command to run, and the button that copies it. */
 button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small); }

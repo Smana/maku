@@ -89,11 +89,13 @@ become labelled rows. Example captures: [desktop, light](/images/web-ui/merge-po
 | A maintainer, under `repository` authority | **Promote to live** an eligible shadow class: with `gitops`, the factory opens the one-line pull request and the page links it; without, it shows the proposal and `gh pr create` command. A maintainer still merges. Records close from served live or an unmerged close, with no Merged or Abandon buttons. Ask an operator for an exception below the minimum, with a justification. A not-migrated page keeps the exception requests: they are the broker's records |
 | An operator (`policyManagement.operators`) | Approve or refuse a requested exception, once |
 
-**Workflows** on a repository's page says which workflow the repository runs by default, the
-other workflows a maintainer may pin, where an out-of-budget or not-converged run escalates, and
-each workflow's roles, description and dollar ceiling (`Default standard: roles implementer →
-reviewer · An implementer and a reviewer. · up to $5.10`). A workflow with no `template` says its
-roles are chosen at triage. It comes from the factory's
+**Workflows** on a repository's page lists the workflows a task of this repository may run, the
+default first. Each one says what it is for, what one task may spend (`up to $5.10`), its stages in
+order, and where a failed task goes next (`If it fails, moves to careful once, up to $13.60`). A task
+whose workflow you picked asks before it moves. A stage says what it does here: how many parts the
+planner may split a task into, whether a plan waits for your approval, code search, the judge before
+the review, and how many rounds it may send the work back. A workflow with no `template` says that
+triage chooses its stages. The list comes from the factory's
 [catalogue]({{< relref "/docs/reference/api.md#get-v1catalogueownername" >}}), and is left out when the
 factory did not answer. It writes nothing: pinning a workflow is not a setting.
 
