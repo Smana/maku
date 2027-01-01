@@ -124,6 +124,10 @@ const makuUsage = `usage: maku <command>
                                   per-stage cost and effect report for ended tasks of a repository
   workflow dry-run <name> [--file definition.yaml] [--repository owner/name] [--last 20] [--json]
                                   simulate a workflow definition over recent ended tasks and estimate cost (stores nothing)
+  workflow show [<name>] --config FILE [--since vX.Y.Z] [MANIFEST...]
+                                  print each setting of your workflows, and whether it is yours or a shipped workflow's,
+                                  offline; --since prints only the shipped settings that changed since the release
+                                  you upgrade from
   routine list [--repo owner/name] [--json]
                                   list upkeep routines configured on repositories you can read
   routine status [<repo>] <name> [--repo owner/name] [--json]
@@ -369,6 +373,10 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		if len(args) > 0 && args[0] == "install" {
 			return r.skill(args)
 		}
+	case "workflow":
+		if len(args) > 0 && args[0] == "show" {
+			return r.workflowShow(args[1:])
+		}
 	case "policy":
 		return r.policy(ctx, args)
 	case "config":
@@ -393,7 +401,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.version(args)
 	case "help", "-h", "--help":
 		return r.help(args)
-	case "login", "token", "rooms", "projects", "project", "needs", "status", "why", "changes", "checkout", "resume", "watch", "follow", "unfollow", "comment", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "teach", "skills", "learning", "fork", "run", "doctor", "mcp":
+	case "login", "token", "rooms", "projects", "project", "needs", "status", "why", "changes", "checkout", "resume", "watch", "follow", "unfollow", "comment", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "routine", "teach", "skills", "learning", "fork", "run", "doctor", "mcp":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
 	}
@@ -2180,13 +2188,14 @@ func (r Maku) stageTable(sts []stages.StageReport) error {
 
 func (r Maku) workflow(ctx context.Context, c maku.Client, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: maku workflow dry-run <name> [--file definition.yaml] [--repository owner/name] [--last 20] [--json]")
+		return errors.New("usage: maku workflow dry-run <name> [--file definition.yaml] [--repository owner/name] [--last 20] [--json], " +
+			"or maku workflow show [<name>] --config FILE [--since vX.Y.Z] [MANIFEST...]")
 	}
 	switch args[0] {
 	case "dry-run":
 		return r.workflowDryRun(ctx, c, args[1:])
 	default:
-		return fmt.Errorf("workflow: unknown subcommand %q (expected dry-run)", args[0])
+		return fmt.Errorf("workflow: unknown subcommand %q (expected dry-run or show)", args[0])
 	}
 }
 

@@ -132,6 +132,8 @@ type Cost struct {
 	// Served is the models that served the run's typed reading, by gen_ai_request_model, sorted
 	// (R10); nil when the query does not group by model.
 	Served []string
+	// Kinds is the run's tokens by kind (WS13), zero until a typed reading.
+	Kinds ModelUsage
 }
 
 // costsRetain is how long a run's last priced cost stays readable after the tick that dropped it:
@@ -383,6 +385,7 @@ type reading struct {
 	usd      int64
 	usdKnown bool
 	models   map[string]mono // the USD by served model: usd is their sum plus the account's base
+	kinds    [4]mono         // the tokens by kind: input, cache read, cache write, output
 	// prices is what each served model was last priced at while the run was live (#1176): pricesFor.
 	prices map[string]config.Price
 }
@@ -518,6 +521,30 @@ func (m *Meter) spend(id string, raw map[string]int64) int64 {
 	e.usdKnown = true
 	m.last[id] = e
 	return sum
+}
+
+// kinds is a run's monotonic tokens by kind over the models that served it, each kind growing on its own as total
+// does. Input holds the cache reads and writes, also when the gateway leaves them out (inputExcludesCache).
+func (m *Meter) kinds(id string, u Usage) ModelUsage {
+	if m.last == nil {
+		m.last = map[string]reading{}
+	}
+	var raw [4]int64
+	for _, mu := range u.byModel() {
+		if inputExcludesCache(mu.Input, mu.CacheRead, mu.CacheWrite) {
+			mu.Input += mu.CacheRead + mu.CacheWrite
+		}
+		for i, n := range []int64{mu.Input, mu.CacheRead, mu.CacheWrite, mu.Output} {
+			raw[i] += n
+		}
+	}
+	e := m.last[id]
+	for i, n := range raw {
+		e.kinds[i].total += max(0, n-e.kinds[i].raw)
+		e.kinds[i].raw = n
+	}
+	m.last[id] = e
+	return ModelUsage{Input: e.kinds[0].total, CacheRead: e.kinds[1].total, CacheWrite: e.kinds[2].total, Output: e.kinds[3].total}
 }
 
 // learn reads what the day ledgers settled for each listed run this meter holds no account of:
@@ -901,7 +928,7 @@ func (m *Meter) Tick(ctx context.Context) error {
 		}
 		if seen && u.Typed {
 			c := costs[r.ID]
-			c.Served = u.served()
+			c.Served, c.Kinds = u.served(), m.kinds(r.ID, u)
 			costs[r.ID] = c
 		}
 		if caps[r.ID], why = usdCap(in.runUSD, r, why); why != "" {

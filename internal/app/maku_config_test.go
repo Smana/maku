@@ -279,8 +279,12 @@ MergePolicy docs-links (generation 1 -> 2):
 warning: binding: Repository/ai-native-ref dead-links: MissingParameter: monitor.flux needs Repository.spec.merge.fluxSource
 ok: 13 accepted
 `
-	if out.String() != want {
-		t.Fatalf("got:\n%s\nwant:\n%s", out.String(), want)
+	got := out.String()
+	for strings.HasPrefix(got, "warning: ") { // what the factory logs when it starts comes first
+		_, got, _ = strings.Cut(got, "\n")
+	}
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 	out.Reset()
 	err := m.run(t.Context(), []string{"config", "validate", "--config", residual, "--base-config", residual, "--base", base, "--expect-unchanged", next})

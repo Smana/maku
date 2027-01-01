@@ -21,6 +21,7 @@ otherwise:
 
 | Step | What happens | How to check it |
 |---|---|---|
+| Your files | Check them with the new release's `maku`: whether the factory accepts them, and what changes in the settings you take from the shipped workflows | `maku config validate --config FILE MANIFEST...`, then `maku workflow show --since vX.Y.Z --config FILE MANIFEST...` with the release you run now |
 | CRDs | `helm upgrade` of `agent-factory-crds`. Additive fields only within a minor; an older CRD refuses objects the new factory writes | `kubectl get crd tasks.maku.ogenki.io -o yaml` carries the new field |
 | Broker | The `migrate` init container applies the schema as the owner role before the broker serves; migrations are additive | The broker pod is `Running`; the init container's log lists the applied files |
 | Factory | Reads the CRDs and the broker's new routes; an older broker refuses only the new posts, logged, never the task. Upgrade both together, the broker first: until it is upgraded, a room misses the facts the new factory writes, such as who merged its pull request | `maku_factory_build_info{version}` |
@@ -43,6 +44,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [A shipped workflow keeps what you leave out](#shipped-workflow-keys)
 - [Coordination is gone](#coordination-removed)
 - [Recommendations and five new advice migrations](#recommendations)
 - [Declared checks run in every workflow](#declared-checks)
@@ -127,6 +129,32 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## A shipped workflow keeps what you leave out {#shipped-workflow-keys}
+
+An entry named `quick`, `standard` or `careful` that writes only some keys now takes the others from the
+shipped workflow. Before, one key replaced the whole workflow: `careful` with only `models` lost its plan,
+its split, its code search and its judge, with no warning. Before you upgrade, the new release's
+`maku workflow show --since v0.67.0 --config FILE MANIFEST...` prints what each such entry gets back.
+
+- **Such an entry gets the rest back.** `careful` with only `models` plans, searches and is judged again,
+  and a task may spend up to $13.60. To keep what you run today, write the workflow whole, with `stages`.
+  To turn off one part, such as the judge, write it in `overrides`.
+- **An entry that writes `stages`, `template`, `tier`, `loop` or `checks` still takes nothing from the shipped
+  workflow.** Only two points below can change what it runs: `stallSteps`, and the scoper's model.
+- **A `loops` row with only `models` no longer replaces the shipped workflow**, nor does `loops.default` with only
+  `models` and `stallSteps`. The workflow gets its stages back.
+- **`loops.default.stallSteps` now counts for every workflow that stops a run that commits nothing.** One
+  written as `stages` stopped at 80 steps before, whatever the row said.
+- **Any other row for a shipped workflow still replaces it.** `maku config validate`, `maku workflow show` and the
+  factory's log now say what it loses. Write the change in `workflows.<name>.overrides` and remove the row: it will be refused together
+  with `templates`.
+- **A workflow that names a model for its scoper now runs it on that model**, on public repositories (on a
+  private one, a `tier-*` name only). Until now the line did nothing, and the scoper ran on its tier's model.
+  On OpenCode, a Gemini model moves [the whole task to OpenHands]({{< relref "/docs/use/repositories/opencode-harness.md#selecting-opencode" >}}),
+  its implementer too. To keep what you run today, remove the line.
+
+See [change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}).
+
 ## Coordination is gone {#coordination-removed}
 
 **Breaking.** Coordination, which planned one change across two repositories, is removed. A
@@ -167,7 +195,6 @@ kubectl get tasks.maku.ogenki.io -A -o json |
 | A plan across two repositories: `coordination_plan`, or a Slack mention that names both | One issue in each repository, under one project. A Slack mention that names two repositories is one ordinary request |
 | A final check across the repositories | An ordinary last issue, started once the others are merged |
 | `maku coordination checkout <parent>` | `gh pr checkout <number>` in each repository |
-
 ## Recommendations and five new advice migrations {#recommendations}
 
 Recommendations are **on by default** in v0.67 (`human.recommendations.enabled: true`): the optional question after an ended task that went badly, personal tips from the built-in catalogue, the header bell, each repository's **Suggestions** tab (`/policies/<owner>/<name>?tab=suggestions`), and the Slack DM question and weekly line.

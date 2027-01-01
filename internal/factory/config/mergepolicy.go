@@ -85,9 +85,36 @@ type GateDef struct {
 	When string `json:"when"`
 }
 
+// StageOverride changes settings of one stage of a shipped workflow (WS1): a key left out keeps the stage's own.
+// The implementer takes checks, search, stall, judge and maxRounds, the reviewer maxRounds and the scoper split.
+// +kubebuilder:object:generate=true
+type StageOverride struct {
+	Checks *bool `json:"checks,omitempty"`
+	Search *bool `json:"search,omitempty"`
+	Stall  *bool `json:"stall,omitempty"`
+	// Judge is evidence, a model alias, or none for no judge.
+	// +kubebuilder:validation:MaxLength=253
+	Judge *string `json:"judge,omitempty"`
+	// MaxRounds is 1 to 5 for the implementer, whose judge starts each round, and 0 to 5 for the reviewer.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=5
+	MaxRounds *int32         `json:"maxRounds,omitempty"`
+	Split     *SplitOverride `json:"split,omitempty"`
+}
+
+// SplitOverride changes how many parts the scoper may split a task into.
+// +kubebuilder:object:generate=true
+type SplitOverride struct {
+	// MaxParts is the most parts a split may hold: 2 to 5, or 1 to never split.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=5
+	MaxParts int32 `json:"maxParts"`
+}
+
 // HarnessProfile is one workflow (WF1, WF7, WR11): either the readable list form (budget and
 // stages) or the legacy bundle (template, tier, checks and loop), plus description, step-up and
-// per-role tuning. A Factory spells the map workflows.
+// per-role tuning. An entry called quick, standard or careful with none of stages, template, tier,
+// checks and loop starts from the shipped workflow of its name (WS1). A Factory spells the map workflows.
 // +kubebuilder:object:generate=true
 type HarnessProfile struct {
 	// +kubebuilder:validation:MaxLength=253
@@ -112,7 +139,7 @@ type HarnessProfile struct {
 	Escalation *Escalation `json:"escalation,omitempty"`
 	// StepUp is the workflow a task runs once more under when a run fails in a way a deeper
 	// workflow can help (WR4); empty goes to a maintainer. It is escalation's one-target form: set
-	// one of them.
+	// one of them. In an entry that starts from a shipped workflow, none removes its step-up.
 	// +kubebuilder:validation:MaxLength=253
 	StepUp string `json:"stepUp,omitempty"`
 	// Effort maps a non-implementer role to low, medium or high (CP9). An absent role keeps the
@@ -123,6 +150,10 @@ type HarnessProfile struct {
 	// tier-light, tier-standard and tier-frontier aliases; provider aliases are public only.
 	// +kubebuilder:validation:MaxProperties=4
 	Models map[string]ModelAlias `json:"models,omitempty"`
+	// Overrides changes settings of a shipped workflow's stages, role by role, and keeps the rest (WS1). Only an
+	// entry that starts from a shipped workflow takes it: set stages in any other.
+	// +kubebuilder:validation:MaxProperties=4
+	Overrides map[string]StageOverride `json:"overrides,omitempty"`
 }
 
 // EffectiveTier is the workflow's tier: Budget when set, else Tier.
@@ -295,7 +326,11 @@ func (c *Config) validateMergePolicy(bad func(string, ...any)) {
 		if p.Template == TemplateNone && (p.Checks != nil || p.Tier != "" || p.Budget != "" || len(p.Stages) > 0 || p.Loop != "" || p.Escalation != nil || p.StepUp != "" || len(p.Effort) > 0 || len(p.Models) > 0) {
 			bad("workflows.%s: template none runs nothing, so it takes no other key", name)
 		}
-		if len(p.Stages) > 0 {
+		problems := c.overrideProblems(name, c.written.workflows[name])
+		for _, problem := range problems {
+			bad("%s", problem)
+		}
+		if len(p.Stages) > 0 && len(problems) == 0 {
 			c.validateWorkflowStages(bad, name, p)
 		}
 		if p.Template != "" && p.Template != TemplateNone {
@@ -314,7 +349,7 @@ func (c *Config) validateMergePolicy(bad func(string, ...any)) {
 			}
 		}
 		c.validateWorkflowTuning(bad, name, p)
-		if p.StepUp != "" && p.Escalation != nil {
+		if w := c.written.workflows[name]; (w.StepUp != "" && w.Escalation != nil) || (p.StepUp != "" && p.Escalation != nil) {
 			bad("workflows.%s: set stepUp or escalation, not both", name)
 		}
 		if p.StepUp != "" {
@@ -331,7 +366,12 @@ func (c *Config) validateMergePolicy(bad func(string, ...any)) {
 					bad("workflows.%s.stepUp: cycle in stepUp chain", name)
 				}
 				if c.workflowCeilingLower(p, target) {
-					bad("workflows.%s.stepUp: %s has a lower ceiling than %s", name, p.StepUp, name)
+					if c.inheritsStepUp(name) {
+						bad("%s steps up to %s, whose budget is now lower: set workflows.%s.budget to %s, or workflows.%s.stepUp to none",
+							name, p.StepUp, name, cmp.Or(target.EffectiveTier(), "standard"), name)
+					} else {
+						bad("workflows.%s.stepUp: %s has a lower ceiling than %s", name, p.StepUp, name)
+					}
 				}
 			}
 		}

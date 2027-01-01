@@ -50,7 +50,7 @@ func TestPinHonouredInObserveAndApply(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			g := pinRig(t, resolveCfg(mode, 0), issueTask("3buqdlot", 7, "fix it"), "Smana", "workflow:review-search")
 			tk := g.reconcile(t, "3buqdlot", 1)
-			want := v1alpha1.ProfileStatus{Name: "review-search", Source: "label", Cohort: triage.CohortLabeled, Harness: "openhands", HarnessSource: "default", Checks: true,
+			want := v1alpha1.ProfileStatus{Name: "review-search", Hash: g.r.Cfg.Current().WorkflowHash("review-search"), Source: "label", Cohort: triage.CohortLabeled, Harness: "openhands", HarnessSource: "default", Checks: true,
 				Requested: "review-search"}
 			if p := tk.Status.Profile; p == nil || !reflect.DeepEqual(*p, want) {
 				t.Fatalf("%+v, want %+v", p, want)

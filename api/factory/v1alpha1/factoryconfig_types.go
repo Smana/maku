@@ -85,8 +85,9 @@ type FactorySpec struct {
 	// +kubebuilder:validation:MaxProperties=32
 	Loops map[string]config.Loop `json:"loops,omitempty"`
 	// Workflows are the factory's workflows (WF1, WF2, WR11): quick, standard, careful and none are
-	// shipped, and an entry here replaces the shipped one of its name whole. harnessProfiles, its
-	// old name, was removed (WF9, WF13).
+	// shipped. An entry for quick, standard or careful takes each key it leaves out from the shipped one
+	// (WS1), unless it writes stages, template, tier, loop or checks: it is then complete as written.
+	// harnessProfiles, its old name, was removed (WF9, WF13).
 	// +kubebuilder:validation:MaxProperties=16
 	Workflows map[string]config.HarnessProfile `json:"workflows,omitempty"`
 	// Roles are custom roles declared by the platform (WR11), each bound to a closed capability

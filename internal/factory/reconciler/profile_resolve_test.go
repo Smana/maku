@@ -107,6 +107,9 @@ func TestResolutionTable(t *testing.T) {
 				p.Recommended != c.want.recommended || p.TestFirst != c.want.testFirst || !p.Checks {
 				t.Fatalf("profile %+v, want %+v", p, c.want)
 			}
+			if want := g.r.Cfg.Current().WorkflowHash(c.want.name); p.Hash != want {
+				t.Fatalf("hash %q, want %q", p.Hash, want)
+			}
 			if c.want.recommended != "" && p.Why != "because" {
 				t.Fatalf("why %q", p.Why)
 			}
@@ -208,8 +211,11 @@ func TestResolutionReplaysOnce(t *testing.T) {
 	if n := countProfile(g.metrics.recorded); n != 0 {
 		t.Fatalf("counted before the write: %v", g.metrics.recorded)
 	}
+	hash, w := cf.WorkflowHash("review-search"), cf.HarnessProfiles["review-search"]
+	w.Effort = map[string]config.Effort{"reviewer": "low"} // the workflow changes before the replay: the task took the old one
+	cf.HarnessProfiles["review-search"] = w
 	tk := g.reconcile(t, "3buqdlot", 1)
-	if p := tk.Status.Profile; p == nil || p.Name != "review-search" || !p.Resolved || tk.Status.Phase != v1alpha1.PhaseQueued ||
+	if p := tk.Status.Profile; p == nil || p.Name != "review-search" || p.Hash != hash || !p.Resolved || tk.Status.Phase != v1alpha1.PhaseQueued ||
 		tk.Status.Scope == nil || tk.Status.Scope.State != "ready" || tk.Spec.ScopeMode != string(config.ScopeScoper) {
 		t.Fatalf("%s %q %+v %+v", tk.Status.Phase, tk.Status.Reason, tk.Status.Runs, p)
 	}

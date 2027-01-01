@@ -365,7 +365,8 @@ const MaxCandidateDefinitionBytes = 64 * 1024
 
 // CompileCandidate parses, validates, and compiles an unstored candidate workflow YAML definition
 // against c without mutating c (WR11, Task I5). rawYAML may be either a single workflow mapping
-// (budget, stages, ...) or a document holding workflows (and optional roles) keyed by name.
+// (budget, stages, ...) or a document holding workflows (and optional roles) keyed by name. As in the
+// config, some keys of a shipped workflow are enough (WS1).
 func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, Stages, error) {
 	if !profileRE.MatchString(name) {
 		return HarnessProfile{}, Stages{}, fmt.Errorf("workflow %q is not a valid workflow name", name)
@@ -453,6 +454,12 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 			return HarnessProfile{}, Stages{}, fmt.Errorf("invalid workflow definition: %w", err)
 		}
 	}
+	if problems := c.overrideProblems(name, p); len(problems) > 0 {
+		return HarnessProfile{}, Stages{}, errors.New(strings.Join(problems, "\n"))
+	}
+	if startsFromShipped(name, p) {
+		p = MergeWorkflow(c.shippedBase(name, c.written.loops), p)
+	}
 
 	if len(p.Stages) > 0 {
 		st, _, err := tmp.compile(name, p)
@@ -488,8 +495,8 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 }
 
 // compiledLoop resolves a list-form workflow's implementer loop policy, nil when neither stall nor
-// judge nor maxRounds is set.
-func compiledLoop(p HarnessProfile) *LoopPolicy {
+// judge nor maxRounds is set. A stall is as many steps as default's row says.
+func (c *Config) compiledLoop(p HarnessProfile) *LoopPolicy {
 	impl, ok := stageByRole(p, "implementer")
 	if !ok {
 		return nil
@@ -498,6 +505,9 @@ func compiledLoop(p HarnessProfile) *LoopPolicy {
 		return nil
 	}
 	lp := &LoopPolicy{StallSteps: DefaultStallSteps, Continuations: DefaultContinuations}
+	if n := cmp.Or(c.Loops["default"].StallSteps, c.defaultStallSteps); n != nil {
+		lp.StallSteps = *n
+	}
 	if impl.MaxRounds > 0 {
 		lp.Continuations = impl.MaxRounds
 	}

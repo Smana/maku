@@ -51,7 +51,7 @@ spec:
   workflows:
     careful:
       budget: frontier
-      description: Scoped first, judged before review. For wide or unclear tasks.
+      description: Planned first, judged before review. For wide or unclear tasks.
       stages:
       - gate:
           when: plan-first

@@ -1508,7 +1508,7 @@ func (r *Reconciler) floorProfile(cfg *config.Config, t *v1alpha1.Task, d triage
 		// The measurement's one variable (Gemini plan A8): the model of treatmentRoles, frozen here.
 		model, modelRoles, modelSource = e.TreatmentModel, slices.Clone(e.ModelRoles()), v1alpha1.ModelSourceTreatment
 	}
-	return &v1alpha1.ProfileStatus{Name: name, Source: source, Cohort: cohort,
+	return &v1alpha1.ProfileStatus{Name: name, Hash: cfg.WorkflowHash(name), Source: source, Cohort: cohort,
 		Harness: harness, HarnessSource: harnessSource, Model: model, ModelRoles: modelRoles, ModelSource: modelSource,
 		Checks: p.EffectiveChecks(), TestFirst: cfg.TestFirstIn(r.repo(cfg, t), name), Requested: d.Pin.Name, Refused: d.Pin.Refused,
 		Screenshots: screenshotsOf(r.repo(cfg, t))}
@@ -1792,6 +1792,7 @@ func (r *Reconciler) price(ctx context.Context, t *v1alpha1.Task) {
 		if c, ok := r.Costs.Get(rec.ID); ok {
 			served(&rec.Provenance, c.Served)
 			rec.CostMicroUSD = max(rec.CostMicroUSD, c.MicroUSD)
+			byKind(&rec.TokensByKind, c.Kinds)
 			if rec.Unpriced == "" {
 				rec.Unpriced = c.Why
 			}
@@ -1805,6 +1806,12 @@ func (r *Reconciler) price(ctx context.Context, t *v1alpha1.Task) {
 			"cap", t.Spec.Budget.TaskTokens)
 		record(ctx, func(ctx context.Context) { r.Metrics.RunBudgetFallback(ctx, "task", why) })
 	}
+}
+
+// byKind raises k, a run's recorded tokens by kind, to what the meter read: a tick with no reading lowers nothing.
+func byKind(k *v1alpha1.TokenKinds, read meter.ModelUsage) {
+	k.Input, k.CacheRead = max(k.Input, read.Input), max(k.CacheRead, read.CacheRead)
+	k.CacheWrite, k.Output = max(k.CacheWrite, read.CacheWrite), max(k.Output, read.Output)
 }
 
 func unpriced(t *v1alpha1.Task) string {

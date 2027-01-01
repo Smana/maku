@@ -65,7 +65,9 @@ func TestShippedWorkflowsFillAnEmptyFactory(t *testing.T) {
 	}
 }
 
-func TestShippedWorkflowsNeverOverride(t *testing.T) {
+// An entry that writes stages, template, tier, loop or checks is complete: nothing is merged into it, nor into
+// a loops row that names more than models.
+func TestACompleteEntryIsKeptAsWritten(t *testing.T) {
 	c := mustParse(t, strings.Replace(noTemplates, "caps:", `workflows: {standard: {template: solo, checks: true}}
 loops: {careful: {scope: steering}}
 templates: {solo: {roles: [implementer, reviewer], maxReviewRounds: 2}}

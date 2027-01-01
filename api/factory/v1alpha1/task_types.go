@@ -512,6 +512,10 @@ type Budget struct {
 type ProfileStatus struct {
 	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
+	// Hash is the workflow's version when the task took it: the short hash of its settings (WS13).
+	// +kubebuilder:validation:MaxLength=12
+	// +optional
+	Hash string `json:"hash,omitempty"`
 	// Source is where the workflow came from (WF3, WF4): a maintainer's label, the task's source
 	// (schedule, revert, oracle), the repository's default, an arm of the measurement (control,
 	// treatment), the scoper or an escalation. floor is a task triaged before the workflow left
@@ -1144,6 +1148,9 @@ type RunRecord struct {
 	Verdict string `json:"verdict,omitempty"`
 	// +optional
 	Tokens int64 `json:"tokens,omitempty"`
+	// TokensByKind splits tokens by what each is priced at (WS13); absent when the gateway's series names no kind.
+	// +optional
+	TokensByKind TokenKinds `json:"tokensByKind,omitzero"`
 	// The run's cost in micro-dollars, cache reads at their own rate, as the meter priced it.
 	// +optional
 	CostMicroUSD int64 `json:"costMicroUSD,omitempty"`
@@ -1205,6 +1212,19 @@ type RunRecord struct {
 	// Timings is the harness's numeric-only phase breakdown, check run count, and step count.
 	// +optional
 	Timings *RunTimings `json:"timings,omitempty"`
+}
+
+// TokenKinds is a run's tokens by kind. Input is all of the input: the tokens read from the cache and written to it
+// are part of it, and are counted again on their own.
+type TokenKinds struct {
+	// +optional
+	Input int64 `json:"input,omitempty"`
+	// +optional
+	CacheRead int64 `json:"cacheRead,omitempty"`
+	// +optional
+	CacheWrite int64 `json:"cacheWrite,omitempty"`
+	// +optional
+	Output int64 `json:"output,omitempty"`
 }
 
 // RunTimings is a run's phase durations in whole seconds, harness check run count, and step count.

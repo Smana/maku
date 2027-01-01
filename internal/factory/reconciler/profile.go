@@ -45,7 +45,7 @@ func (r *Reconciler) resolveProfile(ctx context.Context, cfg *config.Config, t *
 			break
 		}
 		v, _ := cfg.Workflow(name)
-		d := profileDecision{Name: name, Source: "scoper", Checks: q.Checks || v.EffectiveChecks(), TestFirst: q.TestFirst || cfg.TestFirstIn(r.repo(cfg, t), name),
+		d := profileDecision{Name: name, Hash: cfg.WorkflowHash(name), Source: "scoper", Checks: q.Checks || v.EffectiveChecks(), TestFirst: q.TestFirst || cfg.TestFirstIn(r.repo(cfg, t), name),
 			Recommended: q.Recommended, Why: q.Why, Offered: offered}
 		if err := r.applyProfile(ctx, cfg, t, d); err != nil {
 			return err
@@ -110,10 +110,11 @@ func (r *Reconciler) recommendedLabel(cfg *config.Config, t *v1alpha1.Task) stri
 
 // profileDecision is what applyProfile persists beside the spec it applies, under
 // AnnotationProfileDecision, so a replay can restore the status half of the decision without
-// reading a config that may have changed since: the frozen booleans, the scoper's recommendation
+// reading a config that may have changed since: the workflow's hash, the frozen booleans, the scoper's recommendation
 // and whether the class offered a choice, which the recommendation count hangs on.
 type profileDecision struct {
 	Name        string                 `json:"name"`
+	Hash        string                 `json:"hash,omitempty"`
 	Source      string                 `json:"source"`
 	Reason      string                 `json:"reason,omitempty"`
 	Checks      bool                   `json:"checks,omitempty"`
@@ -125,7 +126,7 @@ type profileDecision struct {
 }
 
 func (d profileDecision) restore(p *v1alpha1.ProfileStatus) {
-	p.Name, p.Source, p.Reason, p.Checks, p.TestFirst = d.Name, d.Source, d.Reason, d.Checks, d.TestFirst
+	p.Name, p.Hash, p.Source, p.Reason, p.Checks, p.TestFirst = d.Name, d.Hash, d.Source, d.Reason, d.Checks, d.TestFirst
 	p.Recommended, p.Why = d.Recommended, d.Why
 	if d.StepUp != nil {
 		s := *d.StepUp

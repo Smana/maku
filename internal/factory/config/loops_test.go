@@ -22,7 +22,7 @@ func TestLoopFor(t *testing.T) {
 	for class, want := range map[string]*LoopPolicy{
 		"standard": {StallSteps: 40, Continuations: 0, JudgeModel: ""},
 		"careful":  {StallSteps: 80, Continuations: 2, JudgeModel: "tier-standard"},
-		"quick":    nil, // default's row sets no key: off
+		"quick":    {StallSteps: DefaultStallSteps, Continuations: DefaultContinuations}, // default's row sets no key: the shipped quick
 		"review":   nil,
 	} {
 		got := cfg.LoopFor(class)

@@ -13,6 +13,7 @@ diataxis: reference
 - [Run tokens: the role table](#run-tokens-the-role-table)
 - [The ownership fence](#the-ownership-fence)
 - [Who may start work on a repository](#who-may-start-work-on-a-repository)
+- [Change a shipped workflow](#change-a-shipped-workflow)
 - [Loops](#loops)
 - [Steering](#steering)
 - [The scoper](#the-scoper)
@@ -47,15 +48,15 @@ human-authored pull request changes it. Source: `internal/factory/config/config.
 | `budgets` | `enforceTask`, `enforcePrincipal`, `factoryDailyUSD`, `upkeepDailyUSD` (`system:upkeep` daily cap for cron routines; `0` disables cron routine spend; manual runs charge `github:<login>` when `perPerson.enabled`, else `system:upkeep`), `humanDailyUSD` ([daily budgets]({{< relref "/docs/reference/budgets.md#daily-budgets" >}})), `perPerson: {enabled, dailyUSD}` ([per-person caps]({{< relref "/docs/reference/budgets.md#per-person-caps" >}})), each day positive (`upkeepDailyUSD` may be `0`). The token days `factoryDaily`, `humanDaily` and `perPerson.dailyTokens` load in this release only, ignored, each named in a startup warning | `enforceTask` true, `factoryDailyUSD` 42.50, `upkeepDailyUSD` `min(10.00, 0.25 * factoryDailyUSD)`, `humanDailyUSD` 8.50, `perPerson.enabled` false, `perPerson.dailyUSD` `humanDailyUSD` |
 | `routines` | `{uiWrite}` (`bool`): when `true`, maintainers with GitHub write access can save routine bindings from the `/routines` Web UI into ConfigMap `agent-factory-routine-bindings` (counted by `maku_factory_routine_config_writes_total`). Cluster RBAC on `Repository` and `Routine` CRs stays read-only | `uiWrite: false` |
 | `resume` | `maxPerTask` (1–5) | 2 |
-| `scoper` | `nudgeAt`, `maxToolCalls` (`1 <= nudgeAt < maxToolCalls <= 200`): the [scoper](#the-scoper)'s tool-call bounds, written as its brief's first line, `<!-- agent-factory scoper nudgeAt=N maxToolCalls=M -->`, which stays first when the run is resumed. `planTier` (`light`, `standard` or `frontier`): the tier whose model and run caps the scoper runs at (`maku install --print` writes `frontier`) | `nudgeAt` 25, `maxToolCalls` 40, `planTier` `light`, each defaulted alone |
+| `scoper` | `nudgeAt`, `maxToolCalls` (`1 <= nudgeAt < maxToolCalls <= 200`): the [scoper](#the-scoper)'s tool-call bounds, written as its brief's first line, `<!-- agent-factory scoper nudgeAt=N maxToolCalls=M -->`, which stays first when the run is resumed. `planTier` (`light`, `standard` or `frontier`): the tier whose run caps the scoper runs at, and whose model unless its workflow names one (`maku install --print` writes `frontier`) | `nudgeAt` 25, `maxToolCalls` 40, `planTier` `light`, each defaulted alone |
 | `meter` | `url`, `query`, `prices`, and the gateway's 429s from one source: `throttle.promQuery` (PromQL on `url`), or `logsURL` with `throttleQuery` (VictoriaLogs) | Required but `prices`; one 429 source, never both (`meter.throttle.promQuery and meter.logsURL with meter.throttleQuery: choose one`) |
 | `runs` | `group`, `namespace`, `namePrefix`: where AgentRuns live; `gatewayIdentity: true` states that each portable run calls the model gateway with its own projected token (the run-controller's `model.mode: gateway`, [the gateway]({{< relref "/docs/install/gateway.md" >}})), so the meter prices it and `loops` or `workflows` model overrides and `split` are accepted; `harnesses`: the harnesses whose image the run-controller has (default `[openhands, opencode]`; `openhands` is always one), and a `defaults`, `evaluation` or label choice outside it is refused; `aliasPresets`: `{public: {<alias>: <preset>}, internal: {…}}`, the gateway preset behind each alias, which decides where [Codex]({{< relref "/docs/use/repositories/codex-harness.md" >}}) may run. `group` is `maku.ogenki.io`, the run-controller's: cloud-native-ref's `cloud.ogenki.io` was removed in v0.49.0 and is refused ([upgrading]({{< relref "/docs/operate/upgrading.md#the-xr-run-kind-and-octo-sts" >}})) | the run-controller's AgentRun (`maku.ogenki.io`, `agents`, `run-`); `gatewayIdentity` false |
 | `tracing` | `otlpEndpoint`, `host:port` | Empty: tracing off |
 | `api` | `listen` (the chart's `api` port is `:8082`), `humanIssuer`, `humanJWKS`, `clientIDFiles`; `groups: {admin, member}`, the two groups the API admits; `systemIssuer`, `systemJWKS` (both or neither), `systemPrincipals`; `systemIssuerMode` (`jwks`, the default, or `tokenreview`: the apiserver reviews each system token, for a cluster whose issuer the factory cannot reach, such as kind or k3d; it takes neither `systemIssuer` nor `systemJWKS`, requires `api.systemPrincipals`, and the chart binds `system:auth-delegator`); `systemRepositories: {<principal>: [owner/name]}`, the listed repositories each system principal may start runs on; `access: {links: broker, ttl}`, the broker's GitHub account links that resolve a human caller to their GitHub login (`links` must be `broker`, `ttl` at most 5m); `tls: {certFile, keyFile}`, both or neither: the API serves TLS 1.3 from that pair, re-read when it is renewed, and the broker's `factoryURL` becomes `https://` (the chart's `api.tls` writes it); absent, plaintext; `projectIDFile` and `sponsored`, see [sponsored principals]({{< relref "/docs/reference/sponsored-principals.md" >}}); `humanJWKS` is optional with an `https://` `humanIssuer`, whose discovery document names it; `preset` is `zitadel` (the default, today's token rules) or `generic`, any OIDC issuer, which needs `rolesClaim` (a claim name, or an RFC 6901 pointer such as `/realm_access/roles`) and takes `tokenUse` (`id`, the default: the broker forwards the human's ID token, whose `aud` holds one of `clientIDFiles`' ids; or `access`, with `audience` or `audienceFile`, which `sponsored` needs too, in place of `projectIDFile`) and `sponsoredClientClaim` (`generic` only: the claim naming a sponsored token's client, one of `cid` (Okta), `appid` (Entra), `azp` or `client_id`; `azp` or `client_id` naming another client still refuses) | Required but `groups`, `access` and the system keys; `groups` defaults to `agents-admin` and `agents-member`, the broker's values. Without `access` every human run is refused |
 | `runlore` | `listen`, `tokenFile`, `minConfidence` (0–1], `dailyCap`; `repository`, the listed repository its issues and tasks go to | Required but `repository`, which defaults to the first entry |
 | `sandbox` | `suspend: {enabled}`: a run `POST /v1/runs` starts in an attended room gets `spec.suspendable: true`, which lets the room broker suspend it while its approval waits on an idle room (the broker's `suspend` config). Fixed on the claim at create | `enabled` false |
-| `loops` | `<workflow>: {ask, plan, tests, search, review, stallSteps, continuations, judge, scope, split, models}`, keyed by a workflow or `default`; see [Loops](#loops) | The [shipped workflows]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}})' `default` (`{ask: true, review: true, stallSteps: 80, judge: none}`), `quick` (`{ask: true, review: false, stallSteps: 80, judge: none}`) and `careful` rows |
-| `workflows` | `<name>: {budget (light, standard or frontier), stages (up to 8 ordered stages), stepUp, description (≤ 120 bytes), effort, models}` or the legacy bundle `{template, tier, checks, loop, escalation}`; a workflow sets `stages` or the legacy keys (`template`, `tier`, `loop`, `checks`), not both. `none` is an adopted pull request's (no run) and takes no other key. In `stages`, the list is linear (`scoper` → `tester` → `implementer` → `reviewer`, then any custom `read` role declared in `roles`) with exactly one `implementer`: `scoper` takes `split: {maxParts: 2–5}` and `gate: {when: plan-first}`; `tester` takes `when: repository.testFirst` (without it, every public task runs the tester, and the repository must set `merge.contractCheck`); `implementer` takes `checks`, `search`, `stall`, `judge` (`evidence` or a judge alias) and `maxRounds` (0–5); `reviewer` takes `maxRounds` (0–5): how many times that role may ask for changes, or end without a verdict, before the task goes to a maintainer. Each role's rounds are its own. `stepUp` names the one workflow a failed run steps up to on a verified failure (`quick` → `standard` → `careful` in the shipped ladder; `careful` names none); it cannot name itself, `none`, a cycle or a lower-ceiling workflow, and is mutually exclusive with `escalation`. `effort` and `models` are per-role overrides for a non-implementer role (built-in or declared in `roles`): absent effort is the harness's `high`, while a set value reaches the claim as `spec.effort` and the harness as `LLM_REASONING_EFFORT`; an absent model keeps the tier's model, then the loops row's public provider override. An internal run's model override is `tier-light`, `tier-standard` or `tier-frontier`, never a provider alias. Model overrides need `runs.gatewayIdentity`. The map's old name and a workflow's `testFirst` are refused ([upgrading]({{< relref "/docs/operate/upgrading.md#workflows-name-what-runs" >}})) | The [shipped workflows]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}}) in the list form where the file omits them |
+| `loops` | `<workflow>: {ask, plan, tests, search, review, stallSteps, continuations, judge, scope, split, models}`, keyed by a workflow or `default`; see [Loops](#loops) | `default`: `{ask: true, review: true, stallSteps: 80, judge: none}` |
+| `workflows` | `<name>: {budget (light, standard or frontier), stages (up to 8 ordered stages), stepUp, description (≤ 120 bytes), effort, models, overrides ([a shipped workflow's](#change-a-shipped-workflow))}` or the legacy bundle `{template, tier, checks, loop, escalation}`; a workflow sets `stages` or the legacy keys (`template`, `tier`, `loop`, `checks`), not both. `none` is an adopted pull request's (no run) and takes no other key. In `stages`, the list is linear (`scoper` → `tester` → `implementer` → `reviewer`, then any custom `read` role declared in `roles`) with exactly one `implementer`: `scoper` takes `split: {maxParts: 2–5}` and `gate: {when: plan-first}`; `tester` takes `when: repository.testFirst` (without it, every public task runs the tester, and the repository must set `merge.contractCheck`); `implementer` takes `checks`, `search`, `stall`, `judge` (`evidence` or a judge alias) and `maxRounds` (0–5); `reviewer` takes `maxRounds` (0–5): how many times that role may ask for changes, or end without a verdict, before the task goes to a maintainer. Each role's rounds are its own. `stepUp` names the one workflow a failed run steps up to on a verified failure (`quick` → `standard` → `careful` in the shipped ladder; `careful` names none); it cannot name itself, `none`, a cycle or a lower-ceiling workflow, and is mutually exclusive with `escalation`. `effort` and `models` are per-role overrides for a non-implementer role (built-in or declared in `roles`; the scoper takes the `triager`'s when it has none of its own): absent effort is the harness's `high`, while a set value reaches the claim as `spec.effort` and the harness as `LLM_REASONING_EFFORT`; an absent model keeps the tier's model, then the loops row's public provider override. An internal run's model override is `tier-light`, `tier-standard` or `tier-frontier`, never a provider alias. Model overrides need `runs.gatewayIdentity`. The map's old name and a workflow's `testFirst` are refused ([upgrading]({{< relref "/docs/operate/upgrading.md#workflows-name-what-runs" >}})) | The [shipped workflows]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}}) in the list form, for each workflow and each key the file [leaves out](#change-a-shipped-workflow) |
 | `roles` | `<name>: {capability, model?, effort?, brief}` (at most 16): custom roles declared by the platform, each named like a workflow (lowercase DNS-like persona, never a built-in role). `capability` binds one of the closed profiles (`read` → `reviewer` read-only token; `tests` → `tester`; `write` → `implementer`); custom roles may bind `read` only (`tests` and `write` are reserved for the built-in tester and implementer). `brief` is a relative path under the factory's configuration directory (e.g. `roles/security-reviewer.md`, projected via the chart's `roleBriefs` value), read at load, at most 16 KiB; path traversal and symlinks escaping the config directory are refused | None: built-in roles only |
 | `evaluation` | `{controlPercent (0–100), mode (observe or apply), treatment, treatmentHarness, treatmentModel, treatmentRoles}`: the team evaluation's control cohort of tasks with no pinned workflow (a class label is no pin), whether a recommended workflow is only recorded or used, and the workflow the treatment cohort runs on a task on the repository's default (a defined workflow other than `none`, else refused). Hashed apart from `triage.controlPercent`. `mode` governs the scoper's recommendation only: a workflow's `escalation` steps under `observe` too. `treatmentModel` (a gateway alias) puts the treatment cohort's `treatmentRoles` (default `[implementer]`) on that alias and changes nothing else, frozen as `status.profile.model` at triage, with `modelSource: treatment` on the runs; a provider alias reaches public tasks only. It is the measurement's one variable: refused beside `treatmentHarness` or `treatment`, and `treatmentRoles` without it is refused | `controlPercent` 0: no cohort; `mode` `observe` |
 | `mergeGuardrails` | `{protectedFiles, mandatoryChecks, maxPatchFiles, maxModifiedLines, maxPerDay, auditEvery, maxGrantLifetime}`: central bounds every resolved policy gains. `protectedFiles` defaults to `^\.github/`, `^\.policy\.yml$`, `^CODEOWNERS$`; caps default to 10 files, 300 lines and 5 per day. A policy cap above one is clamped; an explicit binding raise is `GuardrailMismatch`; an unset cap inherits it. `minPromotionEvidence` was removed: set `evidence` on each `MergePolicy` | Defaults as listed; `auditEvery` 5 (2 to 10): how often a live prose policy [asks a maintainer]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}); `maxGrantLifetime` 2160h (90 days) |
@@ -273,26 +274,100 @@ GitHub with the factory App; both answers are cached for
 `api.access` is refused `403 repository_permission`. Metrics carry a `repository` label whose
 values are the listed names only, anything else `other`.
 
+## Change a shipped workflow
+
+An entry named `quick`, `standard` or `careful` needs only the keys you change. Each key you leave out
+comes from the [shipped workflow]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}}), so a
+release can improve it. This puts the scoper and the reviewer on another model, and keeps the plan, the
+split, the code search and the judge of `careful`:
+
+```yaml
+workflows:
+  standard:
+    models: {reviewer: gemini-standard}
+    effort: {reviewer: medium}
+  careful:
+    models: {scoper: gemini-standard, reviewer: gemini-standard}
+    effort: {scoper: low, reviewer: medium}
+```
+
+| You write | You get |
+|---|---|
+| `description`, `budget`, `stepUp`, `models` or `effort` | The shipped workflow with those keys changed. `models` and `effort` change role by role |
+| `stepUp: none` | The shipped workflow without its step-up |
+| `escalation` | The shipped workflow with your `escalation` in place of its step-up |
+| `overrides` | The shipped workflow with those settings of its stages changed (below) |
+| `stages`, or the older `template`, `tier`, `loop` or `checks` | A workflow complete as you write it: nothing comes from the shipped one |
+
+A budget that leaves a shipped step-up pointing at a cheaper workflow is refused, and the message says
+what to set.
+
+`overrides` changes settings stage by stage:
+
+```yaml
+workflows:
+  careful:
+    overrides:
+      implementer: {judge: none}      # no judge
+      reviewer: {maxRounds: 3}
+      scoper: {split: {maxParts: 1}}  # plan, but never split
+```
+
+| Stage | Settings |
+|---|---|
+| `implementer` | `checks`, `search`, `stall`, `judge` (`evidence`, a judge alias or `none`), and `maxRounds` (1–5), the rounds its judge may start |
+| `reviewer` | `maxRounds` (0–5) |
+| `scoper` | `split.maxParts` (2–5, or 1 to never split) |
+
+To add or remove a stage, write `stages`. `overrides` is refused beside `stages`, for a stage the workflow
+does not have, and in a workflow of your own.
+
+`maku workflow show` prints every setting of a workflow, and whether it is yours or comes from Maku:
+
+```console
+$ maku workflow show careful --config factory.yaml resources/*.yaml
+careful, up to $13.60
+  description                Planned first, judged before review. For wide or unclear tasks.   shipped
+  budget                     frontier                                shipped
+  models.scoper              gemini-standard                         yours
+  effort.scoper              low                                     yours
+  stages                     scoper, tester, implementer, reviewer   shipped
+  ...
+```
+
+Before an upgrade, run it from the new release with `--since` and the release you run now: it prints only
+the shipped settings that change, with the old value and the new one.
+
 ## Loops
 
 Each entry under `loops` configures a workflow's stage switches, loop policy, split budget,
 built-in tools, and public model overrides: `<workflow>: {ask, plan, tests, search, review,
-stallSteps, continuations, judge, scope, split, models}`. The shipped defaults are `default`
-(`{ask: true, review: true, stallSteps: 80, judge: none}`), `quick`
-(`{ask: true, review: false, stallSteps: 80, judge: none}`), and `careful`: `quick` and `standard`
-end a run that commits nothing in 80 steps; only `careful` runs the completion judge.
+stallSteps, continuations, judge, scope, split, models}`. One row is shipped, `default`
+(`{ask: true, review: true, stallSteps: 80, judge: none}`): `quick`, `standard` and `careful` set
+these in their stages.
+
+A row can still change them:
+
+| The row | What it does to a shipped workflow |
+|---|---|
+| `loops.<workflow>` or `loops.default` with only `models` | Changes the models, nothing else |
+| `loops.default` with `stallSteps`, alone or beside `models` | Also sets after how many steps a run that commits nothing ends, in every workflow that has the stall rule, the ones written as `stages` included |
+| Any other row, the workflow's own or `default`'s | Replaces the workflow with the older form, which reads the row. `maku config validate`, `maku workflow show` and the factory's log name what is lost |
+
+In place of a row of the last kind, write `workflows.<name>.overrides` ([above](#change-a-shipped-workflow)):
+the row will be refused together with `templates`.
 
 ### Row resolution and inheritance
 
 Rows are keyed by a workflow name or `default` (every workflow without its own row); a row named
 after a class is refused. A task reads its workflow's `loop`, else the row named after its
-workflow, else `default`'s. A workflow written as `stages` takes its settings from them: its row may
+workflow, else `default`'s. A workflow you write as `stages` takes its settings from them: its row may
 hold `models` only, and any other key is refused.
 
 A row inherits each key it leaves unset from `default`'s (WF10): `models` role by role and tier by
 tier, `split` whole, and any key the row sets (`ask: false`, `plan: false`, `review: false`,
-`scope: off`, `search: false`, and `judge: none` included) is its own. The factory warns at load
-about each key a row inherits, and when inheritance switches its loop policy on.
+`scope: off`, `search: false`, and `judge: none` included) is its own. Where the workflow reads the whole
+row, the factory warns at load about each key the row inherits, and when that switches its loop policy on.
 
 ### Stage switches
 
@@ -323,9 +398,9 @@ on when it sets any of `stallSteps` (1–500), `continuations` (0–5), or `judg
 `frontier` propose [a split]({{< relref "/docs/concepts/factory.md#splits" >}}). `familyUSD`
 defaults to four of the child tier's `taskUSD`, and `childTier` to `standard`. It is refused
 without `plan: true` or `scope: scoper` on the same row, on `docs-links`, `revert`, or an oracle
-class, and without `meter.prices`. `anyTier: true` (default `false`; set on the shipped `careful`
-row) offers splits on every task of the workflow regardless of tier (needed where no classifier is
-deployed, so every task is `standard`).
+class, and without `meter.prices`. `anyTier: true` (default `false`) offers splits on every task of
+the workflow regardless of tier (needed where no classifier is deployed, so every task is `standard`).
+A split written in `stages`, as the shipped `careful` has, is always offered on every tier.
 
 `parallel` (`1` or `2`, default `1`) lets two parts of one split run at once. It is read here only: a
 workflow written as `stages` splits with `split: {maxParts}` and runs one part at a time. Two parts run
@@ -353,7 +428,8 @@ policy on, and a row without `tests` inherits `default`'s.
 ### Models and public aliases
 
 `models` (`{<role>: {<tier>: <alias>}}`) puts a role on a provider alias for a **public** task of
-that tier, the run's tier (the reviewer's is the other tier, the scoper's `planTier`):
+that tier, the run's tier (the reviewer's is the other tier; the scoper's is `planTier`, or the task's
+own when it was offered a split and that is higher):
 `kimi-frontier` (Moonshot's `k3.1-pro`) on `frontier`, `mistral-standard` (Mistral Medium 3.5) on
 `standard`, `mistral-light` (Mistral Small 4) on `light`, `gemini-standard` (Gemini 4 Neon) on
 `standard`, `gemini-light` (Gemini 4 Hydrogen) on `light`, `deepseek-standard` (DeepSeek V4 Pro) on

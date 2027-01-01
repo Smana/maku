@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strings"
 )
 
 // ResolvedHash is what an approval grant binds to (B13, Q9): the sha256 of the canonical JSON of
@@ -24,6 +25,24 @@ func ResolvedHash(variants ...Class) string {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// WorkflowHash is the version of workflow name a task records (WS13): the short hash of its settings, the same
+// whether the platform wrote the workflow whole or a few of its keys. A description runs nothing, and a switch that is
+// off is left out: a release that adds one changes no hash. "" for a name that is no workflow.
+func (c *Config) WorkflowHash(name string) string {
+	settings := c.WorkflowSettings(name)
+	if settings == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, s := range settings {
+		if s.Key != "description" && s.Value != "none" && s.Value != "false" {
+			b.WriteString(s.Key + "=" + s.Value + "\n")
+		}
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return ShortHash(hex.EncodeToString(sum[:]))
 }
 
 // ShortHash is a hash's first 12 hex digits, as the decision record prints it (resolved=).

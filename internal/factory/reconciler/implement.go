@@ -755,12 +755,12 @@ func (r *Reconciler) pinModel(cfg *config.Config, t *v1alpha1.Task, s *runs.Spec
 		s.Model = m
 		return source
 	}
-	if s.Persona != "" && s.Persona != s.Role {
+	if s.Persona != "" && s.Persona != s.Role { // a role of the platform's own, or the scoper, which runs as a triager
+		if m := cfg.ModelFor(r.workflow(cfg, t), s.DataClass, s.Persona, s.Tier); m != "" {
+			s.Model = m
+			return v1alpha1.ModelSourceClassModels
+		}
 		if _, custom := cfg.Roles[s.Persona]; custom {
-			if m := cfg.ModelFor(r.workflow(cfg, t), s.DataClass, s.Persona, s.Tier); m != "" {
-				s.Model = m
-				return v1alpha1.ModelSourceClassModels
-			}
 			return v1alpha1.ModelSourceTier
 		}
 	}
