@@ -71,7 +71,8 @@ func aiNativeRef(maintainer bool) catalogue.Catalogue {
 			"review-floor": {Checks: true, Description: "The default: triage picks the template", NotOffered: catalogue.NoTemplate},
 			"review-frontier": {Template: "trio", Roles: []string{"implementer", "tester", "reviewer"}, Tier: "frontier",
 				Checks: true, TestFirst: true, Offered: true, Description: "Changes across several files",
-				Escalation: &catalogue.Escalation{NotConverged: "review-floor"}},
+				Escalation: &catalogue.Escalation{NotConverged: "review-floor"},
+				Stages:     []catalogue.Stage{{Role: "implementer", Judge: "evidence", Rounds: 2}, {Role: "reviewer", Rounds: 2}}},
 		},
 	}
 }

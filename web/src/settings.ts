@@ -30,6 +30,7 @@ import type { NavSection } from "./settingslink";
 import { canonicalRepository } from "./repository";
 import { approvalRuleHref, repoPath } from "./summary";
 import type { ThemeController } from "./theme";
+import type { WorkflowStage } from "./workflow-words";
 
 export type { InstallBrokerEnv, InstallFactoryEnv, InstallInfo };
 
@@ -127,8 +128,9 @@ export interface CatalogueClass {
 export interface CatalogueProfile {
   template: string; roles: string[] | null; tier: string; checks: boolean; testFirst: boolean; loop: string;
   description: string; offered: boolean; notOffered?: string;
-  ceilingUSD?: number; stepUp?: string; stepUpCeilingUSD?: number; path?: string[];
+  ceilingUSD?: number; stepUp?: string; stepUpCeilingUSD?: number; stepUpAsks?: boolean; path?: string[];
   escalation?: { outOfBudget?: string; notConverged?: string } | null;
+  stages?: WorkflowStage[]; // absent from a factory that predates them, and where triage chooses the stages
 }
 export interface Catalogue {
   repository: string; evaluation: { mode: string; controlPercent: number }; approveToMerge: boolean; maintainer: boolean;
