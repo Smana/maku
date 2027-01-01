@@ -55,8 +55,10 @@ func overlay[V any](base, top map[string]V) map[string]V {
 	if len(top) == 0 {
 		return base
 	}
-	out := make(map[string]V, len(base)+len(top))
-	maps.Copy(out, base)
+	out := maps.Clone(base)
+	if out == nil {
+		out = make(map[string]V)
+	}
 	maps.Copy(out, top)
 	return out
 }
