@@ -48,7 +48,7 @@ const seen = (e: Element) => {
 };
 // boxes are a workflow's stages as a person reads them: the column, then each line.
 const boxes = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".stage")].map((s) =>
-  [Number(s.style.getPropertyValue("--column")), ...[...s.querySelectorAll(".stage-box > *")].map(seen)]);
+  [Number(s.style.getPropertyValue("--column")), ...[...s.querySelectorAll(".stage-box > :not(.stage-chevron)")].map(seen)]);
 
 afterEach(() => { history.replaceState(null, "", "/"); });
 
@@ -58,9 +58,9 @@ describe("the Workflows page", () => {
     expect(app.querySelector("h1")?.textContent).toBe("Workflows");
     expect([...app.querySelectorAll(".workflow h2")].map((h) => h.textContent)).toEqual(["quick", "standard", "careful", "thorough"]);
     expect(boxes(card(app, "quick"))).toEqual([[3, "Implementer", "standard model", "runs your checks"]]);
-    expect(boxes(card(app, "standard"))).toEqual([[3, "Implementer", "standard model", "runs your checks"], [5, "Reviewer yours", "gemini-standard, medium", "2 rounds"]]);
+    expect(boxes(card(app, "standard"))).toEqual([[3, "Implementer", "standard model", "runs your checks"], [5, "Reviewer yours", "gemini-standard, medium effort", "2 rounds"]]);
     expect(boxes(card(app, "careful"))).toEqual([
-      [1, "Planner yours", "light model, low", "splits into up to 4 parts"],
+      [1, "Planner yours", "light model, low effort", "splits into up to 4 parts"],
       [2, "Tests first", "standard model", "only where a repository asks"],
       [3, "Implementer", "frontier model", "with code search"],
       [4, "Judge", "light model", "checks the evidence, 2 rounds"],
@@ -147,6 +147,35 @@ describe("the Workflows page", () => {
     const { app } = await page({ workflows: [{ name: "ours", ceilingUSD: 5.1, from: { description: "yours", budget: "yours", stepUp: "yours", stages: "yours" } }] });
     expect(card(app, "ours").textContent).toContain("Triage chooses its stages for each task.");
     expect(card(app, "ours").querySelector(".workflow-line")).toBeNull();
+  });
+
+  it("renders a decorative SVG chevron on every stage box", async () => {
+    const { app } = await page();
+    const stageBoxes = [...app.querySelectorAll(".stage-box")];
+    expect(stageBoxes.length).toBeGreaterThan(0);
+    for (const b of stageBoxes) {
+      const chev = b.querySelector("svg.stage-chevron");
+      expect(chev).not.toBeNull();
+      expect(chev?.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
+  it("slugifies workflow names in panel ids and aria-controls", async () => {
+    const { app } = await page({ workflows: [{ ...answer()[0], name: "My Custom / Flow (v2)" }] });
+    const c = card(app, "My Custom / Flow (v2)");
+    const p = c.querySelector<HTMLElement>(".stage-panel")!;
+    const b = c.querySelector<HTMLElement>(".stage-box")!;
+    expect(p.id).toBe("stage-of-my-custom-flow-v2");
+    expect(b.getAttribute("aria-controls")).toBe(p.id);
+    expect(p.id).not.toMatch(/\s/);
+  });
+
+  it("does not duplicate Judge in the Judge stage box", async () => {
+    const { app } = await page({ workflows: [{
+      ...answer()[0], name: "judged",
+      stages: [{ role: "judge", model: "judge", judge: "evidence", rounds: 2, from: { judge: "shipped", maxRounds: "shipped" } }],
+    }] });
+    expect(boxes(card(app, "judged"))).toEqual([[4, "Judge", "", "checks the evidence, 2 rounds"]]);
   });
 
   it("sets a name and a description as text", async () => {

@@ -5,7 +5,7 @@
 // the descriptions come from there, so they are set as text, never as markup.
 
 import { statePill } from "./badges";
-import { el } from "./controls";
+import { button, el } from "./controls";
 import { plural, usd } from "./format";
 import { icon } from "./icons";
 import { INTROS } from "./intros";
@@ -13,7 +13,7 @@ import { readQuery, syncQuery } from "./query";
 import { repositoryHref } from "./repository-page";
 import { failed, settingsFrame, type CatalogueProfile } from "./settings";
 import { read } from "./settings-api";
-import { mark, marked, stagePanel, type Tries } from "./stage-panel";
+import { editedStages, mark, marked, resetTrial, slug, stagePanel, type Tries } from "./stage-panel";
 import { modelWords, type Choices } from "./stage-settings";
 import { emptyState, loadingSkeleton } from "./states";
 import type { ThemeController } from "./theme";
@@ -51,7 +51,7 @@ function does(s: Stage, before: Stage[]): string {
     own ? "your own role, read-only" : "",
     own && before.some((b) => b.role === "reviewer") ? "after the reviewer" : "",
     s.checks ? "runs your checks" : "",
-    ...stageDoes(s),
+    ...stageDoes(s.role === "judge" ? { ...s, judge: undefined } : s),
   ].filter(Boolean).join(", ");
 }
 
@@ -66,12 +66,44 @@ function stageItem(w: Workflow, s: Stage, before: Stage[], panel: HTMLElement, t
   box.setAttribute("aria-expanded", "false");
   box.setAttribute("aria-controls", panel.id);
   box.onclick = () => toggle(w, s, box, panel, tries);
+  const label = stageName(s.role);
   const name = el("strong");
-  name.append(...marked(w.from.stages !== "yours" && Object.values(s.from).includes("yours"), stageName(s.role),
+  name.append(...marked(w.from.stages !== "yours" && Object.values(s.from).includes("yours"), label,
     el("span", { className: "sr-only", textContent: ` in ${w.name}` })));
-  box.append(name, line([modelWords(s), s.from.effort === "agent" ? "" : s.effort].filter(Boolean).join(", ")), line(does(s, before)));
+  const model = modelWords(s);
+  const spec = [
+    model.toLowerCase() === label.toLowerCase() ? "" : model,
+    s.from.effort === "agent" || !s.effort ? "" : `${s.effort} effort`,
+  ].filter(Boolean).join(", ");
+  const chevron = icon("chevron");
+  chevron.classList.add("stage-chevron");
+  box.append(name, line(spec), line(does(s, before)), chevron);
   li.append(box);
   return li;
+}
+
+// syncEdited updates each stage box's dirty indicator and the workflow-level Reset button.
+function syncEdited(card: HTMLElement, edited: Set<string>, reset?: HTMLButtonElement): void {
+  for (const box of card.querySelectorAll<HTMLElement>(".stage-box")) {
+    const dirty = edited.has(box.dataset.stage ?? "");
+    if (dirty) {
+      box.dataset.edited = "true";
+      if (!box.querySelector(".stage-edited")) {
+        const badge = el("span", { className: "stage-edited", textContent: "edited" });
+        const chevron = box.querySelector(".stage-chevron");
+        if (chevron) chevron.before(badge); else box.append(badge);
+      }
+    } else {
+      delete box.dataset.edited;
+      box.querySelector(".stage-edited")?.remove();
+    }
+  }
+  if (reset) {
+    if (edited.size === 0 && document.activeElement === reset) {
+      (opened(card) ?? card.querySelector<HTMLElement>(".stage-box"))?.focus({ preventScroll: true });
+    }
+    reset.hidden = edited.size === 0;
+  }
 }
 
 const opened = (card: HTMLElement) => card.querySelector<HTMLElement>('.stage-box[aria-expanded="true"]');
@@ -140,7 +172,7 @@ function arrow(w: Workflow, below: string | undefined): string {
 
 // workflowCard is one workflow's row: its name and what it may spend, its stages, how it has done, where a failed task
 // goes when that is not the workflow below, and under them the stage that is open.
-function workflowCard(w: Workflow, elsewhere: boolean, tries?: Tries): HTMLElement {
+function workflowCard(w: Workflow, elsewhere: boolean, tries?: Tries, register?: (name: string, sync: (edited: Set<string>) => void) => void): HTMLElement {
   const card = el("section", { className: "workflow" });
   card.dataset.workflow = w.name;
   const top = el("div", { className: "workflow-top" });
@@ -148,9 +180,17 @@ function workflowCard(w: Workflow, elsewhere: boolean, tries?: Tries): HTMLEleme
   if (w.description) what.append(...marked(wrote(w, "description"), w.description));
   cost.append(...marked(wrote(w, "budget"), "up to ", el("strong", { textContent: usd(w.ceilingUSD * 1e6) })));
   top.append(...marked(w.from.stages === "yours", el("h2", { textContent: w.name })), cost, ...defaultIn(w.defaultIn ?? []), what);
+  let reset: HTMLButtonElement | undefined;
+  if (tries) {
+    reset = button("Reset", "reset-workflow", () => resetTrial(w.name, tries));
+    reset.className = "btn-quiet workflow-reset";
+    reset.setAttribute("aria-label", `Reset changes in ${w.name}`);
+    reset.hidden = true;
+    top.append(reset);
+  }
   card.append(top);
   const stages = w.stages ?? [];
-  const panel = el("div", { className: "stage-panel", id: `stage-of-${w.name}`, hidden: true });
+  const panel = el("div", { className: "stage-panel", id: `stage-of-${slug(w.name)}`, hidden: true });
   if (stages.length) {
     const ol = el("ol", { className: "workflow-line" });
     const columns = stages.map(columnOf); // the line that joins the boxes goes from the first column to the last
@@ -167,6 +207,11 @@ function workflowCard(w: Workflow, elsewhere: boolean, tries?: Tries): HTMLEleme
     card.append(p);
   }
   card.append(panel);
+  if (tries) {
+    const sync = (edited: Set<string>) => syncEdited(card, edited, reset);
+    register?.(w.name, sync);
+    sync(editedStages(w.name, tries));
+  }
   card.onkeydown = (e) => {
     const box = opened(card), on = e.target as Element;
     if (e.key !== "Escape" || !box || !(box.contains(on) || panel.contains(on)) || choosing(on)) return;
@@ -179,10 +224,18 @@ function workflowCard(w: Workflow, elsewhere: boolean, tries?: Tries): HTMLEleme
 // page is every workflow in one column, with an arrow down to the next one where a failed task goes there.
 function page(workflows: Workflow[], tries?: Tries): Node[] {
   if (!workflows.length) return [emptyState({ title: "No workflows to show.", body: "No configured workflows are visible for your repositories." })];
+  const syncs = new Map<string, (edited: Set<string>) => void>();
+  if (tries) {
+    const prev = tries.onChange;
+    tries.onChange = (workflow, edited) => {
+      syncs.get(workflow)?.(edited);
+      prev?.(workflow, edited);
+    };
+  }
   const out: HTMLElement[] = [];
   for (const [i, w] of workflows.entries()) {
     const why = arrow(w, workflows[i + 1]?.name);
-    out.push(workflowCard(w, !why, tries));
+    out.push(workflowCard(w, !why, tries, (name, sync) => syncs.set(name, sync)));
     if (!why) continue;
     const p = el("p", { className: "workflow-next" });
     const short = el("span");
