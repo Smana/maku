@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The Workflows page: what each workflow runs, stage by stage, which settings the platform wrote itself, and where a
-// failed task goes next. It changes nothing: workflows live in the platform's config. The names and the descriptions
-// come from there, so they are set as text, never as markup.
+// The Workflows page: what each workflow runs, stage by stage, which settings the platform wrote itself, how it has
+// done, and where a failed task goes next. It changes nothing: workflows live in the platform's config. The names and
+// the descriptions come from there, so they are set as text, never as markup.
 
 import { statePill } from "./badges";
 import { el } from "./controls";
@@ -16,6 +16,7 @@ import { failed, settingsFrame, type CatalogueProfile } from "./settings";
 import { read } from "./settings-api";
 import { loadingSkeleton } from "./states";
 import type { ThemeController } from "./theme";
+import { workflowResults, type Results } from "./workflow-results";
 import { nextWorkflow, stageDoes, stageName, type WorkflowStage } from "./workflow-words";
 
 // Stage and Workflow are GET /api/workflows's shapes (Go's offer.WorkflowStage and offer.Workflow). from is where each
@@ -29,6 +30,7 @@ export interface Workflow extends Pick<CatalogueProfile, "stepUp" | "stepUpCeili
   name: string; description?: string; ceilingUSD: number;
   stages?: Stage[]; // in the order they run, the judge as one of its own; none where triage chooses them
   defaultIn?: string[]; // only the repositories the viewer reads
+  results?: Results;
   from: Record<string, string>;
 }
 
@@ -170,8 +172,8 @@ function arrow(w: Workflow, below: string | undefined): string {
   return w.escalation?.outOfBudget === below && w.escalation.notConverged === below ? "if it runs out of budget or rounds" : "";
 }
 
-// workflowCard is one workflow's row: its name and what it may spend, its stages, where a failed task goes when that is
-// not the workflow below, and under them the stage that is open.
+// workflowCard is one workflow's row: its name and what it may spend, its stages, how it has done, where a failed task
+// goes when that is not the workflow below, and under them the stage that is open.
 function workflowCard(w: Workflow, elsewhere: boolean): HTMLElement {
   const card = el("section", { className: "workflow" });
   card.dataset.workflow = w.name;
@@ -191,6 +193,7 @@ function workflowCard(w: Workflow, elsewhere: boolean): HTMLElement {
     ol.append(...stages.map((s, i) => stageItem(w, s, stages.slice(0, i), panel)));
     card.append(ol);
   } else card.append(el("p", { className: "workflow-triage", textContent: "Triage chooses its stages for each task." }));
+  card.append(...workflowResults(w.results));
   const next = nextWorkflow(w);
   if (next && elsewhere) {
     const p = el("p", { className: "workflow-elsewhere" });
@@ -215,10 +218,10 @@ function page(workflows: Workflow[]): Node[] {
     p.append(short, el("span", { className: "sr-only", textContent: nextWorkflow(w) }));
     out.push(p);
   }
-  if (!out.some((e) => e.querySelector(".yours"))) return out;
   const legend = el("p", { className: "workflow-legend" });
-  legend.append(mark(), " marks a setting from your platform's config. The rest comes with Maku.");
-  return [legend, ...out];
+  if (out.some((e) => e.querySelector(".yours"))) legend.append(mark(), " marks a setting from your platform's config. The rest comes with Maku.");
+  if (workflows.some((w) => w.results)) legend.append(legend.hasChildNodes() ? " " : "", "Results cover the repositories you can read.");
+  return legend.hasChildNodes() ? [legend, ...out] : out;
 }
 
 // mountWorkflows renders the page. Its address may name a workflow, and a stage to open:

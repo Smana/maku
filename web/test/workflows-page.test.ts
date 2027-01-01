@@ -120,6 +120,20 @@ describe("the Workflows page", () => {
     expect(card(app, "quick").querySelector(".workflow-elsewhere")?.textContent).toBe(sentence);
   });
 
+  it("says how each one has done under its stages, and over which repositories", async () => {
+    const results = { tasks: 93, merged: 57, steppedUp: 36, steppedUpTo: "careful" };
+    const [quick, standard, careful, thorough] = answer();
+    const { app } = await page({ workflows: [{ ...quick, results: { tasks: 0, merged: 0 } }, { ...standard, results }, careful, { ...thorough, results }] });
+    const under = (name: string) => [...card(app, name).children].map((c) => `${c.className}: ${seen(c)}`).slice(2, -1);
+    expect(under("quick")).toEqual(["workflow-results: No task has ended in it yet."]);
+    expect(under("standard")).toEqual(["workflow-results: 57 of 93 merged (61%), 36 more moved on to careful."]);
+    expect(under("careful")).toEqual([]); // the factory did not say
+    expect(under("thorough").map((l) => l.split(":")[0])).toEqual(["workflow-results", "workflow-elsewhere"]);
+    expect(app.querySelector(".workflow-legend")?.textContent).toMatch(/ The rest comes with Maku\. Results cover the repositories you can read\.$/);
+    const plain = await page({ workflows: [{ ...quick, results }] });
+    expect(plain.app.querySelector(".workflow-legend")?.textContent).toBe("Results cover the repositories you can read.");
+  });
+
   it("names where a workflow is the default: a link to the one repository, a list of several", async () => {
     const { app } = await page();
     const links = (name: string) => [...card(app, name).querySelectorAll<HTMLAnchorElement>(".workflow-top a")].map((a) => [a.textContent, a.getAttribute("href")]);
