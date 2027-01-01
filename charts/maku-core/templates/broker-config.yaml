@@ -1,4 +1,5 @@
 {{- include "ap.refuseLearning" . -}}
+{{- include "ap.refuseCoordination" . -}}
 {{- $b := .Values.broker -}}
 {{- $local := include "ap.local" . -}}
 {{- include "ap.validate" . -}}

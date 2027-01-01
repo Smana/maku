@@ -1104,10 +1104,11 @@ func Load(path string) (Config, error) {
 }
 
 // refuseRemoved names a key a later release removed, with what replaced it, so the file fails on
-// what it means rather than on an unknown field: human.intake.plan.classes (WF13).
+// what it means rather than on an unknown field: coordination, and human.intake.plan.classes (WF13).
 func refuseRemoved(raw []byte) error {
 	var top struct {
-		Human struct {
+		Coordination json.RawMessage `json:"coordination"`
+		Human        struct {
 			Intake struct {
 				Plan map[string]any `json:"plan"`
 			} `json:"intake"`
@@ -1115,6 +1116,9 @@ func refuseRemoved(raw []byte) error {
 	}
 	if yaml.Unmarshal(raw, &top) != nil {
 		return nil // the strict decode reports it
+	}
+	if top.Coordination != nil {
+		return fconfig.ErrCoordinationRemoved
 	}
 	if _, ok := top.Human.Intake.Plan["classes"]; ok {
 		return errors.New("human.intake.plan.classes: removed, the factory's catalog names the workflows: set factoryURL and remove the table (https://maku.build/docs/operate/upgrading/#workflows-name-what-runs)")

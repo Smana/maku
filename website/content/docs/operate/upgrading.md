@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [Coordination is gone](#coordination-removed)
 - [Recommendations and five new advice migrations](#recommendations)
 - [Declared checks run in every workflow](#declared-checks)
 - [Repository lessons are gone](#lessons-removed)
@@ -125,6 +126,47 @@ a cluster.
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## Coordination is gone {#coordination-removed}
+
+**Breaking.** Coordination, which planned one change across two repositories, is removed. A
+[project]({{< relref "/docs/use/repositories/projects.md" >}}) groups the issues of one feature across repositories.
+
+**Before you upgrade**, and before the CRDs change, delete the coordination tasks the factory stored. To see the list
+first, leave out the last `|` and the `xargs` line:
+
+```bash
+kubectl get tasks.maku.ogenki.io -A -o json |
+  jq -r '.items[] | select(.spec.kind) | "\(.metadata.namespace) \(.metadata.name)"' |
+  xargs -r -n2 kubectl delete tasks.maku.ogenki.io -n
+```
+
+- **If you ran `mode: execute`**, let every family that has started finish first, or stop its tasks. The factory you leave
+  rejects a waiting child once its parent is gone, and the new one takes an unfinished integration task for an ordinary
+  task, and runs it.
+- **What it deletes.** The parents and their integration tasks. The children stay, and every room keeps its history. Once
+  the CRDs are upgraded the command finds nothing, because `spec.kind` is gone. A parent you forgot starts nothing, but
+  the factory logs an error about it until you delete it by name. To find it:
+  `kubectl get tasks.maku.ogenki.io -A | grep Coordinating`.
+- **The config.** Remove the `coordination` block from the factory's config (`maku-factory.config.coordination`) and from
+  the broker's (`maku.broker.coordination`), even with `mode: off`. The charts refuse to render with it, and the factory
+  and the broker refuse to start with it in a file you manage by hand.
+- **CRDs and GitOps.** `spec.kind`, `spec.coordination`, `spec.coordinationParent`, `spec.integration`,
+  `spec.coordinationArtifacts`, `status.coordination` and `status.result` leave the `Task` CRD, with the source
+  `coordination` and the phase `Coordinating`.
+- **The broker's Role** no longer reads tasks and ConfigMaps in the release namespace.
+- **The database.** `chat_threads` keeps its `coordination` column in this release, unread, so a rollback finds it. A
+  later release drops it.
+- **Removed.** The MCP tools `coordination_plan`, `coordination_draft`, `coordination_checkout`, `coordination_open` and
+  `room_integration`, `maku coordination checkout`, the `/api/coordinations/*` and `/v1/coordinations/*` routes, the
+  coordination panel of the room page, the four `AgentFactoryCoordination*` alerts with their two dashboard panels, and
+  the `maku_factory_coordination_*`, `maku_rooms_coordination_*` and `maku_slack_coordination_*` metrics.
+
+| Before | Now |
+|---|---|
+| A plan across two repositories: `coordination_plan`, or a Slack mention that names both | One issue in each repository, under one project. A Slack mention that names two repositories is one ordinary request |
+| A final check across the repositories | An ordinary last issue, started once the others are merged |
+| `maku coordination checkout <parent>` | `gh pr checkout <number>` in each repository |
 
 ## Recommendations and five new advice migrations {#recommendations}
 

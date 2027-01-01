@@ -63,6 +63,21 @@ printf 'baseURL: https://maku.ogenki.io/\n' > "$tmp/docs/superpowers/plans/site.
 out=$(bash "$here/names.sh" "$tmp" 2>&1 || true)
 grep -q '^docs/bad-site.md:1:' <<<"$out" || { echo "names.sh missed docs/bad-site.md"; exit 1; }
 if grep -qE 'ok-group\.md|superpowers' <<<"$out"; then echo "the CRD group or the history was refused: $out"; exit 1; fi
+# Coordination was removed: its name is refused, in any case, outside the history, the upgrade note and
+# the refusals of a leftover block; the Kubernetes Lease group and the plain verb pass.
+mkdir -p "$tmp/website/content/docs/operate" "$tmp/internal/config"
+printf 'coordination: {mode: off}\n' > "$tmp/bad-coordination.yaml"
+printf 'const PhaseWaiting = "Coordinating"\n' > "$tmp/bad-phase.go"
+printf 'type CoordinationPlan struct{}\n' > "$tmp/bad-type.go"
+printf '  - apiGroups: [coordination.k8s.io]\nreuse the work or coordinate with its author\n' > "$tmp/ok-lease.yaml"
+printf '## Coordination is gone\n' > "$tmp/website/content/docs/operate/upgrading.md"
+printf 'if top.Coordination != nil {\n' > "$tmp/internal/config/config.go"
+printf 'coordination in an old plan\n' > "$tmp/docs/superpowers/plans/coordination.md"
+out=$(bash "$here/names.sh" "$tmp" 2>&1 || true)
+for f in bad-coordination.yaml bad-phase.go bad-type.go; do
+  grep -q "^$f:1:" <<<"$out" || { echo "names.sh missed $f"; exit 1; }
+done
+if grep -qE 'ok-lease|upgrading\.md|internal/config|superpowers' <<<"$out"; then echo "an allowed use of the name was refused: $out"; exit 1; fi
 # Local agent worktrees under .claude/ are copies of the tree: the gates must never read them (S-11).
 git -C "$here/.." check-ignore -q .claude/worktrees/any/AGENTS.md || { echo "names_test: .claude/ is not ignored, so names.sh and spdx.sh read every local worktree"; exit 1; }
 echo "==> names_test: ok"

@@ -3,6 +3,11 @@ title: "Group work in a project"
 linkTitle: "Projects"
 weight: 60
 diataxis: how-to
+aliases:
+  - /docs/use/repositories/multi-repository/
+  - /docs/concepts/multi-repository/
+  - /docs/guide/multi-repository/
+  - /docs/multi-repository/
 description: "Make a maku project from a GitHub umbrella issue, add sub-issues or file new work into it, hand each one to the factory, and follow the whole feature on one page."
 ---
 
@@ -136,15 +141,3 @@ umbrella is missing. Add it by hand:
 
 Maku links an issue for you only when you could add it yourself on GitHub: you need write
 access to the umbrella's repository and to the repository the issue is in.
-
-## Project or coordination?
-
-| | Project | [Coordination]({{< relref "/docs/use/repositories/multi-repository.md" >}}) |
-|---|---|---|
-| Groups | Any number of issues, up to 100, in repositories of one owner | One change in two repositories |
-| Made by | A label on an umbrella issue, and GitHub's sub-issues | A coordination plan the factory writes and you confirm |
-| Starts runs | Never; each sub-issue is labelled on its own | In the order its plan sets |
-| Holds | Progress, what needs you, pull requests, cost | A versioned plan, dependencies, recovery |
-
-Use a project to see a feature; use coordination when two repositories must change together.
-A coordination family can sit inside a project.

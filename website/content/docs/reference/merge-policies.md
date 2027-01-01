@@ -458,8 +458,7 @@ A policy selects no workflow: a task's workflow comes from a maintainer's `workf
 source or the `Repository`'s `workflow.default` ([how the workflow is chosen]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}})).
 Workflow fields (`harness`, `harnessAllowed`, `escalation`, `checks`, `testFirst`), `mode: "off"`,
 and the `review` policy were removed from `MergePolicy` and bindings
-([upgrading]({{< relref "/docs/operate/upgrading.md#merge-policies-removals" >}})). The default workflow's `template` is read for
-[coordination]({{< relref "/docs/concepts/multi-repository.md" >}}) checks.
+([upgrading]({{< relref "/docs/operate/upgrading.md#merge-policies-removals" >}})).
 
 <!-- check: central -->
 ```yaml
@@ -1279,7 +1278,7 @@ without a restart. How is in [architecture]({{< relref "/docs/concepts/architect
 
 - **Live:** the catalogue and `repositories`, including each repository's policies and merge rules
   and adding or removing a repository. **Needs a rollout:** the startup switches, among them
-  `policyManagement`, `coordination`, `hardening` and `api`. The
+  `policyManagement`, `hardening` and `api`. The
   [table]({{< relref "/docs/concepts/architecture.md#live-fields-and-fields-that-need-a-rollout" >}}) lists both.
 - **A refused change** keeps the last accepted version while the factory runs. After a restart an
   invalid object is not served, and a factory with nothing to serve waits, unready, until its

@@ -3,7 +3,7 @@ title: "6. When the factory needs you"
 linkTitle: "6. When it needs you"
 weight: 60
 diataxis: how-to
-description: "Every kind of need, what to do for each and where: an approval in the room or Slack, a merge or review on GitHub, a question, a plan or a split to decide, a dropped issue, a failed check, a recovery, a hold, a coordination plan."
+description: "Every kind of need, what to do for each and where: an approval in the room or Slack, a merge or review on GitHub, a question, a plan or a split to decide, a dropped issue, a failed check, a recovery, a hold."
 aliases:
   - /docs/guide/when-the-factory-needs-you/
 ---
@@ -21,7 +21,7 @@ By the end of this chapter you will know what to do each time a task stops and w
 | [Merge](#hand-off) or [review](#review) | GitHub: review or approve the current head, or `maku approve` | Link to GitHub |
 | [Dropped issue](#dropped-issue): the issue a task waits for, or a part of its split, will not be done | `/factory retry`, `maku retry`, `maku cancel --discard`, Slack, or the room | **Start anyway**, **Drop this task** |
 | [Failed check](#failed-check) or [recovery](#recovery) | GitHub re-run, `/factory retry [deeper]`, `maku retry`, Slack, or the room | **Retry**, **Run again deeper** |
-| [Hold](#hold) or [coordination](#coordination) | The room's **Session › Driver**, or its coordination panel | Yes |
+| [Hold](#hold) | The room's **Session › Driver** | Yes |
 
 ### Why merges have no button in the room {#why-no-button}
 
@@ -73,9 +73,9 @@ assumption and pauses the task (`factory/needs-author`):
 - **To proceed on the assumption instead:** `/factory retry` on the issue, or `retry` in Slack. A
   [plan-first]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-first" >}}) task shows a plan for your approval first.
 
-## Plans, splits, failed checks, recovery, holds and coordination {#split}
+## Plans, splits, failed checks, recovery and holds {#split}
 
-<span id="failed-check"></span><span id="recovery"></span><span id="hold"></span><span id="coordination"></span><span id="dropped-issue"></span>
+<span id="failed-check"></span><span id="recovery"></span><span id="hold"></span><span id="dropped-issue"></span>
 
 - **Plan (`plan_review`):** approve it, revise it once with a comment, or split it
   ([Plan first]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-first" >}})).
@@ -92,7 +92,5 @@ assumption and pauses the task (`factory/needs-author`):
   flaky check on GitHub, or retry. `/factory retry deeper` (or **Run again deeper**) retries one
   workflow up ([chapter 8]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}})).
 - **Hold:** give the room's driver token back under **Session › Driver** so runs can resume.
-- **Coordination:** confirm and authorize two-repository plans in the room's coordination panel
-  ([Work across repositories]({{< relref "/docs/use/repositories/multi-repository.md" >}})).
 
 **Next:** [chapter 7]({{< relref "/docs/use/workflow/merging.md" >}}) explains why a pull request comes to you.

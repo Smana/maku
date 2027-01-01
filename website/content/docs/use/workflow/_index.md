@@ -37,7 +37,7 @@ check. Its room shows every step live.
 | 8. [When things go wrong]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}}) | Fix a set-up problem, unstick a task, stop everything, and undo a merge |
 
 Beyond the basics: [Plans, splits and deeper runs]({{< relref "/docs/use/workflow/plans-and-splits.md" >}})
-for work bigger than one pull request, and [Work across repositories]({{< relref "/docs/use/repositories/multi-repository.md" >}}).
+for work bigger than one pull request, and [Group work in a project]({{< relref "/docs/use/repositories/projects.md" >}}) for a feature that spans several issues or repositories.
 
 Keep the [cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) at hand: every label, comment,
 Slack phrase, tool and command on one page. Then the feature guides:

@@ -7,6 +7,9 @@
 {{- if hasKey (dig "hardening" "publisher" dict $cfg) "octoSTS" -}}
 {{- fail "config.hardening.publisher.octoSTS was removed in v4 step 8: set config.hardening.publisher.minter (https://maku.build/docs/operate/upgrading/#the-xr-run-kind-and-octo-sts)" -}}
 {{- end -}}
+{{- if hasKey $cfg "coordination" -}}
+{{- fail "config.coordination was removed: a project groups the issues of one feature across repositories. Remove the block (https://maku.build/docs/operate/upgrading/#coordination-removed)" -}}
+{{- end -}}
 {{- /* v4 step 8 (D8): the ZITADEL reader is removed; the broker's GitHub account links are the only
 identity source. */ -}}
 {{- if hasKey .Values "zitadelReaderSecret" -}}

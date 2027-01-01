@@ -268,6 +268,12 @@ refuse "at '/hardening/publisher'" --set hardening.publisher.audience=octo-sts.d
 refuse 'hardening.publisher.audience was removed in v4 step 8' --skip-schema-validation --set hardening.publisher.audience=octo-sts.dev
 refuse 'config.hardening.publisher.octoSTS was removed in v4 step 8' --set config.hardening.publisher.octoSTS.url=https://octo-sts.dev
 refuse 'config.runs.group cloud.ogenki.io, cloud-native-ref'"'"'s Crossplane AgentRun, was removed in v4 step 8 (D5)' --set config.runs.group=cloud.ogenki.io
+# Coordination is gone: a leftover block is refused by name, mode: off, an empty block and null included.
+gone='config.coordination was removed: a project groups the issues of one feature across repositories. Remove the block (https://maku.build/docs/operate/upgrading/#coordination-removed)'
+refuse "$gone" --set config.coordination.mode=plan
+refuse "$gone" --set-json 'config.coordination={"mode":"off"}'
+refuse "$gone" --set-json 'config.coordination={}'
+refuse "$gone" --set-json 'config.coordination=null'
 refuse 'config.github.agentsAppIDFile and apps.agents.existingSecret' --set apps.agents.existingSecret=x --set config.github.agentsAppIDFile=/a
 refuse 'config.github.mergerAppIDFile and apps.merger.mode factory' --set apps.merger.mode=factory --set config.github.mergerAppIDFile=/a
 refuse "value must be one of 'separate', 'factory'" --set apps.merger.mode=both

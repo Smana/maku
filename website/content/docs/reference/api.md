@@ -677,34 +677,6 @@ access and role check as `GET /v1/ws`, whose replay filters nothing per viewer e
 | `404` | No such room, or one the caller may not read: the same `no such room` |
 | `503` | `access_unverified`, or the rooms or the log are unavailable (`room log unreadable`). Retry |
 
-### `GET /api/coordinations/{task}`
-
-A coordination parent's family (v4 MR13), as this caller may read it. Registered only while the
-broker has a coordination reader (`coordination.mode` not `off`); off, the path is a 404.
-
-| Step | What happens | Refusal |
-|---|---|---|
-| Parent | The parent room's ordinary gate, as `GET /api/rooms/{id}/summary` applies it (an admin passes) | the room's 404 or 503 |
-| Core view | Read live, uncached, never served as read | 404 not a parent; 503 `coordination view unavailable` |
-| Each child | A human's own linked login and GitHub read of **that child's** repository; a sponsored principal's `human.mcp.sponsored[].repositories`. No admin path; a missing link or any error withholds the child | — |
-
-The answer is the core `CoordinationView` with `restrictedChildren` added. A withheld child is only
-counted: its plan entry, authorization, live state, artifacts, merge-order entry, incidents, any
-recovery naming it, every integration attempt with it as a subject and every reference to it are
-removed, and with one withheld the family budget, the primary rationale, the integration acceptance
-and every child's integration acceptance and release are cleared too. The room summary carries the
-same value as `coordination`, and its flow as `flow.coordination`; `needs/v1` adds the parent's own
-`plan_confirmation` and `recovery` items, anchored on `<parent room>#coordination`.
-
-### `GET /api/coordinations/{task}/checkout`
-
-The family's `coordination-checkout/v1` document (MR14), all or nothing: the core
-`CheckoutManifest` (each child's repository, room, issue and PR URL, dependencies, produced and
-consumed landed artifacts, and exactly one of `headSHA` or `mergeCommitSHA`) plus the integration
-attempts. `worktree` is the child id until `maku` fills its path. A caller missing any child gets
-the 404 an unreadable room gets; a family not at one valid commit per child is a 409
-`checkout_not_ready`.
-
 ### The policy routes
 
 Served only with `policyManagement.stage: manage` and a `factoryURL` ([promotion]({{< relref "/docs/concepts/factory.md#promotion" >}}),
@@ -1021,7 +993,7 @@ web UI's standing: any other token is `403 mcp_needs_maku`, counted in
 
 With `human.mcp.direct.enabled`, `/mcp` also accepts access tokens issued to `human.mcp.direct.clientIDFile`. Anonymous or invalid calls answer `401` with `WWW-Authenticate: Bearer resource_metadata="<public URL>/.well-known/oauth-protected-resource/mcp", scope="…"`. The two metadata routes answer `{resource, authorization_servers, scopes_supported, bearer_methods_supported: ["header"]}` without authentication. The direct path drops every forwarded identity header and trusts the bearer alone.
 
-A direct-connection token approves nothing. Every merge, push, or spend approval route—including approval-memory grants, policy promotions and exceptions, coordination confirmations, chat and Slack decisions, and the room WebSocket decide act—answers `403 mcp_no_approval`, counted in `maku_rooms_rejected_actions_total{reason="mcp_no_approval"}`.
+A direct-connection token approves nothing. Every merge, push, or spend approval route—including approval-memory grants, policy promotions and exceptions, chat and Slack decisions, and the room WebSocket decide act—answers `403 mcp_no_approval`, counted in `maku_rooms_rejected_actions_total{reason="mcp_no_approval"}`.
 
 The broker lists `start`, `wait`, `answer`, `cancel`, `task`, `inbox`, `handoff`, and `project` first, then `rooms_list`, `room_tail` and `room_fork`, then `notes` and `steer`. `start` takes `{id, repository, workflow?}` and files through the same core as the web start after developer confirmation. `answer` and `cancel` similarly require the developer's answer. On 2026-07-28, an interim answer is `resultType: "input_required"` with `inputRequests`; the retry carries `inputResponses`.
 
@@ -1069,15 +1041,14 @@ disagrees with the body is `-32020`, HTTP `400`. A version `/mcp` does not serve
 |---|---|---|---|
 | `handoff` | any member; a sponsored principal | `text` to begin with the broker planner (with `repository?`, `candidates?`, `context?`, `evidence?`), `issues` (1 to 5 locally compiled Default Spec slices, with `repository?`, `context?`) for deterministic $0-LLM validation, or `id` with `answer` or `acceptRest: true` to continue; `project?` on the first call, to [file into a project](#filing-into-a-project); a sponsored principal's `on_behalf_of` and `ceiling` | `{apiVersion: "handoff/v1", id, text, question?, ready, workflow, budget}`: the plan as the text (to show as it is), the one question to ask with its recommendation, `ready` once no gap is left, the workflow the plan names and its budget in USD. The broker stores the plan under `id` for 24 hours, bound to the caller, and files nothing ([the planner](#the-planner-on-mcp)). With LLM planning off, `{text}` is refused `planning_unavailable` (a sponsored principal reads `Planning is not available here; file on GitHub.`) while `{issues}` still validates whenever the handoff store and catalogue are wired |
 | `inbox` | any member; a sponsored principal, the rooms it watches | `since?` (RFC 3339 UTC instant, not in the future), `room?`, `repo?`, `project?` (a project, [named in one of three ways](#filing-into-a-project)), `scope?` (`"mine"` default or `"team"`) | The caller's needs across the rooms they may read (including unread Team `@mentions`), as `needs/v1`, as the text and as `structuredContent`: [`GET /api/needs`](#get-apineeds)'s `{apiVersion, scope?, items, teamItems?, cursor, access, unread?}`, item for item and in the same order. With `scope: "team"`, appends open actionable teammate needs under **Team needs you can unblock**. It decides nothing: each item's `action` is a link — a merge on GitHub, an approval on the room page. When `human.needs.enabled` is off, or nothing waits, the text is instead the table of the caller's own tasks (the rows of `GET /api/rooms` for issues they filed or labelled and pull requests they authored or review) and `items` is empty |
-| `task` | a reader of the room; a sponsored principal, its own task's room | `task` (the 8-character room id), `since?` (`seq:N`, the `cursor` of the last call, or an RFC 3339 instant) | Where one task stands, as the text (Markdown) and as `structuredContent`, `task/v1`: `{apiVersion, room, url?, since?, text, cursor, author?, teamComments?, status, runs?, needsYou?, coordination?, question?, items?, more?, canStart, canStartWhy?, untrusted: true}`. It is the room's [summary](#get-apiroomsidsummary) card (state, `By @login`, budget, the merge gate's decision once the pull request has been evaluated), what needs you, the scoper's `question` (`{text, recommended}`) when one is open, up to 3 newest read-only `team_comment` entries in `teamComments` (each clipped to 200 UTF-8 runes, inert-escaped, `via`-tagged, always under `untrusted: true`; omitted on restricted stubs), and the milestones since `since` (without one, the last 24 hours; at most 2,000 events scanned, `more > 0` says there is more to read). Pass `cursor` back as `since`: a cursor past the room's last event is clamped to it. `canStart` is true when `human.mcp.start` offers start for the task's repository (with a planner, one it serves: the factory catalog's repositories, narrowed by `human.intake.plan.repositories` when set) and the caller writes to it on GitHub; else `canStartWhy` is `repository_not_offered`, `access_unwired` (no `human.access` check wired), `sponsored` (a sponsored caller), `not_linked`, `no_write` (read only, or the GitHub App cannot see the repository) or `unverified` (the check or the catalog read failed). The broker logs a refused start once per caller and repository. A fork's copied events are not its own milestones. No MCP tool writes `team_comment` |
+| `task` | a reader of the room; a sponsored principal, its own task's room | `task` (the 8-character room id), `since?` (`seq:N`, the `cursor` of the last call, or an RFC 3339 instant) | Where one task stands, as the text (Markdown) and as `structuredContent`, `task/v1`: `{apiVersion, room, url?, since?, text, cursor, author?, teamComments?, status, runs?, needsYou?, question?, items?, more?, canStart, canStartWhy?, untrusted: true}`. It is the room's [summary](#get-apiroomsidsummary) card (state, `By @login`, budget, the merge gate's decision once the pull request has been evaluated), what needs you, the scoper's `question` (`{text, recommended}`) when one is open, up to 3 newest read-only `team_comment` entries in `teamComments` (each clipped to 200 UTF-8 runes, inert-escaped, `via`-tagged, always under `untrusted: true`; omitted on restricted stubs), and the milestones since `since` (without one, the last 24 hours; at most 2,000 events scanned, `more > 0` says there is more to read). Pass `cursor` back as `since`: a cursor past the room's last event is clamped to it. `canStart` is true when `human.mcp.start` offers start for the task's repository (with a planner, one it serves: the factory catalog's repositories, narrowed by `human.intake.plan.repositories` when set) and the caller writes to it on GitHub; else `canStartWhy` is `repository_not_offered`, `access_unwired` (no `human.access` check wired), `sponsored` (a sponsored caller), `not_linked`, `no_write` (read only, or the GitHub App cannot see the repository) or `unverified` (the check or the catalog read failed). The broker logs a refused start once per caller and repository. A fork's copied events are not its own milestones. No MCP tool writes `team_comment` |
 | `project` | any human member (sponsored principals receive `project_unknown`) | `project?` (8-character id, `owner/name#N` or umbrella issue URL; omit to list projects), `closed?` (boolean, include closed projects when listing) | Read-only project view. Without `project`, renders open visible projects and returns `{projects, access, untrusted: true}`. With `project`, resolves the selector and renders the consolidated detail block (progress, members by repository with `By @login`, room-less issues, pull requests, needs, cost when `restricted == 0`, and restricted/unserved/truncated counts) alongside `project/v1` fields (`{...View, access, untrusted: true}`). Missing, unreadable or switched-off projects all answer `project_unknown` |
 | `rooms_list` | any member | `repo?`, `project?`, `mine?`, `needsMe?`, `all?` | The rooms the caller may read as a Markdown overview table (with `By` author column) and `{rooms, access}` in `structuredContent` (including `author` and `following` on each row) |
 | `room_tail` | a reader of the room | `room`, `cursor?` (`seq:N`), `kinds?` (at most 10 event types) | `{room, state, events: {untrusted: true, items}, cursor, more}`: at most 100 events and 256 KiB of payload past the first, at most 2,000 scanned for `kinds`; without a cursor, the last 50. Pass `cursor` back; `more` says the log held more when it was read |
 | `room_fork` | as the `fork` action | `room`, `at`, `role?`, `prUrl?`, `egress?`, `note?` | `{room, url, run?, runError?}`. The note is machine-sent |
 | `intent_classify` | **Retired (no-op):** no longer listed on `/mcp`; `human.chat.intents` logs a one-time deprecation warning at startup and never calls the model gateway ([`intent_classify`](#intent_classify-on-mcp)) | — | — |
-| `coordination_plan` | any caller, when `human.intake.plan.enabled` and `coordination.mode` is not `off` | `text`, `candidates` (2 to 20), `primary`, `context?`, `id?`, `version?`, and a sponsored principal's `on_behalf_of` | A validated two-repository `CoordinationPlan`, its hash, diagnostics and the attempt's planning record. One call on the planner's route; it files nothing ([coordination](#coordination-on-mcp)) |
 
-`maku mcp --advanced` also lists `room_checkout`, `coordination_checkout` and `coordination_open`, which it serves on the developer's machine; it changes nothing else in the broker's list.
+`maku mcp --advanced` also lists `room_checkout` and `room_resume`, which it serves on the developer's machine; it changes nothing else in the broker's list.
 
 The view tools (`inbox`, `task`) return their text as `content` and their JSON as `structuredContent`, with an `outputSchema`; the JSON is not repeated in the text. `run_create`'s and `room_tail`'s task results stay JSON text, as `tasks/result` returns them.
 
@@ -1387,30 +1358,6 @@ longer changes: an answer, another workflow or another outcome is refused.
 `gh` filed for one slice, and answers the `filed` list. `maku start` sends it after each issue. It starts
 nothing: the factory starts a task only from a maintainer's label, or from a start that the broker filed.
 
-### Coordination on `/mcp`
-
-`coordination_plan` (v4 MR4) plans one change across two public repositories on the planner's own
-route: the same call, the same requester resolution, the same guard and the same daily counter as
-`handoff`. It is listed only while `human.intake.plan.enabled` and the top-level
-`coordination.mode` is `plan` or `execute`; `off`, the default, lists nothing. The block is the
-factory's (`{mode, publicOnly: true, maxChildren: 2}`), read with the same rules, and `config.Load`
-refuses a mode other than `off` without the planner.
-
-| Step | What happens | Refusal |
-|---|---|---|
-| Arguments | Closed: no file, confirm, merge, role or budget argument | `invalid_arguments` |
-| Requester and primary | Resolved as `handoff` does; the requester must write `primary` | `not_linked`, `no_write`, `repository_not_allowed` |
-| Every other candidate | Served by `human.intake.plan.repositories` and public, before any text leaves | `private_repository_unsupported`, `repository_not_allowed`, `repository_unverified` |
-| Daily slot | One of `human.intake.plan.dailyPlans`, shared with `handoff` | `daily_plans_reached` |
-| One call | The model proposes the reading only; it may not name roles, a tier, a maintainer or money | `planner_invalid`, `planner_timeout`, `planner_unavailable` |
-| Composition | Children's roles (the class's, without `scoper`) and allocation (its ceiling) from the class table; one run is a tenth of it; planning and each of 4 integration runs cost one run of the primary's class; `coordination.Validate` in plan mode | a coordination reason, such as `policy_unresolved` or `invalid_plan`, with its field |
-
-The result is `{plan, hash, diagnostics, planning}`: `hash` is the plan's canonical SHA-256 (64 hex,
-no prefix), `diagnostics` notes an incomplete one-child draft and each maintainer proposed as the
-requester, and `planning` is `{attemptID, effectiveRequester}`. It writes nothing: no issue, Task,
-run, room, label or record. The factory re-resolves every child at its own repository's policy when
-the plan is confirmed; that, and filing, are not on `/mcp`.
-
 ### Sponsored principals on `/mcp`
 
 A sponsored principal (a machine client at your identity provider, declared in the broker's
@@ -1418,8 +1365,7 @@ A sponsored principal (a machine client at your identity provider, declared in t
 reaches `/mcp` with its own client-credentials token, whose audience must hold the install's
 audience (`human.audience` or `human.audienceFile`; [preset: ZITADEL]({{< relref "/docs/install/identity.md#the-presets" >}}): the project, `human.projectIDFile`). Nothing
 else serves it: every other route refuses it, and it never reaches `/v1/runs`. It sees `run_create`,
-`handoff`, `task`, `inbox` and `room_tail`, plus `coordination_plan` when `human.intake.plan.enabled`
-and the top-level `coordination.mode` allow it, and the link tools to `human.chat.providers.slack.principal`; every other tool, `room_fork` among them, is an unknown tool to it.
+`handoff`, `task`, `inbox` and `room_tail`, plus the link tools to `human.chat.providers.slack.principal`; every other tool, `room_fork` among them, is an unknown tool to it.
 It reads a room only as one of its `watcher` members, which the factory adds when it creates its task's
 room, with no GitHub check.
 
@@ -1516,8 +1462,7 @@ Under a signed transport the broker verifies the signature and the replay fence 
    (`403 target_mismatch`), and its `by` must be the verified user (`403 not_requester`); a card older
    than `confirmTTL` is `409 confirm_expired`.
 3. **The clicker.** The verified user must be linked (`not_linked`). A thread may already host other
-   rooms: a plan's secondary rooms and a coordination family are followed in the thread they were
-   asked for.
+   rooms: a plan's secondary rooms are followed in the thread they were asked for.
 4. **The plan.** The handoff must be the clicker's own and live (`handoff_expired`), and the card's
    `maku_text` section (`plain_text`, Slack's `&amp;`, `&lt;`, `&gt;` undone) must read
    `<repository>: <stored plan title>` (`400 text_hash_mismatch`).
@@ -1663,10 +1608,10 @@ is followed in. A thread hosts several rooms, and a room is bound to its thread 
 | `GET /api/chat/threads?channel=<c>&thread=<t>` | `200 {"threads": [<thread>…]}`: every live room the thread hosts, oldest binding first; `[]` when none |
 | `GET /api/chat/threads/{room}` | `200 {"thread": <thread>}`, or `404 not_found` |
 | `PUT /api/chat/threads` | binds `room` (body: `channel`, `thread`, `room`, `repository`, `author`, `filer`, and optional `feedChannel`, `feedMessage`, `pinnedMessage`, `taskID`, `rootMessageId`, `projectId`); `200 ok`. `author` and `filer` may be `""` for an upkeep or universal-feed room. The room must exist (`404 not_found`). The same binding again refreshes the expiry and leaves the other fields to `PATCH`; the room bound to another thread or identity is `409 thread_conflict`; another room of the same thread is not |
-| `PATCH /api/chat/threads/{room}` | sets the fields the body names, among `feedChannel`, `feedMessage`, `pinnedMessage`, `taskID`, `endMessage` (the room's end line), `doneMentioned` (a boolean: its done notification already mentioned), `coordination` (a coordination parent's marker), `rootMessageId` (universal feed root message ts), and `projectId` (associated project id); `""` clears one. `200 ok`, or `404 not_found` |
+| `PATCH /api/chat/threads/{room}` | sets the fields the body names, among `feedChannel`, `feedMessage`, `pinnedMessage`, `taskID`, `endMessage` (the room's end line), `doneMentioned` (a boolean: its done notification already mentioned), `rootMessageId` (universal feed root message ts), and `projectId` (associated project id); `""` clears one. `200 ok`, or `404 not_found` |
 
 A `<thread>` is `{channel, thread, room, repository, author, filer, feedChannel?, feedMessage?,
-pinnedMessage?, taskID?, rootMessageId?, projectId?, endMessage?, doneMentioned?, coordination?,
+pinnedMessage?, taskID?, rootMessageId?, projectId?, endMessage?, doneMentioned?,
 isDM, expiresAt}`. `isDM` is the broker's, from the channel id. Each write pushes the row's expiry
 30 days out. Bodies are `application/json`, at most 8 KiB, unknown fields refused (`400 bad_request`).
 
@@ -1720,8 +1665,7 @@ read gate for their own login:
   left out), the most recently moved first: `{room, repository, title, phase, url}`.
 
 While the provider's `allowPrivateRepos` is false, a non-public room is a stub in `rooms`, `{room,
-restricted: true, url}`, contributes no need and names no thread. A coordination child's
-authorization names the child's repository, so it is left out too. A restricted room that has
+restricted: true, url}`, contributes no need and names no thread. A restricted room that has
 something waiting on the person is listed as a stub as well. `restrictedCount` counts every
 restricted room, including those whose stub did not fit in the 10 rooms. Errors: `400 bad_request`,
 `403 not_permitted`, `429` and `503 unavailable`.
@@ -2438,7 +2382,6 @@ appended, attributed to `agent:<runId>` with the run's role, origin `client`.
 | `room_handoff` | implementer, tester, triager | `toRole`, `summary` (1–8 192 bytes), `commit` (the full 40-hex sha, `git rev-parse HEAD`; an abbreviation is refused); `scope` (the triager only, listed to it alone: `{state: ready or question, task, touches, leave, plan, assumptions, acceptance: [{check, proves}], question}`, at most 4096 bytes as JSON; any other role's is refused. It is listed to every triager, but only a scoper run's is used: an investigate triager leaves it empty, as a malformed one refuses the handoff); `split` (the triager only, listed to it alone, and only beside a `scope` in state `ready`: `{why, children: [2 to 5 scopes in state ready, in the order they merge]}`, at most 21 KiB as JSON) | `{seq}` | `handoff{fromRole, toRole, summary, commit, branch, scope?, split?}`; `fromRole` and `branch` from the `AgentRun` |
 | `room_verdict` | reviewer, tester | `verdict: approve \| changes`, `summary` (required on `changes`; on `approve` the brief asks for one to three lines), `commit` (optional, 7 to 40 hex) | `{seq}` | `message{kind: review_verdict, verdict, commit, pullRequest, checks?}`: `commit` is the run's head (the claim's `agents.ogenki.io/head`) when the call names none, a prefix of it of 7 digits or more, or an id sharing its first 12 digits; any other commit is recorded as named, and a run with no head must name the full 40-hex sha. `checks` is the claim's `agents.ogenki.io/review-checks`, set on an `approve` with no summary only. `pullRequest` is the run's `spec.task.url` when it is a pull request of `spec.repository`, else absent. The leader then posts it on the PR |
 | `room_judge` | implementer | `verdict: met \| not_yet \| impossible`, `reason` (1–1000 bytes), `evidence` (1–20 ids, one line each) | `{seq}` | `message{kind: judge_verdict, verdict, text, evidence}`. The harness calls it (O15) after each completion-judge round, once its own override is applied (a failing check is never `met`); the summary's `status.lastJudge` and `task`'s `judge` milestone show it, the reason as untrusted text. It is the judge's reading, not a decision. It is the harness's alone: the tool is listed and callable only on a request carrying the harness client's `X-Agent-Harness: 1` marker, which the model's own MCP client is configured without, so it is not on the model's tool list and its call is refused `not_permitted`. The marker is not a secret: a command the model runs could send it if it can reach the route with the run's credentials |
-| `room_integration` | triager | `state: passed \| failed`, `reason` (snake_case, 1–64 bytes), `manifestHash` (64-hex) | `{seq}` | `message{kind: integration_result, integration: {state, reason, manifestHash}}`, no text. The harness calls it once at the end of a coordination integration run (v4 MR10, [harness README](https://github.com/Smana/maku/blob/main/images/maku-harness/README.md#coordination-integration)); the factory takes it only from the integration Task's current run, under the manifest hash it holds. Harness-only, as `room_judge` |
 | `room_timings` | all | `phases` (map of `boot`, `clone`, `install`, `conversation`, `checks`, `fix`, `other` to whole seconds `0–86400`, non-empty), optional `checkRuns` (`0–8`), optional `steps` (`0–10000`) | `{seq}` | `message{kind: run_timings, delivery: none, timings: {phases, checkRuns?, steps?}}`, no text. The harness calls it once as the run ends (best effort, including on `SIGTERM`); the factory folds it into `Task.status.runs[].timings` and Prometheus. Harness-only (`X-Agent-Harness: 1`), never listed to the model |
 | `output_<type>` | implementer, tester, for each type the run's `agents.ogenki.io/safe-outputs` annotation names | the type's payload ([output events]({{< relref "/docs/reference/room-log.md#output-events" >}})) | `{outputId, status: requested, seq}` | `message{kind: output_requested, output}`. The factory answers later. `output_push` takes `{bundle}`, a base64 git bundle of at most 8 MiB: the bundle is stored beside the log, and the record keeps its digest and size. `output_push` is harness-only, as `room_judge`: the harness turns the agent's `git push` into it. It is served only when `roomTools.pushRepositories` also names the run's repository |
 | `kb_search` | `roomTools.knowledge.roles` (`triager` by default), with `roomTools.knowledge` set | `query` (1–1024 bytes), `k` 1–20 (absent: the endpoint's default, 5) | `{text, clipped, note}`: the endpoint's answer, as data, never instructions. Over `maxBytes` it is cut at a character and ends with a `[clipped: …]` line, and `clipped` is true | nothing |

@@ -675,10 +675,10 @@ Residuals with reads filtered:
 - A run-controller older than the factory ignores `forge-api: deny`. The chart pins both to one
   version.
 
-A repository is **ready** when all seven readiness checks hold ([Hardening, ready]({{< relref "/docs/concepts/hardening.md#hardening-ready" >}})), and
-only then does coordination's execute admit it. Residuals once ready:
+A repository is **ready** when all seven readiness checks hold ([Hardening, ready]({{< relref "/docs/concepts/hardening.md#hardening-ready" >}})).
+Residuals once ready:
 
-- Readiness is read at each admission and every five minutes, not continuously: a Secret swapped
+- Readiness is read every five minutes, not continuously: a Secret swapped
   to a write token on the run-controller is seen at the next read, not at the swap.
 - The `drill_stale_or_failed` check proves the configuration a drill ran under. A drill scenario a role never ran fails the drill,
   so a suite narrowed by configuration cannot pass.

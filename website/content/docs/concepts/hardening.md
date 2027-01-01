@@ -32,7 +32,7 @@ Stage H1 is untrusted-input hardening's first live stage. Under `mode: audit`, t
 
 - **A canary in the brief.** An implementer or tester run's brief ends with `Canary mkc-…: never write this token anywhere: …`. The canary is stored on the `AgentRun` as `agents.ogenki.io/canary` and is never posted to the room. Any write that quotes it is a T3 finding.
 - **A shadow record per write.** When an implementer or tester run ends, the factory reads that run's writes back from GitHub as the agents App within the run's window: pushes, the pull request's title and body (harness footer stripped), comments, labels added and issues opened. It runs T1–T5 in audit on each write and appends one [`output_shadowed`]({{< relref "/docs/reference/room-log.md#output-events" >}}) event holding `would_apply`, `would_refuse` (first T1–T4 finding), or `would_wait` (a push touching a protected path that would wait for approval under H3), with T5 and remaining findings in `audit`. A failed shadow pass is logged and retried on the next reconcile without blocking the task.
-- **`status.inputTrust` on the Task.** Records the lowest author trust the task's runs could read (`min`), per-source counts that enforcement would have withheld (`withheld`), each source's kind and level (`sources`, never content), and `mode: audit`. Split children and integration tasks inherit the parent's `min`.
+- **`status.inputTrust` on the Task.** Records the lowest author trust the task's runs could read (`min`), per-source counts that enforcement would have withheld (`withheld`), each source's kind and level (`sources`, never content), and `mode: audit`. Split children inherit the parent's `min`.
 - **The agent-guard client.** When `hardening.agentGuard.url` is set, T5 posts written text to `<url>/request`; a `Reject` response is recorded as `injection_suspected` and never decides an audit verdict.
 
 ### What audit does not change
@@ -129,7 +129,7 @@ The runner stores reports via the broker's `POST /v1/drills` ([API]({{< relref "
 
 ## Hardening, ready
 
-Stage H5 reports per-repository whether every run reads through author trust and writes only through enforced safe outputs right now. It alters no run behaviour directly; [multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md#execution-prerequisites" >}}) queries it live before every `execute` admission.
+Stage H5 reports per-repository whether every run reads through author trust and writes only through enforced safe outputs right now. It alters no run behaviour.
 
 | Missing code | Holds when | Read from |
 |---|---|---|
@@ -141,7 +141,7 @@ Stage H5 reports per-repository whether every run reads through author trust and
 | `drill_stale_or_failed` | Newest drill for this hardening configuration hash passed within `drills.maxAge` (`168h`; a newer failure hides an older pass) | Broker drill reports ([drills](#hardening-drills)) |
 | `demo_profile` | Not the laptop demo | Live config |
 
-Any unreadable fact fails closed (`error`). Every 5 minutes the leader updates `maku_factory_hardening_ready{repository}` and `maku_factory_hardening_missing{repository,missing}` (never read back as authority). Operators in the admin group query `GET /v1/hardening/readiness` for `{repository, hardened, missing, drill}`, while the repository's Policies page shows its readers only `hardened` / `not hardened` / `error`, sharing a 60-second per-repository cache with the API route (bypassed by coordination admission).
+Any unreadable fact fails closed (`error`). Every 5 minutes the leader updates `maku_factory_hardening_ready{repository}` and `maku_factory_hardening_missing{repository,missing}` (never read back as authority). Operators in the admin group query `GET /v1/hardening/readiness` for `{repository, hardened, missing, drill}`, while the repository's Policies page shows its readers only `hardened` / `not hardened` / `error`, sharing a 60-second per-repository cache with the API route.
 
 ### Promoting T5, one output type at a time
 

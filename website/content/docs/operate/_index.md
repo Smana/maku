@@ -29,7 +29,7 @@ and a stop when the fleet is unsafe.
 | Page | Open it when |
 |---|---|
 | [Operating rooms]({{< relref "/docs/operate/rooms.md" >}}) | Checking broker probes, scraping room metrics, querying the room log with SQL, calling the system API, running retention, backing the log up, or ordering an upgrade |
-| [Operating the factory]({{< relref "/docs/operate/factory.md" >}}) | Watching task timings, rolling out outcome-overlap detection, coordination, untrusted-input hardening, spend per identity, sponsored or internal principals, webhooks, or Slack intents in shadow |
+| [Operating the factory]({{< relref "/docs/operate/factory.md" >}}) | Watching task timings, rolling out outcome-overlap detection, untrusted-input hardening, spend per identity, sponsored or internal principals, webhooks, or Slack intents in shadow |
 | [Operating merge policies]({{< relref "/docs/operate/merge-policies.md" >}}) | Reading shadow tallies before a promotion, lifting a demotion, fixing a refused binding, turning on approval reuse or a required `maku/config` check, tuning merge caps |
 | [Budgets and the ledger]({{< relref "/docs/operate/budgets.md" >}}) | Setting caps, rolling out per-person enforcement, reading a day's ledger, pricing models, comparing stage costs |
 | [Operating routines]({{< relref "/docs/operate/routines.md" >}}) | Turning routines on, adding `on:` event triggers, reading why a firing was skipped, the yield breaker and the upkeep day |

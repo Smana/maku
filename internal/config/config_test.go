@@ -1212,6 +1212,17 @@ func TestPlanClassesRemoved(t *testing.T) {
 	}
 }
 
+// A leftover coordination block stops the start by name, mode: off and an empty block included.
+func TestCoordinationRemoved(t *testing.T) {
+	const want = "coordination was removed: a project groups the issues of one feature across repositories. " +
+		"Remove the block (https://maku.build/docs/operate/upgrading/#coordination-removed)"
+	for _, block := range []string{"coordination: {mode: off}\n", "coordination: {mode: plan}\n", "coordination: {}\n", "coordination:\n"} {
+		if _, err := Load(write(t, block+valid)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v", block, err)
+		}
+	}
+}
+
 func TestStartDefaultsOnWithPlanner(t *testing.T) {
 	base := valid + "\n  mcp:\n    enabled: true\n  roomctlClientIDFile: /etc/room-broker/maku/client-id\n" +
 		"  access:\n    ttl: 5m\n" + githubLink +

@@ -127,8 +127,8 @@ The tools behind them ([Coding agents]({{< relref "/docs/use/interfaces/coding-a
 | `notes` | Lists, edits or withdraws your queued notes |
 | `steer` | Drafts a steer: a link that opens the room with the composer filled in; you press **Steer now** |
 
-`maku setup <client> --advanced` adds `room_checkout` and the coordination checkout tools, which work on your
-disk. No tool approves, merges or steers on the agent's say.
+`maku setup <client> --advanced` adds `room_checkout` and `room_resume`, which work on your disk. No tool
+approves, merges or steers on the agent's say.
 
 ## In your terminal {#terminal}
 

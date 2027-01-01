@@ -18,7 +18,6 @@ Prometheus metric series exported by the broker, its MCP servers, the Slack adap
 - [Workflow, stage and run metrics](#workflow-stage-and-run-metrics)
 - [Routine metrics](#routine-metrics)
 - [Run controller and egress proxy metrics](#run-controller-and-egress-proxy-metrics)
-- [Coordination metrics](#coordination-metrics)
 - [Hardening metrics](#hardening-metrics)
 - [Spend and principal metrics](#spend-and-principal-metrics)
 
@@ -28,8 +27,6 @@ Prometheus metric series exported by the broker, its MCP servers, the Slack adap
 |---|---|---|--- |
 | `maku_rooms_build_info` | gauge | `version` | Always 1; carries the running version |
 | `rooms` | gauge | `phase` | Rooms per phase |
-| `maku_rooms_coordination_views_total` | counter | `outcome` (`ok`, `restricted`, `not_found`, `unverified`, `other`) | Coordination parent views asked for, and whether a child was withheld |
-| `maku_rooms_coordination_checkout_manifests_total` | counter | `outcome` (`served`, `restricted`, `not_ready`, `unavailable`, `other`) | Coordination checkout documents asked for |
 | `maku_rooms_policy_changes_total` | counter | `repository`, `class`, `change` | With `policyManagement.stage: manage`, the [promotion workflow]({{< relref "/docs/concepts/factory.md#promotion" >}})'s records: `promotion_requested`, `promotion_pr_opened`, `promotion_merged`, `promotion_abandoned`, `exception_requested`, `exception_approved`, `exception_refused`. `repository` and `class` are only those the factory's evidence named; the request and exception ids live in `policy_promotions` and `operator_exceptions`, never in a label |
 | `maku_rooms_human_roles_claim_refused_total` | counter | `reason` (`missing`, `type`, `bounds`) | Human tokens whose roles claim (`human.rolesClaim`) gave no group: absent, another shape than an array of strings, an object or one string, or over 256 names or 256 bytes a name. The token's principal holds no group and is refused as not in an agents group. The factory counts its own as `maku_factory_human_roles_claim_refused_total{reason}` |
 | `maku_rooms_events_appended_total` | counter | `type`, `origin` | Durable events appended |
@@ -131,8 +128,6 @@ Exported by `maku-slack` on its ops port (`:9090`). Labels are closed sets only;
 | `maku_slack_intents_total` | counter | `tier`, `intent`, `outcome` | **Deprecated:** previously counted Tier-1 (`intent_classify`) filed-thread classifications; Tier-1 reply classification is retired |
 | `maku_slack_thread_answers_total` | counter | `question` | Explicit `@maku` command readings in filed threads, by closed label (`status`, `needs`, `changes`, `pr`, `stop`, `retry`, `retry_deeper`, `answer`, `plan_*`, `split_*`, `steer`, `amend`, or `unknown`) |
 | `maku_slack_proposal_updates_total` | counter | `action` | Proposal lifecycle actions (`mention`, `reply`, `confirm`, `cancel`, `repost`, `unrewritten`) |
-| `maku_slack_coordination_projection_total` | counter | `outcome` | Coordination webhook deliveries by what the thread's channel may see (`full`, `coarse`, `dropped`, `other`) |
-| `maku_slack_coordination_bind_abandoned_total` | counter | — | Coordination parents whose room could not be bound to their Slack thread within the retry budget |
 | `maku_slack_app_requests_total` | counter | `route`, `outcome` | Slack events, button/modal interactions, and broker webhooks handled by `maku-slack` (`route`: `events`, `interactions`, `webhooks`) by closed outcome |
 
 
@@ -288,29 +283,6 @@ went. `maku stages` reads the same records from the `Task` objects.
 | `maku_egress_proxy_connections_total` | counter | `decision` (`allow`, `refuse`, `error`) | `CONNECT` requests the egress proxy decided |
 | `maku_egress_proxy_refusals_total` | counter | `reason` | Refusals by reason; `install_closed` is a run reaching its install set after the install window closed |
 | `maku_egress_proxy_bytes_total` | counter | — | Bytes tunnelled, both directions, counted when a tunnel closes |
-
-## Coordination metrics
-
-| Metric | Type | Labels | Meaning |
-|---|---|---|---|
-| `maku_factory_coordination_families_total` | counter | `repository`, `outcome` | Families by primary: `filed` once, when the last issue and the parent's `filed` write land; `done` once, when the final integration completed the parent. A parent has no closed or stopped end: `factory/stop` pauses it |
-| `maku_factory_coordination_plan_versions_total` | counter | `repository`, `outcome` | Plan versions by primary: `confirmed` by the confirmation that completed them, `superseded` when a newer version was accepted, `stale_refused` for a confirmation of a hash that is no longer current |
-| `maku_factory_coordination_admission_refusals_total` | counter | `repository`, `reason` | Refused filings and integration admissions (on the primary) and child admissions or resumes (on the child's repository), once per change of reason, never per pass; `reason` is one of the [reason codes]({{< relref "/docs/concepts/multi-repository.md#reason-codes" >}}) |
-| `maku_factory_coordination_children_total` | counter | `repository`, `class`, `outcome` | Children in their own repository, by plan class: `admitted` (Task created), `landed` (merged, in landing order), `dropped` (removed by an accepted version), `reverted` |
-| `maku_factory_coordination_integration_runs_total` | counter | `repository`, `purpose`, `result` | Integration attempts on the primary, at their end: `passed`, `checks_failed` (a typed failure or no result); and `infrastructure_failed` once when its run was lost and the Task escalated (an attempt resumed after that is counted again at its end) |
-| `maku_factory_coordination_wait_seconds` | histogram | `repository`, `reason` | Ended waits: `authorization` (the version's acceptance to its last confirmation), `artifact` (a dependent's earliest producer admitted to the dependent admitted), `integration` (an integration Task created to its result), `recovery` (a proposal made to replaced or cleared); buckets 1 min, 5 min, 15 min, 1 h, 4 h, 1 d, 3 d, 7 d |
-| `maku_factory_coordination_allocated_micro_usd` | gauge | `repository`, `kind` | Micro-USD the live families whose current plan the parent confirmed allocate, summed by primary: `planning`, `child`, `integration` (`maxRuns × runMicroUSD`); leader only, read from the cache at scrape time |
-| `maku_factory_coordination_recovery_age_seconds` | gauge | `repository` | Seconds the oldest recovery proposal standing on a live parent has stood, by primary; no series while none stands. A proposal stands until it is replaced or cleared. Leader only, read from the cache at scrape time; `AgentFactoryCoordinationRecoveryRequired` fires on it past 15 minutes |
-
-`repository` takes only configured repositories, every other label a closed set; anything else is
-`other`. Family and child ids, artifact names, plan and acceptance text, viewers and channels are
-never label values. Per-run cost and per-person charge stay on the existing series.
-
-A parent mints a root span when it first reconciles and exports it at its end, as every task does.
-It adds `agent.coordination.plan_version` and `agent.coordination.plan_hash_prefix` (the first 12
-hex of the plan hash) and links to each child's and integration Task's root span; no plan text,
-acceptance or artifact bytes. The parent's reason is the span's `agent.task.reason`.
-
 
 ## Hardening metrics
 

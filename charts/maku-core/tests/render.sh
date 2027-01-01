@@ -1029,6 +1029,12 @@ out="$q"
 ynone 'select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | select(has("learning"))' 'broker-config has no learning'
 bad 'learning was removed' --set learning.enabled=true
 bad 'learning was removed' --set learning.enabled=false
+# So is coordination: a leftover block fails the render, mode: off, an empty block and null included.
+gone='coordination was removed: a project groups the issues of one feature across repositories. Remove the block (https://maku.build/docs/operate/upgrading/#coordination-removed)'
+bad "broker.$gone" --set broker.coordination.mode=plan
+bad "broker.$gone" --set-json 'broker.coordination={"mode":"off"}'
+bad "broker.$gone" --set-json 'broker.coordination={}'
+bad "broker.$gone" --set-json 'broker.coordination=null'
 # The Projects view: human.projects is absent by default in both modes; broker.human.projects.enabled
 # turns it on in either; under the umbrella chart global.projects.label does, and an explicit false wins.
 pjhas='select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human | select(has("projects"))'

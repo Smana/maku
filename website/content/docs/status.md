@@ -158,9 +158,9 @@ One Evidence comment per head stays in sync on the pull request with reviewer ve
 {{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Projects & multi-repository coordination (`plan` mode)" state="live" tag="opt-in" >}}
-GitHub umbrella issues mirror into `/projects` with per-viewer access filtering, progress, and cost. Cross-repository coordination runs in `plan` mode with zero mutations until execution prerequisites hold.
-{{< status-refs >}}[Projects]({{< relref "/docs/use/repositories/projects.md" >}}) · [Multi-repository]({{< relref "/docs/concepts/multi-repository.md" >}}){{< /status-refs >}}
+{{< status-row title="Projects" state="live" tag="opt-in" >}}
+GitHub umbrella issues mirror into `/projects` with per-viewer access filtering, progress, and cost.
+{{< status-refs >}}[Projects]({{< relref "/docs/use/repositories/projects.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
