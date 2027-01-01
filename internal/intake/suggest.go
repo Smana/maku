@@ -52,7 +52,7 @@ func ClassesFor(offers map[string]map[string]Class, fallback map[string]Class, r
 // plan that files there too: Check, MaterialRoles and Resuggest then read each issue's class from the
 // repository it is filed in.
 func WithClasses(classes map[string]Class, repository string, others map[string]Class) map[string]Class {
-	out := make(map[string]Class, len(classes)+len(others))
+	out := map[string]Class{}
 	maps.Copy(out, classes)
 	for name, c := range others {
 		out[classKey(strings.ToLower(repository), name)] = c
