@@ -87,7 +87,8 @@ type GateDef struct {
 
 // HarnessProfile is one workflow (WF1, WF7, WR11): either the readable list form (budget and
 // stages) or the legacy bundle (template, tier, checks and loop), plus description, step-up and
-// per-role tuning. A Factory spells the map workflows.
+// per-role tuning. An entry called quick, standard or careful with none of stages, template, tier,
+// checks and loop starts from the shipped workflow of its name (WS1). A Factory spells the map workflows.
 // +kubebuilder:object:generate=true
 type HarnessProfile struct {
 	// +kubebuilder:validation:MaxLength=253
@@ -112,7 +113,7 @@ type HarnessProfile struct {
 	Escalation *Escalation `json:"escalation,omitempty"`
 	// StepUp is the workflow a task runs once more under when a run fails in a way a deeper
 	// workflow can help (WR4); empty goes to a maintainer. It is escalation's one-target form: set
-	// one of them.
+	// one of them. In an entry that starts from a shipped workflow, none removes its step-up.
 	// +kubebuilder:validation:MaxLength=253
 	StepUp string `json:"stepUp,omitempty"`
 	// Effort maps a non-implementer role to low, medium or high (CP9). An absent role keeps the
@@ -314,7 +315,7 @@ func (c *Config) validateMergePolicy(bad func(string, ...any)) {
 			}
 		}
 		c.validateWorkflowTuning(bad, name, p)
-		if p.StepUp != "" && p.Escalation != nil {
+		if w := c.written.workflows[name]; (w.StepUp != "" && w.Escalation != nil) || (p.StepUp != "" && p.Escalation != nil) {
 			bad("workflows.%s: set stepUp or escalation, not both", name)
 		}
 		if p.StepUp != "" {
@@ -331,7 +332,12 @@ func (c *Config) validateMergePolicy(bad func(string, ...any)) {
 					bad("workflows.%s.stepUp: cycle in stepUp chain", name)
 				}
 				if c.workflowCeilingLower(p, target) {
-					bad("workflows.%s.stepUp: %s has a lower ceiling than %s", name, p.StepUp, name)
+					if c.inheritsStepUp(name) {
+						bad("%s steps up to %s, whose budget is now lower: set workflows.%s.budget to %s, or workflows.%s.stepUp to none",
+							name, p.StepUp, name, cmp.Or(target.EffectiveTier(), "standard"), name)
+					} else {
+						bad("workflows.%s.stepUp: %s has a lower ceiling than %s", name, p.StepUp, name)
+					}
 				}
 			}
 		}

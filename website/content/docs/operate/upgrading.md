@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [A shipped workflow keeps what you leave out](#shipped-workflow-keys)
 - [Coordination is gone](#coordination-removed)
 - [Recommendations and five new advice migrations](#recommendations)
 - [Declared checks run in every workflow](#declared-checks)
@@ -127,6 +128,18 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## A shipped workflow keeps what you leave out {#shipped-workflow-keys}
+
+An entry named `quick`, `standard` or `careful` that writes only some keys now takes the others from the
+shipped workflow. Before, one key replaced the whole workflow: `careful` with only `models` lost its plan,
+its split, its code search and its judge, with no warning.
+
+- **Such an entry gets the rest back.** `careful` with only `models` plans, searches and is judged again,
+  and a task may spend up to $13.60. To keep what you run today, write the workflow whole, with `stages`.
+- **An entry that writes `stages`, `template`, `tier`, `loop` or `checks` does not change.**
+
+See [change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}).
+
 ## Coordination is gone {#coordination-removed}
 
 **Breaking.** Coordination, which planned one change across two repositories, is removed. A
@@ -167,7 +180,6 @@ kubectl get tasks.maku.ogenki.io -A -o json |
 | A plan across two repositories: `coordination_plan`, or a Slack mention that names both | One issue in each repository, under one project. A Slack mention that names two repositories is one ordinary request |
 | A final check across the repositories | An ordinary last issue, started once the others are merged |
 | `maku coordination checkout <parent>` | `gh pr checkout <number>` in each repository |
-
 ## Recommendations and five new advice migrations {#recommendations}
 
 Recommendations are **on by default** in v0.67 (`human.recommendations.enabled: true`): the optional question after an ended task that went badly, personal tips from the built-in catalogue, the header bell, each repository's **Suggestions** tab (`/policies/<owner>/<name>?tab=suggestions`), and the Slack DM question and weekly line.

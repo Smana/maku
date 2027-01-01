@@ -223,6 +223,12 @@ type Config struct {
 	configDir string
 	// roleBriefs holds each declared custom role's brief text, loaded at Parse/Load time (WR11).
 	roleBriefs map[string]string
+	// written is the file's workflows and loops before the shipped ones join them: it tells what the platform wrote
+	// from what it takes from Maku (WS1, WS2).
+	written struct {
+		workflows map[string]HarnessProfile
+		loops     map[string]Loop
+	}
 }
 
 // blockOnce refuses a switch block (hardening, routines), or a key inside it, written twice:
@@ -2079,6 +2085,7 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	}
 	c.configDir = configDir
 	hadUserTemplates := len(c.Templates) > 0
+	c.written.workflows, c.written.loops = maps.Clone(c.HarnessProfiles), maps.Clone(c.Loops)
 	inherits := c.inheritanceWarnings() // the file's rows, before the shipped ones join them
 	// A platform's own careful row that sets no tests key keeps the tester in the release that
 	// adds the key, with a warning (WF13); the next minor reads tests by key only.

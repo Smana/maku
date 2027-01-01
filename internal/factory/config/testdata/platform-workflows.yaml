@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+# Two shipped workflows written out whole to change some models and efforts, as the reference
+# platform wrote them on 2026-12-31 (TestSixLinesCompileToWhatNineteenDo).
+workflows:
+  standard:
+    description: "An implementer and a reviewer. The default."
+    budget: standard
+    stepUp: careful
+    models: {reviewer: gemini-standard}
+    effort: {reviewer: medium}
+    stages:
+      - {role: implementer, checks: true, stall: true}
+      - {role: reviewer, maxRounds: 2}
+  careful:
+    description: "Planned first, judged before review. For wide or unclear tasks."
+    budget: frontier
+    models: {scoper: gemini-standard, reviewer: gemini-standard}
+    effort: {scoper: low, reviewer: medium}
+    stages:
+      - {role: scoper, split: {maxParts: 4}, gate: {when: plan-first}}
+      - {role: tester, when: repository.testFirst}
+      - {role: implementer, checks: true, search: true, stall: true, judge: evidence}
+      - {role: reviewer, maxRounds: 2}

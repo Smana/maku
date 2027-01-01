@@ -794,7 +794,8 @@ spec:
                   description: |-
                     HarnessProfile is one workflow (WF1, WF7, WR11): either the readable list form (budget and
                     stages) or the legacy bundle (template, tier, checks and loop), plus description, step-up and
-                    per-role tuning. A Factory spells the map workflows.
+                    per-role tuning. An entry called quick, standard or careful with none of stages, template, tier,
+                    checks and loop starts from the shipped workflow of its name (WS1). A Factory spells the map workflows.
                   properties:
                     budget:
                       description: 'Budget is the tier under the name a person reads
@@ -925,7 +926,7 @@ spec:
                       description: |-
                         StepUp is the workflow a task runs once more under when a run fails in a way a deeper
                         workflow can help (WR4); empty goes to a maintainer. It is escalation's one-target form: set
-                        one of them.
+                        one of them. In an entry that starts from a shipped workflow, none removes its step-up.
                       maxLength: 253
                       type: string
                     template:
@@ -937,8 +938,9 @@ spec:
                   type: object
                 description: |-
                   Workflows are the factory's workflows (WF1, WF2, WR11): quick, standard, careful and none are
-                  shipped, and an entry here replaces the shipped one of its name whole. harnessProfiles, its
-                  old name, was removed (WF9, WF13).
+                  shipped. An entry for quick, standard or careful takes each key it leaves out from the shipped one
+                  (WS1), unless it writes stages, template, tier, loop or checks: it is then complete as written.
+                  harnessProfiles, its old name, was removed (WF9, WF13).
                 maxProperties: 16
                 type: object
             type: object

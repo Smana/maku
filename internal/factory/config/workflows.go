@@ -66,7 +66,7 @@ func ShippedWorkflows() (profiles map[string]HarnessProfile, templates map[strin
 			},
 		},
 		WorkflowCareful: {
-			Description: "Scoped first, judged before review. For wide or unclear tasks.",
+			Description: "Planned first, judged before review. For wide or unclear tasks.",
 			Budget:      "frontier",
 			Stages: []StageDef{
 				{Role: "scoper", Split: &SplitDef{MaxParts: 4}, Gate: &GateDef{When: GateWhenPlanFirst}},
@@ -100,7 +100,7 @@ func legacyShippedProfile(name string, hasOwnLoop bool) HarnessProfile {
 	case WorkflowStandard:
 		return HarnessProfile{Template: "pair", StepUp: WorkflowCareful, Description: "An implementer and a reviewer. The default."}
 	case WorkflowCareful:
-		p := HarnessProfile{Template: "pair", Tier: "frontier", Description: "Scoped first, judged before review. For wide or unclear tasks."}
+		p := HarnessProfile{Template: "pair", Tier: "frontier", Description: "Planned first, judged before review. For wide or unclear tasks."}
 		if hasOwnLoop {
 			p.Loop = WorkflowCareful
 		}
@@ -109,14 +109,11 @@ func legacyShippedProfile(name string, hasOwnLoop bool) HarnessProfile {
 	return HarnessProfile{}
 }
 
-// FillShippedWorkflows adds each shipped entry whose key the maps lack, and never touches an entry
-// they hold: a platform's own standard, or its own careful row, is kept whole (WF2, WR11). A
-// platform that customizes shipped workflows via loops.<name> or loops.default keeps the legacy
-// binding so its rows still govern. The shipped careful workflow carries split only when split
-// says the factory can run one.
-func FillShippedWorkflows(profiles map[string]HarnessProfile, templates map[string]Template,
-	loops map[string]Loop, split bool) (map[string]HarnessProfile, map[string]Template, map[string]Loop) {
-	sp, st, sl := ShippedWorkflows()
+// shippedBases are the shipped workflows a config with these loops rows starts from. careful carries split only
+// when split says the factory can run one. A platform that customizes shipped workflows via loops.<name> or
+// loops.default keeps the legacy binding so its rows still govern.
+func shippedBases(loops map[string]Loop, split bool) map[string]HarnessProfile {
+	sp, _, _ := ShippedWorkflows()
 	if !split {
 		c := sp[WorkflowCareful]
 		stages := slices.Clone(c.Stages)
@@ -129,11 +126,24 @@ func FillShippedWorkflows(profiles map[string]HarnessProfile, templates map[stri
 		sp[WorkflowCareful] = c
 	}
 	_, userHadDefault := loops["default"]
-	for _, name := range []string{WorkflowQuick, WorkflowStandard, WorkflowCareful} {
-		_, hasProfile := profiles[name]
-		_, hasLoop := loops[name]
-		if !hasProfile && (hasLoop || userHadDefault) {
+	for _, name := range shippedNames() {
+		if _, hasLoop := loops[name]; hasLoop || userHadDefault {
 			sp[name] = legacyShippedProfile(name, hasLoop)
+		}
+	}
+	return sp
+}
+
+// FillShippedWorkflows adds each shipped entry whose key the maps lack. An entry for quick, standard or
+// careful that writes only some keys takes the others from the shipped workflow (WS1, MergeWorkflow); any
+// other entry they hold is kept whole: a platform's own standard, or its own careful row (WF2, WR11).
+func FillShippedWorkflows(profiles map[string]HarnessProfile, templates map[string]Template,
+	loops map[string]Loop, split bool) (map[string]HarnessProfile, map[string]Template, map[string]Loop) {
+	_, st, sl := ShippedWorkflows()
+	sp := shippedBases(loops, split)
+	for name, e := range profiles {
+		if startsFromShipped(name, e) {
+			profiles[name] = MergeWorkflow(sp[name], e)
 		}
 	}
 	profiles = fill(profiles, sp)
@@ -154,12 +164,15 @@ func fill[V any](dst, shipped map[string]V) map[string]V {
 	return dst
 }
 
-// applyShippedWorkflows fills c with the shipped workflows (FillShippedWorkflows). The careful
-// row's split needs what validateLoops asks of any split: a metered, priced runtime whose runs
-// carry a gateway identity.
+// applyShippedWorkflows fills c with the shipped workflows (FillShippedWorkflows).
 func (c *Config) applyShippedWorkflows() {
-	split := c.Meter.URL != "" && c.Meter.Query != "" && len(c.Meter.Prices) > 0 && c.Runs.GatewayIdentity
-	c.HarnessProfiles, c.Templates, c.Loops = FillShippedWorkflows(c.HarnessProfiles, c.Templates, c.Loops, split)
+	c.HarnessProfiles, c.Templates, c.Loops = FillShippedWorkflows(c.HarnessProfiles, c.Templates, c.Loops, c.canSplit())
+}
+
+// canSplit is whether the shipped careful workflow splits here: it needs what validateLoops asks of any
+// split, a metered, priced runtime whose runs carry a gateway identity.
+func (c *Config) canSplit() bool {
+	return c.Meter.URL != "" && c.Meter.Query != "" && len(c.Meter.Prices) > 0 && c.Runs.GatewayIdentity
 }
 
 // IsWorkflow is whether name is a workflow a task may run: one of HarnessProfiles, never none,

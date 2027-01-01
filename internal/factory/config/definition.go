@@ -365,7 +365,8 @@ const MaxCandidateDefinitionBytes = 64 * 1024
 
 // CompileCandidate parses, validates, and compiles an unstored candidate workflow YAML definition
 // against c without mutating c (WR11, Task I5). rawYAML may be either a single workflow mapping
-// (budget, stages, ...) or a document holding workflows (and optional roles) keyed by name.
+// (budget, stages, ...) or a document holding workflows (and optional roles) keyed by name. As in the
+// config, some keys of a shipped workflow are enough (WS1).
 func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, Stages, error) {
 	if !profileRE.MatchString(name) {
 		return HarnessProfile{}, Stages{}, fmt.Errorf("workflow %q is not a valid workflow name", name)
@@ -452,6 +453,9 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 		if err := dec.Decode(&p); err != nil {
 			return HarnessProfile{}, Stages{}, fmt.Errorf("invalid workflow definition: %w", err)
 		}
+	}
+	if startsFromShipped(name, p) {
+		p = MergeWorkflow(shippedBases(c.written.loops, c.canSplit())[name], p)
 	}
 
 	if len(p.Stages) > 0 {
