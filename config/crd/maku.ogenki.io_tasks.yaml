@@ -1639,6 +1639,11 @@ spec:
                       from:
                         maxLength: 63
                         type: string
+                      fromHash:
+                        description: 'FromHash is From''s version when the task took
+                          it: hash until the step replaced it with To''s (WP2).'
+                        maxLength: 12
+                        type: string
                       mode:
                         enum:
                         - auto

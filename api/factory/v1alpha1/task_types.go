@@ -611,6 +611,10 @@ type ClassRequiresStatus struct {
 type StepUpStatus struct {
 	// +kubebuilder:validation:MaxLength=63
 	From string `json:"from"`
+	// FromHash is From's version when the task took it: hash until the step replaced it with To's (WP2).
+	// +kubebuilder:validation:MaxLength=12
+	// +optional
+	FromHash string `json:"fromHash,omitempty"`
 	// +kubebuilder:validation:MaxLength=63
 	To string `json:"to"`
 	// +kubebuilder:validation:MaxLength=32

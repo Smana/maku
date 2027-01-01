@@ -187,6 +187,7 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 	// TestFirst stays: the tester branches from main, which an implementer run has already left.
 	su := &v1alpha1.StepUpStatus{
 		From:            p.Name,
+		FromHash:        p.Hash,
 		To:              target,
 		Trigger:         reason,
 		Mode:            "auto",
@@ -223,6 +224,7 @@ func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alph
 	wasOffered := p.StepUp != nil && p.StepUp.Mode == "offered"
 	su := &v1alpha1.StepUpStatus{
 		From:            p.Name,
+		FromHash:        p.Hash,
 		To:              target,
 		Trigger:         "manual",
 		Mode:            "manual",
