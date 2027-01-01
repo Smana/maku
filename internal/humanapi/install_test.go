@@ -44,6 +44,7 @@ type decodedInstall struct {
 		Policies       bool `json:"policies"`
 		ApprovalMemory bool `json:"approvalMemory"`
 		Skills         bool `json:"skills"`
+		Workflows      bool `json:"workflows"`
 	} `json:"capabilities"`
 }
 
@@ -103,7 +104,7 @@ func TestInstallUnsafeIsShownToEverySignedInHuman(t *testing.T) {
 			if got.Environment.Factory != nil {
 				t.Fatalf("unexpected factory env without FactoryInstall: %+v", got.Environment.Factory)
 			}
-			if got.Capabilities == nil || got.Capabilities.Routines || got.Capabilities.Policies || got.Capabilities.ApprovalMemory || got.Capabilities.Skills {
+			if got.Capabilities == nil || got.Capabilities.Routines || got.Capabilities.Policies || got.Capabilities.ApprovalMemory || got.Capabilities.Skills || got.Capabilities.Workflows {
 				t.Fatalf("default capabilities must be all false, got %+v", got.Capabilities)
 			}
 		})
@@ -119,6 +120,7 @@ func TestInstallReportsServerCapabilities(t *testing.T) {
 		Grants:         &memGrants{},
 		Skills:         &memSkillStore{},
 		SkillCatalogue: memSkillCatalogue{},
+		Stages:         &fakeWorkflows{},
 	}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/install", nil)
 	req.Header.Set("X-Test-User", "alice")
@@ -128,7 +130,7 @@ func TestInstallReportsServerCapabilities(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	got := decodeInstall(t, rec.Body.String())
-	if got.Capabilities == nil || !got.Capabilities.Routines || !got.Capabilities.Policies || !got.Capabilities.ApprovalMemory || !got.Capabilities.Skills {
+	if got.Capabilities == nil || !got.Capabilities.Routines || !got.Capabilities.Policies || !got.Capabilities.ApprovalMemory || !got.Capabilities.Skills || !got.Capabilities.Workflows {
 		t.Fatalf("capabilities %+v, want all true", got.Capabilities)
 	}
 }

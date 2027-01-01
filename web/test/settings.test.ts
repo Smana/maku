@@ -361,6 +361,18 @@ describe("the system page", () => {
     expect([...legacy.querySelectorAll("section.settings-accounts a")].map((a) => a.getAttribute("href"))).toEqual(["/link/github", "/link/slack"]);
   });
 
+  it("leads to the Workflows page where there is one: no header link does", async () => {
+    const hrefs = async (capabilities?: Record<string, boolean>) => {
+      const app = document.createElement("div");
+      await mountSettings(app, "/system", fakeFetch({ "/api/install": { unsafe: [], version: "v0.70.0", capabilities } }));
+      expect([...app.querySelectorAll(".page-header a")].map((a) => a.getAttribute("href"))).not.toContain("/workflows");
+      return [...app.querySelectorAll("main a.settings-card")].map((a) => a.getAttribute("href"));
+    };
+    expect(await hrefs({ workflows: true })).toEqual(["/workflows", "/link/github", "/link/slack"]);
+    expect(await hrefs({ workflows: false })).toEqual(["/link/github", "/link/slack"]);
+    expect(await hrefs()).toEqual(["/link/github", "/link/slack"]); // a broker that predates it
+  });
+
   it("says who is signed in, and whether GitHub is linked", async () => {
     const said = async (me: unknown) => {
       const app = document.createElement("div");

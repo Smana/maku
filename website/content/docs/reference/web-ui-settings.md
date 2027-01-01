@@ -66,7 +66,7 @@ bookmarks redirect client-side to `/system` and `/policies*`.
 
 | Page | Shows |
 |---|---|
-| `/system` | The **Environment** panel printing broker and factory Maku versions (flagging version skew), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices from `GET /api/install` ([light](/images/web-ui/settings-env-1280-light.png), [dark](/images/web-ui/settings-env-1280-dark.png)), followed by **Accounts** (who you are signed in as, whether your GitHub account is linked, and links to `/link/github` and `/link/slack`) and, when `human.recommendations` is on, **Recommendations** switches (toggling the post-task question and the start-form tip via `PUT /api/advice/switches`) |
+| `/system` | The **Environment** panel printing broker and factory Maku versions (flagging version skew), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices from `GET /api/install` ([light](/images/web-ui/settings-env-1280-light.png), [dark](/images/web-ui/settings-env-1280-dark.png)), followed by **Workflows** (with a factory: the way to [the Workflows page](#workflows-page)), **Accounts** (who you are signed in as, whether your GitHub account is linked, and links to `/link/github` and `/link/slack`) and, when `human.recommendations` is on, **Recommendations** switches (toggling the post-task question and the start-form tip via `PUT /api/advice/switches`) |
 | `/workflows` | What each workflow runs, stage by stage, which settings are yours, and where a failed task goes next ([The Workflows page](#workflows-page)) |
 | `/policies` | One row per repository, the one whose policy is closest to going live first and any that cannot be read last: live and shadow policies, pull requests merged on their own and after approval over 30 days, and the next step of the closest policy. Reports are read four at a time and each row fills in alone (`…` until then). A row opens to its policies: mode, agreed decisions with a bar (`4 of 20`), wrong calls, rollback drill and next step; policies with nothing counted fold under **No evidence yet (N)**. A refused binding shows as a word on the row and in full inside it. The policy catalog below links each reusable policy by what it allows and how many repositories use it |
 | `/policies/<owner>/<name>` | A repository's five tabs — **Policies** (default), **Decisions** (`?tab=decisions`), **Edit** (`?tab=edit`), **Skills** (`?tab=skills`), and **Suggestions** (`?tab=suggestions`). On **Policies**: one line when the repository is **Connected and valid**, else a chip per problem in words, a refused binding's field and fix, and the hardening readiness with who can see more. **Repository and merge settings** folds what serves it. Then a row per policy, the closest to going live first: what it merges in plain words, mode, progress, next step. It opens to the rest: raw patterns behind **Show raw file patterns**, statistics under **How sure is this?**, what blocks its promotion, each command with **Copy**. `#class-<policy>` opens one. Folds below say once what holds for every policy: the modes, **Workflows (N)**, **Protected paths (N)**, the factory's guardrails, how confidence is calculated ([light](/images/web-ui/policy-repository-1280-light.png), [dark](/images/web-ui/policy-repository-1280-dark.png)) |
@@ -111,9 +111,10 @@ one, and Escape clears it.
 
 ### The Workflows page {#workflows-page}
 
-`/workflows` shows every workflow, one under the other: `quick`, `standard` and `careful`, then your own. Anyone
-signed in who can read one repository may open it. It needs a factory (`factoryURL`), and it changes nothing:
-workflows live in your platform's config ([Change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}})).
+`/workflows` shows every workflow, one under the other: `quick`, `standard` and `careful`, then your own. It opens
+from **System**, from **Workflows** on a repository's page and from the workflow's name in a room. Anyone signed in
+who can read one repository may open it. It needs a factory (`factoryURL`), and it changes nothing: workflows live in
+your platform's config ([Change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}})).
 
 | On a row | Means |
 |---|---|

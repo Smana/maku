@@ -51,6 +51,8 @@ type installCapabilities struct {
 	Projects bool `json:"projects"`
 	// Recommendations is stage-1 advice: on unless human.recommendations.enabled is false.
 	Recommendations bool `json:"recommendations"`
+	// Workflows is the Workflows page: on with a factory.
+	Workflows bool `json:"workflows"`
 }
 
 type installEnvironment struct {
@@ -163,6 +165,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 			Skills:          s.skillsEnabled(),
 			Projects:        s.Projects != nil,
 			Recommendations: s.Advice != nil,
+			Workflows:       s.Stages != nil,
 		},
 	})
 }

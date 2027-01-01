@@ -14,6 +14,7 @@ test("the workflow card is open and says why and how much", () => {
   }, { nodes: [] });
   expect(card.tagName).toBe("SECTION");
   expect(card.textContent).toContain("standard · this repository's default");
+  expect(card.querySelector(".workflow-value a")?.outerHTML).toBe('<a href="/workflows?workflow=standard">standard</a>'); // its row on the Workflows page
   expect(card.textContent).toContain("implementer → reviewer → CI → merge gate");
   expect(card.textContent).toContain("up to $5.10");
   expect(card.querySelector(":scope > .workflow-head")!.textContent).not.toMatch(/treatment|control|labeled|tier/);

@@ -458,8 +458,13 @@ function sharedFolds(page: RepositoryPage): HTMLElement[] {
     return s;
   })))];
   const workflows = workflowLines(page.catalogue), picked = pickedWorkflow(Object.values(page.catalogue?.profiles ?? {}));
-  if (workflows.length) out.push(fold("repository-workflows", `Workflows (${workflows.length})`, ...defaultWorkflowLine(page.catalogue), list("workflow-list", workflows),
-    ...(picked ? [el("p", picked)] : [])));
+  if (workflows.length) {
+    const all = el("p"), a = el("a", "See each setting, and where it comes from");
+    a.href = "/workflows";
+    all.append(a);
+    out.push(fold("repository-workflows", `Workflows (${workflows.length})`, ...defaultWorkflowLine(page.catalogue), list("workflow-list", workflows),
+      ...(picked ? [el("p", picked)] : []), all));
+  }
   const { protectedFiles, ...guardrails } = r.guardrails;
   const everywhere = Array.isArray(protectedFiles) ? protectedFiles as string[] : [];
   const added = (r.bindings ?? []).filter((b) => b.parameters.protectedFiles?.length);
