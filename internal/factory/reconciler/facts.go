@@ -370,7 +370,7 @@ func (r *Reconciler) factsForCtx(ctx context.Context, cfg *config.Config, t *v1a
 			}
 			if t.Spec.MaxMicroUSD > 0 {
 				f.Profile.ConfirmedMicroUSD = dollars(t.Spec.MaxMicroUSD)
-				f.Profile.WorkflowCeilingMicroUSD = dollars(int64(cfg.Tiers[cfg.EffectiveBudgetTier(r.repo(cfg, t), f.Profile.Name)].TaskUSD * 1e6))
+				f.Profile.WorkflowCeilingMicroUSD = dollars(int64(cfg.Tiers[cfg.TaskTier(r.repo(cfg, t), f.Profile.Name, "standard")].TaskUSD * 1e6))
 			}
 			if wf.StepUp != "" && !alreadyStepped(t.Status.Profile) && r.repo(cfg, t).StepUpMode() != "off" {
 				if cfg.IsWorkflow(wf.StepUp) {
