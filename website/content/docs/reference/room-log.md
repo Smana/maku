@@ -245,6 +245,7 @@ and applies only if `UPDATE rooms … WHERE driver_epoch = $epoch` matches.
 | `20261229120000_advice_dm.sql` | Adds `advice_prefs.dm_at` to rate-limit recommendation Slack DMs to at most once a day per person |
 | `20261231120000_handoff_slices.sql` | Adds `handoff_slices`: which issues of a stored handoff are filed, so a plan is filed once however often it is started. A row goes with its handoff |
 | `20270101100000_handoff_starts_step_up_shown.sql` | Adds `handoff_starts.step_up_shown`: whether the start showed what a task may cost once it has stepped up |
+| `20270101120000_handoff_project.sql` | Adds `handoff_slices.to_start`: an issue of a plan in a project is filed, and not started yet |
 
 **`atlas.sum` must match the directory.** It is a checksum of every migration file and of their
 order. Atlas refuses to apply a directory whose files do not match it, which catches a migration

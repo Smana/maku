@@ -45,6 +45,19 @@ func CheckDraft(title, body string) (Draft, error) {
 	return Draft{Title: t, Body: b, Stripped: tr.Invisible + tr.Control + br.Invisible + br.Control}, nil
 }
 
+// CheckProject holds a new project's umbrella issue to its rules: a title of one line and a body, in
+// CheckDraft's bounds, with no template. Like CheckDraft, it does not look for secrets.
+func CheckProject(title, body string) (Draft, error) {
+	t, tr := Hidden(strings.TrimSpace(title))
+	b, br := Hidden(strings.TrimSpace(body))
+	t, b = strings.TrimSpace(t), strings.TrimSpace(b)
+	if t == "" || b == "" || strings.Contains(t, "\n") || utf8.RuneCountInString(t) > maxDraftTitle ||
+		len("# ")+len(t)+len("\n\n")+len(b) > MaxDraftText {
+		return Draft{}, errors.New("invalid_draft: newProject needs a title of one line, at most 256 characters, and a body that says what it is for, at most 14 KiB with the title")
+	}
+	return Draft{Title: t, Body: b, Stripped: tr.Invisible + tr.Control + br.Invisible + br.Control}, nil
+}
+
 const (
 	slotIntent     = 0 // ## What is wrong | ## Goal (required)
 	slotRequire    = 1 // ## What it should be | ## Requirements (required)

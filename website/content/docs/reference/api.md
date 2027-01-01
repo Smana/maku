@@ -1064,7 +1064,7 @@ and a person presses **Send** in **Guide agent** to send it (`DELETE …/steer-d
 
 It keeps no session: each `POST` holds one JSON-RPC message and gets its answer as JSON, so either
 replica answers any request. No `GET` stream and no `DELETE` (`405`), no batch, a body of at most
-128 KiB (`413`). A notification is `202`. Each person makes 10 requests a second, burst 20, per
+512 KiB (`413`). A notification is `202`. Each person makes 10 requests a second, burst 20, per
 replica; past it, `tools/call` answers with a `refused` block (`code: "rate_limited"`, `isError: true`) while non-tool methods return `-32603 rate_limited`. `tools/list` comes in one fixed order on every request:
 `start`, `wait`, `answer`, `cancel`, `task`, `inbox`, `handoff`, `project`, then the other tools as listed below.
 
@@ -1093,7 +1093,7 @@ disagrees with the body is `-32020`, HTTP `400`. A version `/mcp` does not serve
 
 | Tool | Standing | Arguments | Result |
 |---|---|---|---|
-| `handoff` | any member; a sponsored principal | `text` to begin with the broker planner (with `repository?`, `candidates?`, `context?`, `evidence?`), `issues` (1 to 5 locally compiled Default Spec slices, with `repository?`, `context?`) for deterministic $0-LLM validation, or `id` with `answer` or `acceptRest: true` to continue; `project?` on the first call, to [file into a project](#filing-into-a-project); a sponsored principal's `on_behalf_of` and `ceiling` | `{apiVersion: "handoff/v1", id, text, question?, ready, workflow, budget}`: the plan as the text (to show as it is), the one question to ask with its recommendation, `ready` once no gap is left, the workflow the plan names and its budget in USD. The broker stores the plan under `id` for 24 hours, bound to the caller, and files nothing ([the planner](#the-planner-on-mcp)). With LLM planning off, `{text}` is refused `planning_unavailable` (a sponsored principal reads `Planning is not available here; file on GitHub.`) while `{issues}` still validates whenever the handoff store and catalogue are wired |
+| `handoff` | any member; a sponsored principal | `text` to begin with the broker planner (with `repository?`, `candidates?`, `context?`, `evidence?`), `issues` (1 to 20 locally compiled Default Spec slices, with `repository?`, `context?`, `newProject?`) for deterministic $0-LLM validation, or `id` with `answer` or `acceptRest: true` to continue; `project?` on the first call, to [file into a project](#filing-into-a-project); a sponsored principal's `on_behalf_of` and `ceiling` | `{apiVersion: "handoff/v1", id, text, question?, ready, workflow, budget}`: the plan as the text (to show as it is), the one question to ask with its recommendation, `ready` once no gap is left, the workflow the plan names and its budget in USD. The broker stores the plan under `id` for 24 hours, bound to the caller, and files nothing ([the planner](#the-planner-on-mcp)). With LLM planning off, `{text}` is refused `planning_unavailable` (a sponsored principal reads `Planning is not available here; file on GitHub.`) while `{issues}` still validates whenever the handoff store and catalogue are wired |
 | `inbox` | any member; a sponsored principal, the rooms it watches | `since?` (RFC 3339 UTC instant, not in the future), `room?`, `repo?`, `project?` (a project, [named in one of three ways](#filing-into-a-project)), `scope?` (`"mine"` default or `"team"`) | The caller's needs across the rooms they may read (including unread Team `@mentions`), as `needs/v1`, as the text and as `structuredContent`: [`GET /api/needs`](#get-apineeds)'s `{apiVersion, scope?, items, teamItems?, cursor, access, unread?}`, item for item and in the same order. With `scope: "team"`, appends open actionable teammate needs under **Team needs you can unblock**. It decides nothing: each item's `action` is a link — a merge on GitHub, an approval on the room page. When `human.needs.enabled` is off, or nothing waits, the text is instead the table of the caller's own tasks (the rows of `GET /api/rooms` for issues they filed or labelled and pull requests they authored or review) and `items` is empty |
 | `task` | a reader of the room; a sponsored principal, its own task's room | `task` (the 8-character room id), `since?` (`seq:N`, the `cursor` of the last call, or an RFC 3339 instant) | Where one task stands, as the text (Markdown) and as `structuredContent`, `task/v1`: `{apiVersion, room, url?, since?, text, cursor, author?, teamComments?, status, runs?, needsYou?, question?, items?, more?, canStart, canStartWhy?, untrusted: true}`. It is the room's [summary](#get-apiroomsidsummary) card (state, `By @login`, budget, the merge gate's decision once the pull request has been evaluated), what needs you, the scoper's `question` (`{text, recommended}`) when one is open, up to 3 newest read-only `team_comment` entries in `teamComments` (each clipped to 200 UTF-8 runes, inert-escaped, `via`-tagged, always under `untrusted: true`; omitted on restricted stubs), and the milestones since `since` (without one, the last 24 hours; at most 2,000 events scanned, `more > 0` says there is more to read). Pass `cursor` back as `since`: a cursor past the room's last event is clamped to it. `canStart` is true when `human.mcp.start` offers start for the task's repository (with a planner, one it serves: the factory catalog's repositories, narrowed by `human.intake.plan.repositories` when set) and the caller writes to it on GitHub; else `canStartWhy` is `repository_not_offered`, `access_unwired` (no `human.access` check wired), `sponsored` (a sponsored caller), `not_linked`, `no_write` (read only, or the GitHub App cannot see the repository) or `unverified` (the check or the catalog read failed). The broker logs a refused start once per caller and repository. A fork's copied events are not its own milestones. No MCP tool writes `team_comment` |
 | `project` | any human member (sponsored principals receive `project_unknown`) | `project?` (8-character id, `owner/name#N` or umbrella issue URL; omit to list projects), `closed?` (boolean, include closed projects when listing) | Read-only project view. Without `project`, renders open visible projects and returns `{projects, access, untrusted: true}`. With `project`, resolves the selector and renders the project as its page does (progress, cost when `restricted == 0`, what needs the caller, the steps with why each issue stands where it does, and restricted/unserved/truncated counts) alongside `project/v1` fields without `groups` (`{...View, access, untrusted: true}`). Missing, unreadable or switched-off projects all answer `project_unknown` |
@@ -1106,7 +1106,7 @@ disagrees with the body is `-32020`, HTTP `400`. A version `/mcp` does not serve
 
 The view tools (`inbox`, `task`) return their text as `content` and their JSON as `structuredContent`, with an `outputSchema`; the JSON is not repeated in the text. `run_create`'s and `room_tail`'s task results stay JSON text, as `tasks/result` returns them.
 
-`prompts/list` and `prompts/get` serve three prompts, canned messages the client offers as slash commands: `handoff` (`what`), `task` (`task`) and `inbox`. A sponsored principal's list is empty. `handoff` tells the model to pass a short, concrete request word for word as `text` to `handoff` with zero local file reads, or — for an existing spec/design or cold multi-file feature — read the spec/repo, resolve blocking gaps, compile 1 to 5 Default Spec PR slices, and submit them via `handoff({issues})`; then show the plan as it is, ask only the one question with its recommendation (offering "accept the rest" at every question), answer with `{id, answer}` or `{id, acceptRest: true}`, and call `start` when `ready` is true. The same short contract is in `initialize`'s server instructions, so a client that declares no prompts capability follows the identical loop. `task` is one call for where a task stands, or, with none named, `inbox` and then `task` for the first task that needs the developer, so a session starts from the task's text rather than from a search of the log and never claims a task exists before a tool shows it. `inbox` is one `inbox` call: when nothing needs the developer it says so in one line.
+`prompts/list` and `prompts/get` serve three prompts, canned messages the client offers as slash commands: `handoff` (`what`), `task` (`task`) and `inbox`. A sponsored principal's list is empty. `handoff` tells the model to pass a short, concrete request word for word as `text` to `handoff` with zero local file reads, or — for an existing spec/design or cold multi-file feature — read the spec/repo, resolve blocking gaps, compile 1 to 20 Default Spec PR slices, in one repository or several, and submit them via `handoff({issues})`; then show the plan as it is, ask only the one question with its recommendation (offering "accept the rest" at every question), answer with `{id, answer}` or `{id, acceptRest: true}`, and call `start` when `ready` is true. The same short contract is in `initialize`'s server instructions, so a client that declares no prompts capability follows the identical loop. `task` is one call for where a task stands, or, with none named, `inbox` and then `task` for the first task that needs the developer, so a session starts from the task's text rather than from a search of the log and never claims a task exists before a tool shows it. `inbox` is one `inbox` call: when nothing needs the developer it says so in one line.
 
 No tool approves, steers or stops, and none labels or starts factory work by itself: only the developer's answer to `start`'s form, which the broker offers where `handoff`'s re-validation says `canStart`, starts work; `answer` and `cancel` similarly require the developer's confirmation. The tools that write act through
 the CLI's client (`human.roomctlClientIDFile`): the [actions](#actions)' rules, limits and rejections apply. Arguments are
@@ -1137,9 +1137,9 @@ its adapter reads by code.
 | `planner_unavailable` | The planner is down or did not answer in time |
 | `plan_changed`, `plan_invalid` *(detail)*, `secret_in_request` | The plan was superseded; a plan or draft breaks the contract; a draft holds what looks like a secret |
 | `daily_limit`, `too_large` | The caller's plans for the day are used; a request or plan over a bound |
-| `repository_mismatch` *(detail)*, `repository_elsewhere` *(detail)*, `not_watching` *(detail)*, `repository_not_allowed` | The plan files elsewhere than the session's repository; the request names a repository outside its candidates; one Maku does not serve; one outside the allowlist |
-| `github_not_linked`, `no_write`, `not_maintainer`, `start_not_offered`, `access_off`, `access_unverified` | Start's and the planner's GitHub checks |
-| `project_unknown`, `project_closed`, `project_other_owner`, `project_unavailable`, `project_read_only` *(detail)* | [Filing into a project](#filing-into-a-project) refused |
+| `repository_mismatch` *(detail)*, `repository_elsewhere` *(detail)*, `not_watching` *(detail)*, `repository_not_allowed` *(detail)* | The plan files elsewhere than the session's repository; the request names a repository outside its candidates; one Maku does not serve; one outside the allowlist |
+| `github_not_linked`, `no_write` *(detail)*, `not_maintainer`, `start_not_offered`, `access_off`, `access_unverified` | Start's and the planner's GitHub checks |
+| `project_unknown`, `project_closed`, `project_other_owner`, `project_unavailable`, `projects_off`, `project_read_only` *(detail)* | [Filing into a project](#filing-into-a-project) refused |
 | `task_ended`, `issue_changed`, `no_run`, `note_gone`, `act_off` | An act's `sealed`; `stale_epoch`, `conflict`, `already_decided` or `approval_expired`; `no_running_run`; `not_queued`; `act_not_enabled` |
 | `rate_limited`, `unavailable` | Over the rate limit, or an act's `room_busy` or `steer_cap`; any failure that is not a refusal (a room read, the log, the factory) |
 | `refused` *(detail)* | A refusal no entry above names |
@@ -1210,15 +1210,15 @@ visibility can be read, so the guard would refuse every plan) or without an `Act
 | Part | Holds |
 |---|---|
 | Begin (`text`) | `text` (one sentence about what is wrong, required, at most 16 KiB); `repository?` and `candidates?` (owner/name, at most 20 candidates); `context?` (at most 4 KiB) and `evidence?` (at most 5 items of at most 280 characters, counted against the same 4 KiB); `on_behalf_of?` (`slack:<team>/<user>`) and `ceiling?` (USD, 0 or absent means the class's), both a sponsored principal's alone |
-| Begin (`issues`) | Mutually exclusive with `text`, `id`, `answer`, `acceptRest`, `candidates`, and `evidence`. `issues`: 1 to 5 locally compiled Default Spec slices (`{title, body, dependsOn?, outcome?, workflow?}`, each combined `# title\n\nbody` ≤ 14 KiB, acyclic 1-based `dependsOn` of at most 4 earlier indices), plus optional `repository?` and `context?` (at most 4 KiB). Validated deterministically (`CheckDraft`, `ApplyFloor`, redaction, live workflow catalogue) with zero broker LLM calls, zero `dailyPlans` spend, and full private-repository support. `POST /api/handoffs` accepts the same `issues` payload |
+| Begin (`issues`) | Mutually exclusive with `text`, `id`, `answer`, `acceptRest`, `candidates`, and `evidence`. `issues`: 1 to 20 locally compiled Default Spec slices (`{title, body, repository?, dependsOn?, outcome?, workflow?}`, each combined `# title\n\nbody` ≤ 14 KiB, acyclic 1-based `dependsOn` of at most 4 earlier indices, or of any number of them in a project), plus optional `repository?`, `context?` (at most 4 KiB) and `newProject?` ([a handoff over several repositories](#several-repositories)). Validated deterministically (`CheckDraft`, `ApplyFloor`, redaction, live workflow catalogue) with zero broker LLM calls, zero `dailyPlans` spend, and full private-repository support. `POST /api/handoffs` accepts the same `issues` payload |
 | Continue | `id` with either `answer` (at most 16 KiB, no clarification marker) or `acceptRest: true`; nothing else but a sponsored principal's `on_behalf_of` (which must match the one that began it) and `ceiling?`. An expired, unknown or another caller's id is `handoff_expired: start a new handoff` |
 | Result | `{apiVersion: "handoff/v1", id, text, question?, ready, workflow, budget}`: the plan as text to show as it is, the first ranked gap as `question` (`{text, recommended}`), `ready` once no gap is left, the workflow it names and its budget in USD. The merge and the policy are not named: none exists before a pull request does. A template rather than the planner wrote the text when it says so (`human.intake.plan.fallback: composer`) |
 | Re-validation | `start` (through `maku mcp`), `POST /api/handoffs/{id}/check`, and `run_create` have the broker re-validate the stored plan with the hash recomputed, and read `canStart`, the caller's `maintainer` flag, `wholePlans` (default `true`; set `human.intake.wholePlans: false` to restrict filing to issue #1), and the workflows the repository's catalogue offers. It files nothing, calls no model, spends no daily plan and writes no record. A `plan/v1` is answered `{status: "replanned", plan, hash, canStart: false}` with the same issues as `plan/v2` (see below). `POST /api/handoffs/{id}/start` files all slices in dependency order when `wholePlans` is true and populates `issues[]` alongside top-level issue #1 fields |
 
 `plan/v2` is `{apiVersion: "plan/v2", rev, round, roundsLeft, planner: {model, surface, at}, repository,
-repositoryEvidence, alternatives, issues, budget: {ceilingUSD, source}, gaps, question, hash}`; each issue
-is `{index, title, body, class, profile, roles, dependsOn, suggestion?}`, numbered 1..n in order, one to
-five per plan, with `sanitize`'s Default Spec draft bounds (`## What is wrong` or `## Goal`, `## What it should be` or `## Requirements`, optional `## Scope` and `## Checklist`, `## Acceptance check`, optional `## Decisions`; combined `# title\n\nbody` ≤ 14 KiB). `profile` is material: `""` is the factory's choice, and
+repositoryEvidence, alternatives, newProject?, issues, budget: {ceilingUSD, source}, gaps, question, hash}`; each issue
+is `{index, repository?, title, body, class, profile, roles, dependsOn, suggestion?}`, numbered 1..n in order, one to
+twenty per plan (at most five from the planner), with `sanitize`'s Default Spec draft bounds (`## What is wrong` or `## Goal`, `## What it should be` or `## Requirements`, optional `## Scope` and `## Checklist`, `## Acceptance check`, optional `## Decisions`; combined `# title\n\nbody` ≤ 14 KiB). `profile` is material: `""` is the factory's choice, and
 a pin is refused until pins ship. `suggestion` is display: `{profile, roles, merge: {outcome,
 approveToMerge}, why}`, where `profile` is one the class offers (or `""`), `roles` are its template's,
 `merge.outcome` is `auto`, `shadow`, `approval` or `maintainer` (computed by the broker from the class's
@@ -1237,7 +1237,7 @@ and the Slack App redraws the proposal with it. A class the repository no longer
 `invalid_class`. Each ranked gap is `{id, section, text, recommended: {answer, why}}`;
 `question` is only its first gap for Slack, room views and older clients. `repositoryEvidence` (at most
 5 items of at most 280 characters), `alternatives`, `planner`, `gaps`, `question`, `round` and
-`roundsLeft` are display and untrusted; the hashed set is `{apiVersion, repository, budget, issues}`
+`roundsLeft` are display and untrusted; the hashed set is `{apiVersion, repository, budget, issues, newProject}`
 (CD27), so `hash` — computed by the broker, never by a caller — is what a plan *is*.
 
 **A continuation applies to the stored plan.** The caller sends `id` with an `answer` or `acceptRest: true`,
@@ -1367,6 +1367,7 @@ handoff's result, `POST /api/handoffs/{id}/check` and `handoff_check` carry
 | `project_closed` | `409` | the umbrella issue is closed; reopen it on GitHub, or hand off without `project` |
 | `project_read_only` | `403` | the caller sees the project and cannot add to it: `you need write access to <umbrella repository>` |
 | `project_other_owner` | `400` | the plan's repository has another GitHub owner than the umbrella's |
+| `projects_off` | `409` | `newProject`, where the factory has no `projects.label`, `human.projects.enabled` is off, or `human.intake.wholePlans` is `false` |
 | `project_unavailable` | `503` | projects cannot be read or linked right now, or the caller carries no token of their own to pass to the factory (`human.mode: local`) |
 | `invalid_arguments` | `400` | `project` is none of the three spellings |
 
@@ -1378,9 +1379,10 @@ result carries `link`:
 | `linked` | the issue is a sub-issue of the umbrella issue |
 | `project_link_failed` | the issue is filed, and is not linked: GitHub or the factory refused, or the issue already has a parent. Add it under the umbrella issue by hand |
 
-`link` is absent when the handoff names no project. It is on
-`POST /api/handoffs/{id}/start`'s answer (beside `project`, and on each entry of `issues` for a
-whole plan) and on `maku mcp`'s `start` result in the same places.
+`link` is absent when the handoff has no project. It is on
+`POST /api/handoffs/{id}/start`'s answer (beside `project`, and on each entry of `issues`) and on
+`maku mcp`'s `start` result in the same places. Only an issue that the developer's own `gh` filed can be
+`project_link_failed`: the broker [links before it starts](#several-repositories).
 
 `POST /api/handoffs/{id}/links` links issues that the developer's own `gh` filed. Its body is
 `{"issues": [n, ...]}`, 1 to 5 distinct issue numbers of the handoff's repository; the project and
@@ -1393,19 +1395,75 @@ The broker asks the factory for each link with the caller's own token. The facto
 project again, and links only for a caller who can write the umbrella's repository and the
 issue's.
 
+#### A handoff over several repositories {#several-repositories}
+
+Each of `issues` may name its `repository`; without one it is filed in the handoff's own. Issues of
+several repositories go into one project: `project`, or `newProject: {title, body}` for a project that
+does not exist yet, whose umbrella issue is filed in the handoff's own repository. `title` is one line of
+at most 256 characters, and the two together are at most 14 KiB. The repositories share one GitHub owner,
+Maku serves each of them, and the caller has write access to each. A refusal names the issue it is about,
+such as `no_write: issue 3: you cannot write to acme/web`.
+
+The plan keeps `issues[].repository`, absent on an issue of its own repository, and `newProject: {title,
+body}`. Each issue takes its class, its roles and its ceiling from its own repository's catalogue.
+
+A start of a plan in a project, new or not, works in this order: the new project's umbrella issue, the
+issues, their links, and last the [project's Start](#post-v1projects), which the factory records with who
+pressed it, the issues and what they may cost together as their amount. It covers the repositories where
+the caller may start tasks. The issues of another repository are filed and linked, and wait until someone
+who may starts them from the project's page. The links are GitHub's own: each
+issue becomes a sub-issue of the umbrella issue, and is marked as blocked by the issues it depends on. Its
+text carries no marker of that order, so you can change the order on GitHub. Each start looks at what
+exists and adds the rest. An issue that the developer's own `gh` filed is linked, and not started.
+
+One request files for about 3 seconds, or 15 on `/mcp`. When more is left, the answer carries `more: true`,
+`text` (`2 of 4 filed`) and the issues filed so far: send the same request again. `start` on `/mcp` tells the
+agent to, and asks the developer nothing a second time.
+
+| Reason | HTTP on `/api/handoffs` | One line |
+|---|---|---|
+| `edited_issue` | `409` | someone changed an issue on GitHub after it was filed, and before it was started. Nothing is started: read it, then start the project from its page |
+| `plan_changed` | `409` | the amount or the plan is no longer the one that was approved: check it again |
+| `project_changed`, `project_closed`, `project_full`, `project_paused`, `projects_full`, `may_not_start`, `private_code_unacknowledged`, `meter_unpriced` | the [factory's](#post-v1projects) | every issue is filed, and the factory started none. The message says what to do |
+
+#### A plan before it runs {#plan-approval}
+
+`POST /api/handoffs/{id}/check` of a plan in a project carries `approval`, which is the project's page before it
+runs. The broker writes the steps, the amounts and the words, so the web page, `maku start` and the coding
+agent say the same.
+
+| Field | Meaning |
+|---|---|
+| `project` | `{id?, title, body?, repository, url?, issue?}`: `id` once the project exists, `body` when the plan makes it |
+| `steps` | `[{number, releases?, issues}]`. An issue is `{index, repository, title, workflow, microUSD, outcome?, waits?, filed?}`; its text is in the check's own `issues`, by `index` |
+| `repositories` | `[{repository, canStart, canStartWhy?, starters?, workflows?}]`: where the caller may start tasks, who may when they may not, and the workflows they may give an issue, each with its amount |
+| `issues`, `microUSD` | What Start starts, and the most that may cost |
+| `does`, `label` | What Start does, a sentence each, and the button's words. Without `label` there is nothing to press |
+| `started` | Nothing of it is left for the caller to start |
+
+- **One issue.** `{"issue": 3, "workflow": "careful"}` or `{"issue": 3, "outcome": "plan-first"}` changes that issue and
+  answers the whole plan again, with its new amount. `"workflow": ""` is its repository's default. Without `issue`, every
+  issue changes. Nothing changes once an issue is filed.
+- **`?projects=1`** says that the caller understands such a plan. Without it the answer is `409 update_maku`: an older
+  `maku` would file every issue in one repository.
+- **Prices.** A factory without `meter.prices` counts no amount: a plan that makes a project or covers several
+  repositories is refused there with `503 meter_unpriced`.
+- A plan into a paused project is `409 project_paused`.
+
 ### A plan is filed once {#filed-once}
 
 The broker keeps which issues of a handoff are filed, for as long as the handoff itself.
-`POST /api/handoffs/{id}/check` lists them as `filed: [{index, issue, url}]`, and
+`POST /api/handoffs/{id}/check` lists them as `filed: [{index, repository, issue, url, toStart}]`
+(`repository` when it is not the plan's own; `toStart` when its start is still to come), and
 `POST /api/handoffs/{id}/start` files only the others, whoever filed the first ones. Pressed again on a
 plan that is filed, it files nothing and answers with the same issues. A handoff with a filed issue no
 longer changes: an answer, another workflow or another outcome is refused.
 
 | Reason | HTTP on `/api/handoffs` | One line |
 |---|---|---|
-| `start_failed` | `503` | GitHub did not take an issue. The message names the issues that are filed; start again to file the rest |
+| `start_failed` | `503` | GitHub did not take an issue or a link, or the factory did not answer. The message says what is done; start again for the rest |
 | `start_running` | `409` | another start is filing this plan now |
-| `start_unrecorded` | `503` | an issue is filed and the factory does not know its start. The message says what to do |
+| `start_unrecorded` | `503` | an issue is filed, and Maku could not record it or its start. The message says what to do |
 | `plan_filed` | `409` | the plan has a filed issue: send a new one to change it |
 
 `POST /api/handoffs/{id}/filed` with `{"slice": n, "issue": n}` records the issue that the developer's own
@@ -1962,6 +2020,20 @@ issue. When the task asks about a dropped issue, a discard also discards the tas
 never takes a person's own token. A task whose issue is deleted on GitHub (`404` or `410` on a
 probe at most every 5 minutes) ends on its own, reason `issue_deleted`.
 
+### `POST /v1/projects` {#post-v1projects}
+
+Starts the issues of a [handoff's plan](#several-repositories) in their project, which the broker filed seconds before.
+It is the `/start` of [the routes below](#post-v1projectsprojectstart) for an umbrella issue that the factory may not
+have read yet: same callers, same record, same refusals. The body is `{umbrella: {repository, issue}, issues:
+[{repository, issue}], amountMicroUSD}`, and the answer is `200 {project}`, the project's id.
+
+- The factory reads the umbrella issue at once. It must be open and carry `projects.label`, else `404 project_unknown`
+  or `409 project_closed`. An umbrella that would be the twenty-first open project is `409 projects_full`.
+- It records the issues named that are still to start, for `amountMicroUSD`, and never for more than these issues may
+  cost now. The project's other issues are left alone.
+- The same request sent again adds nothing and has the same answer. `409 project_changed` means that GitHub does not list
+  one of the issues under the umbrella yet.
+
 ### `POST /v1/projects/{project}/start`, `/add`, `/pause`, `/resume` and `/stop` {#post-v1projectsprojectstart}
 
 What a person does with a [project]({{< relref "/docs/concepts/projects.md" >}}) that runs. Served on the same port while
@@ -2079,7 +2151,8 @@ it is mounted whenever the API is. Callers:
 - A human token reads it as themselves: `maintainer` is whether their linked GitHub login is in the
   repository's `maintainers`, and `false` for a login that is not linked. `starter` is whether they
   may start a task: a maintainer, or anyone where the repository's `access.start: write` is in
-  effect; the web **Start** is offered on it, and GitHub's write check still applies.
+  effect; the web **Start** is offered on it, and GitHub's write check still applies. For a person who may not,
+  `starters` are the maintainers' logins.
 - A sponsored principal names the Slack user it reads for in `?onBehalfOf=slack:<team>/<user>`,
   resolved exactly as [`POST /v1/tasks`](#post-v1tasks) resolves it (the config's map, else the
   self-serve link); `maintainer` is that login's. Without `onBehalfOf`, `403 human_only`; for a user
@@ -2113,6 +2186,9 @@ caller's GitHub login cannot be resolved. The body is `Cache-Control: no-store`:
 
 - **The default workflow:** what a task runs when no label names one. `defaultFrom` is the repository's own file when
   it [picked it]({{< relref "/docs/reference/config.md#a-repository-picks-its-workflow" >}}), else `platform`.
+- **Releases:** `releases` is there when the repository's own file says that it publishes versions: an issue of another
+  repository then waits for one, not for a merge. `seen` when the factory can read their checks, `unseen` without a
+  merger App.
 - **Classes offered:** every class of the repository except `revert` (the factory's own), adopted
   classes (`author.adopt`: another author's pull requests) and oracle classes (their tasks come from a
   detector). `review` is always offered, from the factory default when the repository omits it.

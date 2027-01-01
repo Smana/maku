@@ -113,8 +113,9 @@ var refusalCatalogue = map[string]refusalEntry{
 			"Maku cannot work on that repository.",
 			"It is not in the allowed repository list for this deployment.",
 		},
-		Next:  "ask whoever runs Maku to add the repository.",
-		Agent: agentStop,
+		Next:   "ask whoever runs Maku to add the repository.",
+		Agent:  agentStop,
+		Detail: true, // names an issue's repository, which the caller typed
 	},
 	"invalid_arguments": {
 		Lines: []string{
@@ -224,8 +225,9 @@ var refusalCatalogue = map[string]refusalEntry{
 		Lines: []string{
 			"You cannot write to that repository on GitHub.",
 		},
-		Next:  "ask for write access, or ask someone who has it to start the task.",
-		Agent: agentStop,
+		Next:   "ask for write access, or ask someone who has it to start the task.",
+		Agent:  agentStop,
+		Detail: true, // names an issue's repository, which the caller typed
 	},
 	"not_maintainer": {
 		Lines: []string{
@@ -264,6 +266,40 @@ var refusalCatalogue = map[string]refusalEntry{
 		Next:  "reopen it on GitHub, or hand the work off without a project.",
 		Agent: agentStop,
 	},
+	"project_paused": {
+		Lines: []string{
+			"That project is paused.",
+			"Nothing new starts in it until someone resumes it.",
+		},
+		Next:  "resume it on its page, then ask again.",
+		Agent: agentStop,
+	},
+	"meter_unpriced": {
+		Lines: []string{
+			"Maku cannot start a project here.",
+			"A project starts within an amount, and this deployment has no model prices to count one with.",
+		},
+		Next:  "ask whoever runs Maku to set them (setting: `meter.prices`), or hand off one repository's issues at a time.",
+		Agent: "Show this block. If the developer agrees, hand off each repository's issues on their own, without newProject.",
+	},
+	"edited_issue": {
+		Lines: []string{
+			"An issue of this plan was changed on GitHub after it was filed.",
+			"Every issue is filed, and nothing is started.",
+		},
+		Next:   "read it on GitHub, then start the project from its page.",
+		Agent:  agentStop,
+		Detail: true, // names the issue
+	},
+	"update_maku": {
+		Lines: []string{
+			"This plan needs a newer `maku`.",
+			"It makes a project or spans repositories, and this one would file it all in one.",
+		},
+		Next:   "update `maku`, then ask again.",
+		Agent:  agentStop,
+		Detail: true, // the plan's page, where it starts without maku
+	},
 	"project_other_owner": {
 		Lines: []string{
 			"That project belongs to a different GitHub owner.",
@@ -277,6 +313,14 @@ var refusalCatalogue = map[string]refusalEntry{
 		},
 		Next:  "try again in a moment, or hand the work off without a project.",
 		Agent: agentRetry,
+	},
+	"projects_off": {
+		Lines: []string{
+			"Maku does not make projects on this deployment.",
+			"Nothing was filed.",
+		},
+		Next:  "ask whoever runs Maku to turn projects on (setting: `projects.label`).",
+		Agent: "Show this block. If the developer agrees, hand off each repository's issues on their own, without newProject.",
 	},
 	"project_read_only": {
 		Lines: []string{

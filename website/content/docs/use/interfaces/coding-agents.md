@@ -66,7 +66,7 @@ Spot a bug mid-session and say so:
 | You hand off | Your agent calls | Cost on the broker |
 |---|---|---|
 | A short, concrete fix | `handoff` with your words: the broker's planner drafts the issue without reading the repository | One small planner call |
-| A spec, a plan or a multi-file feature | `handoff` with 1 to 5 issues your agent compiled from the spec and the code, in the [Default Spec]({{< relref "/docs/use/workflow/writing-a-good-task.md#write-an-issue" >}}) | None: the broker only validates them |
+| A spec, a plan or a multi-file feature | `handoff` with 1 to 20 issues your agent compiled from the spec and the code, in the [Default Spec]({{< relref "/docs/use/workflow/writing-a-good-task.md#write-an-issue" >}}) | None: the broker only validates them |
 
 Either way `handoff` stores the plan, asks at most one question, and shows the drafted issue, the
 workflow and the cost ceiling. Read it: the agents see nothing else.
@@ -76,7 +76,9 @@ pick. Tick **File and start** (off by default); **Plan first** and the workflow 
 too. The broker files each issue in dependency order through the factory App, for your linked GitHub
 login, and labels it `factory/ready`. To put the work under a
 [project]({{< relref "/docs/use/repositories/projects.md#file-work-into-a-project" >}}), name it
-in your request.
+in your request. Your agent then shows the plan by step, with each issue's repository, workflow and amount,
+and a link to its page, where you read each issue and change its workflow. One yes files every issue,
+links them and starts them.
 
 An agent that cannot show forms files nothing: it answers with `maku start --plan <id>`, which
 confirms the same stored plan from your terminal.
@@ -121,7 +123,7 @@ open it for you. The room page loads with the composer filled in, and you press 
 ## The maku-handoff skill {#skill}
 
 `maku-handoff` teaches your agent when and how to use these tools: hand off at once for a small side
-task, compile 1 to 5 slices for a spec. The same text serves every agent.
+task, compile 1 to 20 slices for a spec. The same text serves every agent.
 
 | Where it comes from | When |
 |---|---|

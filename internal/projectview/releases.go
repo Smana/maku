@@ -138,7 +138,7 @@ func whenMerged(r projectorder.Release, v Viewer) (words string, all bool) {
 
 // awaited is the release that has to hold by, issues of one repository, as an issue of home waits for it, and what
 // to add when that is all it waits for. shared is whether the release holds others too: then it names its own.
-func awaited(home string, by []v1alpha1.ProjectBlocker, shared bool) (name, howFar string) {
+func awaited(home string, by []v1alpha1.ProjectBlocker, shared bool, v Viewer) (name, howFar string) {
 	far := furthest(by)
 	name = projectwire.RepositoryName(home, by[0].Repository)
 	switch far.State {
@@ -157,7 +157,7 @@ func awaited(home string, by []v1alpha1.ProjectBlocker, shared bool) (name, howF
 	if shared {
 		var with []string
 		for _, b := range by {
-			with = append(with, ref(b.Repository, b.Repository, int(b.Issue)))
+			with = append(with, v.name(b.Repository, b))
 		}
 		name += " with " + projectwire.AndList(few(with, 0))
 	}

@@ -1,7 +1,7 @@
 ---
 name: maku-handoff
 description: >-
-  Hand a piece of work to Maku and follow it. Use ONLY when the user explicitly asks for Maku — e.g. "hand this to Maku", "let Maku do it", "file this for Maku", "what is Maku doing on #N", or "anything waiting on me in Maku?", in any language. Do not use for unnamed background work, generic tasks/TODOs, or plain GitHub issues. For a small side task handed to Maku, call handoff at once with no design detour; for an existing spec or a multi-file feature, compile 1 to 5 Default Spec PR slices and submit them through handoff.
+  Hand a piece of work to Maku and follow it. Use ONLY when the user explicitly asks for Maku — e.g. "hand this to Maku", "let Maku do it", "file this for Maku", "what is Maku doing on #N", or "anything waiting on me in Maku?", in any language. Do not use for unnamed background work, generic tasks/TODOs, or plain GitHub issues. For a small side task handed to Maku, call handoff at once with no design detour; for an existing spec or a multi-file feature, compile 1 to 20 Default Spec PR slices and submit them through handoff.
 compatibility: Requires the maku MCP server (the broker itself, or maku mcp). No maku binary is needed.
 allowed-tools: Bash(maku doctor:*)
 metadata:
@@ -58,7 +58,7 @@ Every Maku tool answers with a block written for the developer.
    Never write the plan yourself.
    **An existing spec or design** (a file, a folder, or a design in this conversation) **or a
    multi-file feature:** read the spec or the relevant files, settle blocking gaps one question at
-   a time, compile 1 to 5 CI-green PR slices in
+   a time, compile 1 to 20 CI-green PR slices in
    [the Default Spec format](references/issue-template.md) (one PR by default; commit steps in
    `## Checklist`; 14 KiB at most; keep git clean unless asked to save a file), and call `handoff`
    with `issues` (and `repository` only when it is outside this workspace).
@@ -80,7 +80,8 @@ Every Maku tool answers with a block written for the developer.
 Never apply a label, and never file anything without the developer answering the form.
 
 **Into a project:** only when the developer names a maku project, pass `project` (id, `owner/name#N` or umbrella URL) on the first `handoff` call.
-`start` links each filed issue under it. On `project_link_failed` the issue is filed: show the line.
+**In several repositories** of one GitHub owner: one handoff. Give each issue its `repository`, and pass `project`, or `newProject` (`title`, `body`) to make one in the handoff's own `repository`.
+`start` links each filed issue under the project. On `project_link_failed` the issue is filed: show the line.
 
 ## Follow it
 

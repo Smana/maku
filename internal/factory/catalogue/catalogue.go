@@ -37,6 +37,12 @@ const (
 // NoTemplate is Profile.NotOffered for a profile that sets no template (P15).
 const NoTemplate = offer.NoTemplate
 
+// A Catalogue's Releases.
+const (
+	ReleasesSeen   = offer.ReleasesSeen
+	ReleasesUnseen = offer.ReleasesUnseen
+)
+
 // Catalogue is one repository's offer, as one caller sees it.
 type Catalogue = offer.Catalogue
 

@@ -1502,6 +1502,10 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 		}
 	}
 
+	if checked.Approval != nil {
+		return r.startProject(ctx, c, planID, checked)
+	}
+
 	card, outcomeNote := maku.HandoffCard(checked)
 	if err := roomview.WorkflowCardText(r.Out, card, roomview.Options{Format: textFormat(r.Out)}); err != nil {
 		return err

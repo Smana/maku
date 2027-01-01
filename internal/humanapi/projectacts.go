@@ -104,7 +104,7 @@ func (s *Server) projectAct(w http.ResponseWriter, r *http.Request, act string, 
 	case errors.As(err, &refused):
 		refuseJSON(w, refused.Status, refused.Reason)
 	case err != nil:
-		s.log().Warn("project act not sent", "project", view.ID, "act", act, "err", err)
+		s.log().Warn("project act not sent", "project", view.ID, "act", act, errAttr(err))
 		refuseJSON(w, http.StatusServiceUnavailable, "projects_unavailable")
 	default:
 		writeJSON(w, struct{}{})

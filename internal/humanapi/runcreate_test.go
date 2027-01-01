@@ -267,11 +267,24 @@ func TestRunCreateHoldsTheTaskToItsPlan(t *testing.T) {
 		got.Text != plan.Issues[0].Body || got.MaxCostUSD != plan.Budget.CeilingUSD || got.Class != plan.Issues[0].Class || got.Suggested != "" {
 		t.Fatalf("%+v", got)
 	}
+	// A chat files a plan in one repository, a few issues at a time: a project starts from Maku's page.
+	project := func(change func(*intake.Plan)) func(map[string]any) {
+		return func(m map[string]any) {
+			p := plan
+			p.Issues = slices.Clone(plan.Issues)
+			change(&p)
+			m["plan"], m["plan_hash"] = p, intake.Hash(p)
+		}
+	}
+	const elsewhere = "invalid_arguments: a plan over several repositories, one that makes a project"
 	for _, c := range []struct {
 		name   string
 		mutate func(map[string]any)
 		want   string
 	}{
+		{"an issue of another repository", project(func(p *intake.Plan) { p.Issues[0].Repository = "smana/web" }), elsewhere},
+		{"a plan that makes a project", project(func(p *intake.Plan) { p.NewProject = intake.NewProject{Title: "a", Body: "b"} }), elsewhere},
+		{"six issues", project(func(p *intake.Plan) { p.Issues = slices.Repeat(p.Issues, 6) }), elsewhere},
 		{"a hash that moved", func(m map[string]any) { m["plan_hash"] = "sha256:" + strings.Repeat("0", 64) }, "plan_changed"},
 		{"another repository", func(m map[string]any) { m["repo"] = "Smana/cloud-native-ref" }, "plan_changed"},
 		{"a body changed", func(m map[string]any) { m["text"] = plan.Issues[0].Body + "\nand more" }, "plan_changed"},

@@ -30,6 +30,8 @@ type Viewer struct {
 	// CanRelease answers true for a repository where the viewer may push a tag, and so make a release. Nil, or
 	// false when nobody can tell, makes a release a fact and not something to do.
 	CanRelease func(repository string) bool
+	// title, when set, is the name of an issue that has no number yet: one of a plan.
+	title func(issue int32) string
 }
 
 // reads fails closed: no repository, or no check, reads nothing.
@@ -43,6 +45,14 @@ func (v Viewer) reads(repository string) bool {
 // sees reports whether v may read one issue. Of one it may not, no number and no title leaves this package.
 func (v Viewer) sees(repository string, issue int32) bool {
 	return v.reads(repository) && (v.Hides == nil || !v.Hides(repository, issue))
+}
+
+// name is how the words for v name b in a sentence about home's issues.
+func (v Viewer) name(home string, b v1alpha1.ProjectBlocker) string {
+	if v.title != nil {
+		return "“" + v.title(b.Issue) + "”"
+	}
+	return ref(home, b.Repository, int(b.Issue))
 }
 
 // Live is what only a live room knows of a task, keyed by room id in Filter's argument: its

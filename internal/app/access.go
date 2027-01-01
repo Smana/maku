@@ -6,14 +6,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/Smana/maku/internal/advice"
 	"github.com/Smana/maku/internal/config"
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/github"
 	"github.com/Smana/maku/internal/httpx"
@@ -21,6 +25,7 @@ import (
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/repoaccess"
 	"github.com/Smana/maku/internal/store"
+	"github.com/Smana/maku/internal/version"
 )
 
 // gitHubUsers is what D7 asks the factory App; *github.App has it.
@@ -128,6 +133,78 @@ func (g githubIssueStarter) FindIssue(ctx context.Context, repository, title str
 	}
 	iss, found, err := g.app.FindIssue(ctx, owner, repo, title, since)
 	return humanapi.StartIssueResult{Number: iss.Number, URL: iss.HTMLURL, CreatedAt: iss.CreatedAt}, found, err
+}
+
+// LinkIssues links through one token over the repositories of umbrella and issues, minted for this call.
+func (g githubIssueStarter) LinkIssues(ctx context.Context, umbrella humanapi.IssueRef, issues []humanapi.IssueLinks) error {
+	repositories, children := []string{umbrella.Repository}, make([]forge.IssueRef, len(issues))
+	for i, is := range issues {
+		children[i] = forge.IssueRef(is.IssueRef)
+		if !slices.ContainsFunc(repositories, func(r string) bool { return strings.EqualFold(r, is.Repository) }) {
+			repositories = append(repositories, is.Repository)
+		}
+	}
+	links, err := forge.ConnectLinks(ctx, g.options(), repositories)
+	if err != nil {
+		return err
+	}
+	if err := links.SubIssues(ctx, forge.IssueRef(umbrella), children); err != nil {
+		return err
+	}
+	for i, is := range issues {
+		blockers := make([]forge.IssueRef, len(is.BlockedBy))
+		for j, b := range is.BlockedBy {
+			blockers[j] = forge.IssueRef(b)
+		}
+		if err := links.BlockedBy(ctx, children[i], blockers); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// options is how the forge connects as the broker's App.
+func (g githubIssueStarter) options() forge.Options {
+	return forge.Options{AppIDFile: filepath.Join(g.app.Dir, "app_id"), PrivateKeyFile: filepath.Join(g.app.Dir, "private_key"),
+		APIURL: g.app.API, UserAgent: "maku-broker/" + version.Version, HTTP: g.app.HC, Now: g.app.Now}
+}
+
+// editedReads is how many issues EditedIssue reads at a time.
+const editedReads = 5
+
+// EditedIssue reads each issue through a token of its own repository that only reads issues.
+func (g githubIssueStarter) EditedIssue(ctx context.Context, issues []humanapi.IssueRef) (humanapi.IssueRef, bool, error) {
+	forges := map[string]*forge.GitHub{}
+	for _, is := range issues {
+		key := strings.ToLower(is.Repository)
+		if forges[key] != nil {
+			continue
+		}
+		o := g.options()
+		o.Repository, o.Permissions = is.Repository, map[string]string{"issues": "read", "metadata": "read"}
+		f, err := forge.Connect(ctx, o)
+		if err != nil {
+			return humanapi.IssueRef{}, false, err
+		}
+		forges[key] = f
+	}
+	edited := make([]bool, len(issues))
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(editedReads)
+	for i, is := range issues {
+		group.Go(func() error {
+			got, err := forges[strings.ToLower(is.Repository)].Issue(ctx, is.Number)
+			edited[i] = len(got.EditedSince(got.CreatedAt)) > 0
+			return err
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return humanapi.IssueRef{}, false, err
+	}
+	if i := slices.Index(edited, true); i >= 0 {
+		return issues[i], true, nil
+	}
+	return humanapi.IssueRef{}, false, nil
 }
 
 // accessTTL is the window a GitHub answer is trusted: human.access's TTL, which config.Load defaults

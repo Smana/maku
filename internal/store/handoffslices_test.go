@@ -72,7 +72,7 @@ func TestHandoffSlicesAreFiledOnce(t *testing.T) {
 	}
 	// Filed by the developer's own gh, and told twice: the first issue stays.
 	for _, issue := range []int{102, 999} {
-		if err := s.RecordHandoffSlice(ctx, id, 2, issue, later); err != nil {
+		if err := s.RecordHandoffSlice(ctx, id, FiledSlice{Slice: 2, Issue: issue}, later); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -91,7 +91,7 @@ func TestHandoffSlicesAreFiledOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []FiledSlice{{1, 101}, {2, 102}}; !slices.Equal(got, want) {
+	if want := []FiledSlice{{Slice: 1, Issue: 101}, {Slice: 2, Issue: 102}}; !slices.Equal(got, want) {
 		t.Fatalf("filed = %+v, want %+v", got, want)
 	}
 	if none, err := s.FiledSlices(ctx, "another"); err != nil || len(none) != 0 {
@@ -110,4 +110,43 @@ func TestHandoffSlicesAreFiledOnce(t *testing.T) {
 	if left, err := s.FiledSlices(ctx, id); err != nil || len(left) != 0 {
 		t.Fatalf("a pruned handoff left slices %v, %v", left, err)
 	}
+}
+
+// A plan in a project keeps the umbrella issue that it made, and which of its issues wait for their start: the
+// App files all of them first.
+func TestHandoffSlicesOfAProjectAreStartedLast(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	const id = "abcdefghijklmnopqrstuvwx27"
+	if err := s.PutHandoff(ctx, Handoff{ID: id, Principal: "human:alice", Args: json.RawMessage(`{}`), Plan: json.RawMessage(`{}`),
+		Hash: "sha256:7777777777777777777777777777777777777777777777777777777777777777", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	filed := func(want ...FiledSlice) {
+		t.Helper()
+		got, err := s.FiledSlices(ctx, id)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("filed = %+v, %v, want %+v", got, err, want)
+		}
+	}
+	first, byHand, third := FiledSlice{Slice: 1, Issue: 101, ToStart: true}, FiledSlice{Slice: 2, Issue: 42}, FiledSlice{Slice: 3, Issue: 7, ToStart: true}
+	umbrella := FiledSlice{Slice: UmbrellaSlice, Issue: 100}
+	for _, f := range []FiledSlice{umbrella, first, byHand, third} {
+		if _, ok, err := s.ClaimHandoffSlice(ctx, id, f.Slice, now, now.Add(time.Minute)); !ok || err != nil {
+			t.Fatalf("slice %d is not free: %v", f.Slice, err)
+		}
+		if err := s.RecordHandoffSlice(ctx, id, f, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filed(first, byHand, third, umbrella)
+	if _, ok, err := s.ClaimHandoffSlice(ctx, id, 1, now.Add(time.Hour), now.Add(2*time.Hour)); ok || err != nil {
+		t.Fatalf("an issue that is filed is filed again: %v %v", ok, err)
+	}
+	if err := s.RecordSlicesStarted(ctx, id, []int{1}); err != nil {
+		t.Fatal(err)
+	}
+	first.ToStart = false
+	filed(first, byHand, third, umbrella)
 }

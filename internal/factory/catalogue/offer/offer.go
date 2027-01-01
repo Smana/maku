@@ -35,6 +35,13 @@ const NoTemplate = "no_template"
 // FromPlatform is a Catalogue's DefaultFrom when the platform chose the default workflow.
 const FromPlatform = "platform"
 
+// A Catalogue's Releases, for a repository that publishes versions: the factory sees them, or it has no merger App
+// to read their checks with.
+const (
+	ReleasesSeen   = "seen"
+	ReleasesUnseen = "unseen"
+)
+
 // Catalogue is one repository's offer, as one caller sees it. Since the workflow left the class
 // (WF4), every class offers the same workflows: Profiles, DefaultWorkflow first.
 type Catalogue struct {
@@ -45,8 +52,13 @@ type Catalogue struct {
 	Maintainer     bool        `json:"maintainer"`
 	// Starter is whether the caller may start a task here: a maintainer, or anyone with write
 	// access where access.start: write is in effect (developer review gap 1). The factory sets it.
-	Starter bool    `json:"starter,omitempty"`
-	Classes []Class `json:"classes"`
+	Starter bool `json:"starter,omitempty"`
+	// Starters are the repository's maintainers, for a person who may not start a task here: whom to ask.
+	Starters []string `json:"starters,omitempty"`
+	// Releases says that another repository's issue waits for a version of this one and not for a merge, and how the
+	// factory learns of it: ReleasesSeen or ReleasesUnseen. Empty where a merge is enough.
+	Releases string  `json:"releases,omitempty"`
+	Classes  []Class `json:"classes"`
 	// DefaultWorkflow is the workflow a task runs when no label names one: the repository's
 	// workflow.default (WF3).
 	DefaultWorkflow string `json:"defaultWorkflow"`

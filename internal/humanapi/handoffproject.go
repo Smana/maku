@@ -43,9 +43,18 @@ type handoffProject struct {
 const (
 	errProjectUnknown     = toolError("project_unknown: there is no such project, or you may not see it; maku projects lists the ones you may")
 	errProjectClosed      = toolError("project_closed: the project's umbrella issue is closed; reopen it on GitHub, or hand off without project")
+	errProjectPaused      = toolError("project_paused: someone paused this project: resume it on its page, then try again")
 	errProjectOtherOwner  = toolError("project_other_owner: a project's issues share its umbrella's GitHub owner; hand off without project, or name a project of that owner")
 	errProjectUnavailable = toolError("project_unavailable: projects cannot be read or linked right now; try again, or hand off without project")
+	errProjectsOff        = toolError("projects_off: Maku makes no project here: projects are off, or a plan files one issue only")
+	errMeterUnpriced      = toolError("meter_unpriced: a project starts within an amount, and this factory has no model prices to count one with: ask whoever runs Maku to set them, or hand off the issues of one repository at a time without newProject")
 )
+
+// errUpdateMaku refuses an older client a plan that makes a project or spans repositories: it files with the
+// developer's own gh, and knows one repository. page is where the plan starts without it.
+func errUpdateMaku(page string) toolError {
+	return toolError("update_maku: this plan makes a project or spans repositories, and this maku is too old to start it: update maku, or start it on " + page)
+}
 
 // errProjectReadOnly refuses a caller who sees the project and may not add to it: adding changes
 // the umbrella issue, for which GitHub asks triage on its repository, and write is the nearest
@@ -62,13 +71,13 @@ func handoffProjectStatus(e toolError) int {
 	switch code {
 	case "project_unknown":
 		return http.StatusNotFound
-	case "project_closed":
+	case "project_closed", "project_paused", "projects_off", "update_maku":
 		return http.StatusConflict
 	case "project_other_owner":
 		return http.StatusBadRequest
 	case "project_read_only":
 		return http.StatusForbidden
-	case "project_unavailable":
+	case "project_unavailable", "meter_unpriced":
 		return http.StatusServiceUnavailable
 	}
 	return 0
@@ -100,6 +109,26 @@ func (s *Server) handoffProjectID(ctx context.Context, p authn.Principal, spelle
 	return "", errProjectUnknown
 }
 
+// makesProjects is whether a handoff of p may make a project: the factory mirrors umbrella issues
+// (projects.label), the broker reads what it mirrors, and a plan is filed whole. It returns the
+// factory's projects label when allowed.
+func (s *Server) makesProjects(ctx context.Context, p authn.Principal) (string, error) {
+	switch {
+	case p.Sponsored, s.Projects == nil, s.FactoryInstall == nil, !s.wholePlans():
+		return "", errProjectsOff
+	case s.ProjectLinks == nil, p.AccessToken == "":
+		return "", errProjectUnavailable
+	}
+	info, ok := s.factoryInstallInfo(ctx, p.AccessToken)
+	switch {
+	case !ok:
+		return "", errProjectUnavailable
+	case info.ProjectsLabel == "":
+		return "", errProjectsOff
+	}
+	return info.ProjectsLabel, nil
+}
+
 // handoffProjectFor is project id as a handoff of p may file into it, nil for no id. It must be
 // an open project p may see and whose umbrella repository p writes on GitHub (writesRepository:
 // no admin shortcut, so an admin without that write is refused as anyone is), in the GitHub
@@ -125,6 +154,8 @@ func (s *Server) handoffProjectFor(ctx context.Context, p authn.Principal, id, r
 		return nil, errProjectUnknown
 	case view.State != factoryv1.ProjectOpen:
 		return nil, errProjectClosed
+	case view.Paused != nil:
+		return nil, errProjectPaused
 	}
 	adds, err := s.writesRepository(ctx, view.Repository, p)
 	switch {
@@ -141,9 +172,10 @@ func (s *Server) handoffProjectFor(ctx context.Context, p authn.Principal, id, r
 // handoffWithProject names the project in handoff's answer, once the plan and so its repository
 // exist: the stored project is resolved again against it, so a plan that landed in another owner
 // is refused here as it will be at every later check. A handoff that names no project is
-// returned as it is. The line added to the text carries ids only.
+// returned as it is. The line added to the text carries ids only. A plan that is ready, and that is
+// started as a project is, is answered by step (planAnswer).
 func (s *Server) handoffWithProject(ctx context.Context, p authn.Principal, a handoffArgs, out any) (any, error) {
-	if a.ID == "" && a.Project == "" {
+	if a.ID == "" && a.Project == "" && a.NewProject == nil {
 		return out, nil
 	}
 	var (
@@ -175,6 +207,16 @@ func (s *Server) handoffWithProject(ctx context.Context, p authn.Principal, a ha
 	_, stored, plan, err := s.readHandoff(ctx, p, res.ID, a.OnBehalfOf, false, surface)
 	if err != nil {
 		return nil, err
+	}
+	if stored.Project == "" && !makesProject(plan) {
+		return out, nil
+	}
+	if res.Ready {
+		if _, draft, err := s.handoffCheckFor(ctx, p, res.ID, handoffChange{}, a.OnBehalfOf); err != nil {
+			return nil, err
+		} else if draft.Approval != nil {
+			return s.planAnswer(res, draft)
+		}
 	}
 	if stored.Project == "" {
 		return out, nil

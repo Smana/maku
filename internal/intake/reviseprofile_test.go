@@ -88,6 +88,9 @@ func TestReviseProfileOnly(t *testing.T) {
 func TestReviseProfileRejectsOtherEdits(t *testing.T) {
 	for name, mutate := range map[string]func(*intake.Plan){
 		"title":    func(p *intake.Plan) { p.Issues[0].Title = "docs: rewritten" },
+		"home":     func(p *intake.Plan) { p.Issues[0].Repository = "owner/other" },
+		"project":  func(p *intake.Plan) { p.NewProject.Body = "For something else." },
+		"ceiling":  func(p *intake.Plan) { p.Issues[0].CeilingUSD = 9 },
 		"body":     func(p *intake.Plan) { p.Issues[0].Body += "\nD3: sneaked in" },
 		"class":    func(p *intake.Plan) { p.Issues[0].Class = "docs-links" },
 		"roles":    func(p *intake.Plan) { p.Issues[0].Roles = []string{"implementer"} },

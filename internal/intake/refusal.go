@@ -89,10 +89,13 @@ var sentences = map[string]string{
 	ReasonPlanTooLarge:              "the plan is longer than a bound the contract sets (%s); nothing was truncated",
 }
 
-// The contract's bounds that Check applies. A draft's title and body are `sanitize.CheckDraft`'s
-// bounds, and they are refused with its own sentence.
+// MaxIssues is the most issues a plan holds.
+const MaxIssues = 20
+
+// The contract's other bounds. A draft's title and body are `sanitize.CheckDraft`'s bounds, and they
+// are refused with its own sentence. maxPlanned is the most issues the model may plan in one reply.
 const (
-	maxIssues        = 5
+	maxPlanned       = 5
 	maxEvidence      = 5
 	maxEvidenceRunes = 280
 )
@@ -205,8 +208,8 @@ func Check(p Plan, candidates []string, classes map[string]Class) *Refusal {
 	if p.APIVersion != APIVersion {
 		return refuse(ReasonPlannerInvalid, "apiVersion "+strconv.Quote(p.APIVersion)+", the contract's is "+APIVersion)
 	}
-	if n := len(p.Issues); n < 1 || n > maxIssues {
-		return refuse(ReasonPlannerInvalid, fmt.Sprintf("issues: %d, the contract asks for 1 to %d", n, maxIssues))
+	if n := len(p.Issues); n < 1 || n > MaxIssues {
+		return refuse(ReasonPlannerInvalid, fmt.Sprintf("issues: %d, the contract asks for 1 to %d", n, MaxIssues))
 	}
 	for i, is := range p.Issues {
 		if is.Index != i+1 {
@@ -225,8 +228,10 @@ func Check(p Plan, candidates []string, classes map[string]Class) *Refusal {
 			return &Refusal{Reason: ReasonInvalidDraft, Sentence: err.Error()}
 		}
 	}
-	if !isCandidate(candidates, p.Repository) {
-		return refuse(ReasonRepositoryNotInCandidates, "")
+	for _, r := range p.Repositories() {
+		if !isCandidate(candidates, r) {
+			return refuse(ReasonRepositoryNotInCandidates, "")
+		}
 	}
 	for _, a := range p.Alternatives {
 		// An alternative is display, and display is shown: naming an outsider as "also fits" would
@@ -236,7 +241,7 @@ func Check(p Plan, candidates []string, classes map[string]Class) *Refusal {
 		}
 	}
 	for _, is := range p.Issues {
-		if _, ok := classes[is.Class]; !ok {
+		if _, ok := classes[classKey(is.Repository, is.Class)]; !ok {
 			return invalidClass(is.Index, is.Class)
 		}
 		if is.Profile != "" && !profileNameRE.MatchString(is.Profile) {

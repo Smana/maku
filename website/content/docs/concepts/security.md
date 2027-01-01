@@ -135,7 +135,7 @@ The humans' MCP server (`POST /mcp`, via `maku mcp` or direct connection) is bou
 
 - **Callers:** `maku` CLI or direct OAuth tokens (`mcp_needs_maku` otherwise), plus sponsored principals scoped to their repositories and caps.
 - **No decisions:** no tool approves, steers a live run, or moves the driver token (`steer` returns a one-time web link).
-- **Limits:** 128 KiB JSON-RPC messages, 10 req/s (burst 20) per principal; refusals return a [BlockResult]({{< relref "/docs/concepts/glossary.md#blockresult" >}}).
+- **Limits:** 512 KiB JSON-RPC messages, 10 req/s (burst 20) per principal; refusals return a [BlockResult]({{< relref "/docs/concepts/glossary.md#blockresult" >}}).
 - **Observed:** one span and count per call (`maku_mcp_*`), tool and outcome only, never arguments.
 
 ## The opt-in browser

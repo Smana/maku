@@ -498,6 +498,7 @@ type fakeHandoffStarts struct {
 // fakeSlice is one handoff_slices row, by the rules of *store.Store's statements.
 type fakeSlice struct {
 	issue        int
+	toStart      bool
 	tried, until time.Time
 }
 
@@ -517,7 +518,7 @@ func (f *fakeHandoffStarts) FiledSlices(_ context.Context, handoff string) ([]st
 	var out []store.FiledSlice
 	for _, n := range slices.Sorted(maps.Keys(f.slices[handoff])) {
 		if s := f.slices[handoff][n]; s.issue > 0 {
-			out = append(out, store.FiledSlice{Slice: n, Issue: s.issue})
+			out = append(out, store.FiledSlice{Slice: n, Issue: s.issue, ToStart: s.toStart})
 		}
 	}
 	return out, nil
@@ -538,14 +539,14 @@ func (f *fakeHandoffStarts) ClaimHandoffSlice(_ context.Context, handoff string,
 	return s.tried, true, nil
 }
 
-func (f *fakeHandoffStarts) RecordHandoffSlice(_ context.Context, handoff string, n, issue int, now time.Time) error {
+func (f *fakeHandoffStarts) RecordHandoffSlice(_ context.Context, handoff string, rec store.FiledSlice, now time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.slice(handoff, n) == nil {
-		f.slices[handoff][n] = &fakeSlice{tried: now, until: now}
+	if f.slice(handoff, rec.Slice) == nil {
+		f.slices[handoff][rec.Slice] = &fakeSlice{tried: now, until: now}
 	}
-	if s := f.slices[handoff][n]; s.issue == 0 {
-		s.issue = issue
+	if s := f.slices[handoff][rec.Slice]; s.issue == 0 {
+		s.issue, s.toStart = rec.Issue, rec.ToStart
 	}
 	return nil
 }
@@ -572,8 +573,23 @@ func (f *fakeHandoffStarts) RecordHandoffStart(_ context.Context, h store.Handof
 	return nil
 }
 
+func (f *fakeHandoffStarts) RecordSlicesStarted(_ context.Context, handoff string, slices []int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, n := range slices {
+		f.slice(handoff, n).toStart = f.err != nil
+	}
+	return f.err
+}
+
 func (f *fakeIssueStarter) FindIssue(context.Context, string, string, time.Time) (StartIssueResult, bool, error) {
 	return StartIssueResult{}, false, nil
+}
+
+func (f *fakeIssueStarter) LinkIssues(context.Context, IssueRef, []IssueLinks) error { return nil }
+
+func (f *fakeIssueStarter) EditedIssue(context.Context, []IssueRef) (IssueRef, bool, error) {
+	return IssueRef{}, false, nil
 }
 
 func (f *fakeIssueStarter) StartIssue(_ context.Context, req StartIssueRequest) (StartIssueResult, error) {

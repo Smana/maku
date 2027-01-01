@@ -160,7 +160,7 @@ func heldBy(m v1alpha1.ProjectMember, at projectorder.Place, v Viewer) string {
 			releases[i] = append(releases[i], b)
 			continue
 		}
-		name := ref(m.Repository, b.Repository, int(b.Issue))
+		name := v.name(m.Repository, b)
 		named = append(named, name)
 		switch one := len(at.By) == 1; {
 		case after != "":
@@ -176,7 +176,7 @@ func heldBy(m v1alpha1.ProjectMember, at projectorder.Place, v Viewer) string {
 	}
 	named = few(named, unread)
 	for _, of := range releases {
-		name, howFar := awaited(m.Repository, of, at.Shared)
+		name, howFar := awaited(m.Repository, of, at.Shared, v)
 		if named = append(named, name); len(at.By) == len(of) { // it waits for nothing else
 			after = howFar
 		}

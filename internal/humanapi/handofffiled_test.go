@@ -150,7 +150,7 @@ func TestAPlanIsFiledOnceHoweverOftenItIsStarted(t *testing.T) {
 		t.Fatalf("a start GitHub stopped says %+v, want %q", no, want)
 	}
 	checked := readAnswer[handoffCheckResponse](t, r.post(t, "dev", "/check", `{}`), http.StatusOK)
-	if want := []handoffFiled{{1, 101, "https://github.com/smana/ai-native-ref/issues/101"}, {2, 102, "https://github.com/smana/ai-native-ref/issues/102"}}; !slices.Equal(checked.Filed, want) {
+	if want := []handoffFiled{{Index: 1, Issue: 101, URL: "https://github.com/smana/ai-native-ref/issues/101"}, {Index: 2, Issue: 102, URL: "https://github.com/smana/ai-native-ref/issues/102"}}; !slices.Equal(checked.Filed, want) {
 		t.Fatalf("the check says %+v is filed, want %+v", checked.Filed, want)
 	}
 
@@ -346,7 +346,7 @@ func TestAnAgentIsAskedAboutTheRestOfAPlan(t *testing.T) {
 func TestWhatTheTerminalFiledIsNotFiledAgain(t *testing.T) {
 	r := newPlanRig(t, threeSlices...)
 	told := readAnswer[handoffCheckResponse](t, r.post(t, "dev", "/filed", `{"slice":1,"issue":42}`), http.StatusOK)
-	if want := []handoffFiled{{1, 42, "https://github.com/smana/ai-native-ref/issues/42"}}; !slices.Equal(told.Filed, want) {
+	if want := []handoffFiled{{Index: 1, Issue: 42, URL: "https://github.com/smana/ai-native-ref/issues/42"}}; !slices.Equal(told.Filed, want) {
 		t.Fatalf("filed = %+v, want %+v", told.Filed, want)
 	}
 	if got, _ := r.start(t, http.StatusCreated); !slices.Equal(got, []int{42, 101, 102}) {

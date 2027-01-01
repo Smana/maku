@@ -45,6 +45,7 @@ var errNoForge = errors.New("project: no forge for the repository")
 // Forge is what the poller reads and writes on one repository. *forge.GitHub implements it.
 type Forge interface {
 	dependency.Forge
+	Issue(ctx context.Context, number int) (forge.Issue, error)
 	Labeled(ctx context.Context, label string) ([]forge.Item, error)
 	SubIssues(ctx context.Context, number int) ([]forge.SubIssue, error)
 	Blockers(ctx context.Context, ids []string) (map[string][]forge.Blocker, error)
@@ -123,9 +124,10 @@ type pass struct {
 	tasks  []v1alpha1.Task
 	live   map[key][]*v1alpha1.Task
 	linked map[key]linkedRead
-	reads  int // GraphQL reads so far
-	failed int // GraphQL reads that failed
-	labels int // start labels put on so far
+	reads  int  // GraphQL reads so far
+	failed int  // GraphQL reads that failed
+	labels int  // start labels put on so far
+	asked  bool // one project that someone waits for (Mirror): nothing goes to GitHub
 }
 
 func (ps *pass) servedName(repository string) (string, bool) {
@@ -162,6 +164,13 @@ func (p *Poller) Start(ctx context.Context) error {
 	}
 }
 
+func (p *Poller) now() time.Time {
+	if p.Now == nil {
+		return time.Now()
+	}
+	return p.Now()
+}
+
 func (p *Poller) log() *slog.Logger {
 	if p.Log == nil {
 		return slog.New(slog.DiscardHandler)
@@ -190,31 +199,23 @@ func (p *Poller) Poll(ctx context.Context) error {
 	if !cfg.Projects.Enabled() {
 		return nil
 	}
-	now := time.Now
-	if p.Now != nil {
-		now = p.Now
-	}
 	var stored v1alpha1.ProjectList
 	if err := p.Projects.List(ctx, &stored, client.InNamespace(p.Namespace)); err != nil {
 		return fmt.Errorf("list projects: %w", err)
 	}
-	var tasks v1alpha1.TaskList
-	if err := p.Tasks.List(ctx, &tasks, client.InNamespace(p.Namespace)); err != nil {
-		return fmt.Errorf("list tasks: %w", err)
+	ps, err := p.newPass(ctx, cfg)
+	if err != nil {
+		return err
 	}
-	ps := &pass{cfg: cfg, label: cfg.Projects.Label, now: now(), period: cfg.Poll.ProjectsInterval(), served: map[string]string{}, unread: map[string]bool{},
-		tasks: tasks.Items, live: byIssue(tasks.Items), linked: map[key]linkedRead{}}
 
 	var found []umbrella
 	unread, full := map[string]bool{}, map[string]bool{}
 	for _, repo := range p.Repositories() {
-		f, ok := p.Forges(repo)
-		lower := strings.ToLower(repo)
-		if !ok || !p.Owned(repo) {
-			ps.unread[lower] = !ok || (p.Unread != nil && p.Unread(repo))
+		if !p.serves(ps, repo) {
 			continue
 		}
-		ps.served[lower] = repo
+		f, _ := p.Forges(repo)
+		lower := strings.ToLower(repo)
 		items, err := f.Labeled(ctx, ps.label)
 		if err != nil {
 			unread[lower] = true
@@ -352,6 +353,11 @@ func (p *Poller) sync(ctx context.Context, ps *pass, pr *v1alpha1.Project, title
 			p.log().Warn("project updated notification failed", "project", pr.Name, "repository", pr.Spec.Repository, "err", err)
 		}
 	}
+	// Mirror() sets ps.asked=true: it writes nothing on GitHub and leaves Phase 3 release checks (p.released) for
+	// the leader's regular pass so ReleaseDone is never downgraded during Mirror().
+	if ps.asked {
+		return resultOK
+	}
 	if err := p.carry(ctx, ps, pr); err != nil {
 		p.log().Warn("a project's start is not all on GitHub yet", "project", pr.Name, "err", err)
 		return resultError
@@ -481,9 +487,14 @@ func (p *Poller) retire(ctx context.Context, ps *pass, pr *v1alpha1.Project, unr
 		// The list's one page is full: the umbrella may still carry the label, unseen.
 		p.mark(ctx, pr, v1alpha1.ReasonProjectOverLimit, ps.now)
 		return false
-	default:
-		return p.remove(ctx, pr) // open, and its label is gone
 	}
+	// The list may be older than an umbrella that Start has just filed: the issue says whether its label is gone.
+	is, err := f.Issue(ctx, int(pr.Spec.Issue))
+	if err != nil {
+		p.mark(ctx, pr, v1alpha1.ReasonProjectGitHubUnavailable, ps.now)
+		return false
+	}
+	return !labelled(is, ps.label) && p.remove(ctx, pr)
 }
 
 // mark records that pr was not refreshed and why, keeping its last mirror.

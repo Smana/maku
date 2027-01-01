@@ -14,7 +14,8 @@ workflow or model.
 
 | You want | Use |
 |---|---|
-| A feature in 2 to 5 pull requests you can describe now | [A whole plan](#whole-plans) |
+| A feature in 2 to 20 pull requests you can describe now | [A whole plan](#whole-plans) |
+| A feature in several repositories | [A handoff into a project]({{< relref "/docs/use/repositories/projects.md#file-work-into-a-project" >}}) |
 | A plan you approve before any change | [Plan first](#plan-first) |
 | The factory to cut a wide issue into parts | [A split](#splits) |
 | A failed or shallow run tried again, harder | [Run again deeper](#step-up) |
@@ -23,9 +24,10 @@ workflow or model.
 
 ## Whole plans and dependencies {#whole-plans}
 
-A plan is 2 to 5 issues, each a pull request that compiles, passes CI and merges on its own. Your
-coding agent compiles one from a spec, the **New task** form drafts one from a request, and each
-slice names the slices it waits for (at most 4).
+A plan is 2 to 20 issues, each a pull request that compiles, passes CI and merges on its own. Your
+coding agent compiles one from a spec. The **New task** form drafts one of at most 5 issues from a
+request. Each slice names the slices it waits for: at most 4, or as many as it needs when the plan
+goes into a project.
 
 Confirming files every slice in order (**Start all N** in the web UI) and starts them all. A slice
 that depends on another has its room at once, in the list's **Waiting** group: it says "Waits for

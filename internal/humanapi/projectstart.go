@@ -29,7 +29,7 @@ func (s *Server) projectStarters(ctx context.Context, p authn.Principal, repos [
 		g.Go(func() error {
 			var err error
 			if may[i], err = s.mayStartTasks(ctx, p, repo); err != nil {
-				s.log().Warn("who may start tasks is unverified", "repository", repo, errAttr(err))
+				s.log().Warn("who may start tasks is unverified", "repository", logSafe(repo), errAttr(err))
 			}
 			return nil
 		})

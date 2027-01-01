@@ -261,6 +261,9 @@ type Server struct {
 	// ProjectActs takes the buttons of a project's page to the factory. nil refuses them (projects_unavailable).
 	// Only beside Projects.
 	ProjectActs ProjectActor
+	// ProjectStarts has the factory record the Start of a plan in a project. nil refuses such a start as
+	// unavailable.
+	ProjectStarts ProjectStarter
 	// HandoffStarts records each web start (broker-confirmed handoff): the factory accepts the App's
 	// factory/ready on the filed issue only against that record. Nil refuses web start as unavailable.
 	HandoffStarts HandoffStartRecorder
@@ -438,6 +441,7 @@ func (s *Server) Routes() http.Handler {
 	if s.Projects != nil { // human.projects.enabled: off, the pages and the API are a 404
 		mux.Handle("GET /projects", withCSP(index))
 		mux.Handle("GET /projects/{id}", withCSP(index))
+		mux.Handle("GET /plans/{id}", withCSP(index)) // a plan is approved as the page of its project
 		mux.HandleFunc("GET /api/projects", s.listProjects)
 		mux.HandleFunc("GET /api/projects/{id}", s.projectRoute)
 		s.projectActRoutes(mux)

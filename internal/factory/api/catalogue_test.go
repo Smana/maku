@@ -222,6 +222,33 @@ func TestTheCatalogueSaysWhoStarts(t *testing.T) {
 	}
 }
 
+// A plan over several repositories shows who can start the part that its author may not, and where a release comes
+// before the next repository: both are the catalogue's to say.
+func TestTheCatalogueSaysWhoElseStartsAndWhatIsReleased(t *testing.T) {
+	path := "/v1/catalogue/" + coordPrimary
+	s := catalogueServer(true)
+	s.Releases = func(repository string) string {
+		if repository != coordPrimary {
+			t.Errorf("asked of %s", repository)
+		}
+		return catalogue.ReleasesSeen
+	}
+	for token, want := range map[string][]string{"human": nil, "nonmaint": {"smana"}, "slack": nil} {
+		at := path
+		if token == "slack" {
+			at += "?onBehalfOf=slack:T01ABC/U03GHI" // a colleague who may not start: a chat is not told who may
+		}
+		w := getAs(s.Handler(), token, at)
+		var c catalogue.Catalogue
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &c) != nil {
+			t.Fatalf("%s: %d %s", token, w.Code, w.Body)
+		}
+		if !slices.Equal(c.Starters, want) || c.Releases != catalogue.ReleasesSeen {
+			t.Errorf("%s: starters %q, releases %q, want %q", token, c.Starters, c.Releases, want)
+		}
+	}
+}
+
 // D33, extended: the broker lists the served repositories with its own system token for a
 // local-mode human. It sees every repository this factory serves and owns, without the per-human
 // GitHub read check (the broker has none to make for a local human), and never an unacknowledged

@@ -127,23 +127,25 @@ its id (`maku projects` lists it), by its umbrella issue as `owner/name#N`, or b
 | The web UI | Open the project and choose **New task**. The form opens with a `Project:` line; **Remove** drops it |
 | A terminal | `maku start --project acme/platform#412 "fix the dead install link"` |
 
-Maku checks the project first: it must be open, visible to you, under the same GitHub owner, and
-you need write access to its umbrella's repository (reading lets you see it, not add to it). Each
-filed issue is linked as a sub-issue and appears on the project's page within a minute. One handoff
-targets one repository; multi-repository work takes one handoff per repository.
+One handoff holds up to 20 issues, in several repositories of one GitHub owner. Ask for a new project
+when there is none yet: its umbrella issue is filed in the handoff's own repository. Before anything is
+filed you see the plan by step, with each issue's repository, workflow and amount. One press then files
+every issue, links it under the umbrella with what it waits for, and starts those of the repositories
+where you may start tasks. The others wait for someone who may.
 
-| Refusal | What it means | What to do |
-|---|---|---|
-| `project_unknown` | Missing, or you may not see it | Check `maku projects`, or ask for read access to the umbrella's repository |
-| `project_closed` | The umbrella issue is closed | Reopen it on GitHub, or hand over without a project |
-| `project_read_only` | No write access to the umbrella's repository (admin does not override) | Ask for write access, have a writer hand over, or omit the project |
-| `project_other_owner` | Target repository has a different GitHub owner | Omit the project, or pick one under that owner |
-| `project_unavailable` | Projects cannot be read or linked right now | Retry; in local mode, file without a project and add the sub-issue on GitHub |
+You need write access on GitHub to each of these repositories and to the umbrella issue's.
+
+| Refusal | What to do |
+|---|---|
+| `project_unknown` | No project has that name, or you may not see it. Check it with `maku projects`, or ask for read access |
+| `project_closed` | Reopen the umbrella issue on GitHub |
+| `project_read_only` | Ask for write access to the umbrella issue's repository |
+| `project_other_owner` | Name a project of the same GitHub owner as the work |
+| `projects_off` | Ask your operator for `projects.label` |
+| `project_unavailable` | Try again. With a broker in local mode, file without a project |
 
 ### When an issue is filed but not linked
 
-If linking fails, the issue stays filed with `project_link_failed` and its task runs as usual. To
-link it by hand on GitHub, open the umbrella (skip if already listed), choose **Create sub-issue**
-→ **Add existing issue**, and pick the filed issue
-([adding sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues)).
-Maku links only when you have write access to both repositories.
+Press Start again: Maku adds what is missing, and starts nothing before it is linked. Where the factory
+has no model prices, each issue starts as it is filed, and one may say `project_link_failed`. Add it by
+hand: open the umbrella issue, choose **Create sub-issue**, then **Add existing issue**.

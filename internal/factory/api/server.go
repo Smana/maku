@@ -138,6 +138,8 @@ type Server struct {
 	// is read on the member's repository, the sub-issue is added on the umbrella's. nil, or a nil
 	// forge for either repository, links nothing (forge_unavailable).
 	ProjectForges func(repository string) SubIssueForge
+	// Mirror is the Project of an umbrella issue as GitHub has it now: project.Poller's Mirror.
+	Mirror func(ctx context.Context, repository string, issue int) (*factoryv1.Project, error)
 	// Answers reads and edits an issue's body for POST /v1/tasks/{task}/answers (SI24); when nil,
 	// Forges or Readers is used when it implements AnswerForge.
 	Answers func(repository string) AnswerForge
@@ -181,6 +183,8 @@ type Server struct {
 	Writers func(ctx context.Context, repository, login string) (bool, error)
 	// InstallUnsafe is the factory's banner codes (GET /v1/install, v4 D3); nil lists none.
 	InstallUnsafe func() []string
+	// Releases is the catalogue's answer on what a repository publishes; nil says nothing of it.
+	Releases func(repository string) string
 	// StagesCache holds each repository's folded stage report for the catalogue's typical cost (WR5).
 	StagesCache *stages.Cache
 	// RoutineState reads and updates operational pause flags and skip diagnostics for upkeep routines.
@@ -299,6 +303,7 @@ func (s *Server) Handler() http.Handler {
 	// turned off refuses at once even though its Project objects are still in the cluster.
 	projectsOn := func(c *config.Config) bool { return c.Projects.Enabled() }
 	mux.HandleFunc(ProjectMemberRoute, gate(projectsOn, s.linkProjectMember))
+	mux.HandleFunc(PlanStartRoute, gate(projectsOn, s.startPlan))
 	mux.HandleFunc(ProjectStartRoute, gate(projectsOn, s.startProject))
 	mux.HandleFunc(ProjectAddRoute, gate(projectsOn, s.addToProject))
 	mux.HandleFunc(ProjectPauseRoute, gate(projectsOn, s.controlProject("pause", projectstart.Pause)))

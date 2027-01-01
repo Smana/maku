@@ -7,6 +7,7 @@
 package intake
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -52,8 +53,8 @@ type Plan struct {
 	Round      int     `json:"round"`
 	RoundsLeft int     `json:"roundsLeft"`
 	Planner    Planner `json:"planner"`
-	// Repository is the one repository the plan files into. It is material: a plan for another
-	// repository is another plan.
+	// Repository is the repository the plan files into, for every issue that names no other. It is
+	// material: a plan for another repository is another plan.
 	Repository string `json:"repository"`
 	// RepositoryEvidence is why this repository, in the planner's words. Untrusted text, shown and
 	// never followed; the URLs are the broker's, never the model's.
@@ -62,7 +63,10 @@ type Plan struct {
 	// only: a plan names one repository to file into, and the alternatives are the question's
 	// context.
 	Alternatives []Alternative `json:"alternatives"`
-	Issues       []Issue       `json:"issues"`
+	// NewProject is the project this plan makes, zero for a plan that makes none. It is material: it
+	// is filed with the issues.
+	NewProject NewProject `json:"newProject,omitzero"`
+	Issues     []Issue    `json:"issues"`
 	// Budget is the ceiling the broker charges this plan's work against, from config (CD17).
 	Budget Budget `json:"budget"`
 	// Gaps are the ranked clarifications left in the issue bodies' markers. They are display only:
@@ -74,6 +78,13 @@ type Plan struct {
 	// Hash never reads it: a plan arrives with the hash its producer claimed, and the consumer
 	// recomputes over Material and compares.
 	Hash string `json:"hash"`
+}
+
+// NewProject is a project that does not exist yet: the title and the body of its umbrella issue, filed
+// in the plan's repository before the plan's issues.
+type NewProject struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
 }
 
 // Planner is who composed a plan, on which surface, when. Display: the model and the surface are
@@ -107,9 +118,12 @@ type Alternative struct {
 // Issue is one defect's draft, as `sanitize.CheckDraft` holds it, with the class it belongs to and
 // the roles and order the broker derives. It is material in every field.
 type Issue struct {
-	Index int    `json:"index"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
+	Index int `json:"index"`
+	// Repository is where this issue is filed when that is not the plan's own repository, in lower
+	// case: only an issue of a project has one.
+	Repository string `json:"repository,omitempty"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
 	// Class is the model's one sourced choice, checked against the config's class table: a class
 	// the config does not define is refused (`invalid_class`), never guessed (CD17).
 	Class string `json:"class"`
@@ -129,6 +143,9 @@ type Issue struct {
 	// DependsOn is the indices of the earlier issues this one waits for; `Compose` keeps only the
 	// values that name an earlier index, so a plan can be ordered but never circular.
 	DependsOn []int `json:"dependsOn"`
+	// CeilingUSD is the most this issue's task may cost, in a plan whose issues go into a project (Priced). It
+	// is 0 elsewhere: there the plan's budget says what one task may cost.
+	CeilingUSD float64 `json:"ceilingUSD,omitempty"`
 	// Suggestion is the planner's suggested profile and the merge outcome the broker computed:
 	// display, so a person sees it and confirms nothing by it. Nil when the plan was made without
 	// the factory's catalogue.
@@ -198,6 +215,34 @@ type Answer struct {
 	Why    string `json:"why"`
 }
 
+// Home is the repository is is filed in: its own when it names one, else the plan's.
+func (p Plan) Home(is Issue) string { return cmp.Or(is.Repository, p.Repository) }
+
+// Repositories are the repositories the plan files in, each once: its own, then the others in issue order.
+func (p Plan) Repositories() []string {
+	out := []string{p.Repository}
+	for _, is := range p.Issues {
+		if r := p.Home(is); !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Priced is p with the most that each of its issues may cost, in dollars and in their order, and their sum as its
+// budget. The hash is renewed: an amount is part of what the person approves.
+func Priced(p Plan, usd []float64) Plan {
+	out := cloneRevision(p)
+	var total int64
+	for i := range out.Issues {
+		out.Issues[i].CeilingUSD = usd[i]
+		total += microUSD(usd[i])
+	}
+	out.Budget.CeilingUSD, out.Budget.StepUpCeilingUSD = float64(total)/1e6, 0
+	out.Hash = Hash(out)
+	return out
+}
+
 // Class is one row of the broker's class table: the roles a plan of that class carries and the
 // ceiling its work is charged against, from config or, per repository, from the factory's
 // catalogue. `Compose` reads it and `Check` refuses a class that is not in the table.
@@ -223,10 +268,13 @@ type material struct {
 	Repository string          `json:"repository"`
 	Budget     materialBudget  `json:"budget"`
 	Issues     []materialIssue `json:"issues"`
+	// NewProject is absent from a plan that makes none, which keeps the hash it always had.
+	NewProject NewProject `json:"newProject,omitzero"`
 }
 
 // materialIssue is one issue as the hash sees it: the field order below is the contract. Profile
-// is plan/v2's; a plan/v1 is hashed without it, so it keeps the hash it was shown with.
+// is plan/v2's; a plan/v1 is hashed without it, so it keeps the hash it was shown with. So does a
+// plan of one repository, whose issues name none.
 type materialIssue struct {
 	Index     int      `json:"index"`
 	Title     string   `json:"title"`
@@ -236,6 +284,10 @@ type materialIssue struct {
 	Outcome   string   `json:"outcome,omitempty"`
 	Roles     []string `json:"roles"`
 	DependsOn []int    `json:"dependsOn"`
+	// Repository is the issue's own, absent when it is the plan's.
+	Repository string `json:"repository,omitempty"`
+	// CeilingMicroUSD is absent for an issue that has no amount of its own.
+	CeilingMicroUSD int64 `json:"ceilingMicroUSD,omitempty"`
 }
 
 // The ceiling is hashed in micro-dollars: two processes formatting a float64 the same way is a
@@ -257,16 +309,19 @@ func Material(p Plan) ([]byte, error) {
 			CeilingMicroUSD: microUSD(p.Budget.CeilingUSD),
 			Source:          p.Budget.Source,
 		},
-		Issues: make([]materialIssue, 0, len(p.Issues)),
+		Issues:     make([]materialIssue, 0, len(p.Issues)),
+		NewProject: p.NewProject,
 	}
 	for _, is := range p.Issues {
 		mi := materialIssue{
-			Index:     is.Index,
-			Title:     is.Title,
-			Body:      is.Body,
-			Class:     is.Class,
-			Roles:     list(is.Roles),
-			DependsOn: list(is.DependsOn),
+			Index:           is.Index,
+			Title:           is.Title,
+			Body:            is.Body,
+			Class:           is.Class,
+			Roles:           list(is.Roles),
+			DependsOn:       list(is.DependsOn),
+			Repository:      is.Repository,
+			CeilingMicroUSD: microUSD(is.CeilingUSD),
 		}
 		if p.APIVersion != APIVersionV1 {
 			mi.Profile = &is.Profile // "" is hashed too: the factory's choice is a promise

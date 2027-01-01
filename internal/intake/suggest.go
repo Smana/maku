@@ -4,6 +4,7 @@ package intake
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -45,6 +46,27 @@ func ClassesFor(offers map[string]map[string]Class, fallback map[string]Class, r
 		return c
 	}
 	return fallback
+}
+
+// WithClasses is classes, the table of a plan's own repository, with another repository's added, for a
+// plan that files there too: Check, MaterialRoles and Resuggest then read each issue's class from the
+// repository it is filed in.
+func WithClasses(classes map[string]Class, repository string, others map[string]Class) map[string]Class {
+	out := map[string]Class{}
+	maps.Copy(out, classes)
+	for name, c := range others {
+		out[classKey(strings.ToLower(repository), name)] = c
+	}
+	return out
+}
+
+// classKey is a class's key in such a table: its name, after its repository when that is not the plan's.
+// No class name holds a slash.
+func classKey(repository, class string) string {
+	if repository == "" {
+		return class
+	}
+	return repository + "/" + class
 }
 
 // fromCatalogue is whether the class came from the factory's catalogue: only such a class carries a
@@ -92,7 +114,7 @@ func Resuggest(p Plan, classes map[string]Class) Plan {
 		if s := is.Suggestion; s != nil {
 			ds = &DraftSuggestion{Profile: s.Profile, Why: s.Why}
 		}
-		class, ok := classes[is.Class]
+		class, ok := classes[classKey(is.Repository, is.Class)]
 		is.Suggestion = nil
 		if ok {
 			is.Suggestion = suggest(class, ds, is.Index, &dropped)

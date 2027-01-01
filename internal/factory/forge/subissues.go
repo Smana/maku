@@ -18,9 +18,11 @@ type SubIssue struct {
 	// Repository is the sub-issue's own owner/name, which may differ from its parent's.
 	Repository string
 	Number     int
-	Title      string
-	URL        string
-	State      string // open | closed
+	// ID is its database id, which AddSubIssue takes.
+	ID    int64
+	Title string
+	URL   string
+	State string // open | closed
 	// StateReason is GitHub's state_reason (completed | not_planned | reopened | ""), lowercased.
 	StateReason string
 	Labels      []string
@@ -82,6 +84,7 @@ func (g *GitHub) SubIssues(ctx context.Context, number int) ([]SubIssue, error) 
 		s := SubIssue{
 			Repository:  repositoryOf(i.GetRepositoryURL(), g.owner+"/"+g.name),
 			Number:      i.GetNumber(),
+			ID:          i.GetID(),
 			Title:       i.GetTitle(),
 			URL:         i.GetHTMLURL(),
 			State:       strings.ToLower(i.GetState()),

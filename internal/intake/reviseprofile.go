@@ -19,6 +19,7 @@ var profileNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // a pin is (P4, P5). Every other material field and every body is base's, byte for byte.
 func IsProfileRevision(base, candidate Plan) bool {
 	if candidate.APIVersion != base.APIVersion || candidate.Repository != base.Repository || candidate.Budget != base.Budget ||
+		candidate.NewProject != base.NewProject ||
 		len(candidate.Issues) != len(base.Issues) {
 		return false
 	}
@@ -27,8 +28,8 @@ func IsProfileRevision(base, candidate Plan) bool {
 		b, c := base.Issues[i], candidate.Issues[i]
 		changed = changed || c.Profile != b.Profile
 		c.Profile, c.Suggestion = b.Profile, b.Suggestion
-		if c.Index != b.Index || c.Title != b.Title || c.Body != b.Body || c.Class != b.Class ||
-			NormalizeOutcome(c.Outcome) != NormalizeOutcome(b.Outcome) ||
+		if c.Index != b.Index || c.Repository != b.Repository || c.Title != b.Title || c.Body != b.Body || c.Class != b.Class ||
+			NormalizeOutcome(c.Outcome) != NormalizeOutcome(b.Outcome) || c.CeilingUSD != b.CeilingUSD ||
 			!slices.Equal(c.Roles, b.Roles) || !slices.Equal(c.DependsOn, b.DependsOn) {
 			return false
 		}
@@ -133,14 +134,14 @@ func PinRecorded(body, profile string) bool {
 	return false
 }
 
-// MaterialRoles writes each issue's material roles from the plan repository's catalogue classes
+// MaterialRoles writes each issue's material roles from its repository's catalogue classes
 // (G3): the pinned profile's template roles, else the floor's (none for a floor without a template).
 // A class from the config table is left as Compose wrote it. The hash is renewed when a role changed.
 func MaterialRoles(p Plan, classes map[string]Class) Plan {
 	out := cloneRevision(p)
 	changed := false
 	for i, is := range p.Issues {
-		class, ok := classes[is.Class]
+		class, ok := classes[classKey(is.Repository, is.Class)]
 		if !ok || !class.fromCatalogue() {
 			continue
 		}

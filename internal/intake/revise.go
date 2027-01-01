@@ -187,6 +187,9 @@ func revisionMaterialChanged(base, candidate Plan) string {
 	if candidate.Repository != base.Repository {
 		return "candidate repository differs from the verified base"
 	}
+	if candidate.NewProject != base.NewProject {
+		return "candidate project differs from the verified base"
+	}
 	if candidate.Budget != base.Budget {
 		return "candidate budget differs from the verified base"
 	}
@@ -195,8 +198,8 @@ func revisionMaterialChanged(base, candidate Plan) string {
 	}
 	for i := range base.Issues {
 		before, after := base.Issues[i], candidate.Issues[i]
-		if after.Index != before.Index || after.Title != before.Title || after.Class != before.Class || after.Profile != before.Profile ||
-			NormalizeOutcome(after.Outcome) != NormalizeOutcome(before.Outcome) ||
+		if after.Index != before.Index || after.Repository != before.Repository || after.Title != before.Title || after.Class != before.Class || after.Profile != before.Profile ||
+			NormalizeOutcome(after.Outcome) != NormalizeOutcome(before.Outcome) || after.CeilingUSD != before.CeilingUSD ||
 			!slices.Equal(after.Roles, before.Roles) || !slices.Equal(after.DependsOn, before.DependsOn) {
 			return fmt.Sprintf("candidate issue %d changed protected material", i+1)
 		}

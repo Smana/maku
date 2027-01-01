@@ -41,6 +41,8 @@ type Fake struct {
 	blockers        map[string][]forge.Blocker
 	blockersErr     error
 	tagged          tagged
+	blockedBy       map[int][]int64
+	blockedByErr    error
 	linked          map[int][]forge.LinkedPR
 	linkedErr       error
 	events          map[int][]forge.LabelEvent
@@ -692,12 +694,26 @@ func (f *Fake) FailLists(err error) {
 	f.listErr = err
 }
 
-// AddSubIssue implements the forge's AddSubIssue: "sub-issue <parent> <id>" in Calls, or FailSubIssues' error.
+// AddSubIssue implements the forge's AddSubIssue: "sub-issue <parent> <id>" in Calls, or FailSubIssues'
+// error. SubIssues then lists the child, by its id alone when this repository does not have it.
 func (f *Fake) AddSubIssue(_ context.Context, parent int, id int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, fmt.Sprintf("sub-issue %d %d", parent, id))
-	return f.subErr
+	if f.subErr != nil {
+		return f.subErr
+	}
+	child := forge.SubIssue{ID: id, State: "open", Children: -1}
+	for _, i := range f.issues {
+		if i.ID == id {
+			child.Number, child.Title = i.Number, i.Title
+		}
+	}
+	if f.subIssues == nil {
+		f.subIssues = map[int][]forge.SubIssue{}
+	}
+	f.subIssues[parent] = append(f.subIssues[parent], child)
+	return nil
 }
 
 // FailSubIssues makes every AddSubIssue fail with err.
