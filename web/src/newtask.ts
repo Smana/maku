@@ -568,19 +568,21 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     box.append(row);
 
     const kids: HTMLElement[] = [box];
-    if (h.title || h.body) {
-      kids.push(renderDraft(h.repository, h.title, h.body));
-    }
+    if (h.title || h.body) kids.push(...repoLine(h.repository), renderDraft(h.title, h.body));
     preview.replaceChildren(...kids);
     focusOn(answerInput);
   };
 
-  const renderDraft = (repo?: string, title?: string, body?: string, meta?: string): HTMLElement => {
-    const draft = el("div", { className: "new-task-draft" });
-    if (repo) draft.append(el("p", { className: "hint new-task-repo", textContent: repo }));
-    if (meta) draft.append(el("p", { className: "hint new-task-slice-meta", textContent: meta }));
-    if (title) draft.append(el("h3", { className: "new-task-title", textContent: title }));
-    if (body) draft.append(el("pre", { className: "new-task-body", textContent: body }));
+  // repoLine says which repository a plan is for: Maku may have chosen it.
+  const repoLine = (repo?: string): HTMLElement[] => repo ? [el("p", { className: "hint new-task-repo", textContent: repo })] : [];
+
+  // renderDraft is one issue: its title and its place in the plan, and its text on a click.
+  const renderDraft = (title = "", body = "", place = ""): HTMLDetailsElement => {
+    const draft = el("details", { className: "new-task-draft" });
+    const row = el("summary");
+    row.append(el("h3", { className: "new-task-title", textContent: title }));
+    if (place) row.append(el("span", { className: "new-task-slice-meta", textContent: place }));
+    draft.append(row, el("pre", { className: "new-task-body", textContent: body }));
     return draft;
   };
 
@@ -619,21 +621,20 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
       if (arrived) focusOn(head);
       return;
     }
-    if (multiSlices) {
-      if (repoName) kids.push(el("p", { className: "hint new-task-repo", textContent: repoName }));
-      if (filed.length === 0) {
-        kids.push(el("p", { className: "hint new-task-slice-summary",
-          textContent: `Maku files ${total} issues. Each one starts when the ones it waits for have merged.` }));
-      }
-      for (const s of multiSlices) {
-        if (filed.some((f) => f.index === s.index)) continue;
-        kids.push(renderDraft(undefined, s.title, s.body, orderWords(s, total, filed)));
-      }
-    } else {
-      const title = checked.title || issue?.title;
-      const body = checked.body || issue?.body;
-      kids.push(renderDraft(repoName, title, body));
+    kids.push(...repoLine(repoName));
+    if (multiSlices && filed.length === 0) {
+      kids.push(el("p", { className: "hint new-task-slice-summary",
+        textContent: `Maku files ${total} issues. Each one starts when the ones it waits for have merged.` }));
     }
+    // A text someone opened stays open when another choice draws the plan again.
+    const open = new Set([...preview.querySelectorAll(".new-task-draft[open] .new-task-title")].map((t) => t.textContent));
+    const drafts = multiSlices
+      ? multiSlices.filter((s) => !filed.some((f) => f.index === s.index)).map((s) => renderDraft(s.title, s.body, orderWords(s, total, filed)))
+      : [renderDraft(checked.title || issue?.title, checked.body || issue?.body)];
+    for (const d of drafts) d.open = open.has(d.querySelector(".new-task-title")!.textContent);
+    const list = el("div", { className: "new-task-issues" });
+    list.append(...drafts);
+    kids.push(list);
     if (checked.project) {
       kids.push(el("p", {
         className: "hint new-task-project-note",

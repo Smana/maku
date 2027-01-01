@@ -309,6 +309,9 @@ describe("newTaskForm", () => {
 
     await vi.waitFor(() => expect(root.querySelector(".new-task-question")).not.toBeNull());
     expect(root.querySelector(".new-task-q-text")?.textContent).toBe("Which install URL?");
+    // Under it, the issue drafted so far: the repository Maku chose, and the text a click away.
+    expect(root.querySelector(".new-task-repo")?.textContent).toBe("Smana/maku");
+    expect(root.querySelector("details.new-task-draft:not([open]) pre")?.textContent).toContain("Broken link.");
     expect(root.querySelector('button[data-act="start-task"]')).toBeNull();
 
     (root.querySelector('button[data-act="accept-rest"]') as HTMLButtonElement).click();
@@ -430,6 +433,27 @@ describe("a plan, before it starts", () => {
   it("says neither an order nor a number of issues for one", async () => {
     const root = await planned(1);
     expect([words(root, ".new-task-repo"), words(root, ".new-task-slice-summary"), words(root, ".new-task-slice-meta")]).toEqual([["acme/api"], [], []]);
+  });
+
+  // On a phone, four texts put the workflow and Start three screens down.
+  const texts = (root: HTMLElement) => [...root.querySelectorAll<HTMLDetailsElement>("details.new-task-draft")];
+  it.each<[string, number]>([["one issue", 1], ["four issues", 4]])("shows the titles of %s, then the workflow and Start, each text a click away", async (_, count) => {
+    const root = await planned(count, { defaultChoice: standard, activeChoice: standard, workflowChoices: [standard, careful] });
+    expect(texts(root).map((d) => [d.querySelector("summary > h3")!.textContent, d.open])).toEqual(after.slice(0, count).map((_, i) => [`api: part ${i + 1}`, false]));
+    expect([...root.querySelector(".new-task-preview")!.children].slice(-4).map((part) => part.className)).toEqual(["new-task-issues", "new-task-options", "new-task-stale", "new-task-actions"]);
+    texts(root).at(-1)!.querySelector("summary")!.click();
+    expect(texts(root).map((d) => d.open)).toEqual(after.slice(0, count).map((_, i) => i === count - 1));
+    expect(texts(root).at(-1)!.querySelector("pre")!.textContent).toBe(`## Goal\nPart ${count}.`);
+  });
+
+  it("keeps the texts someone opened when they pick another workflow", async () => {
+    const root = await planned(4, { defaultChoice: standard, activeChoice: standard, workflowChoices: [standard, careful] });
+    texts(root)[1].open = true;
+    const workflow = root.querySelector<HTMLSelectElement>('select[name="workflow"]')!;
+    workflow.value = "careful";
+    workflow.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(workflow.isConnected).toBe(false));
+    expect(texts(root).map((d) => d.open)).toEqual([false, true, false, false]);
   });
 });
 

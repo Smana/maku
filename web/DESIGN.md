@@ -447,6 +447,8 @@ Every `<details>` opens from one marker (`summary::before`, `app.css`): a chevro
 appears turned under `reduce`). No glyph (▸), no native triangle, no fold drawn as a bare link: a
 step's line, a tool row, a plumbing fold, a brief, Run setup, the session toggle, an approval's
 details and the raw log all read alike. A flex summary spaces it with its gap.
+A plan in the New task form shows each issue as a fold: the title over its place in the plan
+(`2 of 4 · starts after 1`), the text inside. The workflow and Start then never sit under the texts.
 
 ### Focus ring
 A 2 px solid `--ring` outline with a 2 px offset, so the page colour shows as the gap. A ring
