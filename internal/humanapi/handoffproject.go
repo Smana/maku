@@ -45,6 +45,7 @@ const (
 	errProjectClosed      = toolError("project_closed: the project's umbrella issue is closed; reopen it on GitHub, or hand off without project")
 	errProjectOtherOwner  = toolError("project_other_owner: a project's issues share its umbrella's GitHub owner; hand off without project, or name a project of that owner")
 	errProjectUnavailable = toolError("project_unavailable: projects cannot be read or linked right now; try again, or hand off without project")
+	errProjectsOff        = toolError("projects_off: Maku makes no project here: projects are off, or a plan files one issue only")
 )
 
 // errProjectReadOnly refuses a caller who sees the project and may not add to it: adding changes
@@ -62,7 +63,7 @@ func handoffProjectStatus(e toolError) int {
 	switch code {
 	case "project_unknown":
 		return http.StatusNotFound
-	case "project_closed":
+	case "project_closed", "projects_off":
 		return http.StatusConflict
 	case "project_other_owner":
 		return http.StatusBadRequest
@@ -98,6 +99,26 @@ func (s *Server) handoffProjectID(ctx context.Context, p authn.Principal, spelle
 		}
 	}
 	return "", errProjectUnknown
+}
+
+// makesProjects is whether a handoff of p may make a project: the factory mirrors umbrella issues
+// (projects.label), the broker reads what it mirrors, and a plan is filed whole. It returns the
+// factory's projects label when allowed.
+func (s *Server) makesProjects(ctx context.Context, p authn.Principal) (string, error) {
+	switch {
+	case p.Sponsored, s.Projects == nil, s.FactoryInstall == nil, !s.wholePlans():
+		return "", errProjectsOff
+	case s.ProjectLinks == nil, p.AccessToken == "":
+		return "", errProjectUnavailable
+	}
+	info, ok := s.factoryInstallInfo(ctx, p.AccessToken)
+	switch {
+	case !ok:
+		return "", errProjectUnavailable
+	case info.ProjectsLabel == "":
+		return "", errProjectsOff
+	}
+	return info.ProjectsLabel, nil
 }
 
 // handoffProjectFor is project id as a handoff of p may file into it, nil for no id. It must be

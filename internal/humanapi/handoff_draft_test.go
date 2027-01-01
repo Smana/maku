@@ -158,19 +158,12 @@ func TestHandoffDraftSubmitDeterministic(t *testing.T) {
 				args: map[string]any{"text": "hi", "issues": []map[string]any{{"title": "docs: a", "body": featureDraftBody}}},
 				want: "invalid_arguments:",
 			},
-			"six slices refused": {
+			"twenty-one slices refused": {
 				args: map[string]any{
 					"repository": "smana/ai-native-ref",
-					"issues": []map[string]any{
-						{"title": "docs: a", "body": featureDraftBody},
-						{"title": "docs: b", "body": featureDraftBody},
-						{"title": "docs: c", "body": featureDraftBody},
-						{"title": "docs: d", "body": featureDraftBody},
-						{"title": "docs: e", "body": featureDraftBody},
-						{"title": "docs: f", "body": featureDraftBody},
-					},
+					"issues":     slices.Repeat([]map[string]any{{"title": "docs: a", "body": featureDraftBody}}, 21),
 				},
-				want: "invalid_arguments:",
+				want: "invalid_arguments: issues accepts 1 to 20 slices",
 			},
 			"bad heading names issue index": {
 				args: map[string]any{

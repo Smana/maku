@@ -128,9 +128,10 @@ its id (`maku projects` lists it), by its umbrella issue as `owner/name#N`, or b
 | A terminal | `maku start --project acme/platform#412 "fix the dead install link"` |
 
 Maku checks the project first: it must be open, visible to you, under the same GitHub owner, and
-you need write access to its umbrella's repository (reading lets you see it, not add to it). Each
-filed issue is linked as a sub-issue and appears on the project's page within a minute. One handoff
-targets one repository; multi-repository work takes one handoff per repository.
+you need write access to each repository and to the umbrella's (reading lets you see it, not add to it).
+One handoff holds up to 20 issues in several repositories of one owner: your coding agent names each
+issue's `repository`, and passes `newProject` when there is no project yet (the umbrella is filed in the
+handoff's own repository). Each issue is filed and added under the umbrella as a sub-issue.
 
 | Refusal | What it means | What to do |
 |---|---|---|
@@ -138,6 +139,7 @@ targets one repository; multi-repository work takes one handoff per repository.
 | `project_closed` | The umbrella issue is closed | Reopen it on GitHub, or hand over without a project |
 | `project_read_only` | No write access to the umbrella's repository (admin does not override) | Ask for write access, have a writer hand over, or omit the project |
 | `project_other_owner` | Target repository has a different GitHub owner | Omit the project, or pick one under that owner |
+| `projects_off` | Maku makes no new project here | Ask your operator for `projects.label` |
 | `project_unavailable` | Projects cannot be read or linked right now | Retry; in local mode, file without a project and add the sub-issue on GitHub |
 
 ### When an issue is filed but not linked

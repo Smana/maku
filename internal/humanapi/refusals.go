@@ -113,8 +113,9 @@ var refusalCatalogue = map[string]refusalEntry{
 			"Maku cannot work on that repository.",
 			"It is not in the allowed repository list for this deployment.",
 		},
-		Next:  "ask whoever runs Maku to add the repository.",
-		Agent: agentStop,
+		Next:   "ask whoever runs Maku to add the repository.",
+		Agent:  agentStop,
+		Detail: true, // names an issue's repository, which the caller typed
 	},
 	"invalid_arguments": {
 		Lines: []string{
@@ -224,8 +225,9 @@ var refusalCatalogue = map[string]refusalEntry{
 		Lines: []string{
 			"You cannot write to that repository on GitHub.",
 		},
-		Next:  "ask for write access, or ask someone who has it to start the task.",
-		Agent: agentStop,
+		Next:   "ask for write access, or ask someone who has it to start the task.",
+		Agent:  agentStop,
+		Detail: true, // names an issue's repository, which the caller typed
 	},
 	"not_maintainer": {
 		Lines: []string{
@@ -277,6 +279,14 @@ var refusalCatalogue = map[string]refusalEntry{
 		},
 		Next:  "try again in a moment, or hand the work off without a project.",
 		Agent: agentRetry,
+	},
+	"projects_off": {
+		Lines: []string{
+			"Maku does not make projects on this deployment.",
+			"Nothing was filed.",
+		},
+		Next:  "ask whoever runs Maku to turn projects on (setting: `projects.label`).",
+		Agent: "Show this block. If the developer agrees, hand off each repository's issues on their own, without newProject.",
 	},
 	"project_read_only": {
 		Lines: []string{

@@ -50,3 +50,22 @@ func TestCheckDraftStripped(t *testing.T) {
 		t.Fatalf("%+v %v", d, err)
 	}
 }
+
+// A new project's umbrella issue follows no template, and is held to the same bounds as a draft.
+func TestCheckProject(t *testing.T) {
+	d, err := CheckProject(" Ship the\u200b importer ", "One importer.\u0007\n")
+	if err != nil || d != (Draft{Title: "Ship the importer", Body: "One importer.", Stripped: 2}) {
+		t.Fatalf("%+v %v", d, err)
+	}
+	for name, c := range map[string]struct{ title, body string }{
+		"no title":   {" ", "x"},
+		"two lines":  {"a\nb", "x"},
+		"long title": {strings.Repeat("a", maxDraftTitle+1), "x"},
+		"no body":    {"a", "\u200b"},
+		"long body":  {"a", strings.Repeat("a", MaxDraftText)},
+	} {
+		if _, err := CheckProject(c.title, c.body); err == nil || !strings.HasPrefix(err.Error(), "invalid_draft: newProject needs") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

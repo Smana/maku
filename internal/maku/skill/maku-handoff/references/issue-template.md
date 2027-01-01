@@ -30,8 +30,8 @@ A2 [g2]: assumed <answer>, because <why>
 ```
 
 **Granularity:** One Maku Task equals one independently CI-green PR targeting `main`. Default to
-one issue (keeping commit-sized steps in `## Checklist`); only split into 2 to 5 `dependsOn`-linked
-issues when each slice compiles, passes CI, and merges on its own.
+one issue (keeping commit-sized steps in `## Checklist`); only split into 2 to 20 `dependsOn`-linked
+issues when each slice compiles, passes CI, and merges on its own. An issue changes one repository.
 
 `## Decisions` is optional when there were no clarification gaps. Record IDs ascend and stay unique
 within the issue; split issues repeat only the records they need, so numeric gaps are allowed. Never

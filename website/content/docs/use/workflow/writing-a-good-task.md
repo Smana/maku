@@ -31,7 +31,7 @@ Keep headings in order without duplicates. The acceptance check matters most: th
 The scoper reads only the `## Acceptance check` heading: an inline `Acceptance check:` line does not count.
 
 <div class="maku-note">
-<strong>One task equals one independently CI-green PR targeting <code>main</code>.</strong> Default to one issue with commit-sized steps in <code>## Checklist</code>; split into <strong>2–5</strong> <code>dependsOn</code>-linked issues only when each slice compiles, passes CI, and merges on its own (<a href="../plans-and-splits/#whole-plans">whole plans</a>).
+<strong>One task equals one independently CI-green PR targeting <code>main</code>.</strong> Default to one issue with commit-sized steps in <code>## Checklist</code>; split into <strong>2–20</strong> <code>dependsOn</code>-linked issues only when each slice compiles, passes CI, and merges on its own (<a href="../plans-and-splits/#whole-plans">whole plans</a>).
 </div>
 
 ## Good and bad issues {#examples}
@@ -102,10 +102,10 @@ Paste exact errors, and set `## Scope` (`Touches:` / `Leave alone:`) whenever ad
 
 Two intake paths converge on the same broker readiness gate and confirmation form:
 
-![Requests in Slack, the web UI, and your coding agent. Slack, Web UI, or short /maku handoff; handoff({text}), broker planner · 0 repo reads; Spec file or multi-file feature (/maku handoff); Local coding agent, reads spec/repo · compiles 1–5 PRs; handoff({issues}), deterministic · $0 broker LLM; Broker readiness gate, schema · floor · 14 KiB · redaction; and 1 more](/images/diagrams/docs-use-workflow-writing-a-good-task-requests-in-slack-the-web-ui-and-your-coding-agent.svg)
+![Requests in Slack, the web UI, and your coding agent. Slack, Web UI, or short /maku handoff; handoff({text}), broker planner · 0 repo reads; Spec file or multi-file feature (/maku handoff); Local coding agent, reads spec/repo · compiles 1–20 PRs; handoff({issues}), deterministic · $0 broker LLM; Broker readiness gate, schema · floor · 14 KiB · redaction; and 1 more](/images/diagrams/docs-use-workflow-writing-a-good-task-requests-in-slack-the-web-ui-and-your-coding-agent.svg)
 
 - **Text path (`handoff({text})`):** used by Slack, the web UI’s **New task** form, and short `/maku handoff` requests. **It does not read the repository** — verify facts before confirming.
-- **Draft path (`handoff({issues})`):** point `/maku handoff` at a local spec/plan (Superpowers, Spec Kit, OpenSpec, Kiro, RFC, or chat design) or multi-file feature; your coding agent compiles **1–5** Default Spec PR slices deterministically at **$0 broker LLM cost** (private-repo safe).
+- **Draft path (`handoff({issues})`):** point `/maku handoff` at a local spec/plan (Superpowers, Spec Kit, OpenSpec, Kiro, RFC, or chat design) or multi-file feature; your coding agent compiles **1–20** Default Spec PR slices deterministically at **$0 broker LLM cost** (private-repo safe).
 
 On the text path, open the file first so the planner has facts to copy rather than a guess:
 
@@ -130,7 +130,7 @@ If the guide already has a Flux section, the planner still proposes an issue cla
 {{< /tab >}}
 {{< /tabs >}}
 
-For a plan of **2–5** slices, confirming files every slice in dependency order (**Start all N** in the web UI), and each slice waits, marked `Waits for #N`, until the work it depends on is done ([Plans, splits and deeper runs]({{< relref "/docs/use/workflow/plans-and-splits.md#whole-plans" >}})).
+For a plan of **2–20** slices, confirming files every slice in dependency order (**Start all N** in the web UI), and each slice waits, marked `Waits for #N`, until the work it depends on is done ([Plans, splits and deeper runs]({{< relref "/docs/use/workflow/plans-and-splits.md#whole-plans" >}})).
 
 Before you press **Confirm**, **Start**, or answer **File: yes**:
 

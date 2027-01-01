@@ -46,6 +46,10 @@ func TestPlanHashCoversTheMaterialSetOnly(t *testing.T) {
 		"apiVersion": func(p *intake.Plan) { p.APIVersion = "plan/v3" },
 		"profile":    func(p *intake.Plan) { p.Issues[0].Profile = "links-solo" },
 		"repository": func(p *intake.Plan) { p.Repository = "owner/other" },
+		"home":       func(p *intake.Plan) { p.Issues[0].Repository = "owner/other" },
+		"new project": func(p *intake.Plan) {
+			p.NewProject = intake.NewProject{Title: "Ship the importer", Body: "What it is for."}
+		},
 		"ceiling":    func(p *intake.Plan) { p.Budget.CeilingUSD = 2.5 },
 		"budget src": func(p *intake.Plan) { p.Budget.Source = "channel:C1.maxCostUSD" },
 		"index":      func(p *intake.Plan) { p.Issues[0].Index = 2 },
@@ -176,11 +180,11 @@ func TestCheckRefusesEachRule(t *testing.T) {
 			want:   intake.ReasonPlannerInvalid, detail: `apiVersion "plan/v0", the contract's is plan/v2`},
 		{name: "no issues",
 			change: func(p *intake.Plan) { p.Issues = nil },
-			want:   intake.ReasonPlannerInvalid, detail: "issues: 0, the contract asks for 1 to 5"},
-		{name: "five issues accepted",
+			want:   intake.ReasonPlannerInvalid, detail: "issues: 0, the contract asks for 1 to 20"},
+		{name: "twenty issues accepted",
 			change: func(p *intake.Plan) {
 				base := p.Issues[0]
-				p.Issues = make([]intake.Issue, 5)
+				p.Issues = make([]intake.Issue, 20)
 				for i := range p.Issues {
 					is := base
 					is.Index = i + 1
@@ -190,11 +194,9 @@ func TestCheckRefusesEachRule(t *testing.T) {
 					p.Issues[i] = is
 				}
 			}},
-		{name: "six issues",
-			change: func(p *intake.Plan) {
-				p.Issues = append(slices.Clone(p.Issues), p.Issues[0], p.Issues[0], p.Issues[0], p.Issues[0], p.Issues[0])
-			},
-			want: intake.ReasonPlannerInvalid, detail: "issues: 6, the contract asks for 1 to 5"},
+		{name: "twenty-one issues",
+			change: func(p *intake.Plan) { p.Issues = slices.Repeat(p.Issues, 21) },
+			want:   intake.ReasonPlannerInvalid, detail: "issues: 21, the contract asks for 1 to 20"},
 		{name: "a draft CheckDraft refuses, verbatim",
 			change: func(p *intake.Plan) { p.Issues[0].Title = "no area prefix" },
 			want:   intake.ReasonInvalidDraft, detail: "invalid_draft: the title is one line"},

@@ -22,6 +22,7 @@ import (
 	"github.com/Smana/maku/internal/factory/sanitize"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/mcpwire"
+	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/repoaccess"
 	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/sponsored"
@@ -36,7 +37,7 @@ const (
 	errHandoffExpired = toolError("handoff_expired: start a new handoff")
 )
 
-const handoffDescription = "Use ONLY when the developer explicitly asks Maku to do a piece of work — never for generic background work, unnamed tasks/TODOs, or plain GitHub issues. Pass the developer's request word for word as text without rewording or changing punctuation. Returns a plan to show as it is and, when something is unclear, one question to ask."
+const handoffDescription = "Use ONLY when the developer explicitly asks Maku to do a piece of work, in one repository or several — never for generic background work, unnamed tasks/TODOs, or plain GitHub issues. Pass the developer's request word for word as text without rewording or changing punctuation. Returns a plan to show as it is and, when something is unclear, one question to ask."
 
 // HandoffStore stores and reads in-progress handoff plans on the broker.
 // *store.Store implements it.
@@ -48,11 +49,12 @@ type HandoffStore interface {
 // handoffDraftIssue is one locally compiled Default Spec slice submitted to handoff({issues})
 // for deterministic readiness validation without a broker LLM call.
 type handoffDraftIssue struct {
-	Title     string `json:"title"`
-	Body      string `json:"body"`
-	DependsOn []int  `json:"dependsOn,omitempty"`
-	Outcome   string `json:"outcome,omitempty"`
-	Workflow  string `json:"workflow,omitempty"`
+	Repository string `json:"repository,omitempty"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	DependsOn  []int  `json:"dependsOn,omitempty"`
+	Outcome    string `json:"outcome,omitempty"`
+	Workflow   string `json:"workflow,omitempty"`
 }
 
 type handoffArgs struct {
@@ -66,6 +68,7 @@ type handoffArgs struct {
 	Evidence   []string            `json:"evidence"`
 	Issues     []handoffDraftIssue `json:"issues,omitempty"`
 	Project    string              `json:"project"`
+	NewProject *intake.NewProject  `json:"newProject,omitempty"`
 	OnBehalfOf string              `json:"on_behalf_of"`
 	Ceiling    float64             `json:"ceiling"`
 }
@@ -84,15 +87,27 @@ func (a handoffArgs) toIntakeArgs() intakeArgs {
 }
 
 func (a handoffArgs) check(p authn.Principal) error {
+	switch {
+	case a.NewProject == nil:
+	case a.Project != "":
+		return toolError("invalid_arguments: pass project or newProject, not both")
+	case len(a.Issues) == 0:
+		return toolError("invalid_arguments: newProject goes with issues")
+	}
 	if len(a.Issues) > 0 {
 		if a.ID != "" || a.Text != "" || a.Answer != "" || a.AcceptRest || len(a.Candidates) > 0 || len(a.Evidence) > 0 {
 			return toolError("invalid_arguments: issues cannot be combined with text, id, answer, acceptRest, candidates or evidence")
 		}
-		if len(a.Issues) > 5 {
-			return toolError("invalid_arguments: issues accepts 1 to 5 slices")
+		if len(a.Issues) > intake.MaxIssues {
+			return toolError("invalid_arguments: issues accepts 1 to " + strconv.Itoa(intake.MaxIssues) + " slices")
 		}
 		if a.Repository != "" && !repositoryRE.MatchString(a.Repository) {
 			return toolError("invalid_arguments: repository is owner/name")
+		}
+		for i, is := range a.Issues {
+			if is.Repository != "" && !repositoryRE.MatchString(is.Repository) {
+				return toolError(fmt.Sprintf("invalid_arguments: issue %d: repository is owner/name", i+1))
+			}
 		}
 		if len(a.Context) > maxPlanContext {
 			return toolError("invalid_arguments: context is at most " + strconv.Itoa(maxPlanContext>>10) + " KiB")
@@ -147,10 +162,12 @@ type WorkflowChoice struct {
 }
 
 type handoffIssue struct {
-	Index     int    `json:"index"`
-	Title     string `json:"title"`
-	Body      string `json:"body"`
-	DependsOn []int  `json:"dependsOn,omitempty"`
+	Index int `json:"index"`
+	// Repository is where the issue is filed when that is not the plan's own repository.
+	Repository string `json:"repository,omitempty"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	DependsOn  []int  `json:"dependsOn,omitempty"`
 }
 
 type handoffDraft struct {
@@ -238,13 +255,17 @@ var handoffSchema = json.RawMessage(`{"type":"object","additionalProperties":fal
 	`"repository":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"},` +
 	`"context":{"type":"string","maxLength":4096},` +
 	`"project":{"type":"string","minLength":1,"maxLength":512},` +
+	`"newProject":{"type":"object","additionalProperties":false,"required":["title","body"],"properties":{` +
+	`"title":{"type":"string","minLength":1,"maxLength":256},` +
+	`"body":{"type":"string","minLength":1,"maxLength":14336}}},` +
 	`"candidates":{"type":"array","maxItems":20,"items":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"}},` +
 	`"evidence":{"type":"array","maxItems":5,"items":{"type":"string","maxLength":280}},` +
-	`"issues":{"type":"array","minItems":1,"maxItems":5,"items":{"type":"object","additionalProperties":false,` +
+	`"issues":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","additionalProperties":false,` +
 	`"required":["title","body"],"properties":{` +
+	`"repository":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"},` +
 	`"title":{"type":"string","minLength":1,"maxLength":256},` +
 	`"body":{"type":"string","minLength":1,"maxLength":14336},` +
-	`"dependsOn":{"type":"array","maxItems":4,"items":{"type":"integer","minimum":1,"maximum":4}},` +
+	`"dependsOn":{"type":"array","maxItems":19,"items":{"type":"integer","minimum":1,"maximum":19}},` +
 	`"outcome":{"type":"string","enum":["change","plan-first","review","report"]},` +
 	`"workflow":{"type":"string","minLength":1,"maxLength":64}}}},` +
 	`"on_behalf_of":{"type":"string","pattern":"` + onBehalfPattern + `"},` +
@@ -293,6 +314,11 @@ func (s *Server) handoffTool(ctx context.Context, p authn.Principal, args json.R
 			return nil, err
 		}
 		a.Project = id
+	}
+	if a.NewProject != nil {
+		if _, err := s.makesProjects(ctx, p); err != nil {
+			return nil, err
+		}
 	}
 	out, err := s.handoffPlan(ctx, p, a)
 	if err != nil {
@@ -456,15 +482,27 @@ func (s *Server) executeDraftHandoff(ctx context.Context, p authn.Principal, a h
 	} else if !slices.Contains(candidates, repo) {
 		return nil, s.planCheckRefused(ctx, surface, intake.ReasonRefusal(intake.ReasonRepositoryNotAllowed))
 	}
-
-	classes := s.planClasses(ctx, p, a.OnBehalfOf, repo)
-	className, class, ok := defaultDraftClass(classes)
-	if !ok {
-		return nil, s.planCheckRefused(ctx, surface, (&intake.ProfileRefusal{Code: intake.CatalogueUnavailable}).Refusal())
+	plan, err := s.compiledPlan(ctx, a, repo)
+	if err != nil {
+		return nil, s.planCheckRefused(ctx, surface, err)
 	}
-	offeredOutcomes := s.planOutcomes(ctx, p, a.OnBehalfOf, []string{repo})
+	if candidates, ref = s.planCandidates(ctx, p, a.OnBehalfOf, plan, candidates); ref != nil {
+		return nil, s.planCheckRefused(ctx, surface, ref)
+	}
+	classes := s.classesOf(ctx, p, a.OnBehalfOf, plan)
+	homes := map[string]draftHome{}
+	for _, r := range plan.Repositories() {
+		name, class, ok := defaultDraftClass(s.planClasses(ctx, p, a.OnBehalfOf, r))
+		if !ok {
+			return nil, s.planCheckRefused(ctx, surface, (&intake.ProfileRefusal{Code: intake.CatalogueUnavailable}).Refusal())
+		}
+		homes[r] = draftHome{name: name, class: class, outcomes: s.planOutcomes(ctx, p, a.OnBehalfOf, []string{r})}
+	}
+	maxDeps := 4 // what the marker of an issue outside a project holds
+	if a.Project != "" || a.NewProject != nil {
+		maxDeps = intake.MaxIssues
+	}
 
-	issues := make([]intake.Issue, 0, len(a.Issues))
 	var floorReq strings.Builder
 	if strings.TrimSpace(a.Context) != "" {
 		floorReq.WriteString(strings.TrimSpace(a.Context))
@@ -499,10 +537,11 @@ func (s *Server) executeDraftHandoff(ctx context.Context, p authn.Principal, a h
 			}
 			return nil, err
 		}
-		deps, derr := validateDraftDependsOn(idx, raw.DependsOn)
+		deps, derr := validateDraftDependsOn(idx, raw.DependsOn, maxDeps)
 		if derr != nil {
 			return nil, s.planCheckRefused(ctx, surface, derr)
 		}
+		home := homes[plan.Home(plan.Issues[i])]
 		var storedOutcome string
 		if o := strings.TrimSpace(raw.Outcome); o != "" {
 			norm := intake.NormalizeOutcome(o)
@@ -510,7 +549,7 @@ func (s *Server) executeDraftHandoff(ctx context.Context, p authn.Principal, a h
 				return nil, toolError(fmt.Sprintf("invalid_arguments: issue %d outcome is change, plan-first, review or report", idx))
 			}
 			if norm != intake.OutcomeChange {
-				if len(offeredOutcomes) > 0 && !slices.Contains(offeredOutcomes, norm) {
+				if len(home.outcomes) > 0 && !slices.Contains(home.outcomes, norm) {
 					return nil, toolError(fmt.Sprintf("invalid_arguments: issue %d outcome %q is not offered on this repository", idx, norm))
 				}
 				storedOutcome = norm
@@ -518,23 +557,24 @@ func (s *Server) executeDraftHandoff(ctx context.Context, p authn.Principal, a h
 		}
 		var sug *intake.Suggestion
 		if wf := strings.TrimSpace(raw.Workflow); wf != "" {
-			if slices.Contains(class.Offered, wf) {
-				sug = &intake.Suggestion{Profile: wf, Roles: slices.Clone(class.Roles)}
+			if slices.Contains(home.class.Offered, wf) {
+				sug = &intake.Suggestion{Profile: wf, Roles: slices.Clone(home.class.Roles)}
 			}
 		}
-		issues = append(issues, intake.Issue{
+		plan.Issues[i] = intake.Issue{
 			Index:      idx,
+			Repository: plan.Issues[i].Repository,
 			Title:      checked.Title,
 			Body:       checked.Body,
-			Class:      className,
+			Class:      home.name,
 			Outcome:    storedOutcome,
-			Roles:      slices.Clone(class.Roles),
+			Roles:      slices.Clone(home.class.Roles),
 			DependsOn:  deps,
 			Suggestion: sug,
-		})
-		ceiling += class.CeilingUSD
-		if class.Source != "" && !slices.Contains(sources, class.Source) {
-			sources = append(sources, class.Source)
+		}
+		ceiling += home.class.CeilingUSD
+		if home.class.Source != "" && !slices.Contains(sources, home.class.Source) {
+			sources = append(sources, home.class.Source)
 		}
 		// Give ApplyFloor the slice's non-answer sections (title, intent, scope) so concrete file
 		// references count without making requirements trivially self-match.
@@ -550,16 +590,9 @@ func (s *Server) executeDraftHandoff(ctx context.Context, p authn.Principal, a h
 	if a.Ceiling > 0 && a.Ceiling < ceiling {
 		ceiling, budgetSource = a.Ceiling, ceilingSource
 	}
-	plan := intake.Plan{
-		APIVersion: intake.APIVersion,
-		Rev:        planRev,
-		Round:      1,
-		RoundsLeft: s.handoffMaxRounds() - 1,
-		Planner:    intake.Planner{Model: "draft", Surface: string(surface), At: now},
-		Repository: repo,
-		Issues:     issues,
-		Budget:     intake.Budget{CeilingUSD: ceiling, Source: budgetSource},
-	}
+	plan.APIVersion, plan.Rev, plan.Round, plan.RoundsLeft = intake.APIVersion, planRev, 1, s.handoffMaxRounds()-1
+	plan.Planner = intake.Planner{Model: "draft", Surface: string(surface), At: now}
+	plan.Budget = intake.Budget{CeilingUSD: ceiling, Source: budgetSource}
 	plan.Hash = intake.Hash(plan)
 	plan = intake.ApplyFloor(plan, floorReq.String())
 	if ref := intake.Check(plan, candidates, classes); ref != nil {
@@ -580,6 +613,76 @@ func (s *Server) executeDraftHandoff(ctx context.Context, p authn.Principal, a h
 	return s.handoffAnswer(ctx, p, ia.OnBehalfOf, id, *planPtr, false)
 }
 
+// compiledPlan is the skeleton of the plan a asks for: repo, the project it makes, and where each of its
+// issues is filed. Issues of several repositories are one project's, and a project's issues share its
+// owner.
+func (s *Server) compiledPlan(ctx context.Context, a handoffArgs, repo string) (intake.Plan, error) {
+	plan := intake.Plan{Repository: repo, Issues: make([]intake.Issue, len(a.Issues))}
+	if np := a.NewProject; np != nil {
+		d, err := s.checkDraftWith(ctx, np.Title, np.Body, sanitize.CheckProject)
+		if err != nil {
+			return intake.Plan{}, draftRefusal(err)
+		}
+		plan.NewProject = intake.NewProject{Title: d.Title, Body: d.Body}
+	}
+	for i, raw := range a.Issues {
+		plan.Issues[i].Index = i + 1
+		other := strings.ToLower(raw.Repository)
+		switch {
+		case other == "" || other == repo:
+			continue
+		case a.Project == "" && a.NewProject == nil:
+			return intake.Plan{}, toolError("invalid_arguments: issues in several repositories are one project's: pass project, or newProject {title, body}")
+		case !projectwire.SameOwner(repo, other):
+			owner, _, _ := strings.Cut(repo, "/")
+			return intake.Plan{}, toolError(fmt.Sprintf("invalid_arguments: issue %d: a project's issues share one GitHub owner, and %s is not %s's: hand its issues off on their own", i+1, other, owner))
+		}
+		plan.Issues[i].Repository = other
+	}
+	return plan, nil
+}
+
+// planCandidates is candidates, the repositories p may name for plan's own, with every other
+// repository plan files an issue in, held to the same rules: Maku serves it and p writes it on GitHub.
+// Its refusal names the first issue that breaks one.
+func (s *Server) planCandidates(ctx context.Context, p authn.Principal, onBehalfOf string, plan intake.Plan, candidates []string) ([]string, *intake.Refusal) {
+	for _, is := range plan.Issues {
+		if is.Repository == "" || slices.Contains(candidates, is.Repository) {
+			continue
+		}
+		_, one, ref := s.draftRequester(ctx, p, intakeArgs{Repository: is.Repository, OnBehalfOf: onBehalfOf, Draft: true})
+		if ref == nil {
+			candidates = append(candidates, one...)
+			continue
+		}
+		switch ref.Reason {
+		case intake.ReasonRepositoryNotAllowed:
+			ref = draftSliceRefusal(is.Index, len(plan.Issues), ref.Reason, "Maku does not work on "+is.Repository)
+		case intake.ReasonNoWrite:
+			ref = draftSliceRefusal(is.Index, len(plan.Issues), ref.Reason, "you cannot write to "+is.Repository)
+		}
+		return nil, ref
+	}
+	return candidates, nil
+}
+
+// classesOf is the class table of every repository plan files in, as one (intake.WithClasses).
+func (s *Server) classesOf(ctx context.Context, p authn.Principal, onBehalfOf string, plan intake.Plan) map[string]intake.Class {
+	classes := s.planClasses(ctx, p, onBehalfOf, plan.Repository)
+	for _, r := range plan.Repositories()[1:] {
+		classes = intake.WithClasses(classes, r, s.planClasses(ctx, p, onBehalfOf, r))
+	}
+	return classes
+}
+
+// draftHome is what a compiled issue takes from the repository it is filed in: its default class, and
+// the outcomes it offers.
+type draftHome struct {
+	name     string
+	class    intake.Class
+	outcomes []string
+}
+
 func (s *Server) continueDraftHandoff(ctx context.Context, p authn.Principal, row store.Handoff, storedArgs intakeArgs, base intake.Plan, cleanAnswer string, surface intake.Surface, now time.Time) (any, error) {
 	if len(base.Gaps) == 0 {
 		return s.handoffAnswer(ctx, p, storedArgs.OnBehalfOf, row.ID, base, false)
@@ -598,8 +701,10 @@ func (s *Server) continueDraftHandoff(ctx context.Context, p authn.Principal, ro
 	if ref != nil {
 		return nil, s.planCheckRefused(ctx, surface, ref)
 	}
-	classes := s.planClasses(ctx, p, storedArgs.OnBehalfOf, revised.Repository)
-	if ref := intake.Check(revised, candidates, classes); ref != nil {
+	if candidates, ref = s.planCandidates(ctx, p, storedArgs.OnBehalfOf, revised, candidates); ref != nil {
+		return nil, s.planCheckRefused(ctx, surface, ref)
+	}
+	if ref := intake.Check(revised, candidates, s.classesOf(ctx, p, storedArgs.OnBehalfOf, revised)); ref != nil {
 		return nil, s.planCheckRefused(ctx, surface, ref)
 	}
 	if err := s.checkPlanDrafts(ctx, revised); err != nil {
@@ -719,7 +824,7 @@ func draftSliceRefusal(index, total int, reason, msg string) *intake.Refusal {
 	return &intake.Refusal{Reason: reason, Sentence: reason + ": " + clean}
 }
 
-func validateDraftDependsOn(index int, raw []int) ([]int, *intake.Refusal) {
+func validateDraftDependsOn(index int, raw []int, most int) ([]int, *intake.Refusal) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -735,10 +840,10 @@ func validateDraftDependsOn(index int, raw []int) ([]int, *intake.Refusal) {
 			out = append(out, dep)
 		}
 	}
-	if len(out) > 4 {
+	if len(out) > most {
 		return nil, &intake.Refusal{
 			Reason:   intake.ReasonInvalidDraft,
-			Sentence: fmt.Sprintf("invalid_draft: issue %d: dependsOn holds at most 4 entries", index),
+			Sentence: fmt.Sprintf("invalid_draft: issue %d: dependsOn holds at most %d entries", index, most),
 		}
 	}
 	return out, nil
@@ -1226,7 +1331,10 @@ func (s *Server) validateStoredPlanFor(ctx context.Context, p authn.Principal, o
 	if ref != nil {
 		return intake.Plan{}, s.planCheckRefused(ctx, surface, ref)
 	}
-	classes := s.planClasses(ctx, p, onBehalfOf, plan.Repository)
+	if candidates, ref = s.planCandidates(ctx, p, onBehalfOf, plan, candidates); ref != nil {
+		return intake.Plan{}, s.planCheckRefused(ctx, surface, ref)
+	}
+	classes := s.classesOf(ctx, p, onBehalfOf, plan)
 	if profileRev {
 		plan = intake.MaterialRoles(plan, classes)
 	}
@@ -1417,7 +1525,11 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 
 	canStart, why := false, startSponsored
 	if !p.Sponsored {
-		canStart, why = s.canStart(ctx, p, plan.Repository)
+		for _, r := range plan.Repositories() {
+			if canStart, why = s.canStart(ctx, p, r); !canStart {
+				break
+			}
+		}
 	}
 	checked := planChecked{
 		Plan:        plan,
@@ -1452,10 +1564,11 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 				idx = i + 1
 			}
 			draft.Issues = append(draft.Issues, handoffIssue{
-				Index:     idx,
-				Title:     is.Title,
-				Body:      is.Body,
-				DependsOn: slices.Clone(is.DependsOn),
+				Index:      idx,
+				Repository: is.Repository,
+				Title:      is.Title,
+				Body:       is.Body,
+				DependsOn:  slices.Clone(is.DependsOn),
 			})
 		}
 	}

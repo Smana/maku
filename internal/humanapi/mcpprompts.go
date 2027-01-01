@@ -63,7 +63,9 @@ func handoffText(what string) string {
 		", word for word, as `text`. Never reword or shorten them. " +
 		"Read no file first. Also pass `repository` (`owner/name`): the one the developer named, else the one `git remote get-url origin` prints. Never write the plan yourself. " +
 		"An existing spec or design, or a multi-file feature: read the spec or the relevant files, settle blocking gaps one question at a time, " +
-		"compile 1 to 5 CI-green PR slices in the Default Spec format, and call `" + mcpwire.Handoff + "` with `issues`. " +
+		"compile 1 to 20 CI-green PR slices in the Default Spec format, and call `" + mcpwire.Handoff + "` with `issues`. " +
+		"In several repositories of one GitHub owner: one handoff. Give each issue its `repository`, and pass `project`, " +
+		"or `newProject` (`title`, `body`) to make one in the handoff's own `repository`. " +
 		promptVoice + " " +
 		"It returns a question: ask the developer that one question with its recommendation, and show nothing else of the draft. " +
 		"If your client has a tool for asking the developer a multiple-choice question, use it with two options, the recommendation and \"Accept the rest\"; " +

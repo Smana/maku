@@ -63,13 +63,27 @@ func Plan(w io.Writer, p intake.Plan, label string, o Options) error {
 		b.WriteString(line + "\n")
 	}
 
+	draft := func(body string) {
+		if md {
+			body = block(body)
+		}
+		b.WriteString(body + "\n")
+	}
+	if np := p.NewProject; np != (intake.NewProject{}) {
+		b.WriteString("\nNew project " + untrusted(np.Title, md) + ", an umbrella issue in " + brokerLine(p.Repository, md, true) + "\n")
+		draft(cleanBlock(np.Body))
+	}
 	if len(p.Issues) > 0 {
 		b.WriteString("\n")
 	}
+	several := len(p.Repositories()) > 1
 	for _, is := range p.Issues {
 		// The title is the model's: a code span, so that a "# " or a "](…)" in it is the text it
 		// wrote and not the structure this view is made of.
 		line := strconv.Itoa(is.Index) + ". " + untrusted(is.Title, md)
+		if several {
+			line += " · in " + brokerLine(p.Home(is), md, true)
+		}
 		if is.Class != "" {
 			line += " · class " + brokerLine(is.Class, md, true)
 		}
@@ -102,11 +116,7 @@ func Plan(w io.Writer, p intake.Plan, label string, o Options) error {
 			continue
 		}
 		b.WriteString("\nIssue " + strconv.Itoa(is.Index) + "\n")
-		if md {
-			b.WriteString(block(body) + "\n")
-		} else {
-			b.WriteString(body + "\n")
-		}
+		draft(body)
 	}
 
 	if q := p.Question; q != nil {

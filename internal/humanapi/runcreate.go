@@ -85,6 +85,10 @@ type runCreateArgs struct {
 // one").
 const slackFiles = 1
 
+// chatIssues is the most issues of a plan filed from a chat: a chat makes the tasks of one repository,
+// one after the other, and their order is a marker. A project starts from Maku's page.
+const chatIssues = 5
+
 // checkPlan holds a run_create call to the plan it was confirmed from, and the plan itself to the
 // broker that made it (CD19, CD27): the hash is recomputed over the plan the call carries, the four
 // fields the App still sends are checked against the plan's own, and the plan is re-validated through
@@ -115,6 +119,10 @@ func (s *Server) checkPlan(ctx context.Context, a runCreateArgs, p authn.Princip
 	// after it was shown is not the plan a person confirmed.
 	if intake.Hash(plan) != a.PlanHash {
 		return intake.ReasonRefusal(intake.ReasonPlanChanged)
+	}
+	if len(plan.Repositories()) > 1 || plan.NewProject != (intake.NewProject{}) || len(plan.Issues) > chatIssues {
+		return argRefusal("a plan over several repositories, one that makes a project, or one of more than " +
+			strconv.Itoa(chatIssues) + " issues is started from Maku's page")
 	}
 	if !s.wholePlans() && len(plan.Issues) != slackFiles {
 		return argRefusal("Slack files exactly one issue: the plan carries " + strconv.Itoa(len(plan.Issues)))

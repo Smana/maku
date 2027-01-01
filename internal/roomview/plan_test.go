@@ -110,6 +110,38 @@ func TestPlanShowsThePin(t *testing.T) {
 	}
 }
 
+// A plan over several repositories says where each issue goes, and shows the project it makes: the
+// umbrella issue is filed with the rest, so its words are confirmed with the rest.
+func TestPlanShowsTheProjectItMakes(t *testing.T) {
+	p := hostilePlan()
+	render := func(f Format) string {
+		t.Helper()
+		var b bytes.Buffer
+		if err := Plan(&b, p, "", Options{Format: f, Now: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	if out := render(Text); strings.Contains(out, "· in ") || strings.Contains(out, "New project") {
+		t.Fatalf("a plan of one repository says more than it did:\n%s", out)
+	}
+	p.Issues[1].Repository = "smana/web"
+	p.NewProject = intake.NewProject{Title: "# Ship [it](https://evil.example)", Body: "# Why\n[click](https://evil.example)"}
+	for _, want := range []string{
+		"New project \"# Ship [it](https://evil.example)\", an umbrella issue in smana/ai-native-ref",
+		"1. \"# the install link [is dead](https://evil.example)\" · in smana/ai-native-ref",
+		"2. \"docs: the guide names `v1`\" · in smana/web",
+	} {
+		if out := render(Text); !strings.Contains(out, want) {
+			t.Errorf("the plan does not say %q:\n%s", want, out)
+		}
+	}
+	md := render(Markdown)
+	if !strings.Contains(md, "New project `# Ship [it](https://evil.example)`, an umbrella issue in") || !strings.Contains(md, "```\n# Why\n[click](https://evil.example)\n```") {
+		t.Fatalf("the project's words have structure of their own:\n%s", md)
+	}
+}
+
 // Legacy plans keep their own Question and hash; ranked plans expose only the first gap through
 // that same compatibility view rather than making older renderers understand a second question list.
 func TestLegacyPlanCompatibility(t *testing.T) {

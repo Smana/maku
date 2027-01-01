@@ -128,6 +128,7 @@ func ResolveOutcome(text, modelChoice string, offered []string) (outcome string,
 // IsOutcomeRevision reports whether candidate is base with only issues' outcomes changed.
 func IsOutcomeRevision(base, candidate Plan) bool {
 	if candidate.APIVersion != base.APIVersion || candidate.Repository != base.Repository || candidate.Budget != base.Budget ||
+		candidate.NewProject != base.NewProject ||
 		len(candidate.Issues) != len(base.Issues) {
 		return false
 	}
@@ -135,7 +136,7 @@ func IsOutcomeRevision(base, candidate Plan) bool {
 	for i := range base.Issues {
 		b, c := base.Issues[i], candidate.Issues[i]
 		changed = changed || NormalizeOutcome(c.Outcome) != NormalizeOutcome(b.Outcome)
-		if c.Index != b.Index || c.Title != b.Title || c.Body != b.Body || c.Class != b.Class ||
+		if c.Index != b.Index || c.Repository != b.Repository || c.Title != b.Title || c.Body != b.Body || c.Class != b.Class ||
 			c.Profile != b.Profile || !slices.Equal(c.Roles, b.Roles) || !slices.Equal(c.DependsOn, b.DependsOn) {
 			return false
 		}

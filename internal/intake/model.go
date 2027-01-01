@@ -376,8 +376,8 @@ func (d Draft) invalid() string {
 	if strings.TrimSpace(d.Repository) == "" {
 		return "repository: empty, the reply names the one repository it chose"
 	}
-	if n := len(d.Issues); n < 1 || n > maxIssues {
-		return fmt.Sprintf("issues: %d, the contract asks for 1 to %d", n, maxIssues)
+	if n := len(d.Issues); n < 1 || n > maxPlanned {
+		return fmt.Sprintf("issues: %d, the contract asks for 1 to %d", n, maxPlanned)
 	}
 	for i, is := range d.Issues {
 		if line := strings.TrimSpace(is.Title); line == "" || strings.Contains(is.Title, "\n") ||

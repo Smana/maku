@@ -29,8 +29,8 @@ import (
 // maku's standing: they read, queue, fork and draft; none labels, approves, steers or stops.
 // It keeps no session: each request stands alone, so either replica answers any of them.
 
-// mcpBody bounds a request: a 16 KiB text escaped as <… is 96 KiB of JSON, as on :8090.
-const mcpBody = 128 << 10
+// mcpBody bounds a request: a handoff of 20 issues of 14 KiB is 280 KiB, and more as JSON.
+const mcpBody = 512 << 10
 
 // mcpProtocols are the initialize-based MCP revisions /mcp serves, oldest first.
 var mcpProtocols = []string{"2025-06-18", mcpTasks}

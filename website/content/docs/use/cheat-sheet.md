@@ -117,7 +117,7 @@ The tools behind them ([Coding agents]({{< relref "/docs/use/interfaces/coding-a
 
 | Tool | Does |
 |---|---|
-| `handoff` | Plans work from your words (`{text}`) or validates 1 to 5 locally compiled Default Spec slices (`{issues}`), with an optional `project`; stores the plan on the broker |
+| `handoff` | Plans work from your words (`{text}`) or validates 1 to 20 locally compiled Default Spec slices (`{issues}`), each in its own `repository` when the plan goes into a `project` or makes one (`newProject`); stores the plan on the broker |
 | `start` | A form with the issues, workflow and cost; **File and start** files them for your GitHub login, all slices in `dependsOn` order, and starts the task |
 | `wait` | Waits, in the background, until a task needs you, opens a pull request or ends |
 | `task`, `inbox` | One task's state, needs, changes and budget; everything waiting for you |

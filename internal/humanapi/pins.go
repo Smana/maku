@@ -25,7 +25,7 @@ func (s *Server) checkPins(ctx context.Context, p authn.Principal, onBehalfOf st
 		if is.Profile == "" {
 			continue
 		}
-		c, err := s.Catalogue.Get(ctx, p, plan.Repository, onBehalfOf)
+		c, err := s.Catalogue.Get(ctx, p, plan.Home(is), onBehalfOf)
 		if err != nil {
 			refused = &intake.ProfileRefusal{Code: intake.CatalogueUnavailable}
 			break

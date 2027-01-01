@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/factory/sanitize"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/repoaccess"
@@ -608,9 +609,15 @@ func alternativeRepos(p intake.Plan) []string {
 	return out
 }
 
-// checkPlanDrafts applies the same issue template and redactor to every issue, on both the final
-// plan_check door and a verified revision before it is shown or sent back to the model.
+// checkPlanDrafts applies the same issue template and redactor to every issue, and its own rules to the
+// project the plan makes, on both the final plan_check door and a verified revision before it is shown
+// or sent back to the model.
 func (s *Server) checkPlanDrafts(ctx context.Context, plan intake.Plan) error {
+	if np := plan.NewProject; np != (intake.NewProject{}) {
+		if _, err := s.checkDraftWith(ctx, np.Title, np.Body, sanitize.CheckProject); err != nil {
+			return draftRefusal(err)
+		}
+	}
 	for _, is := range plan.Issues {
 		if _, err := s.checkDraft(ctx, is.Title, is.Body); err != nil {
 			return draftRefusal(err)
