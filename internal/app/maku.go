@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -2312,21 +2313,59 @@ func formatDryRun(w io.Writer, res stages.DryRunResult) error {
 		}
 	}
 	wf := maku.SafeText(res.Workflow)
+	var sum string
 	switch {
 	case res.UnknownCount == 0:
-		_, err := fmt.Fprintf(w, "%d tasks: %s as run · about %s under %s · %d of %d estimates use a class median\n",
+		sum = fmt.Sprintf("%d tasks: %s as run · about %s under %s · %d of %d estimates use a class median\n",
 			res.Tasks, roomview.Dollars(res.ActualUSD), roomview.Dollars(res.EstimatedUSD), wf, res.MedianUsed, res.Tasks)
-		return err
 	case res.EstimatedOf == 0:
-		_, err := fmt.Fprintf(w, "%d tasks: %s as run · ? under %s · %d of %d unknown\n",
+		sum = fmt.Sprintf("%d tasks: %s as run · ? under %s · %d of %d unknown\n",
 			res.Tasks, roomview.Dollars(res.ActualUSD), wf, res.UnknownCount, res.Tasks)
-		return err
 	default:
-		_, err := fmt.Fprintf(w, "%d tasks: %s as run · about %s under %s (%d of %d estimated; %d unknown) · %d of %d estimates use a class median\n",
+		sum = fmt.Sprintf("%d tasks: %s as run · about %s under %s (%d of %d estimated; %d unknown) · %d of %d estimates use a class median\n",
 			res.Tasks, roomview.Dollars(res.ActualUSD), roomview.Dollars(res.EstimatedUSD), wf,
 			res.EstimatedOf, res.Tasks, res.UnknownCount, res.MedianUsed, res.EstimatedOf)
-		return err
 	}
+	_, err := fmt.Fprint(w, sum, estimateText(res.Estimate))
+	return err
+}
+
+// estimateText is what a workflow's new models do to the cost of a task, and the changes that past tokens do not price.
+// A stage more or less is in the table's own estimate.
+func estimateText(e *stages.Estimate) string {
+	if e == nil {
+		return ""
+	}
+	var b strings.Builder
+	if e.USDPerTask != nil {
+		more, in := "the same cost", "task"
+		if size := math.Abs(*e.USDPerTask); size >= 0.005 {
+			more = roomview.Dollars(size) + map[bool]string{true: " less", false: " more"}[*e.USDPerTask < 0]
+		}
+		if e.Tasks > 1 {
+			in = fmt.Sprintf("%d tasks", e.Tasks)
+		}
+		fmt.Fprintf(&b, "With its new models: about %s per task, if it uses as many tokens as in its last %s. This says nothing about quality.\n", more, in)
+	}
+	var unknown []string
+	for _, s := range e.Unknown {
+		why := ""
+		switch {
+		case s.Name == "stages":
+			continue
+		case s.Unpriced != "":
+			why = " (" + s.Unpriced + " has no price)"
+		case s.CountedWith != "":
+			why = " (its tokens are counted with its " + s.CountedWith + "'s)"
+		case s.Name == "model":
+			why = " (no finished task shows its tokens)"
+		}
+		unknown = append(unknown, maku.SafeText(s.Stage+" "+s.Name+why))
+	}
+	if len(unknown) > 0 {
+		fmt.Fprintf(&b, "Maku can't estimate: %s.\n", strings.Join(unknown, ", "))
+	}
+	return b.String()
 }
 
 // opencodeServiceStart is when OpenCode's background service started, read from its process

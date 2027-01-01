@@ -2232,7 +2232,9 @@ With `changes` or a `definition`, the answer also has:
   implementer whose tokens are counted with its `judge`'s or its code `search`'s (`countedWith`). A new workflow has no
   estimate, and there is none when GitHub did not say whether the caller can read one of the repositories.
 
-The broker proxies this route at `POST /api/workflows/dry-run` for `maku workflow dry-run`.
+The broker proxies this route at `POST /api/workflows/dry-run` for the page at `/workflows` and `maku workflow dry-run`,
+with its own token under `human.mode: local`. `invalid_definition` keeps its `detail`, cut at 2 KiB. It answers
+`503 dry_run_unavailable` when the factory does not answer.
 - **`mode`:** `live`, `shadow` or `off`; `unarmed` for every class while the merge gate is off for the
   whole factory. `approveToMerge` is true only with the gate on and `merge.approveToMerge` set.
 - **`ceilingUSD`:** the task cap of the tier the class's floor profile runs at, else of the factory's

@@ -9,12 +9,15 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
+	"unicode"
 
 	"github.com/Smana/maku/internal/httpx"
 )
 
 // refusalCode is the shape of every refusal the factory's routes write: a bounded snake_case
 // reason. Anything else is "refused", so the factory's free text never reaches a page or a model.
+// Its one exception is loaderWords.
 var refusalCode = regexp.MustCompile(`^[a-z][a-z_]{0,47}$`)
 
 // call is one call of the factory's routes with the caller's own token: out, when set, is a 200's
@@ -62,12 +65,35 @@ func (f Factory) callLimit(ctx context.Context, method, accessToken, path string
 	var refusal struct {
 		Error    string            `json:"error"`
 		Blockers []json.RawMessage `json:"blockers"`
+		Detail   string            `json:"detail"`
 	}
 	_ = json.Unmarshal(raw, &refusal)
 	if !refusalCode.MatchString(refusal.Error) {
 		return ErrRefused{Status: resp.StatusCode, Reason: "refused"}
 	}
-	return ErrRefused{Status: resp.StatusCode, Reason: refusal.Error, Blockers: blockerCodes(refusal.Blockers)}
+	ref := ErrRefused{Status: resp.StatusCode, Reason: refusal.Error, Blockers: blockerCodes(refusal.Blockers)}
+	if ref.Reason == "invalid_definition" {
+		ref.Detail = loaderWords(refusal.Detail)
+	}
+	return ref
+}
+
+// maxLoaderWords bounds what the loader says of a definition: a line for each of its faults.
+const maxLoaderWords = 2 << 10
+
+// loaderWords is what the factory's loader says of a definition it refuses: about the text that the caller sent, for the
+// caller. It is bounded, with no control character but a line break.
+func loaderWords(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r == '\n' || unicode.IsPrint(r) {
+			return r
+		}
+		return -1
+	}, s)
+	if len(s) > maxLoaderWords {
+		s = strings.ToValidUTF8(s[:maxLoaderWords], "") + "…"
+	}
+	return s
 }
 
 // maxBlockers caps the blockers a refusal keeps: evidence names three today.

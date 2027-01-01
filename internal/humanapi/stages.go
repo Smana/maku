@@ -23,34 +23,55 @@ type StagesSource interface {
 	WorkflowDryRun(ctx context.Context, accessToken string, in stages.DryRunRequest) (stages.DryRunResult, error)
 }
 
-// workflowsRoute is GET /api/workflows: forwards to the factory's GET /v1/workflows with the caller's
-// own token or, for the local operator, who has none, with the broker's (D33).
+// workflowsRoute is GET /api/workflows: forwards to the factory's GET /v1/workflows.
 func (s *Server) workflowsRoute(w http.ResponseWriter, r *http.Request) {
+	tok, system, ok := s.workflowsToken(w, r, "stages_unavailable")
+	if !ok {
+		return
+	}
+	out, err := s.Stages.Workflows(r.Context(), tok)
+	if err != nil {
+		s.refuseWorkflows(w, r, err, system, "stages_unavailable")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string][]catalogue.Workflow{"workflows": out})
+}
+
+// workflowsToken is the token that a person's question about the workflows goes to the factory with: their own or, for
+// the local operator, who has none, the broker's (D33): system says which. It answers anybody else, and returns ok=false.
+func (s *Server) workflowsToken(w http.ResponseWriter, r *http.Request, unavailable string) (tok string, system, ok bool) {
 	p, ok := s.principal(w, r)
 	if !ok || !s.readAllowedJSON(w, r, p) {
-		return
+		return "", false, false
 	}
 	tok, system, err := s.skillTokenFor(p)
-	if p.Kind != envelope.ActorHuman || p.Sponsored || !system && tok == "" {
-		refuseJSON(w, http.StatusForbidden, "human_only")
-		return
-	}
-	var out []catalogue.Workflow
-	if err == nil {
-		out, err = s.Stages.Workflows(r.Context(), tok)
-	}
-	var ref runrequest.ErrRefused
 	switch {
-	case err == nil:
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, map[string][]catalogue.Workflow{"workflows": out})
-	// "refused" is an older factory's 404: it has no such route. Any other refusal of the broker's own
-	// token is a setting to fix, not something the local operator did.
-	case errors.As(err, &ref) && ref.Reason != "refused" && (!system || ref.Status == http.StatusNotFound):
+	case p.Kind != envelope.ActorHuman || p.Sponsored || !system && tok == "":
+		refuseJSON(w, http.StatusForbidden, "human_only")
+	case err != nil:
+		s.refuseWorkflows(w, r, err, system, unavailable)
+	default:
+		return tok, system, true
+	}
+	return "", system, false
+}
+
+// refuseWorkflows answers err of a question about the workflows: the factory's own refusal, or unavailable. "refused" is
+// an older factory's 404: it has no such route. Any refusal of the broker's own token but of what was asked is a setting
+// to fix, not something the local operator did.
+func (s *Server) refuseWorkflows(w http.ResponseWriter, r *http.Request, err error, system bool, unavailable string) {
+	var ref runrequest.ErrRefused
+	asked := errors.As(err, &ref) && ref.Reason != "refused" &&
+		(!system || ref.Status == http.StatusNotFound || ref.Status == http.StatusBadRequest)
+	switch {
+	case asked && ref.Detail != "":
+		refuseJSONBody(w, ref.Status, map[string]string{"error": ref.Reason, "detail": ref.Detail})
+	case asked:
 		refuseJSON(w, ref.Status, ref.Reason)
 	default:
-		s.log().WarnContext(r.Context(), "workflows unavailable", "err", err)
-		refuseJSON(w, http.StatusServiceUnavailable, "stages_unavailable")
+		s.log().WarnContext(r.Context(), "the workflows are unavailable", "err", err)
+		refuseJSON(w, http.StatusServiceUnavailable, unavailable)
 	}
 }
 
@@ -101,19 +122,11 @@ func (s *Server) stagesRoute(w http.ResponseWriter, r *http.Request) {
 // maxWorkflowDryRunBody bounds a POST /api/workflows/dry-run request body.
 const maxWorkflowDryRunBody = 128 << 10
 
-// workflowDryRunRoute is POST /api/workflows/dry-run: forwards to the factory's
-// POST /v1/workflows/dry-run with the caller's own token (WR11).
+// workflowDryRunRoute is POST /api/workflows/dry-run: forwards to the factory's POST /v1/workflows/dry-run, for those
+// who read the workflows (WR11, WP3).
 func (s *Server) workflowDryRunRoute(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.principal(w, r)
-	if !ok || !s.readAllowedJSON(w, r, p) {
-		return
-	}
-	if p.Kind != envelope.ActorHuman || p.Sponsored || p.AccessToken == "" {
-		refuseJSON(w, http.StatusForbidden, "human_only")
-		return
-	}
-	if s.Stages == nil {
-		refuseJSON(w, http.StatusNotFound, "dry_run_unavailable")
+	tok, system, ok := s.workflowsToken(w, r, "dry_run_unavailable")
+	if !ok {
 		return
 	}
 	var in stages.DryRunRequest
@@ -131,14 +144,9 @@ func (s *Server) workflowDryRunRoute(w http.ResponseWriter, r *http.Request) {
 		refuseJSON(w, http.StatusBadRequest, "bad_last")
 		return
 	}
-	res, err := s.Stages.WorkflowDryRun(r.Context(), p.AccessToken, in)
+	res, err := s.Stages.WorkflowDryRun(r.Context(), tok, in)
 	if err != nil {
-		var ref runrequest.ErrRefused
-		if errors.As(err, &ref) && ref.Status > 0 {
-			refuseJSON(w, ref.Status, ref.Reason)
-			return
-		}
-		refuseJSON(w, http.StatusServiceUnavailable, "dry_run_unavailable")
+		s.refuseWorkflows(w, r, err, system, "dry_run_unavailable")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

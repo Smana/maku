@@ -1580,6 +1580,7 @@ func TestMakuWorkflowDryRun(t *testing.T) {
 			EstimatedOf:  1,
 			MedianUsed:   1,
 			UnknownCount: 1,
+			Estimate:     &stages.Estimate{Tasks: 2, USDPerTask: new(-0.12)},
 			Rows: []stages.DryRunRow{
 				{
 					Task:        "3buqdlot",
@@ -1629,6 +1630,7 @@ func TestMakuWorkflowDryRun(t *testing.T) {
 		"7f3cq2xz",
 		"?",
 		"2 tasks: $1.10 as run · about $0.63 under thorough",
+		"With its new models: about $0.12 less per task",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("output missing %q:\n%s", want, s)
@@ -1646,6 +1648,34 @@ func TestMakuWorkflowDryRun(t *testing.T) {
 	}
 	if parsed.Workflow != "thorough" || len(parsed.Rows) != 2 {
 		t.Fatalf("parsed = %+v", parsed)
+	}
+}
+
+// What a definition does to the cost of a task, under the table: what its models change, and by name what nobody can tell
+// from past tokens. A stage more or less is in the table's own estimate.
+func TestTheEstimateOfADefinition(t *testing.T) {
+	const quality = " This says nothing about quality.\n"
+	for name, tc := range map[string]struct {
+		e    *stages.Estimate
+		want string
+	}{
+		"none": {nil, ""},
+		"less": {&stages.Estimate{Tasks: 20, USDPerTask: new(-0.1204)}, "With its new models: about $0.12 less per task, if it uses as many tokens as in its last 20 tasks." + quality},
+		"more": {&stages.Estimate{Tasks: 1, USDPerTask: new(1.6)}, "With its new models: about $1.60 more per task, if it uses as many tokens as in its last task." + quality},
+		"the same": {&stages.Estimate{Tasks: 2, USDPerTask: new(-0.004)},
+			"With its new models: about the same cost per task, if it uses as many tokens as in its last 2 tasks." + quality},
+		"what nobody can tell": {&stages.Estimate{Tasks: 20, Unknown: []stages.StageSetting{
+			{Stage: "security-reviewer", Name: "stages"}, {Stage: "reviewer", Name: "maxRounds"}, {Stage: "reviewer", Name: "model", Unpriced: "tier-light"},
+			{Stage: "implementer", Name: "model", CountedWith: "judge"}, {Stage: "scoper", Name: "model"}}},
+			"Maku can't estimate: reviewer maxRounds, reviewer model (tier-light has no price), implementer model (its tokens are counted with its judge's), " +
+				"scoper model (no finished task shows its tokens).\n"},
+		"only a stage more": {&stages.Estimate{Tasks: 20, Unknown: []stages.StageSetting{{Stage: "security-reviewer", Name: "stages"}}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := estimateText(tc.e); got != tc.want {
+				t.Fatalf("got  %q\nwant %q", got, tc.want)
+			}
+		})
 	}
 }
 

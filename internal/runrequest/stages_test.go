@@ -15,6 +15,7 @@ import (
 
 	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/factory/catalogue/offer"
+	"github.com/Smana/maku/internal/factory/stages"
 )
 
 // Every workflow, with its stages and its results, can be more than the 64 KiB that the other answers have.
@@ -63,5 +64,30 @@ func TestWorkflowsClient(t *testing.T) {
 	var ref ErrRefused
 	if _, err := f.Workflows(t.Context(), "another"); !errors.As(err, &ref) || ref.Status != http.StatusNotFound || ref.Reason != "not_found" {
 		t.Fatalf("err = %v, want the factory's 404", err)
+	}
+}
+
+// A refusal is a code, except for a definition that the factory's loader refuses: its words come too, for the person who
+// wrote it. They are bounded, with no control character but a line break.
+func TestARefusedDefinitionKeepsItsWords(t *testing.T) {
+	for name, tc := range map[string]struct{ body, reason, detail string }{
+		"one line each": {`{"error":"invalid_definition","detail":"workflows.x.effort.reviewer \"top\" is low, medium or high\nworkflows.x: stages is empty"}`,
+			"invalid_definition", "workflows.x.effort.reviewer \"top\" is low, medium or high\nworkflows.x: stages is empty"},
+		"an escape sequence": {`{"error":"invalid_definition","detail":"a\u001b[31m b\r\n\u202ec"}`, "invalid_definition", "a[31m b\nc"},
+		"too long":           {`{"error":"invalid_definition","detail":"a` + strings.Repeat("é", 1500) + `"}`, "invalid_definition", "a" + strings.Repeat("é", 1023) + "…"},
+		"another refusal":    {`{"error":"not_found","detail":"acme/secret is private"}`, "not_found", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			_, err := Factory{URL: srv.URL, HC: srv.Client()}.WorkflowDryRun(t.Context(), "tok", stages.DryRunRequest{Workflow: "x"})
+			var ref ErrRefused
+			if !errors.As(err, &ref) || ref.Reason != tc.reason || ref.Detail != tc.detail {
+				t.Fatalf("%#v, want %s %q", err, tc.reason, tc.detail)
+			}
+		})
 	}
 }

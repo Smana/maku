@@ -4,6 +4,7 @@ package humanapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"path/filepath"
@@ -12,21 +13,29 @@ import (
 
 	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/factory/catalogue/offer"
+	"github.com/Smana/maku/internal/factory/stages"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/runrequest"
 )
 
-// fakeWorkflows is a factory that serves one workflow, or err; tokens are the ones it was asked with.
+// fakeWorkflows is a factory that serves one workflow and tries a change to it, or err; tokens are the ones it was asked
+// with, and tried is what was.
 type fakeWorkflows struct {
 	StagesSource
 	err    error
 	tokens []string
+	tried  stages.DryRunRequest
 }
 
 func (f *fakeWorkflows) Workflows(_ context.Context, token string) ([]catalogue.Workflow, error) {
 	f.tokens = append(f.tokens, token)
 	return []catalogue.Workflow{{Name: "careful", CeilingUSD: 5.1, Results: &offer.Results{Figures: offer.Figures{Tasks: 3, Merged: 1}},
 		From: map[string]string{"budget": "yours"}}}, f.err
+}
+
+func (f *fakeWorkflows) WorkflowDryRun(_ context.Context, token string, in stages.DryRunRequest) (stages.DryRunResult, error) {
+	f.tokens, f.tried = append(f.tokens, token), in
+	return stages.DryRunResult{Workflow: in.Workflow, Entry: "workflows: {}\n"}, f.err
 }
 
 // The factory answers for the reader's own token, and its refusal reaches the page. The one person signed in to the
@@ -70,6 +79,51 @@ func TestWorkflowsRoute(t *testing.T) {
 			code, body := sendJSON(t, e, http.MethodGet, "/api/workflows", tc.who, "")
 			if code != tc.code || !strings.Contains(body, tc.want) || strings.Join(src.tokens, ",") != tc.asked {
 				t.Fatalf("%d %s, asked with %q; want %d %s, asked with %q", code, body, src.tokens, tc.code, tc.want, tc.asked)
+			}
+		})
+	}
+}
+
+// The people who read the workflows try a change, with the token they read them with. What the factory refuses in a
+// definition keeps its words up to the page.
+func TestWorkflowDryRunRoute(t *testing.T) {
+	const change = `{"workflow":"careful","changes":{"reviewer":{"maxRounds":1,"model":"tier-light"}}}`
+	const tried = `"entry":"workflows: {}\n"`
+	invalid := runrequest.ErrRefused{Status: http.StatusBadRequest, Reason: "invalid_definition", Detail: "workflows.careful: stages is empty"}
+	refused := func(status int, reason string) error { return runrequest.ErrRefused{Status: status, Reason: reason} }
+	bob, local := withToken(as("bob", false), "bobs"), as("local", true)
+	for name, tc := range map[string]struct {
+		who   http.Header
+		body  string
+		err   error
+		code  int
+		want  string
+		asked string // the token the factory was asked with, "" when it was not
+	}{
+		"a person":                         {bob, change, nil, 200, tried, "bobs"},
+		"the local operator":               {local, change, nil, 200, tried, "sys"},
+		"a program":                        {header("bob", "X-Test-Kind", "system", "X-Test-Token", "bobs"), change, nil, 403, `"human_only"`, ""},
+		"a person with no token":           {as("bob", false), change, nil, 403, `"human_only"`, ""},
+		"nobody":                           {http.Header{}, change, nil, 401, "", ""},
+		"a setting nobody knows":           {bob, `{"workflow":"careful","changes":{"reviewer":{"tone":"kind"}}}`, nil, 400, `"bad_json"`, ""},
+		"no workflow":                      {bob, `{}`, nil, 400, `"workflow_required"`, ""},
+		"a definition refused":             {bob, change, invalid, 400, `{"detail":"workflows.careful: stages is empty","error":"invalid_definition"}`, "bobs"},
+		"a definition refused, locally":    {local, change, invalid, 400, `{"detail":"workflows.careful: stages is empty","error":"invalid_definition"}`, "sys"},
+		"no workflow of that name":         {local, change, refused(404, "unknown_workflow"), 404, `{"error":"unknown_workflow"}`, "sys"},
+		"the local operator, not admitted": {local, change, refused(403, "human_only"), 503, `"dry_run_unavailable"`, "sys"},
+		"a factory that does not answer":   {bob, change, errors.New("dial tcp"), 503, `"dry_run_unavailable"`, "bobs"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := &fakeWorkflows{err: tc.err}
+			e := setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) {
+				s.Humans, s.Stages, s.LocalSkills = headerAuth{}, src, &LocalSkillReads{TokenFile: tokenFile(t, "sys")}
+			})
+			code, body := sendJSON(t, e, http.MethodPost, "/api/workflows/dry-run", tc.who, tc.body)
+			if code != tc.code || !strings.Contains(body, tc.want) || strings.Join(src.tokens, ",") != tc.asked {
+				t.Fatalf("%d %s, asked with %q; want %d %s, asked with %q", code, body, src.tokens, tc.code, tc.want, tc.asked)
+			}
+			if got, _ := json.Marshal(src.tried); tc.asked != "" && string(got) != change {
+				t.Fatalf("the factory was asked %s, want %s", got, change)
 			}
 		})
 	}
