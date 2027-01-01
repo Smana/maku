@@ -51,7 +51,7 @@ status:
       url: https://github.com/acme/web/issues/7
       state: open
       blockedBy:
-        - {repository: acme/platform, issue: 413, work: done}
+        - {repository: acme/platform, issue: 413, work: done, release: {state: running, version: v1.4.0-rc.1}}
   unserved: 1
   conditions:
     - {type: Synced, status: "True", reason: synced, message: "The last pass read GitHub.", lastTransitionTime: "2026-12-16T09:00:00Z"}
@@ -94,13 +94,24 @@ Fixed at creation: another issue is another `Project`.
 | `title`, `url` | As for the umbrella |
 | `state`, `stateReason` | `open` or `closed`, and GitHub's reason (`completed`, `not_planned`, `duplicate`, `reopened`) |
 | `work` | What became of the issue. `done`: its change merged, or it was closed as completed, and nothing took it back since. `dropped`: closed as not planned or as a duplicate. `reverted`: Maku reverted its change. Absent: still to do, or reopened with a new task on it |
-| `blockedBy` | The issues this one comes after, each with its `repository`, `issue` and `work`, at most 50: GitHub's "blocked by" links, then the issues its task waits for. Anything but `done` holds it back. The project's steps come from here |
-| `hiddenBlockers` | How many more issues hold it back without being named: GitHub counts them without showing them to this factory, or they sit in a repository it does not serve and were not closed as completed |
+| `blockedBy` | The issues this one comes after, each with its `repository`, `issue` and `work`, at most 50: GitHub's "blocked by" links, then the issues its task waits for. Anything but `done` holds it back. One in another repository that publishes releases also has its `release`, below. The project's steps come from here |
+| `hiddenBlockers` | How many more issues hold it back without being named: GitHub counts them without showing them to this factory, they sit in a repository it does not serve and were not closed as completed, or it has not read that repository's file yet, as just after a restart |
 | `project` | Set when the member is itself an umbrella: the id of its own `Project`. It is one row here, and its sub-issues are that project's |
 | `parent` | The member has sub-issues of its own, and they carry its work: a Start leaves it out |
 | `ceilingMicroUSD` | The most a task on it may spend under the workflow it runs, or would run: what a Start counts for it |
 | `tasks` | The tasks working on the member, newest first, at most 8: `name` (the task's id, and its room's), `costMicroUSD`, `ended`, `waiting` when it has not started because something it waits for is not done, `reason` (its own code for what it waits for before a run) and `start` (the time of the Start that began it, absent for a task started any other way). A fix task counts under the issue it fixes, a review task under the member whose pull request it reviews. A deleted task stays, ended, with its last cost; a cost never drops |
 | `pullRequests` | At most 5, each `repository`, `number`, `state` (`open`, `closed`, `merged`) and `url`. For a member with a task: its tasks' pull requests. For a member without one: the pull requests GitHub links to the issue as closing it |
+
+### A release
+
+How far what a blocker brought is on its way into a version, a tag its repository publishes. It is read until a version
+counts or until nothing waits for it any more.
+
+| Field | Meaning |
+|---|---|
+| `state` | `waiting`: no version has it. `running`: a version has it, and the checks of that version run. `failed`: one of them failed or was cancelled. `passed`: they have all passed, for less than five minutes, and another may still begin. `done`: they have passed for five minutes. `unseen`: this factory has no merger App, which is what reads checks |
+| `version` | The tag of the version. Of two that have it, the one closest to `done`, then the newer one |
+| `check` | The check that failed |
 
 ### The record
 
@@ -144,6 +155,9 @@ open, every 10 minutes. What blocks the members is read every pass, once for eac
 has a blocked one: one point of GitHub's hourly GraphQL allowance. A project with no link costs
 nothing.
 
+While an issue waits for a release, the tags of the repository that makes it are read every pass, for one point too.
+One REST call, once, says whether a version has the change; then one a pass reads its checks, until it counts.
+
 ## Conditions
 
 `Synced` is `True` after a pass that read GitHub. `False` keeps the last mirror, and `observedAt`
@@ -152,7 +166,7 @@ says how old it is. The message is fixed text per reason; it never quotes GitHub
 | Reason | Meaning |
 |---|---|
 | `synced` | The last pass read GitHub |
-| `github_unavailable` | The labelled list, the umbrella, a sub-issue list or what blocks the members could not be read |
+| `github_unavailable` | The labelled list, the umbrella, a sub-issue list, what blocks the members or a release could not be read |
 | `repository_unserved` | The factory no longer serves or owns the umbrella's repository |
 | `over_limit` | More than 20 projects are open and this one is past the bound, or its repository has 100 or more labelled issues and the factory cannot tell whether it still carries the label |
 

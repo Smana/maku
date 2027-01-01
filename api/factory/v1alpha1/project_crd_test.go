@@ -153,6 +153,21 @@ func TestProjectAdmission(t *testing.T) {
 			t.Fatalf("record = %+v, want %+v", got, p.Status.Record)
 		}
 	})
+	t.Run("how far a release is is one of six words, with the version it is about", func(t *testing.T) {
+		for state, ok := range map[string]bool{ReleaseWaiting: true, ReleaseRunning: true, ReleaseFailed: true, ReleasePassed: true,
+			ReleaseDone: true, ReleaseUnseen: true, "": false, "released": false} {
+			blocker := map[string]any{"repository": "acme/platform", "issue": int64(413), "work": WorkDone,
+				"release": map[string]any{"state": state, "version": "v0.68.0-rc.1", "check": "cli"}}
+			row := map[string]any{"repository": "acme/web", "issue": int64(7), "state": "open", "blockedBy": []any{blocker}}
+			u := get()
+			if err := unstructured.SetNestedSlice(u.Object, []any{row}, "status", "members"); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.c.Status().Update(ctx, u); (err == nil) != ok {
+				t.Errorf("state %q: %v, want it stored: %v", state, err, ok)
+			}
+		}
+	})
 	t.Run("the status keeps at most 100 members", func(t *testing.T) {
 		row := func(n int) any {
 			return map[string]any{"repository": "acme/platform", "issue": int64(n), "state": "open"}

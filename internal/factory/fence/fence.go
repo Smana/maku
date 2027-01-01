@@ -163,6 +163,15 @@ func (f *Fence) Owned(repository string) bool {
 	return ok && e.owned && f.Now().Sub(e.at) < f.Stale
 }
 
+// Unread reports whether no fence read within Stale says whose repository is: it is not owned, and the next read may
+// say that it is.
+func (f *Fence) Unread(repository string) bool {
+	f.mu.RLock()
+	at := f.state[strings.ToLower(repository)].at
+	f.mu.RUnlock()
+	return f.Now().Sub(at) >= f.Stale
+}
+
 // FenceMissing reports whether repository's last fresh fence read found no .github/maku.yaml
 // file at all (#784, D11). A repository never read, or one whose fence names another factory,
 // returns false.

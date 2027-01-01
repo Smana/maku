@@ -12,6 +12,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/dependency"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/releases"
 )
 
 // maxBlockers is how many blockers a member keeps, the Project CRD's bound and GitHub's page.
@@ -45,7 +46,7 @@ func (p *Poller) blockers(ctx context.Context, t tree) (map[string][]forge.Block
 // settle fills what became of each member of t and what it comes after: by, GitHub's links, then the members
 // its task waits for (spec.dependsOn), the order a handoff wrote. A blocker in a repository this factory does
 // not serve is counted, never named, unless it was closed as completed; so is one GitHub counts and does not
-// list.
+// list. Completed is not enough where the repository's file was not read yet: it may publish releases.
 func settle(t tree, by map[string][]forge.Blocker, ps *pass) {
 	at := map[key]int{}
 	for i := range t.members {
@@ -78,7 +79,7 @@ func settle(t tree, by map[string][]forge.Blocker, ps *pass) {
 			work := ps.work(keyOf(b.Repository, b.Number), b.State, b.StateReason, b.ClosedAt)
 			if repo, ok := ps.servedName(b.Repository); ok {
 				add(repo, b.Number, work)
-			} else if work != v1alpha1.WorkDone {
+			} else if work != v1alpha1.WorkDone || ps.unread[strings.ToLower(b.Repository)] {
 				hidden++
 			}
 		}
@@ -123,10 +124,16 @@ func (p *Poller) across(ctx context.Context, ps *pass, members []v1alpha1.Projec
 		if err != nil {
 			return err
 		}
+		done := map[int]releases.Work{}
 		for _, i := range issues {
 			if i.Why != "" {
 				undo(members, keyOf(repo, i.Number), i.Why)
+			} else {
+				done[i.Number] = releases.Work{Commit: i.Commit, At: i.At}
 			}
+		}
+		if err := p.released(ctx, ps, f, members, repo, done); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -146,6 +153,9 @@ func undo(members []v1alpha1.ProjectMember, k key, why string) {
 		for j := range m.BlockedBy {
 			if b := &m.BlockedBy[j]; keyOf(b.Repository, int(b.Issue)) == k {
 				b.Work = work
+				if b.Release != nil && b.Release.State == v1alpha1.ReleaseDone { // what is done again is in another version
+					b.Release = &v1alpha1.ProjectRelease{State: v1alpha1.ReleaseWaiting}
+				}
 			}
 		}
 	}

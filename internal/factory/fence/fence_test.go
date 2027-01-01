@@ -285,6 +285,34 @@ func TestFenceMissing(t *testing.T) {
 	}
 }
 
+// A fresh read says whose a repository is, this factory's or not.
+func TestUnread(t *testing.T) {
+	clock := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	repos := []string{"O/Owned", "o/other", "o/absent", "o/invalid"}
+	fs := &files{by: map[string]file{
+		"O/Owned": {body: "factory: aws-0\n", found: true}, "o/other": {body: "factory: gcp-0\n", found: true},
+		"o/absent": {found: false}, "o/invalid": {body: "not: [yaml", found: true},
+	}}
+	f := &Fence{Name: "aws-0", Read: fs.read, Repositories: func() []string { return append(repos, "o/unreachable") }, Stale: time.Hour,
+		Now: func() time.Time { return clock }}
+	all := func(want bool, when string) {
+		t.Helper()
+		for _, repo := range repos {
+			if got := f.Unread(repo); got != want {
+				t.Errorf("%s: Unread(%s) = %v", when, repo, got)
+			}
+		}
+		if !f.Unread("o/unreachable") || !f.Unread("o/not-listed") {
+			t.Errorf("%s: one that no read answered for is unread", when)
+		}
+	}
+	all(true, "before the first read")
+	_ = f.Refresh(t.Context())
+	all(false, "after it")
+	clock = clock.Add(time.Hour)
+	all(true, "once it is stale")
+}
+
 // D6a + A2: an invalid fence file keeps the last valid owner indefinitely while reads succeed;
 // removing the file or naming another factory disowns at once.
 func TestLastValidOwnerStandsOnInvalidFence(t *testing.T) {

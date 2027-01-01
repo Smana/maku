@@ -24,6 +24,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
+	"github.com/Smana/maku/internal/factory/releases"
 	"github.com/Smana/maku/internal/factory/taskid"
 )
 
@@ -48,9 +49,13 @@ type rig struct {
 	p       *Poller
 	c       client.Client
 	gh      map[string]*forgetest.Fake
-	unowned map[string]bool
-	now     time.Time
-	m       *recorder
+	unowned map[string]bool // another factory's, or with unread not known yet
+	unread  map[string]bool
+	// publish is the pattern of each repository that publishes releases; noMerger is a factory with no merger App.
+	publish  map[string]config.Releases
+	noMerger bool
+	now      time.Time
+	m        *recorder
 }
 
 func newRig(t *testing.T, repos []string, objs ...client.Object) *rig {
@@ -74,8 +79,14 @@ func newRig(t *testing.T, repos []string, objs ...client.Object) *rig {
 			}
 			return f, true
 		},
-		Owned: func(repo string) bool { return !r.unowned[repo] },
-		Tasks: r.c, Projects: r.c, Namespace: ns, Now: func() time.Time { return r.now }, Metrics: r.m,
+		Publishes: func(repo string) (config.Releases, bool) { pattern, ok := r.publish[repo]; return pattern, ok },
+		Versions: func(repo string) (releases.Forge, bool) {
+			f, ok := r.gh[repo]
+			return f, ok && !r.noMerger
+		},
+		Owned:  func(repo string) bool { return !r.unowned[repo] },
+		Unread: func(repo string) bool { return r.unread[repo] },
+		Tasks:  r.c, Projects: r.c, Namespace: ns, Now: func() time.Time { return r.now }, Metrics: r.m,
 		Log: slog.New(slog.DiscardHandler),
 	}
 	return r

@@ -18,11 +18,14 @@ import (
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
-// told is what a pass stored of a member's place: "#7 to do, after acme/platform#413 done, 1 hidden".
+// told is what a pass stored of a member's place: "#7 to do, after acme/platform#413 done (failed v1 cli), 1 hidden".
 func told(m v1alpha1.ProjectMember) string {
 	out := fmt.Sprintf("#%d %s", m.Issue, cmp.Or(m.Work, "to do"))
 	for _, b := range m.BlockedBy {
 		out += fmt.Sprintf(", after %s#%d %s", b.Repository, b.Issue, cmp.Or(b.Work, "to do"))
+		if r := b.Release; r != nil {
+			out += " (" + strings.TrimRight(r.State+" "+r.Version+" "+r.Check, " ") + ")"
+		}
 	}
 	if m.HiddenBlockers > 0 {
 		out += fmt.Sprintf(", %d hidden", m.HiddenBlockers)
