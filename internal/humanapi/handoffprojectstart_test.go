@@ -128,6 +128,7 @@ type projectRig struct {
 	github *projectGitHub
 	starts *fakeHandoffStarts
 	now    time.Time // the broker's clock
+	state  any       // what the last form asked the agent to send back
 }
 
 func newProjectRig(t *testing.T, plan map[string]any, opts ...option) *projectRig {
@@ -154,15 +155,18 @@ func (r *projectRig) post(t *testing.T, route, body string, status int, out any)
 	}
 }
 
-// agent calls the start tool as dev's coding agent, which shows forms. confirmed is dev's answer to one.
+// agent calls the start tool as dev's coding agent, which shows forms. confirmed is dev's answer to the last one.
 func (r *projectRig) agent(t *testing.T, confirmed bool) (res, data map[string]any, text string) {
 	t.Helper()
 	params := map[string]any{"name": "start", "arguments": map[string]any{"id": r.id, "repository": "acme/app"}}
 	if confirmed {
 		params["inputResponses"] = map[string]any{formConfirm: map[string]any{"action": "accept", "content": map[string]any{"start": true}}}
+		params["requestState"] = r.state
 	}
 	_, out := rpc28(t, r.env, viaMCP("dev", "X-Test-Token", "tok-dev"), "tools/call", params, formCaps)
-	return result28(out)
+	res, data, text = result28(out)
+	r.state = res["requestState"]
+	return res, data, text
 }
 
 // outcomePlan is acrossPlan with a plan first for its first issue: a label that the issue is filed with.

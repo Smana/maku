@@ -143,8 +143,8 @@ func quote(s string) string {
 	return `"` + s + `"`
 }
 
-// pagePath is what follows the rooms base in a link: a room, then an optional fragment, or a project.
-var pagePath = regexp.MustCompile(`^/(r/[a-z0-9]{1,32}(#[A-Za-z0-9_-]{1,64})?|projects/[a-z2-7]{8})$`)
+// pagePath is what follows the rooms base in a link: a room, then an optional fragment, a project, or a plan.
+var pagePath = regexp.MustCompile(`^/(r/[a-z0-9]{1,32}(#[A-Za-z0-9_-]{1,64})?|projects/[a-z2-7]{8}|plans/[a-z2-7]{26})$`)
 
 // allowed reports whether url is one the broker builds: a room's or a project's page on the rooms
 // base, or an issue or pull request on GitHub.

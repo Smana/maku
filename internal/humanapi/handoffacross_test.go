@@ -90,8 +90,7 @@ func TestAHandoffTakesIssuesOfSeveralRepositories(t *testing.T) {
 	if out.Budget != 23.8 {
 		t.Fatalf("budget = %v, want what each issue may cost with its repository's own workflow", out.Budget)
 	}
-	for _, want := range []string{"New project `Ship the importer`, an umbrella issue in acme/app", "One importer, its page and its guide.",
-		"2. `pages: a page to import` · in acme/web · waits for #1"} {
+	for _, want := range []string{"**Ship the importer** · a new project in Acme/app", "- pages: a page to import · web · standard · $5.10"} {
 		if !strings.Contains(got.text, want) {
 			t.Errorf("the plan does not say %q:\n%s", want, got.text)
 		}

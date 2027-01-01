@@ -172,9 +172,10 @@ func (s *Server) handoffProjectFor(ctx context.Context, p authn.Principal, id, r
 // handoffWithProject names the project in handoff's answer, once the plan and so its repository
 // exist: the stored project is resolved again against it, so a plan that landed in another owner
 // is refused here as it will be at every later check. A handoff that names no project is
-// returned as it is. The line added to the text carries ids only.
+// returned as it is. The line added to the text carries ids only. A plan that is ready, and that is
+// started as a project is, is answered by step (planAnswer).
 func (s *Server) handoffWithProject(ctx context.Context, p authn.Principal, a handoffArgs, out any) (any, error) {
-	if a.ID == "" && a.Project == "" {
+	if a.ID == "" && a.Project == "" && a.NewProject == nil {
 		return out, nil
 	}
 	var (
@@ -206,6 +207,16 @@ func (s *Server) handoffWithProject(ctx context.Context, p authn.Principal, a ha
 	_, stored, plan, err := s.readHandoff(ctx, p, res.ID, a.OnBehalfOf, false, surface)
 	if err != nil {
 		return nil, err
+	}
+	if stored.Project == "" && !makesProject(plan) {
+		return out, nil
+	}
+	if res.Ready {
+		if _, draft, err := s.handoffCheckFor(ctx, p, res.ID, handoffChange{}, a.OnBehalfOf); err != nil {
+			return nil, err
+		} else if draft.Approval != nil {
+			return s.planAnswer(res, draft)
+		}
 	}
 	if stored.Project == "" {
 		return out, nil

@@ -26,6 +26,7 @@ import (
 	"github.com/Smana/maku/internal/factory/stages"
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/mcpwire"
+	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/wire"
 )
@@ -912,6 +913,8 @@ type HandoffResponse struct {
 	Body       string           `json:"body,omitempty"`
 	// Project is the maku project the handoff files into; absent when it names none.
 	Project *HandoffProject `json:"project,omitempty"`
+	// Approval is a plan whose issues go into a project, as the developer approves it: HandoffStart starts it.
+	Approval *projectwire.Plan `json:"approval,omitempty"`
 	// Tip is one thing to try, from the last task that went badly on this repository.
 	Tip *struct {
 		StartLine string `json:"startLine"`
@@ -957,6 +960,8 @@ type HandoffCheckResponse struct {
 	Filed []FiledIssue `json:"filed,omitempty"`
 	// Project is the maku project the handoff files into; absent when it names none.
 	Project *HandoffProject `json:"project,omitempty"`
+	// Approval is a plan whose issues go into a project, as the developer approves it: HandoffStart starts it.
+	Approval *projectwire.Plan `json:"approval,omitempty"`
 	// Tip is one thing to try, from the last task that went badly on this repository.
 	Tip *struct {
 		StartLine string `json:"startLine"`
@@ -989,6 +994,9 @@ type HandoffStartResponse struct {
 	Issues     []HandoffStartIssue `json:"issues,omitempty"`
 	Link       string              `json:"link,omitempty"`
 	Project    *HandoffProject     `json:"project,omitempty"`
+	// More: the same call, made again, goes on, and Text says how far it is.
+	More bool   `json:"more,omitempty"`
+	Text string `json:"text,omitempty"`
 }
 
 // HandoffRefusal is a structured refusal from one of the three /api/handoffs routes.
@@ -1063,15 +1071,15 @@ func (c Client) Handoff(ctx context.Context, req HandoffRequest) (HandoffRespons
 }
 
 // HandoffCheck is POST /api/handoffs/{id}/check: re-validate a stored handoff plan with optional
-// workflow pin and outcome.
+// workflow pin and outcome. projects=1 tells the broker that this client starts a plan in a project.
 func (c Client) HandoffCheck(ctx context.Context, id string, req HandoffCheckRequest) (HandoffCheckResponse, error) {
 	var out HandoffCheckResponse
-	err := c.postHandoff(ctx, "start", "/api/handoffs/"+url.PathEscape(id)+"/check", req, &out)
+	err := c.postHandoff(ctx, "start", "/api/handoffs/"+url.PathEscape(id)+"/check?projects=1", req, &out)
 	return out, err
 }
 
 // HandoffStart is POST /api/handoffs/{id}/start: file the checked handoff's issue on GitHub as the
-// linked viewer and apply its labels.
+// linked viewer and apply its labels or, in a project, have the factory start it.
 func (c Client) HandoffStart(ctx context.Context, id string, req HandoffStartRequest) (HandoffStartResponse, error) {
 	var out HandoffStartResponse
 	err := c.postHandoff(ctx, "start", "/api/handoffs/"+url.PathEscape(id)+"/start", req, &out)

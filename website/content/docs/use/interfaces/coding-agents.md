@@ -76,7 +76,9 @@ pick. Tick **File and start** (off by default); **Plan first** and the workflow 
 too. The broker files each issue in dependency order through the factory App, for your linked GitHub
 login, and labels it `factory/ready`. To put the work under a
 [project]({{< relref "/docs/use/repositories/projects.md#file-work-into-a-project" >}}), name it
-in your request.
+in your request. Your agent then shows the plan by step, with each issue's repository, workflow and amount,
+and a link to its page, where you read each issue and change its workflow. One yes files every issue,
+links them and starts them.
 
 An agent that cannot show forms files nothing: it answers with `maku start --plan <id>`, which
 confirms the same stored plan from your terminal.

@@ -3,6 +3,7 @@
 package humanapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -53,13 +54,17 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 		return nil, toolError("repository_mismatch: the plan files into " + draft.Repository + ", and this session is in " + a.Repository)
 	}
 	begun, left := startBegun(draft, checked.Plan)
-	if len(draft.Filed) > 0 && !left {
+	switch plan := draft.Approval; {
+	case len(draft.Filed) > 0 && !left && plan != nil:
+		return s.planStarted(draft, filedResponse(draft), true)
+	case len(draft.Filed) > 0 && !left:
 		return s.startedResult(ctx, p, draft, filedResponse(draft), roomview.BlockIn{
 			Lines: []string{"This plan is filed already: " + issueRefs(draft.Filed) + ". Nothing was filed again."},
 		}), nil
-	}
-	if begun { // the developer confirmed it once, and the plan cannot change: the rest needs no second form
+	case begun: // the developer confirmed it once, and the plan cannot change: the rest needs no second form
 		return s.startConfirmed(ctx, p, a.ID, draft, handoffStartIn{})
+	case plan != nil && plan.Label == "": // there is nothing to confirm
+		return nil, toolError(cmp.Or(checked.CanStartWhy, startNotMaintainer) + ": " + strings.Join(plan.Does, " "))
 	}
 	c, key := mcpClientFrom(ctx), formKey(p, mcpwire.Start, a.ID)
 	ans, answered := c.form(formConfirm)
@@ -80,6 +85,9 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 				data:  map[string]any{"state": string(roomview.BlockUnchanged), "code": "needs_confirmation", "filed": false, "command": cmd},
 			}, nil
 		}
+		if draft.Approval != nil {
+			return s.planForm(a.ID, checked.Hash, startTipLine(s.startTip(ctx, p, draft.Repository)), *draft.Approval)
+		}
 		return s.startForm(ctx, p, checked, draft)
 	}
 	s.settleForm(key)
@@ -99,6 +107,9 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 			block: block,
 			data:  map[string]any{"state": string(roomview.BlockUnchanged), "filed": false, "why": why},
 		}, nil
+	}
+	if draft.Approval != nil {
+		return s.startConfirmed(ctx, p, a.ID, draft, handoffStartIn{Hash: cmp.Or(c.state, checked.Hash)})
 	}
 	in := handoffStartIn{Hash: checked.Hash, Workflow: wf}
 	if chosen := formString(ans.Content["workflow"]); chosen != "" {
@@ -139,6 +150,8 @@ func (s *Server) startConfirmed(ctx context.Context, p authn.Principal, id strin
 		return nil, toolError(no.code + ": " + no.message)
 	case resp.More:
 		return startGoesOn(draft, resp), nil
+	case draft.Approval != nil:
+		return s.planStarted(draft, resp, false)
 	}
 	return s.startedResult(ctx, p, draft, resp, roomview.BlockIn{
 		Status:  "Planning",
@@ -157,9 +170,13 @@ func startGoesOn(draft handoffDraft, resp handoffStartResponse) blockResult {
 	if len(filed) > 0 {
 		said = filedCount(filed, len(draft.Issues))
 	}
+	title := draft.Title
+	if draft.Approval != nil {
+		title = draft.Approval.Project.Title
+	}
 	return blockResult{
 		state: roomview.BlockStarted,
-		block: roomview.Block(roomview.BlockIn{State: roomview.BlockStarted, Status: "Filing the plan", Title: draft.Title, Lines: []string{said}}),
+		block: roomview.Block(roomview.BlockIn{State: roomview.BlockStarted, Status: "Filing the plan", Title: title, Lines: []string{said}}),
 		agent: "This start is not over: call start again now, with the same id and repository. The developer is not asked again.",
 		data: map[string]any{"state": string(roomview.BlockStarted), "filed": false, "started": false, "more": true,
 			"repository": resp.Repository, "issues": resp.Issues, "project": resp.Project},
