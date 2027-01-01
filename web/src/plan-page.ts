@@ -178,6 +178,7 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
   };
   // instead is the page when there is no plan to show: it is gone, or the viewer's account is not linked.
   let gone = false;
+  const alive = () => !gone && shell.main.isConnected && app.isConnected;
   const instead = (error?: string): boolean => {
     const page = error === "handoff_expired" ? emptyState({ title: "No such plan", action: el("a", { href: "/projects", textContent: "All projects" }),
       body: "A plan is for the person who asked for it, and is kept for 24 hours. Ask your coding agent to hand it off again." })
@@ -191,11 +192,13 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
   };
   // leave goes to the project in place of the plan, which Back would only send there again.
   const leave = (project?: string) => {
+    if (!alive()) return;
     forgetTaskPlan(id);
     nav.replace(project ? `/projects/${encodeURIComponent(project)}` : "/projects");
   };
 
   const first = await send<PlanCheck>(CHECK, {}, (why) => `This plan is unavailable: ${why}.`);
+  if (!alive()) return;
   if (instead(first.error)) return;
   if (!first.is) return shell.main.replaceChildren(renderFetchError(first.message ?? "Signed out.", () => void mountPlan(app, id, get, theme)));
   let v = first.is;
@@ -223,7 +226,7 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
   let word: { text?: string; bad?: boolean; whole?: boolean } = {};
   let pressed = false, changing = 0;
   const paint = () => {
-    if (gone) return;
+    if (!alive()) return;
     const a = v.approval!;
     if (a.started) return leave(a.project.id);
     const title = a.project.id ? `Add to ${a.project.title}` : a.project.title;
@@ -248,17 +251,18 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
   // Changes go one after the other: each makes a new plan of the one before. Nothing starts until the last is in.
   let last = Promise.resolve();
   const change = (c: Change) => {
-    if (gone) return;
+    if (!alive()) return;
     changing++;
     startBtn.disabled = true;
     word = {};
     last = last.then(async () => {
-      if (gone) return;
+      if (!alive()) return;
       const sent = await send<PlanCheck>(CHECK, c, (why) => `The plan is not changed: ${why}. Try again.`);
-      if (gone || instead(sent.error)) return;
+      if (!alive() || instead(sent.error)) return;
       v = sent.is ?? v;
       if (sent.message) word = { text: sent.message, bad: true };
       if (sent.error === "plan_filed") await reread();
+      if (!alive()) return;
       if (--changing > 0) return;
       paint();
       live.textContent = v.approval?.label ?? "";
@@ -277,11 +281,13 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
     }
   };
   const start = async (): Promise<void> => {
+    if (!alive()) return;
     pressed = true;
     word = {};
     paint();
     for (let held = 0; ;) {
       const sent = await send<PlanStarted>("start", { hash: v.hash }, (why) => `Start did not finish: ${why}. Start again: nothing is filed twice.`);
+      if (!alive()) return;
       if (sent.is && !sent.is.more) {
         leave(sent.is.project?.id);
         return new Promise(() => {}); // the button is busy until the page is gone
@@ -297,12 +303,14 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
         word = { text: "This plan is already being started, maybe in another tab.", whole: true };
         paint();
         await new Promise((done) => setTimeout(done, 3000));
+        if (!alive()) return;
         continue;
       }
       if (instead(sent.error)) return;
       word = sent.error === "plan_changed" ? { text: "The plan changed since you read it. Read it again, then start it." }
         : { text: sent.message, bad: true, whole: !!sent.message };
       await reread();
+      if (!alive()) return;
       pressed = false;
       return;
     }

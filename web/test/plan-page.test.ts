@@ -447,4 +447,55 @@ describe("one press", () => {
     expect(went).toEqual(["/projects/n3w2pr7j"]);
     expect(app.querySelector(".plan")).toBeNull(); // nothing flashes on the way
   });
+
+  it("does not overwrite document.title or navigate if unmounted while a request is in flight", async () => {
+    // 1. Unmounted during initial check (normal plan -> must not overwrite document.title).
+    let answerNormal!: (v: PlanCheck) => void;
+    const app0 = document.createElement("div");
+    document.body.append(app0);
+    const pending0 = mountPlan(app0, "h1", broker([new Promise<PlanCheck>((done) => { answerNormal = done; })]).get);
+    app0.replaceChildren(); // another page took its place
+    document.title = "Rooms · Maku";
+    answerNormal(check());
+    await pending0;
+    expect(document.title).toBe("Rooms · Maku");
+    expect(went).toEqual([]);
+
+    // 2. Unmounted during initial check (started plan -> must not call nav.replace).
+    let answerCheck!: (v: PlanCheck) => void;
+    const app1 = document.createElement("div");
+    document.body.append(app1);
+    const pending1 = mountPlan(app1, "h1", broker([new Promise<PlanCheck>((done) => { answerCheck = done; })]).get);
+    app1.replaceChildren();
+    document.title = "Other page · Maku";
+    answerCheck(check(approval({ started: true, project: { id: "n3w2pr7j", title: "Spot", repository: P } })));
+    await pending1;
+    expect(document.title).toBe("Other page · Maku");
+    expect(went).toEqual([]);
+
+    // 3. Unmounted while start is in flight.
+    let answerStart!: (v: PlanCheck) => void;
+    const app2 = await page(broker([check()], [new Promise<PlanCheck>((done) => { answerStart = done; })]));
+    startButton(app2)!.click();
+    app2.remove();
+    document.title = "Another page · Maku";
+    answerStart(all as unknown as PlanCheck);
+    await new Promise((done) => setTimeout(done, 0));
+    expect(document.title).toBe("Another page · Maku");
+    expect(went).toEqual([]);
+
+    // 4. Unmounted during the 3s start_running sleep: no retry and no navigation.
+    vi.useFakeTimers();
+    const b3 = broker([check()], [no(409, "start_running", "running"), all]);
+    const app3 = await page(b3);
+    startButton(app3)!.click();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(b3.asked("start").length).toBe(1);
+    app3.replaceChildren();
+    document.title = "Left during wait · Maku";
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(b3.asked("start").length).toBe(1);
+    expect(document.title).toBe("Left during wait · Maku");
+    expect(went).toEqual([]);
+  });
 });
