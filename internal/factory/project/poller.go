@@ -19,6 +19,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/dependency"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/taskid"
 	"github.com/Smana/maku/internal/projectstart"
@@ -42,11 +43,10 @@ var errNoForge = errors.New("project: no forge for the repository")
 
 // Forge is what the poller reads on one repository. *forge.GitHub implements it.
 type Forge interface {
+	dependency.Forge
 	Labeled(ctx context.Context, label string) ([]forge.Item, error)
-	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
 	SubIssues(ctx context.Context, number int) ([]forge.SubIssue, error)
 	Blockers(ctx context.Context, ids []string) (map[string][]forge.Blocker, error)
-	LinkedPullRequests(ctx context.Context, number int) ([]forge.LinkedPR, error)
 }
 
 // counter is the part of fmetrics.Set the poller counts on.
@@ -363,7 +363,7 @@ func (p *Poller) members(ctx context.Context, ps *pass, pr *v1alpha1.Project) (t
 		}
 	}
 	t.members = join(t.members, ps.tasks, pr.Status.Members, linked)
-	return t, nil
+	return t, p.across(ctx, ps, t.members)
 }
 
 // linkedFor is the linked pull requests of a member no task works on. They are read again when

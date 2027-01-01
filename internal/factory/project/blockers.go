@@ -6,9 +6,11 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/dependency"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -91,8 +93,66 @@ func settle(t tree, by map[string][]forge.Blocker, ps *pass) {
 	}
 }
 
-// work is what became of the issue k, from its tasks and from how GitHub says it was closed. A revert that a
-// person made with GitHub's button is in neither, so it does not show here.
+// across asks again about each blocker that reads as done in another repository than the issue it holds back. A
+// revert made with GitHub's button is in no task, and the check before a start looks for one in its own repository
+// only: of another one it takes what the Project says, so that two readers never disagree. Nobody asks for an
+// issue that has begun.
+func (p *Poller) across(ctx context.Context, ps *pass, members []v1alpha1.ProjectMember) error {
+	ask := map[string][]int{}
+	for _, m := range members {
+		begun := slices.ContainsFunc(m.Tasks, func(t v1alpha1.ProjectTask) bool { return !t.Ended && !t.Waiting })
+		if begun || m.Work == v1alpha1.WorkDone || m.Work == v1alpha1.WorkDropped {
+			continue
+		}
+		for _, b := range m.BlockedBy {
+			if n := int(b.Issue); b.Work == v1alpha1.WorkDone && !strings.EqualFold(b.Repository, m.Repository) && !slices.Contains(ask[b.Repository], n) {
+				ask[b.Repository] = append(ask[b.Repository], n)
+			}
+		}
+	}
+	for _, repo := range slices.Sorted(maps.Keys(ask)) {
+		f, ok := p.Forges(repo)
+		if !ok {
+			return errNoForge
+		}
+		r := dependency.Reader{Forge: f, Repository: repo, Tasks: ps.tasks, Now: ps.now}
+		issues, err := r.Read(ctx, ask[repo])
+		if err == nil {
+			err = r.Reverts(ctx, issues)
+		}
+		if err != nil {
+			return err
+		}
+		for _, i := range issues {
+			if i.Why != "" {
+				undo(members, keyOf(repo, i.Number), i.Why)
+			}
+		}
+	}
+	return nil
+}
+
+// undo writes on every row of k that its work is not done after all, and why.
+func undo(members []v1alpha1.ProjectMember, k key, why string) {
+	work := ""
+	if why == v1alpha1.WaitDropped || why == v1alpha1.WaitReverted {
+		work = why
+	}
+	for i := range members {
+		m := &members[i]
+		if keyOf(m.Repository, int(m.Issue)) == k {
+			m.Work = work
+		}
+		for j := range m.BlockedBy {
+			if b := &m.BlockedBy[j]; keyOf(b.Repository, int(b.Issue)) == k {
+				b.Work = work
+			}
+		}
+	}
+}
+
+// work is what became of the issue k, from its tasks and from how GitHub says it was closed. A revert made
+// with GitHub's button is in neither: across looks for one, and so does the check before a start.
 func (ps *pass) work(k key, st, reason string, closedAt time.Time) string {
 	var merged, reverted, begun time.Time
 	last := func(at *time.Time, t time.Time) {

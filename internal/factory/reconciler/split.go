@@ -19,6 +19,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/dependency"
 	"github.com/Smana/maku/internal/factory/fmetrics"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/ledger"
@@ -227,8 +228,8 @@ func (r *Reconciler) partReturn(ctx context.Context, t *v1alpha1.Task) (bool, er
 		if err != nil {
 			return false, err
 		}
-		if d := deps[0]; d.why != "" && !d.open {
-			return false, r.losePart(ctx, t, c, d.why)
+		if d := deps[0]; d.Why != "" && !d.Open {
+			return false, r.losePart(ctx, t, c, d.Why)
 		}
 	}
 	c.Outcome, t.Status.WaitsFor = "", nil
@@ -809,17 +810,17 @@ func (r *Reconciler) splitting(ctx context.Context, cfg *config.Config, t *v1alp
 
 // settlePart records what became of part c from its issue's work d: landed once that is done, whoever did it;
 // open again while its issue is; else t asks about it.
-func (r *Reconciler) settlePart(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, c *v1alpha1.SplitChild, d dependency) error {
+func (r *Reconciler) settlePart(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, c *v1alpha1.SplitChild, d dependency.Issue) error {
 	switch {
-	case d.why == "":
+	case d.Why == "":
 		if err := r.sayClosed(ctx, t, d); err != nil {
 			return err
 		}
 		c.Outcome = ChildLanded
-	case d.open:
+	case d.Open:
 		c.Outcome = ""
 	default:
-		return r.askAboutPart(ctx, cfg, t, c, d.why)
+		return r.askAboutPart(ctx, cfg, t, c, d.Why)
 	}
 	return nil
 }
@@ -837,15 +838,19 @@ func (r *Reconciler) takenBack(ctx context.Context, cfg *config.Config, t *v1alp
 	if len(issues) == 0 {
 		return false, nil
 	}
-	deps, err := r.readDependencies(ctx, t.Spec.Repository, issues)
+	rd, err := r.dependencyReader(ctx, t.Spec.Repository)
+	if err != nil {
+		return false, err
+	}
+	deps, err := rd.Read(ctx, issues)
 	if err == nil {
-		err = r.readReverts(ctx, t.Spec.Repository, deps)
+		err = rd.Reverts(ctx, deps)
 	}
 	if err != nil {
 		return false, err
 	}
 	for i, d := range deps {
-		if d.why == v1alpha1.WaitReverted {
+		if d.Why == v1alpha1.WaitReverted {
 			return true, r.settlePart(ctx, cfg, t, landed[i], d)
 		}
 	}
