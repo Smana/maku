@@ -2899,6 +2899,24 @@ a.workflow-default { display: inline-flex; align-items: center; min-height: var(
 .stage-settings :is(dt, .stage-from), .stage-change { color: var(--muted-foreground); }
 .stage-from, .stage-change { font-size: var(--text-small); }
 .stage-change { margin: 0; }
+/* Trying a change: a control for each setting, all as wide as the widest, and beside them what the changes do. */
+.stage-panel:has(.stage-result) { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1100px) { .stage-panel:has(.stage-result) { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); } }
+.stage-form { grid-template-columns: max-content auto minmax(0, 1fr); row-gap: var(--space-2); }
+.stage-form select { width: 100%; }
+:is(.stage-note, .stage-refused, .stage-refusals, .stage-result .stage-change) { font-size: var(--text-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
+.settings .stage-note { margin: var(--space-3) 0 0; color: var(--muted-foreground); }
+.stage-form .stage-refused { grid-column: 2 / -1; }
+.stage-refused, .stage-refusals { color: var(--destructive-text); }
+.stage-refusals { margin: 0; padding: 0; list-style: none; }
+.stage-result { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-3); }
+.stage-result > :is(ul, div):empty { display: none; }
+.stage-result[aria-busy="true"] { opacity: .6; transition: opacity 150ms 300ms; } /* a quick answer shows no wait */
+.stage-result[aria-busy="true"] button:disabled { opacity: 1; cursor: progress; }
+.settings .stage-says { margin: 0; font-variant-numeric: tabular-nums; }
+.stage-says:focus { outline: none; }
+.stage-entry { margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--card); white-space: pre; overflow-wrap: normal; }
+.stage-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 @media (max-width: 900px) { /* five columns need more than a tablet held upright */
   .workflow-cost { order: 0; }
   .workflow-what { flex-basis: 100%; }
@@ -2907,8 +2925,14 @@ a.workflow-default { display: inline-flex; align-items: center; min-height: var(
   .stage { grid-column: 1; }
   .stage + .stage::before { content: ""; }
   .stage-panel { grid-template-columns: minmax(0, 1fr); }
+  .stage .stage-panel { margin: var(--space-3) calc(-1 * var(--space-4)) 0; border-bottom: 1px solid var(--border); border-radius: 0; } /* a band under its own stage */
 }
 @media (max-width: 640px) {
   .stage-settings { grid-template-columns: max-content minmax(0, 1fr); }
   .stage-settings .stage-from { grid-column: 2; margin-bottom: 4px; }
+  /* A control has the whole width, under its name and where it comes from. */
+  .stage-form { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-3); }
+  .stage-form > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 4px var(--space-4); }
+  .stage-form dd, .stage-form .stage-refused { grid-column: 1 / -1; }
+  .stage-form .stage-from { grid-area: 1 / 2; margin: 0; text-align: right; }
 }

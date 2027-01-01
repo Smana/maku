@@ -356,6 +356,9 @@ workflows:
 To add or remove a stage, write `stages`. `overrides` is refused beside `stages`, for a stage the workflow
 does not have, and in a workflow of your own.
 
+The Workflows page writes such an entry for you, with what it does to the cost of a task
+([Try a change]({{< relref "/docs/reference/web-ui-settings.md#try-a-change" >}})).
+
 `maku workflow show` prints every setting of a workflow, and whether it is yours or comes from Maku:
 
 ```console
