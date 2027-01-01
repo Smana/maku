@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/go-github/v92/github"
+	"github.com/shurcooL/githubv4"
 )
 
 // maxSubIssueCache bounds the sub-issue ETag cache: past it the cache is dropped whole, and the
@@ -40,6 +41,7 @@ type LinkedPR struct {
 	Number     int
 	State      string // open | closed | merged
 	URL        string
+	MergedAt   time.Time // zero while it has not merged
 }
 
 type subCacheEntry struct {
@@ -145,22 +147,25 @@ func repositoryOf(repositoryURL, fallback string) string {
 }
 
 // LinkedPullRequests are the pull requests GitHub links to issue number as closing it, merged and
-// closed ones included: the first five.
+// closed ones included: the first five. A pull request's number has none.
 func (g *GitHub) LinkedPullRequests(ctx context.Context, number int) ([]LinkedPR, error) {
 	var q struct {
 		Repository struct {
-			Issue struct {
-				Linked struct {
-					Nodes []struct {
-						Number     int
-						State      string
-						URL        string `graphql:"url"`
-						Repository struct {
-							NameWithOwner string `graphql:"nameWithOwner"`
+			Item struct {
+				Issue struct {
+					Linked struct {
+						Nodes []struct {
+							Number     int
+							State      string
+							URL        string `graphql:"url"`
+							MergedAt   *githubv4.DateTime
+							Repository struct {
+								NameWithOwner string `graphql:"nameWithOwner"`
+							}
 						}
-					}
-				} `graphql:"closedByPullRequestsReferences(first: 5, includeClosedPrs: true)"`
-			} `graphql:"issue(number: $number)"`
+					} `graphql:"closedByPullRequestsReferences(first: 5, includeClosedPrs: true)"`
+				} `graphql:"... on Issue"`
+			} `graphql:"issueOrPullRequest(number: $number)"`
 		} `graphql:"repository(owner: $owner, name: $name)"`
 	}
 	v, err := g.vars(number)
@@ -172,11 +177,14 @@ func (g *GitHub) LinkedPullRequests(ctx context.Context, number int) ([]LinkedPR
 	if err != nil {
 		return nil, wrap("read linked pull requests", err)
 	}
-	nodes := q.Repository.Issue.Linked.Nodes
+	nodes := q.Repository.Item.Issue.Linked.Nodes
 	out := make([]LinkedPR, 0, len(nodes))
 	for _, n := range nodes {
-		out = append(out, LinkedPR{Repository: n.Repository.NameWithOwner, Number: n.Number,
-			State: strings.ToLower(n.State), URL: n.URL})
+		l := LinkedPR{Repository: n.Repository.NameWithOwner, Number: n.Number, State: strings.ToLower(n.State), URL: n.URL}
+		if n.MergedAt != nil {
+			l.MergedAt = n.MergedAt.Time
+		}
+		out = append(out, l)
 	}
 	return out, nil
 }

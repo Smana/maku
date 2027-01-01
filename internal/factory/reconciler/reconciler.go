@@ -96,8 +96,11 @@ type TaskForge interface {
 	// FileAtCommit reads a producer's landed artifact at its exact merge commit (v4 MR7).
 	FileAtCommit(ctx context.Context, sha, path string) (forge.FileContent, bool, error)
 	Issue(ctx context.Context, number int) (forge.Issue, error)
-	// IssueState says who closed a pull request a maintainer was asked about (CS4).
+	// IssueState says who closed a pull request a maintainer was asked about (CS4), and what became of an
+	// issue a task waits for.
 	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
+	// LinkedPullRequests are the pull requests that close an issue: a revert names one of them, never the issue.
+	LinkedPullRequests(ctx context.Context, number int) ([]forge.LinkedPR, error)
 	// LabelEvents verifies who added factory/drill to a revert PR (AM6), as intake verifies factory/revert.
 	LabelEvents(ctx context.Context, number int, label string) ([]forge.LabelEvent, error)
 	// LabelHistory verifies who removed factory/hold before a held task re-enters the gate.
@@ -1435,17 +1438,6 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 			narrateLater(t, narrate.TaskCard(t, b.String()))
 		}
 	}
-	if len(t.Spec.DependsOn) > 0 {
-		switch st, err := r.dependencyState(ctx, t); {
-		case err != nil:
-			return err
-		case st == depDropped:
-			return r.end(ctx, cfg, t, v1alpha1.PhaseNoOp, ReasonDependencyDropped)
-		case st == depWaiting:
-			r.to(t, v1alpha1.PhaseTriaged, ReasonWaitingDependency)
-			return nil
-		}
-	}
 	r.to(t, v1alpha1.PhaseTriaged, "")
 	return nil
 }
@@ -1597,16 +1589,8 @@ func (r *Reconciler) notePin(ctx context.Context, cfg *config.Config, t *v1alpha
 // triaged gives the task its room (R2). A room of that name the factory did not make escalates:
 // its runs would inherit another owner's data class (C3).
 func (r *Reconciler) triaged(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
-	if len(t.Spec.DependsOn) > 0 {
-		switch st, err := r.dependencyState(ctx, t); {
-		case err != nil:
-			return err
-		case st == depDropped:
-			return r.end(ctx, cfg, t, v1alpha1.PhaseNoOp, ReasonDependencyDropped)
-		case st == depWaiting:
-			t.Status.Reason = ReasonWaitingDependency
-			return nil
-		}
+	if waits, err := r.awaitDependencies(ctx, cfg, t); waits || err != nil {
+		return err
 	}
 	if t.Spec.CoordinationParent != nil { // MR2: a Room for another repository is never adopted
 		_, err := r.checkCoordinationLineage(ctx, t)

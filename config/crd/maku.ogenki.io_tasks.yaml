@@ -196,8 +196,8 @@ spec:
                 type: string
               dependsOn:
                 description: |-
-                  DependsOn lists earlier GitHub issue numbers in the same repository that must merge before
-                  this task starts (phase H2). Empty for an independent task.
+                  DependsOn lists earlier GitHub issue numbers in the same repository whose work must be done before
+                  this task starts (phase H2): merged, or closed as completed. Empty for an independent task.
                 items:
                   format: int32
                   minimum: 1
@@ -3522,6 +3522,27 @@ spec:
                   or none.'
                 maxLength: 32
                 type: string
+              waitsFor:
+                description: |-
+                  The issue the task waits for before it starts (spec.dependsOn), the most pressing of them. Unset
+                  once nothing holds the task back.
+                properties:
+                  issue:
+                    description: The issue's number, in the task's repository.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  why:
+                    enum:
+                    - open
+                    - reverted
+                    - dropped
+                    - missing
+                    type: string
+                required:
+                - issue
+                - why
+                type: object
             type: object
             x-kubernetes-validations:
             - message: 'a task''s trace is never removed: its runs are parented on

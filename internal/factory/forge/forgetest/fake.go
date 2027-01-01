@@ -133,6 +133,7 @@ type Fake struct {
 	versionsGone     map[string]bool
 	editsCut         map[string]bool // ContentEdits on the node reports its page cap
 	deleted          map[int]bool    // issues DeleteIssue removed: IssueGone, and writes refused 404
+	moved            map[int]bool    // issues MoveIssue transferred to another repository
 }
 
 // SetEdits sets the recorded edits of node's body, newest first, as ContentEdits returns them.
@@ -786,6 +787,16 @@ func (f *Fake) DeleteIssue(n int) {
 	delete(f.issues, n)
 }
 
+// MoveIssue transfers issue n to another repository: IssueState then answers Moved.
+func (f *Fake) MoveIssue(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.moved == nil {
+		f.moved = map[int]bool{}
+	}
+	f.moved[n] = true
+}
+
 // SetClosedBy sets who closed issue or pull request n, as IssueState reports it.
 func (f *Fake) SetClosedBy(n int, login string) {
 	f.mu.Lock()
@@ -796,19 +807,26 @@ func (f *Fake) SetClosedBy(n int, login string) {
 	f.closedBy[n] = login
 }
 
-// IssueState implements the forge's IssueState: Gone for an issue DeleteIssue removed, Closed for
-// an issue whose State is CLOSED and for a pull request that ended.
+// IssueState implements the forge's IssueState: Gone for an issue DeleteIssue removed, Moved for one
+// MoveIssue transferred, Closed for an issue whose State is CLOSED and for a pull request that ended.
 func (f *Fake) IssueState(_ context.Context, n int) (forge.IssueStatus, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.deleted[n] {
 		return forge.IssueStatus{Gone: true}, nil
 	}
+	if f.moved[n] {
+		return forge.IssueStatus{Moved: true}, nil
+	}
 	if i, ok := f.issues[n]; ok && strings.EqualFold(i.State, "closed") {
 		return forge.IssueStatus{Closed: true, Reason: strings.ToLower(i.StateReason), ClosedAt: i.ClosedAt, ClosedBy: f.closedBy[n]}, nil
 	}
 	if p, ok := f.prs[n]; ok && p.State != "" && p.State != "OPEN" {
-		return forge.IssueStatus{Closed: true, ClosedAt: p.ClosedAt, ClosedBy: f.closedBy[n]}, nil
+		st := forge.IssueStatus{Closed: true, Reason: "not_planned", ClosedAt: p.ClosedAt, ClosedBy: f.closedBy[n]}
+		if p.State == "MERGED" {
+			st.Reason, st.ClosedAt = "completed", cmp.Or(p.ClosedAt, p.MergedAt)
+		}
+		return st, nil
 	}
 	return forge.IssueStatus{}, nil
 }

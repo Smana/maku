@@ -105,8 +105,8 @@ type TaskSpec struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	Issue int `json:"issue,omitempty"`
-	// DependsOn lists earlier GitHub issue numbers in the same repository that must merge before
-	// this task starts (phase H2). Empty for an independent task.
+	// DependsOn lists earlier GitHub issue numbers in the same repository whose work must be done before
+	// this task starts (phase H2): merged, or closed as completed. Empty for an independent task.
 	// +kubebuilder:validation:MaxItems=4
 	// +kubebuilder:validation:items:Minimum=1
 	// +optional
@@ -674,6 +674,10 @@ type TaskStatus struct {
 	Reason string `json:"reason,omitempty"`
 	// +optional
 	PhaseSince *metav1.Time `json:"phaseSince,omitempty"`
+	// The issue the task waits for before it starts (spec.dependsOn), the most pressing of them. Unset
+	// once nothing holds the task back.
+	// +optional
+	WaitsFor *WaitsFor `json:"waitsFor,omitempty"`
 	// The scoper's outcome (scoper design SC8): set when the scoper ends, cleared on a plan revision.
 	// +optional
 	Plan *PlanGateStatus `json:"plan,omitempty"`
@@ -986,6 +990,23 @@ type PlanGateStatus struct {
 	// +kubebuilder:validation:MaxLength=1024
 	// +optional
 	RevisionNote string `json:"revisionNote,omitempty"`
+}
+
+// What became of an issue a task waits for (WaitsFor.Why).
+const (
+	WaitOpen     = "open"     // its work is not done yet
+	WaitReverted = "reverted" // its work was done, then its change was reverted
+	WaitDropped  = "dropped"  // it was closed as not planned, or as a duplicate
+	WaitMissing  = "missing"  // it was deleted, or moved to another repository
+)
+
+// WaitsFor is an issue a task waits for, as the factory last read it.
+type WaitsFor struct {
+	// The issue's number, in the task's repository.
+	// +kubebuilder:validation:Minimum=1
+	Issue int32 `json:"issue"`
+	// +kubebuilder:validation:Enum=open;reverted;dropped;missing
+	Why string `json:"why"`
 }
 
 // SplitStatus is a split as its parent keeps it (SL14).

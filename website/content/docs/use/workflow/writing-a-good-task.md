@@ -130,7 +130,7 @@ If the guide already has a Flux section, the planner still proposes an issue cla
 {{< /tab >}}
 {{< /tabs >}}
 
-For a plan of **2–5** slices, confirming files every slice in dependency order (**Start all N** in the web UI), and each slice waits, marked `Waits for #N`, until the pull request it depends on merges ([Plans, splits and deeper runs]({{< relref "/docs/use/workflow/plans-and-splits.md#whole-plans" >}})).
+For a plan of **2–5** slices, confirming files every slice in dependency order (**Start all N** in the web UI), and each slice waits, marked `Waits for #N`, until the work it depends on is done ([Plans, splits and deeper runs]({{< relref "/docs/use/workflow/plans-and-splits.md#whole-plans" >}})).
 
 Before you press **Confirm**, **Start**, or answer **File: yes**:
 

@@ -743,9 +743,12 @@ func (g *GitHub) CloseIssueNotPlanned(ctx context.Context, number int) error {
 
 // IssueStatus is the liveness and open/closed state of a GitHub issue (#644, #811).
 type IssueStatus struct {
-	Gone   bool   // GitHub answered 404 or 410 (deleted or no longer visible)
-	Closed bool   // issue state is "closed"
-	Reason string // GitHub state_reason (e.g. "completed", "not_planned"), lowercased
+	Gone   bool // GitHub answered 404 or 410 (deleted or no longer visible)
+	Moved  bool // GitHub answered with another number or repository: the issue was transferred to another repository
+	Closed bool // issue state is "closed"
+	// Reason is GitHub's state_reason (e.g. "completed", "not_planned"), lowercased. A pull request
+	// has none: it reads "completed" once merged, and "not_planned" when closed without merging.
+	Reason string
 	// ClosedAt is GitHub's closed_at; zero while open or when GitHub gave none.
 	ClosedAt time.Time
 	// ClosedBy is who closed it, GitHub's closed_by; "" while open or when GitHub names nobody.
@@ -764,12 +767,28 @@ func (g *GitHub) IssueState(ctx context.Context, number int) (IssueStatus, error
 	if err != nil {
 		return IssueStatus{}, wrap("read an issue", err)
 	}
-	return IssueStatus{
+	repo := g.owner + "/" + g.name
+	moved := iss.GetNumber() != 0 && iss.GetNumber() != number ||
+		!strings.EqualFold(repositoryOf(iss.GetRepositoryURL(), repo), repo)
+	if !moved && resp != nil && resp.Request != nil {
+		if path, _, ok := strings.Cut(resp.Request.URL.Path, "/issues/"); ok {
+			moved = !strings.EqualFold(repositoryOf(path, repo), repo)
+		}
+	}
+	st := IssueStatus{
+		Moved:    moved, // GitHub's 301, followed
 		Closed:   strings.EqualFold(iss.GetState(), "closed"),
 		Reason:   strings.ToLower(iss.GetStateReason()),
 		ClosedAt: iss.GetClosedAt().Time,
 		ClosedBy: iss.GetClosedBy().GetLogin(),
-	}, nil
+	}
+	if pr := iss.PullRequestLinks; pr != nil && st.Closed {
+		st.Reason = "not_planned"
+		if pr.MergedAt != nil {
+			st.Reason = "completed"
+		}
+	}
+	return st, nil
 }
 
 // IssueID is issue number's numeric id, which the sub-issues API takes (AddSubIssue): one REST

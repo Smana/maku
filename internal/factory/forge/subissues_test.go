@@ -134,9 +134,9 @@ func TestLinkedPullRequests(t *testing.T) {
 	mux.HandleFunc("POST /graphql", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		body = string(b)
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{"issue": map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{"issueOrPullRequest": map[string]any{
 			"closedByPullRequestsReferences": map[string]any{"nodes": []map[string]any{
-				{"number": 431, "state": "MERGED", "url": "https://github.com/owner/repo/pull/431", "repository": map[string]any{"nameWithOwner": "owner/repo"}},
+				{"number": 431, "state": "MERGED", "url": "https://github.com/owner/repo/pull/431", "mergedAt": "2026-12-02T10:00:00Z", "repository": map[string]any{"nameWithOwner": "owner/repo"}},
 				{"number": 12, "state": "OPEN", "url": "https://github.com/owner/web/pull/12", "repository": map[string]any{"nameWithOwner": "owner/web"}},
 			}}}}}})
 	})
@@ -146,7 +146,7 @@ func TestLinkedPullRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []LinkedPR{
-		{Repository: "owner/repo", Number: 431, State: "merged", URL: "https://github.com/owner/repo/pull/431"},
+		{Repository: "owner/repo", Number: 431, State: "merged", URL: "https://github.com/owner/repo/pull/431", MergedAt: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)},
 		{Repository: "owner/web", Number: 12, State: "open", URL: "https://github.com/owner/web/pull/12"},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -157,6 +157,46 @@ func TestLinkedPullRequests(t *testing.T) {
 	}
 	if _, err := g.LinkedPullRequests(t.Context(), 0); err == nil {
 		t.Fatal("issue 0 is refused before any request")
+	}
+}
+
+// A moved issue answers with another number or another repository once GitHub's 301 is followed, and
+// a pull request has no state_reason: its merge says how it ended.
+func TestIssueStateOfAMovedIssueAndOfAPullRequest(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/owner/repo/issues/12", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/repos/owner/other/issues/3", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /repos/owner/repo/issues/16", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/repos/owner/other/issues/16", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /repos/owner/repo/issues/17", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/repos/owner/other/issues/17", http.StatusMovedPermanently)
+	})
+	for path, body := range map[string]string{
+		"/repos/owner/other/issues/3":  `{"number": 3, "state": "open"}`,
+		"/repos/owner/other/issues/16": `{"number": 16, "state": "open", "repository_url": "https://api.github.com/repos/owner/other"}`,
+		"/repos/owner/other/issues/17": `{"number": 17, "state": "open"}`,
+		"/repos/owner/repo/issues/13":  `{"number": 13, "state": "closed", "state_reason": null, "closed_at": "2026-12-03T09:00:00Z", "pull_request": {"merged_at": "2026-12-03T09:00:00Z"}}`,
+		"/repos/owner/repo/issues/14":  `{"number": 14, "state": "closed", "pull_request": {"merged_at": null}}`,
+		"/repos/owner/repo/issues/15":  `{"number": 15, "state": "open", "pull_request": {"merged_at": null}}`,
+		"/repos/owner/repo/issues/18":  `{"number": 18, "state": "open", "repository_url": "https://api.github.com/repos/OWNER/REPO"}`,
+	} {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) })
+	}
+	g := connectToMux(t, mux)
+	for n, want := range map[int]IssueStatus{
+		12: {Moved: true},
+		13: {Closed: true, Reason: "completed", ClosedAt: time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)},
+		14: {Closed: true, Reason: "not_planned"},
+		15: {},
+		16: {Moved: true},
+		17: {Moved: true},
+		18: {},
+	} {
+		if got, err := g.IssueState(t.Context(), n); err != nil || got != want {
+			t.Errorf("#%d: got %+v, %v, want %+v", n, got, err, want)
+		}
 	}
 }
 
