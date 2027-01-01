@@ -174,10 +174,10 @@ const issueCount = (checked: HandoffCheckResponse): number => checked.wholePlans
 const upTo = (eachUSD: number, count: number): string =>
   `up to ${usd(eachUSD * 1e6)}${count > 1 ? ` each, ${usd(eachUSD * count * 1e6)} in all` : ""}`;
 
-function choiceLabel(c: WorkflowChoice, isDefault: boolean, count: number): string {
+export function choiceLabel(c: WorkflowChoice, isDefault: boolean, count = 1): string {
   const parts: string[] = [];
   if (isDefault) parts.push("default");
-  if (c.description) parts.push(c.description);
+  if (c.description) parts.push(c.description.replace(/\.$/, ""));
   if (c.ceilingUSD && c.ceilingUSD > 0) parts.push(upTo(c.ceilingUSD, count));
   return parts.length > 0 ? `${c.name} (${parts.join(", ")})` : c.name;
 }

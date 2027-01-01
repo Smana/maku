@@ -497,6 +497,8 @@ GitHub yet.
   window under 600 px high nothing is pinned.
 - **What the press came to** takes the place of those words: "3 of 8 filed" on the way, or what is filed, what stopped
   it and what the next press does. A filed issue's number appears on its line.
+- **A choice is sent at once** and draws the plan again. The button waits for the last answer: nobody starts at an
+  amount that is changing, and the page adds nothing up.
 - It ends on the project's page, in its own place in the history: Back never leads to a plan that is started.
 
 ### Options

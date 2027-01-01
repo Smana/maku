@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { offerTaskRooms, draftKey, forgetTaskPlan, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan, setTaskProject } from "../src/newtask";
+import { choiceLabel, offerTaskRooms, draftKey, forgetTaskPlan, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan, setTaskProject } from "../src/newtask";
 
 function jsonResp(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -203,6 +203,8 @@ describe("newTaskForm", () => {
     expect(wfSelect.options[1].textContent).toContain("careful");
     expect(wfSelect.options[1].textContent).toContain("Careful multi-file workflow");
     expect(wfSelect.options[1].textContent).toContain("up to $13.60");
+    expect(choiceLabel({ name: "careful", description: "Planned first, judged before review. For wide or unclear tasks.", ceilingUSD: 13.6 }, false, 1))
+      .toBe("careful (Planned first, judged before review. For wide or unclear tasks, up to $13.60)");
 
     // Toggle Plan first -> re-checks with outcome: "plan-first".
     const planFirst = root.querySelector('input[name="planFirst"]') as HTMLInputElement;

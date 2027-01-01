@@ -55,7 +55,7 @@ alone fails. Keep those steps in the issue's `## Checklist`
 
 A plan that goes into [a project]({{< relref "/docs/use/repositories/projects.md#file-work-into-a-project" >}}) has
 its own page, which your agent links to. Each issue shows its workflow and the most it may cost. Open one to read
-its text.
+its text or to change its workflow.
 
 **Start 7 issues, up to $35.70** files and links them all, then starts each one when its turn comes. Where you may
 not start tasks, they are filed and wait for the people the page names.

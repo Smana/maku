@@ -63,10 +63,13 @@ async function page(b: ReturnType<typeof broker>): Promise<HTMLElement> {
 const text = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 const row = (app: HTMLElement, n: number) => app.querySelector<HTMLElement>(`.plan-issue[data-keep="issue ${n}"]`)!;
 const cost = (app: HTMLElement, n: number) => text(row(app, n).querySelector(".plan-cost"));
+const workflow = (app: HTMLElement, n: number) => row(app, n).querySelector<HTMLSelectElement>('select[name="workflow"]');
+const planFirst = (app: HTMLElement, n: number) => row(app, n).querySelector<HTMLInputElement>('input[name="planFirst"]');
 const startButton = (app: HTMLElement) => app.querySelector<HTMLButtonElement>('button[data-act="start-plan"]');
 const said = (app: HTMLElement) => text(app.querySelector(".plan-said"));
 const does = (app: HTMLElement) => [...app.querySelectorAll(".plan-does > *")].map(text);
 const refs = (app: HTMLElement) => [1, 2, 3].map((n) => text(row(app, n).querySelector(".project-ref")));
+const pick = (s: HTMLSelectElement | null, value: string) => { s!.value = value; s!.dispatchEvent(new Event("change")); };
 
 let went: string[];
 beforeEach(() => {
@@ -136,6 +139,8 @@ describe("a plan's page", () => {
     }))]));
     expect([1, 2, 3].map((n) => cost(app, n))).toEqual(["standard · $5.10", "standard · $5.10", "standard · not in this Start"]);
     expect(does(app)).toEqual([DOES, others]);
+    expect(workflow(app, 3)).toBeNull(); // a maintainer's choice
+    expect(planFirst(app, 3)).toBeNull(); // hidden on repositories the viewer cannot start in
   });
 
   it("has no Start when there is nothing to press, and says why", async () => {
@@ -198,6 +203,95 @@ describe("a plan's page", () => {
   });
 });
 
+describe("what may still change before the press", () => {
+  const quick = () => check(approval({ issues: 3, microUSD: 11_220_000, label: "Start 3 issues, up to $11.22" }, { 2: { workflow: "quick", microUSD: 1_020_000 } }), { hash: "sha256:2" });
+
+  it("gives an issue another workflow: its amount and the total follow", async () => {
+    const b = broker([check(), quick(), check()]);
+    const app = await page(b);
+    row(app, 2).querySelector("details")!.open = true;
+    expect([...workflow(app, 2)!.options].map((o) => o.textContent)).toEqual([
+      "standard (default, One implementer, one reviewer, up to $5.10)", "quick (One implementer, up to $1.02)"]);
+    workflow(app, 2)!.focus();
+    pick(workflow(app, 2), "quick");
+    expect(startButton(app)!.disabled).toBe(true); // nobody starts at an amount that is changing
+    await vi.waitFor(() => expect(cost(app, 2)).toBe("quick · $1.02"));
+    expect(b.asked("check").at(-1)).toEqual({ issue: 2, workflow: "quick" });
+    expect([startButton(app)!.textContent, startButton(app)!.disabled]).toEqual(["Start 3 issues, up to $11.22", false]);
+    expect(text(app.querySelector(".sr-only[role=status]"))).toBe("Start 3 issues, up to $11.22"); // for who cannot see it change
+    expect(row(app, 2).querySelector("details")!.open).toBe(true);
+    expect(document.activeElement).toBe(workflow(app, 2));
+
+    pick(workflow(app, 2), "standard"); // the repository's default has no name of its own on the wire
+    await vi.waitFor(() => expect(cost(app, 2)).toBe("standard · $5.10"));
+    expect(b.asked("check").at(-1)).toEqual({ issue: 2, workflow: "" });
+  });
+
+  it("asks an issue for a plan first, or not", async () => {
+    const b = broker([check(), check(approval({}, { 1: { outcome: "plan-first" } })), check()]);
+    const app = await page(b);
+    planFirst(app, 1)!.click();
+    await vi.waitFor(() => expect(cost(app, 1)).toBe("standard · plan first · $5.10"));
+    expect(planFirst(app, 1)!.checked).toBe(true);
+    planFirst(app, 1)!.click();
+    await vi.waitFor(() => expect(cost(app, 1)).toBe("standard · $5.10"));
+    expect(b.asked("check").slice(1)).toEqual([{ issue: 1, outcome: "plan-first" }, { issue: 1, outcome: "change" }]);
+  });
+
+  it("hides Plan first when the repository does not allow plan-first outcome", async () => {
+    const app = await page(broker([check(approval({
+      repositories: [
+        { repository: P, canStart: true, workflows: WORKFLOWS, outcomes: ["change"] },
+        { repository: W, canStart: true, workflows: WORKFLOWS, outcomes: ["change", "plan-first"] },
+      ],
+    }))]));
+    expect(planFirst(app, 1)).toBeNull();
+    expect(workflow(app, 1)).not.toBeNull();
+    expect(planFirst(app, 3)).not.toBeNull();
+  });
+
+  it("sends one change at a time, and draws the plan once all are in", async () => {
+    let first!: (c: PlanCheck) => void;
+    const both = check(approval({ label: "Start 3 issues, up to $7.14" }, { 1: { workflow: "quick", microUSD: 1_020_000 }, 2: { workflow: "quick", microUSD: 1_020_000 } }));
+    const b = broker([check(), new Promise<PlanCheck>((done) => { first = done; }), both]);
+    const app = await page(b);
+    pick(workflow(app, 2), "quick");
+    pick(workflow(app, 1), "quick");
+    await Promise.resolve();
+    expect(b.asked("check")).toHaveLength(2); // the page's own, and the first change
+    first(quick());
+    await vi.waitFor(() => expect(startButton(app)!.textContent).toBe("Start 3 issues, up to $7.14"));
+    expect(b.asked("check").slice(1)).toEqual([{ issue: 2, workflow: "quick" }, { issue: 1, workflow: "quick" }]);
+    expect(startButton(app)!.disabled).toBe(false);
+  });
+
+  it("keeps the plan it has when a change is refused or lost, and says so", async () => {
+    const b = broker([check(), no(503, "catalogue_unavailable", "The factory did not answer."), new Error("offline")]);
+    const app = await page(b);
+    pick(workflow(app, 2), "quick");
+    await vi.waitFor(() => expect(said(app)).toBe("The factory did not answer."));
+    expect([workflow(app, 2)!.value, cost(app, 2), startButton(app)!.disabled]).toEqual(["standard", "standard · $5.10", false]);
+    expect(does(app)).toEqual([DOES]);
+    planFirst(app, 2)!.click();
+    await vi.waitFor(() => expect(said(app)).toBe("The plan is not changed: offline. Try again."));
+    expect(planFirst(app, 2)!.checked).toBe(false);
+  });
+
+  it("rereads the plan when a change is refused with plan_filed", async () => {
+    const alreadyFiled = check(
+      approval({ project: { ...approval().project, ...filedAs(1230) } }, { 1: { filed: filedAs(1231) } }),
+      { filed: [{ index: 1, toStart: true }] },
+    );
+    const b = broker([check(), no(409, "plan_filed", "Some issues are already filed."), alreadyFiled]);
+    const app = await page(b);
+    pick(workflow(app, 2), "quick");
+    await vi.waitFor(() => expect(said(app)).toBe("Some issues are already filed."));
+    expect(b.asked("check")).toEqual([{}, { issue: 2, workflow: "quick" }, {}]);
+    expect(refs(app)).toEqual(["platform#1231", "platform", "web"]);
+    expect(app.querySelector("select, input")).toBeNull();
+  });
+});
+
 describe("one press", () => {
   const more = (n: number, issues: unknown[]) => filed({ more: true, text: `${n} of 4 filed`, project: { id: "", ...filedAs(1230) }, issues });
   const one = { index: 1, ...filedAs(1231) }, two = { index: 2, ...filedAs(1232) }, three = { index: 3, ...filedAs(77, W) };
@@ -215,6 +309,7 @@ describe("one press", () => {
     sessionStorage.setItem(draftKey, JSON.stringify({ text: "runs on spot nodes", plan: "h1" }));
     press(app);
     expect([startButton(app)!.textContent, startButton(app)!.disabled]).toEqual(["Starting…", true]);
+    expect(workflow(app, 1)).toBeNull(); // what is being filed does not change any more
     await vi.waitFor(() => expect(said(app)).toBe("3 of 4 filed"));
     expect(does(app)).toEqual([]);
     expect(refs(app)).toEqual(["platform#1231", "platform#1232", "web"]);
@@ -333,6 +428,7 @@ describe("one press", () => {
     const app = await page(broker([cut(one)]));
     expect(text(row(app, 1).querySelector(".project-ref"))).toBe("platform#1231");
     expect([...row(app, 1).querySelectorAll("a")].map((a) => [text(a), a.getAttribute("href")])).toEqual([["Open platform#1231 on GitHub ↗", one.url]]);
+    expect(app.querySelector("select, input")).toBeNull();
     expect(text(app.querySelector(".plan-umbrella a"))).toBe("Open platform#1230 on GitHub ↗");
     expect(does(app)).toEqual(["2 of 4 are filed already. Start files the rest, links them in this order, and starts each one when its turn comes."]);
     expect(startButton(app)).not.toBeNull();

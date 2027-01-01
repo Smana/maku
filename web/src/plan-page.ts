@@ -7,13 +7,13 @@
 
 import { api, nav, SignInRequired } from "./api";
 import { busy } from "./busy";
-import { button, el, named } from "./controls";
+import { button, el, labelled, named } from "./controls";
 import { usd } from "./format";
 import { icon } from "./icons";
 import { INTROS } from "./intros";
 import { keepPlace } from "./keep";
 import { outLink } from "./links";
-import { forgetTaskPlan, readRefusal, startRefusalCopy } from "./newtask";
+import { choiceLabel, forgetTaskPlan, readRefusal, startRefusalCopy } from "./newtask";
 import { dotted, markOf, releaseItem, repoIn, type ProjectRelease } from "./projects";
 import { REFUSALS } from "./refusals";
 import { mountShell, tabTitle } from "./shell";
@@ -57,14 +57,16 @@ interface PlanStarted {
   issues?: { index: number; issue: number; url: string }[];
 }
 
+type Change = { issue: number; workflow?: string; outcome?: string };
+
 // planRoute reads a plan's page out of a path: its id, or "" for any other path.
 export const planRoute = (pathname: string): string => pathname.match(/^\/plans\/([^/]+)$/)?.[1] ?? "";
 
 // A plan in a project is read and changed in one place. projects=1 says that this page can show it.
 const CHECK = "check?projects=1";
 
-// issueItem is one issue: a line that opens on what it waits for and its text.
-function issueItem(is: PlanIssue, v: PlanCheck, a: PlanApproval): HTMLLIElement {
+// issueItem is one issue: a line that opens on what it waits for, what may still change, and its text.
+function issueItem(is: PlanIssue, v: PlanCheck, a: PlanApproval, fixed: boolean, change: (c: Change) => void): HTMLLIElement {
   const repo = a.repositories.find((r) => r.repository === is.repository);
   const name = repoIn(a.project.repository, is.repository) + (is.filed ? `#${is.filed.issue}` : "");
   // A Start leaves the issues of a repository that is not the viewer's to start, and one that somebody filed by hand.
@@ -79,6 +81,8 @@ function issueItem(is: PlanIssue, v: PlanCheck, a: PlanApproval): HTMLLIElement 
     open.append(waits);
   }
   if (is.filed) open.append(onGitHub(name, is.filed.url));
+  const opts = fixed ? null : issueOptions(is, repo, change);
+  if (opts) open.append(opts);
   open.append(el("pre", { className: "new-task-body", textContent: v.issues?.find((i) => i.index === is.index)?.body ?? "" }));
   const fold = el("details");
   fold.append(line, open);
@@ -92,6 +96,30 @@ function onGitHub(name: string, url: string): HTMLElement {
   const p = el("p");
   p.append(outLink(`Open ${name} on GitHub`, url));
   return p;
+}
+
+// issueOptions are the two choices an issue has before anything of its plan is filed. Both are hidden on repositories
+// the viewer may not start tasks in, and Plan first is hidden where the repository's outcomes exclude it.
+function issueOptions(is: PlanIssue, repo: PlanRepository | undefined, change: (c: Change) => void): HTMLElement | null {
+  if (!repo?.canStart) return null;
+  const options = el("div", { className: "new-task-options" });
+  const workflows = repo.workflows ?? [];
+  if (workflows.length > 1) {
+    const pick = named(el("select", { name: "workflow" }), `Workflow: ${is.title}`);
+    pick.append(...workflows.map((w, i) => el("option", { value: w.name, selected: w.name === is.workflow,
+      textContent: choiceLabel({ name: w.name, description: w.description, ceilingUSD: w.microUSD / 1e6 }, i === 0, 1) })));
+    pick.onchange = () => change({ issue: is.index, workflow: pick.selectedIndex === 0 ? "" : pick.value });
+    options.append(labelled("Workflow", pick));
+  }
+  const allowsPlanFirst = !repo.outcomes || repo.outcomes.includes("plan-first");
+  if (allowsPlanFirst && (!is.outcome || is.outcome === "plan-first")) {
+    const first = named(el("input", { type: "checkbox", name: "planFirst", checked: !!is.outcome }), `Plan first: ${is.title}`);
+    first.onchange = () => change({ issue: is.index, outcome: first.checked ? "plan-first" : "change" });
+    const label = el("label", { className: "new-task-check" });
+    label.append(first, " Plan first");
+    options.append(label);
+  }
+  return options.childElementCount > 0 ? options : null;
 }
 
 // projectPart is the project that the issues go into: the one they are added to, or the umbrella issue that makes it.
@@ -109,14 +137,16 @@ function projectPart(p: PlanApproval["project"]): HTMLElement {
 }
 
 // planBody is the page over its Start: the project, then the steps as the project's page shows them.
-function planBody(v: PlanCheck, a: PlanApproval): Node[] {
+function planBody(v: PlanCheck, a: PlanApproval, pressed: boolean, change: (c: Change) => void): Node[] {
   const home = a.project.repository;
   const issues = a.steps.flatMap((s) => s.issues);
+  // Once one of them is on GitHub, or on its way there, the plan does not change any more.
+  const fixed = pressed || issues.some((is) => is.filed) || (!a.project.id && !!a.project.issue);
   const steps = el("ol", { className: "rooms project-steps" });
   steps.append(...a.steps.flatMap((s) => {
     const li = el("li", { className: "project-step" });
     const list = el("ul", { className: "plan-issues" });
-    list.append(...s.issues.map((is) => issueItem(is, v, a)));
+    list.append(...s.issues.map((is) => issueItem(is, v, a, fixed, change)));
     li.append(markOf(String(s.number)), el("h2", { className: "project-step-name", textContent: `Step ${s.number}` }), list);
     return [...(s.releases ?? []).map((r) => releaseItem(r, s.number, home)), li];
   }));
@@ -126,8 +156,8 @@ function planBody(v: PlanCheck, a: PlanApproval): Node[] {
   return [projectPart(a.project), steps];
 }
 
-// mountPlan renders /plans/{id}. What Start has filed stays filed whatever stops it, so that the next press, or the next
-// visit, goes on from there.
+// mountPlan renders /plans/{id}. Each change is sent at once, and the broker's answer is the whole plan again. What
+// Start has filed stays filed whatever stops it, so that the next press, or the next visit, goes on from there.
 export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch = fetch, theme?: ThemeController): Promise<void> {
   const shell = mountShell(app, { section: "projects", title: "Plan", crumbs: [{ label: "Projects", href: "/projects" }, { label: "Plan" }], intro: INTROS.plan, get, theme });
   shell.main.append(loadingSkeleton("Loading the plan"));
@@ -177,21 +207,21 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
 
   const body = el("div", { className: "project plan" });
   const does = el("div", { className: "plan-does", id: "plan-does" });
-  const said = el("p", { className: "plan-said" });
-  said.setAttribute("role", "status");
+  const said = el("p", { className: "plan-said" }), live = el("p", { className: "sr-only" });
+  for (const line of [said, live]) line.setAttribute("role", "status");
   const startBtn = button("", "start-plan", () => void busy(startBtn, "Starting\u2026", start).then(paint));
   startBtn.className = "primary";
   startBtn.setAttribute("aria-describedby", does.id);
   const press = el("div", { className: "plan-press" }); // what a phone keeps in sight while the plan is read
   press.append(said);
   const foot = named(el("section", { className: "plan-start" }), "Start");
-  foot.append(does, press);
+  foot.append(does, press, live);
   shell.main.replaceChildren(body, foot);
 
-  // word is what the last press came to. whole: it says what is done and what comes next, in place of the broker's first
-  // sentence.
+  // word is what the last press or change came to. whole: a press, which says what is done and what comes next, in place
+  // of the broker's first sentence.
   let word: { text?: string; bad?: boolean; whole?: boolean } = {};
-  let pressed = false;
+  let pressed = false, changing = 0;
   const paint = () => {
     if (gone) return;
     const a = v.approval!;
@@ -199,7 +229,7 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
     const title = a.project.id ? `Add to ${a.project.title}` : a.project.title;
     document.title = tabTitle(title);
     shell.header.querySelector("h1")!.textContent = title;
-    keepPlace(body, () => body.replaceChildren(...planBody(v, a)));
+    keepPlace(body, () => body.replaceChildren(...planBody(v, a, pressed, change)));
     said.textContent = word.text ?? "";
     said.dataset.tone = word.bad ? "bad" : "";
     const lines = (a.does ?? []).slice(word.whole ? 1 : 0);
@@ -210,10 +240,30 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
     press.hidden = !a.label && !word.text;
     if (pressed) return; // the button says so
     startBtn.textContent = a.label ?? "";
-    startBtn.disabled = false;
+    startBtn.disabled = changing > 0;
   };
 
   const reread = async () => { v = (await send<PlanCheck>(CHECK, {}, String)).is ?? v; };
+
+  // Changes go one after the other: each makes a new plan of the one before. Nothing starts until the last is in.
+  let last = Promise.resolve();
+  const change = (c: Change) => {
+    if (gone) return;
+    changing++;
+    startBtn.disabled = true;
+    word = {};
+    last = last.then(async () => {
+      if (gone) return;
+      const sent = await send<PlanCheck>(CHECK, c, (why) => `The plan is not changed: ${why}. Try again.`);
+      if (gone || instead(sent.error)) return;
+      v = sent.is ?? v;
+      if (sent.message) word = { text: sent.message, bad: true };
+      if (sent.error === "plan_filed") await reread();
+      if (--changing > 0) return;
+      paint();
+      live.textContent = v.approval?.label ?? "";
+    });
+  };
 
   // note puts on the page what a request filed.
   const note = (s: PlanStarted) => {

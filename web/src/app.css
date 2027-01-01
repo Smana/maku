@@ -1533,6 +1533,8 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 :is(.plan-open, .plan-umbrella) > pre { max-height: none; } /* what is approved is read whole */
 .plan-waits { display: flex; gap: 8px; color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
 .plan-waits .icon { margin-top: 3px; }
+.plan-open .new-task-options { align-items: end; }
+.plan-open :is(select, .new-task-check) { min-height: var(--hit); }
 .plan-start {
   position: sticky; bottom: calc(var(--dock-h, 0px) + 12px); z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 24px; align-items: center;
   max-width: calc(64rem - 32px); box-sizing: border-box; margin: 0 16px; padding: 12px 16px;
