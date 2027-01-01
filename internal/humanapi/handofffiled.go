@@ -4,7 +4,9 @@ package humanapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"math"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/intake"
+	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -244,4 +247,57 @@ func (s *Server) releaseSlice(ctx context.Context, id string, slice int) {
 	if err := s.HandoffStarts.ReleaseHandoffSlice(rctx, id, slice, s.handoffNow()); err != nil {
 		s.log().Warn("handoff slice not released", "handoff", id, "slice", slice, "err", err)
 	}
+}
+
+const badFiledArgs = "invalid_arguments: filed takes {slice, issue}: a slice of the plan and the issue it was filed as"
+
+// handoffFiledRoute is POST /api/handoffs/{id}/filed: maku start names the issue that the developer's own
+// gh filed for a slice of their plan, so that a later start, from anywhere, files only the rest. It is
+// their word about their own plan: it starts nothing, and the factory never reads it.
+func (s *Server) handoffFiledRoute(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.principal(w, r)
+	if !ok {
+		return
+	}
+	if !s.mcpAllow(p.ID) {
+		s.rejected(r.Context(), rejectRateLimited)
+		writeHandoffRefusal(w, http.StatusTooManyRequests, rejectRateLimited, "rate_limited: 10 requests a second, burst 20")
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<10))
+	var in struct {
+		Slice int `json:"slice"`
+		Issue int `json:"issue"`
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if err != nil || mcpwire.DecodeArgs(raw, &in) != nil || in.Issue <= 0 || in.Issue > math.MaxInt32 || id == "" || len(id) > 128 {
+		writeHandoffRefusal(w, http.StatusBadRequest, "invalid_arguments", badFiledArgs)
+		return
+	}
+	ctx, cancel := mcpContext(r)
+	defer cancel()
+	filed, err := s.recordFiled(ctx, p, id, in.Slice, in.Issue)
+	if err != nil {
+		s.writeHandoffError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"filed": filed})
+}
+
+// recordFiled records issue as slice of p's handoff id, and answers what is filed of it.
+func (s *Server) recordFiled(ctx context.Context, p authn.Principal, id string, slice, issue int) ([]handoffFiled, error) {
+	if s.Handoffs == nil || s.HandoffStarts == nil {
+		return nil, errors.New("humanapi: no handoff store wired")
+	}
+	_, _, plan, err := s.readHandoff(ctx, p, id, "", false, intake.SurfaceSession)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(slicesToFile(handoffDraft{WholePlans: true}, plan), func(is intake.Issue) bool { return is.Index == slice }) {
+		return nil, toolError(badFiledArgs)
+	}
+	if err := s.HandoffStarts.RecordHandoffSlice(ctx, id, slice, issue, s.handoffNow()); err != nil {
+		return nil, err
+	}
+	return s.filedIssues(ctx, id, plan.Repository)
 }

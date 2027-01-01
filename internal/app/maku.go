@@ -299,11 +299,14 @@ type Maku struct {
 	// Tests stand in for the database.
 	DBBootstrap func(ctx context.Context, adminURL string, opts store.BootstrapOptions) (store.BootstrapResult, error)
 
-	// FileIssue, AddLabel and LabelIssue are `maku start`'s gh seams (nil: maku.GH, maku.GHAddLabel, maku.GHLabel).
+	// FileIssue, AddLabel, LabelIssue and IssueStarted are `maku start`'s gh seams (nil: maku.GH, maku.GHAddLabel,
+	// maku.GHLabel, maku.GHIssueStarted).
 	// Tests stand in for gh; none reaches GitHub.
 	FileIssue  maku.IssueFiler
 	AddLabel   maku.Labeler
 	LabelIssue maku.Labeler
+	// IssueStarted reads whether an issue has ever had factory/ready.
+	IssueStarted func(ctx context.Context, repo string, issue int) (bool, error)
 	// Approve posts the developer's approval of a head (maku approve); nil is maku.GHApprove.
 	Approve func(ctx context.Context, repo string, pr int, head string) error
 
@@ -1507,24 +1510,29 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	if tip := maku.HandoffTip(checked); tip != "" {
 		_, _ = fmt.Fprintln(r.Out, tip)
 	}
-	whole := maku.HandoffWholePlan(checked)
-	if n := maku.HandoffPlanIssues(checked); n > 1 {
-		if whole {
-			_, _ = fmt.Fprintf(r.Out, "\nThe plan holds %d issues: this files all %d, in order.\n", n, n)
-		} else {
-			_, _ = fmt.Fprintf(r.Out, "\nThe plan holds %d issues: this files the first.\n", n)
-		}
+	repoName := checked.Repository
+	if repoName == "" {
+		repoName = card.Repository
 	}
-	if whole {
-		for _, is := range maku.HandoffIssues(checked) {
+	issues := maku.HandoffIssues(checked)
+	filed, err := r.filedBefore(ctx, checked, repoName, issues)
+	if err != nil {
+		return err
+	}
+	question := "File and start? [y/N] "
+	switch n := maku.HandoffPlanIssues(checked); {
+	case len(filed) == len(issues):
+		return r.startFiled(ctx, checked, planID, repoName, filed)
+	case len(filed) > 0:
+		question = "File the rest and start? [y/N] "
+	case len(issues) > 1:
+		_, _ = fmt.Fprintf(r.Out, "\nThe plan holds %d issues: this files all %d, in order.\n", n, n)
+	case n > 1:
+		_, _ = fmt.Fprintf(r.Out, "\nThe plan holds %d issues: this files the first.\n", n)
+	}
+	for _, is := range issues {
+		if !slices.ContainsFunc(filed, func(f maku.FiledIssue) bool { return f.Index == is.Index }) {
 			_, _ = fmt.Fprintf(r.Out, "\n%s\n\n%s\n", maku.SafeText(is.Title), maku.SafeText(is.Body))
-		}
-	} else {
-		if checked.Title != "" {
-			_, _ = fmt.Fprintf(r.Out, "\n%s\n", maku.SafeText(checked.Title))
-		}
-		if checked.Body != "" {
-			_, _ = fmt.Fprintf(r.Out, "\n%s\n", maku.SafeText(checked.Body))
 		}
 	}
 
@@ -1532,97 +1540,153 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 		_, _ = fmt.Fprintf(r.Out, "\nProject: %s (%s): each issue is linked under it once filed.\n", maku.SafeText(p.Title), p.Ref())
 	}
 
-	ask := r.asker()
-	if ask == nil {
-		return errors.New("start: a terminal is required to confirm filing; nothing was filed")
-	}
-	ok, err := ask("File and start? [y/N] ")
-	if err != nil {
+	if ok, err := r.confirmStart(question); err != nil || !ok {
 		return err
 	}
-	if !ok {
-		_, err = fmt.Fprintln(r.Out, "Nothing filed.")
-		return err
-	}
-
-	fileIssue := r.FileIssue
-	if fileIssue == nil {
-		fileIssue = maku.GH
-	}
-	addLabel := r.AddLabel
-	if addLabel == nil {
-		addLabel = maku.GHAddLabel
-	}
-	labelIssue := r.LabelIssue
-	if labelIssue == nil {
-		labelIssue = maku.GHLabel
-	}
-
-	repoName := checked.Repository
-	if repoName == "" {
-		repoName = card.Repository
-	}
-	link := func(urls []string) { r.linkToProject(ctx, c, planID, checked.Project, repoName, urls) }
-	if whole {
-		return r.startWholePlan(ctx, checked, repoName, fileIssue, addLabel, labelIssue, link)
-	}
-	issueURL, err := fileIssue(ctx, repoName, checked.Title, checked.Body)
-	if err != nil {
-		return fmt.Errorf("start: %w", err)
-	}
-	link([]string{issueURL})
-	if !checked.CanStart {
-		_, err = fmt.Fprintf(r.Out, "Filed %s (not started: %s)\n", maku.SafeText(issueURL), maku.SafeText(maku.StartWhy(checked.CanStartWhy)))
-		return err
-	}
-	n, err := maku.IssueNumber(issueURL, repoName)
-	if err != nil {
-		return fmt.Errorf("start: filed %s without labels: %w", maku.SafeText(issueURL), err)
-	}
-	for _, label := range maku.HandoffLabels(checked) {
-		if lerr := addLabel(ctx, repoName, n, label); lerr != nil {
-			return fmt.Errorf("start: filed %s without label %s: %w", maku.SafeText(issueURL), label, lerr)
+	filed, untold, err := r.fileMissing(ctx, c, planID, repoName, issues, filed)
+	var urls []string
+	for _, f := range filed {
+		if !f.Before {
+			urls = append(urls, f.URL)
 		}
 	}
-	if lerr := labelIssue(ctx, repoName, n, "factory/ready"); lerr != nil {
-		return fmt.Errorf("start: filed %s without factory/ready: %w", maku.SafeText(issueURL), lerr)
+	if len(issues) > 1 {
+		for _, u := range urls {
+			_, _ = fmt.Fprintf(r.Out, "Filed %s\n", maku.SafeText(u))
+		}
 	}
-	_, err = fmt.Fprintf(r.Out, "Filed and started %s\n", maku.SafeText(issueURL))
-	return err
+	again := startAgainHint(planID)
+	if untold != "" { // another start would file an issue twice
+		_, _ = fmt.Fprintln(r.Out, maku.SafeText(untold))
+		again = ""
+	}
+	r.linkToProject(ctx, c, planID, checked.Project, repoName, urls)
+	switch {
+	case err != nil && len(issues) == 1:
+		return fmt.Errorf("start: %w", err)
+	case err != nil:
+		return fmt.Errorf("start: filed %d of %d issues: %w%s", len(filed), len(issues), err, again)
+	}
+	return r.labelFiled(ctx, checked, again, repoName, filed)
 }
 
-// startWholePlan files every issue of a confirmed multi-issue plan in order, as maku mcp's start
-// tool does when the factory has wholePlans enabled, then labels each one to start it.
-func (r Maku) startWholePlan(ctx context.Context, checked maku.HandoffCheckResponse, repo string,
-	fileIssue maku.IssueFiler, addLabel, labelIssue maku.Labeler, link func(urls []string)) error {
-	filed, err := maku.HandoffFileWholePlan(ctx, checked, repo, fileIssue)
-	urls := make([]string, 0, len(filed))
-	for _, f := range filed {
-		_, _ = fmt.Fprintf(r.Out, "Filed %s\n", maku.SafeText(f.URL))
-		urls = append(urls, f.URL)
+// startAgainHint ends the error of a start that stopped in the middle.
+func startAgainHint(planID string) string { return " (run maku start --plan " + planID + " to go on)" }
+
+// filedBefore are those of issues that an earlier start of the plan filed, with whether each one is
+// started, and says so.
+func (r Maku) filedBefore(ctx context.Context, checked maku.HandoffCheckResponse, repo string, issues []maku.HandoffIssue) ([]maku.FiledIssue, error) {
+	filed := maku.HandoffFiled(checked, issues)
+	if len(filed) == 0 {
+		return nil, nil
 	}
-	link(urls)
-	if err != nil {
-		return fmt.Errorf("start: filed %d of %d issues: %w", len(filed), maku.HandoffPlanIssues(checked), err)
+	started := r.IssueStarted
+	if started == nil {
+		started = maku.GHIssueStarted
 	}
-	if !checked.CanStart {
-		_, err = fmt.Fprintf(r.Out, "Not started: %s\n", maku.SafeText(maku.StartWhy(checked.CanStartWhy)))
+	urls := make([]string, len(filed))
+	for i, f := range filed {
+		var err error
+		if filed[i].Started, err = started(ctx, repo, f.Issue); err != nil {
+			return nil, fmt.Errorf("start: read #%d: %w", f.Issue, err)
+		}
+		urls[i] = f.URL
+	}
+	_, _ = fmt.Fprintf(r.Out, "\nFiled already: %s\n", maku.SafeText(strings.Join(urls, ", ")))
+	return filed, nil
+}
+
+// startFiled starts what is left of a plan whose every issue is filed: the ones that never had factory/ready.
+func (r Maku) startFiled(ctx context.Context, checked maku.HandoffCheckResponse, planID, repo string, filed []maku.FiledIssue) error {
+	if !slices.ContainsFunc(filed, func(f maku.FiledIssue) bool { return !f.Started }) {
+		_, err := fmt.Fprintln(r.Out, "This plan is filed and started already.")
 		return err
 	}
+	if checked.CanStart {
+		if ok, err := r.confirmStart("Start what is not started yet? [y/N] "); err != nil || !ok {
+			return err
+		}
+	}
+	return r.labelFiled(ctx, checked, startAgainHint(planID), repo, filed)
+}
+
+// confirmStart asks the developer before anything is written to GitHub.
+func (r Maku) confirmStart(question string) (bool, error) {
+	ask := r.asker()
+	if ask == nil {
+		return false, errors.New("start: a terminal is required to confirm filing; nothing was filed")
+	}
+	ok, err := ask(question)
+	if err == nil && !ok {
+		_, err = fmt.Fprintln(r.Out, "Nothing filed.")
+	}
+	return ok, err
+}
+
+// fileMissing files those of issues that before lacks with the developer's gh, and tells the broker each
+// one. untold is what to say when the broker could not keep one: the first, for all.
+func (r Maku) fileMissing(ctx context.Context, c maku.Client, planID, repo string, issues []maku.HandoffIssue, before []maku.FiledIssue) (filed []maku.FiledIssue, untold string, err error) {
+	file := r.FileIssue
+	if file == nil {
+		file = maku.GH
+	}
+	filed, err = maku.FileInOrder(ctx, repo, issues, before, file, func(f maku.FiledIssue) {
+		if terr := c.HandoffTold(ctx, planID, f.Index, f.Issue); terr != nil && untold == "" {
+			untold = fmt.Sprintf("Maku could not record #%d (%v): do not start this plan again, it would be filed twice.", f.Issue, terr)
+		}
+	})
+	return filed, untold, err
+}
+
+// labelFiled labels each filed issue that is not started, factory/ready last, when the developer may start
+// the factory. A label that fails stops it, and again is how its error says to go on.
+func (r Maku) labelFiled(ctx context.Context, checked maku.HandoffCheckResponse, again, repo string, filed []maku.FiledIssue) error {
+	first := maku.SafeText(filed[0].URL)
+	if !checked.CanStart {
+		why := maku.SafeText(maku.StartWhy(checked.CanStartWhy))
+		if len(filed) == 1 {
+			prefix := "Filed"
+			if filed[0].Before {
+				prefix = "Already filed"
+			}
+			_, err := fmt.Fprintf(r.Out, "%s %s (not started: %s)\n", prefix, first, why)
+			return err
+		}
+		_, err := fmt.Fprintf(r.Out, "Not started: %s\n", why)
+		return err
+	}
+	add, ready := r.AddLabel, r.LabelIssue
+	if add == nil {
+		add = maku.GHAddLabel
+	}
+	if ready == nil {
+		ready = maku.GHLabel
+	}
 	for i, f := range filed {
+		if f.Started {
+			continue
+		}
 		if f.Issue <= 0 {
 			return fmt.Errorf("start: filed %s without labels: not an issue of %s", maku.SafeText(f.URL), repo)
 		}
 		for _, label := range maku.HandoffLabelsFor(checked, i) {
-			if lerr := addLabel(ctx, repo, f.Issue, label); lerr != nil {
-				return fmt.Errorf("start: filed %s without label %s: %w", maku.SafeText(f.URL), label, lerr)
+			if err := add(ctx, repo, f.Issue, label); err != nil {
+				return fmt.Errorf("start: filed %s without label %s: %w%s", maku.SafeText(f.URL), label, err, again)
 			}
 		}
-		if lerr := labelIssue(ctx, repo, f.Issue, "factory/ready"); lerr != nil {
-			return fmt.Errorf("start: filed %s without factory/ready: %w", maku.SafeText(f.URL), lerr)
+		if err := ready(ctx, repo, f.Issue, "factory/ready"); err != nil {
+			return fmt.Errorf("start: filed %s without factory/ready: %w%s", maku.SafeText(f.URL), err, again)
 		}
 	}
-	_, err = fmt.Fprintf(r.Out, "Started %d issues\n", len(filed))
+	if len(filed) == 1 {
+		did := "Filed and started"
+		if filed[0].Before {
+			did = "Started"
+		}
+		_, err := fmt.Fprintf(r.Out, "%s %s\n", did, first)
+		return err
+	}
+	_, err := fmt.Fprintf(r.Out, "Started %d issues\n", len(filed))
 	return err
 }
 

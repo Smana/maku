@@ -336,3 +336,38 @@ func TestAnAgentIsAskedAboutTheRestOfAPlan(t *testing.T) {
 		t.Fatalf("GitHub has %q", got)
 	}
 }
+
+// The terminal files with the developer's own gh, and tells the broker: the page then files only the rest.
+func TestWhatTheTerminalFiledIsNotFiledAgain(t *testing.T) {
+	r := newPlanRig(t, threeSlices...)
+	told := readAnswer[handoffCheckResponse](t, r.post(t, "dev", "/filed", `{"slice":1,"issue":42}`), http.StatusOK)
+	if want := []handoffFiled{{1, 42, "https://github.com/smana/ai-native-ref/issues/42"}}; !slices.Equal(told.Filed, want) {
+		t.Fatalf("filed = %+v, want %+v", told.Filed, want)
+	}
+	if got, _ := r.start(t, http.StatusCreated); !slices.Equal(got, []int{42, 101, 102}) {
+		t.Fatalf("the plan is filed as %v", got)
+	}
+	if body := r.github.reqs[0].Body; !strings.Contains(body, "<!-- maku depends-on: #42 -->") {
+		t.Fatalf("slice 2 does not wait for the terminal's issue:\n%s", body)
+	}
+	// The factory trusts what the broker filed itself, never a number a caller names.
+	if slices.ContainsFunc(r.starts.recs, func(h store.HandoffStart) bool { return h.Issue == 42 }) {
+		t.Fatalf("a caller's number became a start record: %+v", r.starts.recs)
+	}
+	for _, tc := range []struct {
+		name, body, user string
+		status           int
+	}{
+		{"a slice the plan lacks", `{"slice":4,"issue":43}`, "dev", http.StatusBadRequest},
+		{"no slice", `{"issue":43}`, "dev", http.StatusBadRequest},
+		{"no issue", `{"slice":2,"issue":0}`, "dev", http.StatusBadRequest},
+		{"an unknown field", `{"slice":2,"issue":43,"url":"x"}`, "dev", http.StatusBadRequest},
+		{"somebody else's plan", `{"slice":2,"issue":43}`, "own", http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rec := r.post(t, tc.user, "/filed", tc.body); rec.Code != tc.status {
+				t.Fatalf("answer = %d %s, want %d", rec.Code, rec.Body, tc.status)
+			}
+		})
+	}
+}
