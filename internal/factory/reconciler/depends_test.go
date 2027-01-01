@@ -4,7 +4,10 @@ package reconciler
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 )
@@ -229,8 +233,14 @@ func TestADependentTaskWaitsWithNoRun(t *testing.T) {
 	if got.Status.Phase != v1alpha1.PhaseTriaged || got.Status.Reason != ReasonWaitingDependency {
 		t.Fatalf("dependent phase=%q reason=%q, want Triaged / %s", got.Status.Phase, got.Status.Reason, ReasonWaitingDependency)
 	}
-	if len(got.Status.Runs) != 0 || got.Status.RoomRef != "" {
-		t.Fatalf("dependent must hold no run and no room while waiting: runs=%d room=%q", len(got.Status.Runs), got.Status.RoomRef)
+	if len(got.Status.Runs) != 0 || got.Status.RoomRef != "chld2222" {
+		t.Fatalf("a waiting dependent has its room and no run: runs=%d room=%q", len(got.Status.Runs), got.Status.RoomRef)
+	}
+	if _, ok := g.room(t, "chld2222"); !ok {
+		t.Fatal("the room it names does not exist")
+	}
+	if f := g.log.facts[got.Status.Facts.Seq]; f.WaitsFor == nil || *f.WaitsFor != (envelope.WaitsForFact{Issue: 12, Why: envelope.WaitOpen}) || len(g.log.states) != 0 {
+		t.Fatalf("its room says what it waits for, and nothing else yet: %+v, %v", f, g.log.states)
 	}
 	if len(g.runs.specs) != 0 {
 		t.Fatalf("no run may be created for waiting dependent: %+v", g.runs.specs)
@@ -264,6 +274,56 @@ func TestADependentTaskWaitsWithNoRun(t *testing.T) {
 	if got.Status.Phase != v1alpha1.PhaseImplementing || len(got.Status.Runs) != 1 {
 		t.Fatalf("dependent after dep merge: phase=%q reason=%q runs=%d, want Implementing with 1 run",
 			got.Status.Phase, got.Status.Reason, len(got.Status.Runs))
+	}
+	if f := g.log.facts[got.Status.Facts.Seq]; f.WaitsFor != nil {
+		t.Fatalf("it waits for nothing now: %+v", f.WaitsFor)
+	}
+	for _, said := range g.log.states {
+		if strings.Contains(said, "closed as completed") {
+			t.Fatalf("a merge of Maku's says it all: %q", said)
+		}
+	}
+}
+
+// No pull request of Maku's did the work, so the room says who did, after the snapshot: agents read the
+// first message as the task.
+func TestATaskThatStartsSaysWhoDidTheWork(t *testing.T) {
+	g := dependentRig(t)
+	g.reconcile(t, "chld2222", 2)
+	g.f.SetIssue(forge.Issue{Number: 12, State: "CLOSED", StateReason: "COMPLETED", ClosedAt: now.Add(-time.Hour)})
+	g.f.SetClosedBy(12, "sam")
+	if got := g.reconcile(t, "chld2222", 3); got.Status.Phase != v1alpha1.PhaseImplementing {
+		t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
+	}
+	said := make([]string, 0, len(g.log.states))
+	for _, seq := range slices.Sorted(maps.Keys(g.log.states)) {
+		said = append(said, g.log.states[seq])
+	}
+	if len(said) != 2 || !strings.Contains(said[0], "Dependent change") || said[1] != "#12 was closed as completed by @sam." {
+		t.Fatalf("%q", said)
+	}
+}
+
+// Each look at a dependency a person reverted searches GitHub for reverts, so it comes every five minutes.
+func TestARevertedDependencyIsReadSlowly(t *testing.T) {
+	g := dependentRig(t)
+	g.reconcile(t, "chld2222", 2)
+	poll := func() time.Duration {
+		t.Helper()
+		res, err := g.r.Reconcile(t.Context(), reqFor("chld2222"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.RequeueAfter
+	}
+	if got := poll(); got != 30*time.Second {
+		t.Fatalf("open: read again in %s, want the task poll", got)
+	}
+	merged := now.Add(-3 * time.Hour)
+	depended(t, g, v1alpha1.PhaseDone, merged, &merged)
+	g.f.SetReverts(evidence.Revert{Number: 102, State: "MERGED", MergedAt: now.Add(-time.Hour), Body: "Reverts Smana/cloud-native-ref#101"})
+	if got := poll(); got != escalatedPoll {
+		t.Fatalf("reverted: read again in %s, want %s", got, escalatedPoll)
 	}
 }
 

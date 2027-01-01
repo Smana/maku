@@ -222,7 +222,7 @@ export const REASONS: Record<string, { short: string; long: string; next: string
   "waiting_active_tasks": { short: "waiting for other tasks to finish", long: "the factory's cap on active tasks is reached", next: "a maintainer reviews the task and chooses the next step" },
   "waiting_broker_permission": { short: "waiting for the broker's permission", long: "the broker does not let the factory write to rooms yet", next: "a maintainer reviews the task and chooses the next step" },
   "waiting_daily_budget": { short: "waiting for tomorrow's budget", long: "the factory's daily budget in dollars is spent", next: "nothing to do: it resumes after 00:00 UTC" },
-  "waiting_dependency": { short: "waiting for a dependency to merge", long: "an issue this task depends on has no merged pull request yet", next: "nothing to do: it starts once its dependencies merge" },
+  "waiting_dependency": { short: "waiting for another issue", long: "another issue comes first, and its work is not done yet", next: "nothing to do: it starts once that issue is merged, or closed as completed" },
   "waiting_human_driver": { short: "a person drives its room; the hold ends…", long: "a person drives its room; the hold ends when they hand the driver back or their lease lapses", next: "a maintainer reviews the task and chooses the next step" },
   "waiting_human_priority": { short: "waiting behind a human task", long: "a human task is waiting for the run slot ahead of this upkeep task", next: "nothing to do: it starts once the queued human tasks clear" },
   "waiting_review_wip": { short: "waiting for a review slot", long: "the reviewers are at their limit of pull requests in review", next: "a maintainer reviews the task and chooses the next step" },

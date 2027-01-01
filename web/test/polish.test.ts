@@ -172,7 +172,7 @@ describe("steady numbers", () => {
 
 describe("text wrapping", () => {
   it("keeps short UI lines free of orphans", () => {
-    expect(decl(outside, ".waiting, .closed, .mark-text, .sys, .hint, .approval-meta")).toMatch(/text-wrap:\s*pretty/);
+    expect(decl(outside, ".waiting, .closed, .mark-text, .sys, .hint, .approval-meta, .run-status-words")).toMatch(/text-wrap:\s*pretty/);
   });
 });
 

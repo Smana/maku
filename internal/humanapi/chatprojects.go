@@ -381,7 +381,7 @@ func (s *Server) serveChatProject(ctx context.Context, w http.ResponseWriter, p 
 						break
 					}
 					if i == 0 {
-						live[roomCR.Name] = s.chatProjectRoomLive(roomCR)
+						live[roomCR.Name] = s.chatProjectRoomLive(ctx, roomCR)
 					}
 				}
 				if memberRestricted {
@@ -429,18 +429,19 @@ func (s *Server) sponsoredRepoAllowed(principalID, repo string) bool {
 	return false
 }
 
-func (s *Server) chatProjectRoomLive(roomCR *v1alpha1.Room) projectview.Live {
+func (s *Server) chatProjectRoomLive(ctx context.Context, roomCR *v1alpha1.Room) projectview.Live {
 	taskPhase, issue, pr := "", 0, 0
 	if t := roomCR.Status.Task; t != nil {
 		taskPhase, issue, pr = t.Phase, int(t.Issue), int(t.PR)
 	}
 	state := summary.Coarse(taskPhase, roomCR.Status.Phase, s.nextRun(roomCR.Name))
 	in := summary.StatusIn{
-		State: state,
-		Phase: cmp.Or(taskPhase, roomCR.Status.Phase),
-		PR:    pr,
-		Issue: issue,
-		Now:   s.now(),
+		State:    state,
+		Phase:    cmp.Or(taskPhase, roomCR.Status.Phase),
+		PR:       pr,
+		Issue:    issue,
+		Now:      s.now(),
+		WaitsFor: waitsFor(taskPhase, s.taskFacts(ctx, roomCR)),
 	}
 	in.MergedByHand = roomCR.Status.Task != nil && roomCR.Status.Task.MergedByHand
 	if roomCR.Status.Phase == "Closed" || roomCR.Status.Phase == "Sealed" {

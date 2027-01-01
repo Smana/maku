@@ -121,6 +121,12 @@ type RunModel struct {
 	Effort string `json:"effort,omitempty"`
 }
 
+// WaitsFor is an issue a task waits for, with its page on GitHub when the facts name the repository.
+type WaitsFor struct {
+	envelope.WaitsForFact
+	URL string `json:"url,omitempty"`
+}
+
 // Verdict is the latest reviewer verdict.
 type Verdict struct {
 	By      string    `json:"by"`
@@ -303,6 +309,8 @@ type Summary struct {
 		// status line reads on every surface, beside Reason's prose. Kept in a sealed room.
 		ReasonCode string `json:"reasonCode,omitempty"`
 		Next       string `json:"next,omitempty"` // what happens or who acts next
+		// WaitsFor is the issue the task waits for before it starts, absent when none holds it back.
+		WaitsFor *WaitsFor `json:"waitsFor,omitempty"`
 		// Approvals is the live approvals the caller may decide and those only others may, as the
 		// status line counts them: set by the caller, which holds the room's four-eyes rule.
 		Approvals *ApprovalCounts `json:"approvals,omitempty"`
@@ -672,6 +680,12 @@ func View(st State, room, url string, sub matrix.Subject, standing GitHubStandin
 		return s                   // read-only: no wait, no needs, no actions
 	}
 	s.Status.Reason, s.Status.Next = Waiting(st.Facts)
+	if f := st.Facts; f != nil && f.WaitsFor != nil {
+		s.Status.WaitsFor = &WaitsFor{WaitsForFact: *f.WaitsFor}
+		if repo := repoOf(f); repo != "" {
+			s.Status.WaitsFor.URL = fmt.Sprintf("https://github.com/%s/issues/%d", repo, f.WaitsFor.Issue)
+		}
+	}
 	if st.Facts != nil && st.Facts.Phase == "Escalated" && st.Facts.Reason == "needs_author" && st.Scope != nil && st.Scope.State == envelope.ScopeQuestion {
 		s.Status.Question = st.Scope.Question
 	}

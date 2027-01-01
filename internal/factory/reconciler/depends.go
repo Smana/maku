@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
+	"github.com/Smana/maku/internal/factory/narrate"
 )
 
 // Dependency wait and drop reasons (phase H2).
@@ -35,6 +37,7 @@ type dependency struct {
 	merged   time.Time // when one of its pull requests last merged, zero for none known
 	reverted time.Time // when one of them was last reverted, zero for never
 	pulls    []int     // its pull requests, as far as they are known
+	closed   string    // who closed it as completed, in words, when no merge Maku knows of did the work
 }
 
 // awaitDependencies reports whether t still waits for an issue it depends on, and records which: it holds
@@ -56,6 +59,28 @@ func (r *Reconciler) awaitDependencies(ctx context.Context, cfg *config.Config, 
 		return true, r.end(ctx, cfg, t, v1alpha1.PhaseNoOp, ReasonDependencyDropped)
 	}
 	return w != nil, nil
+}
+
+// sayWhoDidTheWork posts in t's room who closed the issues it waited for, once each: no merge of Maku's
+// tells a reader why the task starts. It comes after the snapshot, the room's first message.
+func (r *Reconciler) sayWhoDidTheWork(ctx context.Context, t *v1alpha1.Task) error {
+	if len(t.Spec.DependsOn) == 0 {
+		return nil
+	}
+	deps, err := r.readDependencies(ctx, t.Spec.Repository, dependsOn(t))
+	if err != nil {
+		return err
+	}
+	for _, d := range deps {
+		if d.closed == "" {
+			continue
+		}
+		if err := narrate.Room(ctx, r.Rooms, t, "dependency-"+strconv.Itoa(d.issue), d.closed+".",
+			func(ctx context.Context) error { return r.Client.Status().Update(ctx, t) }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // waitsFor is the dependency that holds t back (spec.dependsOn), nil when none does. A dropped or a
@@ -150,7 +175,7 @@ func (r *Reconciler) readTask(ctx context.Context, dt *v1alpha1.Task, d *depende
 // settleDependency says from what d holds, and from its issue unless a merge already settles it, whether
 // its work is done. A revert comes first: Maku's own leaves the issue closed as completed.
 func (r *Reconciler) settleDependency(ctx context.Context, d *dependency) error {
-	d.why, d.done = "", d.merged
+	d.why, d.closed, d.done = "", "", d.merged
 	if d.merged.After(d.reverted) {
 		return nil
 	}
@@ -165,7 +190,10 @@ func (r *Reconciler) settleDependency(ctx context.Context, d *dependency) error 
 	case closed && (st.Reason == "not_planned" || st.Reason == "duplicate"):
 		d.why = v1alpha1.WaitDropped
 	case closed:
-		d.done = st.ClosedAt
+		d.done, d.closed = st.ClosedAt, fmt.Sprintf("#%d was closed as completed", d.issue)
+		if st.ClosedBy != "" {
+			d.closed += " by @" + st.ClosedBy
+		}
 	case !d.reverted.IsZero():
 		d.why = v1alpha1.WaitReverted
 	default:

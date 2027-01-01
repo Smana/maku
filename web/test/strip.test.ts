@@ -36,6 +36,19 @@ describe("the run status line", () => {
     expect((first as HTMLElement).dataset.kind).toBe("running");
     expect(first.querySelector(".run-status-icon")?.getAttribute("aria-hidden")).toBe("true");
   });
+  it("says what a waiting task waits for, and links that issue", () => {
+    const { h, strip } = mount();
+    const waits = (why: string) => summary({ state: "queued", phase: "Triaged", run: null, pr: null, reasonCode: "waiting_dependency",
+      reason: "#12 comes first, and it is still open", next: "nothing to do: it starts once #12 is merged, or closed as completed",
+      waitsFor: { issue: 12, why, url: "https://github.com/o/r/issues/12" } });
+    strip.update(input({ summary: waits("open") }));
+    const words = () => h.querySelector<HTMLAnchorElement>("a.run-status-words");
+    expect(words()?.textContent).toBe("Waits for #12 ↗");
+    expect(words()?.href).toBe("https://github.com/o/r/issues/12");
+    expect(h.querySelector(".next-what")?.textContent).toBe("Nothing to do: it starts once #12 is merged, or closed as completed");
+    strip.update(input({ summary: waits("reverted") }));
+    expect(words()?.textContent).toBe("Waits for #12: its change was reverted ↗");
+  });
   // The raw phase is the status line's tooltip; beside the line, it is in the tree as well.
   it("says the raw phase beside the status line, not in its tooltip only", () => {
     const { h, strip } = mount();

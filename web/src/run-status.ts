@@ -17,6 +17,7 @@ export interface StatusIn {
   runRole?: string; runStartedAt?: string; runPresent?: boolean;
   pr?: number; issue?: number;
   mergedByHand?: boolean; // a person merged the pull request, not Maku and not another App
+  waitsFor?: { issue: number; why: string }; // the issue a Triaged task waits for, and what became of it
   mine?: number; others?: number; // live approvals the viewer may decide, and those only others may
   step?: { kind: string; label?: string; approve?: boolean } | null; // approve: an approval settles the PR
   now?: number; // ms since the epoch
@@ -63,6 +64,7 @@ export function statusLine(i: StatusIn): RunStatus {
   }
   if (i.phase === "AwaitingHuman") return s("waiting", "⏳", "Waiting on a maintainer");
   if (i.state === "waiting_for_human") return s("waiting", "⏳", "Waiting — for the next message or run");
+  if (i.phase === "Triaged" && i.waitsFor) return s("waiting", "⏳", `Waits for #${i.waitsFor.issue}${i.waitsFor.why === "reverted" ? ": its change was reverted" : ""}`);
   if (i.state === "queued") return s("queued", "○", "Queued");
   if (i.state === "running") {
     if (i.runPresent) {

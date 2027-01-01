@@ -288,11 +288,15 @@ func (t *Tracker) task(room, repo string, f envelope.TaskFacts) []Event {
 			CeilingMicroUSD: su.CeilingMicroUSD,
 		})
 	}
-	if f.Phase == t.phase {
+	phase := f.Phase
+	if phase == "Triaged" && f.WaitsFor != nil {
+		phase = "" // another issue comes first: it is triaged, to a subscriber, once nothing holds it back
+	}
+	if phase == t.phase {
 		return out // the factory rewrites a phase's facts (budget, run, PR): no new event
 	}
-	t.phase = f.Phase
-	switch f.Phase {
+	t.phase = phase
+	switch phase {
 	case "Received":
 		out = append(out, Event{Type: "room.task_received", Room: room, Repo: repo})
 	case "Triaged":

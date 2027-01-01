@@ -661,6 +661,26 @@ type TaskFacts struct {
 	Source string `json:"source,omitempty"`
 	// Routine is the upkeep routine name when Source is "routine".
 	Routine string `json:"routine,omitempty"`
+	// WaitsFor is the issue whose work comes before the task's, absent once nothing holds the task back.
+	WaitsFor *WaitsForFact `json:"waitsFor,omitempty"`
+}
+
+// WaitsForFact is an issue a task waits for, and what became of it: one of the Wait words.
+type WaitsForFact struct {
+	Issue int    `json:"issue"`
+	Why   string `json:"why"`
+}
+
+// What became of an issue a task waits for.
+const (
+	WaitOpen     = "open"     // its work is not done yet
+	WaitReverted = "reverted" // its work was done, then its change was reverted
+	WaitDropped  = "dropped"  // it was closed as not planned, or as a duplicate
+	WaitMissing  = "missing"  // it was deleted, or moved to another repository
+)
+
+func (w WaitsForFact) valid() bool {
+	return w.Issue > 0 && slices.Contains([]string{WaitOpen, WaitReverted, WaitDropped, WaitMissing}, w.Why)
 }
 
 var (
@@ -1055,6 +1075,8 @@ func (f TaskFacts) Validate() error {
 		return errors.New("task facts: routine is not a valid routine name")
 	case f.Routine != "" && f.Source != "routine":
 		return errors.New("task facts: routine requires source routine")
+	case f.WaitsFor != nil && !f.WaitsFor.valid():
+		return errors.New("task facts: waitsFor is an issue number and why: open, reverted, dropped or missing")
 	}
 	if f.PR != nil {
 		for i, line := range f.PR.LookFirst {

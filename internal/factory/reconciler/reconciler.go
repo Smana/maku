@@ -585,6 +585,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if t.Status.Phase == v1alpha1.PhaseEscalated && (t.Status.PullRequest == nil || t.Status.PullRequest.MergedAt != nil) {
 		return ctrl.Result{RequeueAfter: escalatedPoll}, nil // D16: one with an open pull request is read on the task poll
 	}
+	if w := t.Status.WaitsFor; w != nil && w.Why == v1alpha1.WaitReverted {
+		return ctrl.Result{RequeueAfter: escalatedPoll}, nil // each look searches GitHub for reverts
+	}
 	return ctrl.Result{RequeueAfter: cfg.Poll.Tasks.Duration}, nil
 }
 
@@ -1589,9 +1592,6 @@ func (r *Reconciler) notePin(ctx context.Context, cfg *config.Config, t *v1alpha
 // triaged gives the task its room (R2). A room of that name the factory did not make escalates:
 // its runs would inherit another owner's data class (C3).
 func (r *Reconciler) triaged(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
-	if waits, err := r.awaitDependencies(ctx, cfg, t); waits || err != nil {
-		return err
-	}
 	if t.Spec.CoordinationParent != nil { // MR2: a Room for another repository is never adopted
 		_, err := r.checkCoordinationLineage(ctx, t)
 		if reason := lineageReason(err); reason != "" {
@@ -1612,7 +1612,10 @@ func (r *Reconciler) triaged(ctx context.Context, cfg *config.Config, t *v1alpha
 	if err != nil {
 		return err
 	}
-	t.Status.RoomRef = t.Name
+	t.Status.RoomRef = t.Name // before the wait: the room says what the task waits for
+	if waits, err := r.awaitDependencies(ctx, cfg, t); waits || err != nil {
+		return err
+	}
 	if !scoperPlanned(t) {
 		resolveUnscoped(t)
 	}
@@ -1991,6 +1994,9 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 				func(ctx context.Context) error { return r.Client.Status().Update(ctx, t) }); err != nil {
 				return err
 			}
+		}
+		if err := r.sayWhoDidTheWork(ctx, t); err != nil {
+			return err
 		}
 		if t.Spec.Routine != nil && (t.Spec.Routine.PromptSource == "repo" || t.Spec.Routine.Skill != "") {
 			rp, err := r.hydrateRoutinePrompt(ctx, t)

@@ -24,6 +24,7 @@ import (
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/projectview"
 	"github.com/Smana/maku/internal/projectwire"
+	"github.com/Smana/maku/internal/summary"
 )
 
 // fakeProjects is the factory's Project objects, as projectview.Source reads them.
@@ -303,6 +304,24 @@ func TestProjectMembersCarryTheRoomRowsStatus(t *testing.T) {
 	got := view.Groups[0].Members[0].Status
 	if got == nil || got.Kind != want.Kind || got.Icon != want.Icon || got.Text != want.Text {
 		t.Fatalf("member status %+v, the row's is %+v", got, want)
+	}
+}
+
+// F7: a member whose task waits links to its room, which exists from the start, and says what it waits for.
+func TestAProjectMemberThatWaitsLinksToItsRoom(t *testing.T) {
+	e, _ := ssoEnv(t, ssoProjects(), func(s *Server, _ *fanout.Hub, v *hubView) {
+		s.Rooms = roomClient(t, waitingRoom(v, roomID, "Smana/a"), repoRoom(roomB, "Smana/b"))
+	})
+	view, _, code := projectPage(t, e, projectSSO, admin("boss"))
+	if code != http.StatusOK {
+		t.Fatalf("%d", code)
+	}
+	m := view.Groups[0].Members[0]
+	if m.Room != roomID || m.Status == nil || m.Status.Text != "Waits for #12" || m.Status.Kind != summary.KindWaiting {
+		t.Fatalf("room %q, status %+v", m.Room, m.Status)
+	}
+	if code, body := get(t, e, "/api/rooms/"+m.Room+"/summary", admin("boss")); code != http.StatusOK || !strings.Contains(body, `"waitsFor":{"issue":12`) {
+		t.Fatalf("the room behind the link: %d %s", code, body)
 	}
 }
 

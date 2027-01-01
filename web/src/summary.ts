@@ -132,6 +132,7 @@ export interface Summary {
     reason?: string; // why the task waits (#59)
     reasonCode?: string; // the factory's raw reason code, the status line's key
     next?: string; // what happens or who acts next
+    waitsFor?: { issue: number; why: string; url?: string }; // the issue the task waits for before it starts
     // The scoper's ready plan while a plan-first task waits in plan review: agent-written, set as text.
     proposedPlan?: ProposedPlan;
     // What a run runs on: model is its claim's spec.model, effort what its harness reported. The

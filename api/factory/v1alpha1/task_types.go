@@ -5,6 +5,7 @@ package v1alpha1
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
 )
 
@@ -992,12 +993,12 @@ type PlanGateStatus struct {
 	RevisionNote string `json:"revisionNote,omitempty"`
 }
 
-// What became of an issue a task waits for (WaitsFor.Why).
+// What became of an issue a task waits for (WaitsFor.Why), in the words the task's room carries.
 const (
-	WaitOpen     = "open"     // its work is not done yet
-	WaitReverted = "reverted" // its work was done, then its change was reverted
-	WaitDropped  = "dropped"  // it was closed as not planned, or as a duplicate
-	WaitMissing  = "missing"  // it was deleted, or moved to another repository
+	WaitOpen     = envelope.WaitOpen
+	WaitReverted = envelope.WaitReverted
+	WaitDropped  = envelope.WaitDropped
+	WaitMissing  = envelope.WaitMissing
 )
 
 // WaitsFor is an issue a task waits for, as the factory last read it.
@@ -1007,6 +1008,11 @@ type WaitsFor struct {
 	Issue int32 `json:"issue"`
 	// +kubebuilder:validation:Enum=open;reverted;dropped;missing
 	Why string `json:"why"`
+}
+
+// Fact is w as the task's room reads it.
+func (w WaitsFor) Fact() *envelope.WaitsForFact {
+	return &envelope.WaitsForFact{Issue: int(w.Issue), Why: w.Why}
 }
 
 // SplitStatus is a split as its parent keeps it (SL14).

@@ -9,6 +9,8 @@
   {"name": "AwaitingCI without a PR number", "in": {"state": "running", "phase": "AwaitingCI", "reasonCode": "ci_pending"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waiting on CI"}},
   {"name": "AwaitingHuman is waiting on a maintainer", "in": {"state": "waiting_for_human", "phase": "AwaitingHuman"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waiting on a maintainer"}},
   {"name": "queued", "in": {"state": "queued", "phase": "Queued"}, "want": {"kind": "queued", "icon": "○", "words": "Queued"}},
+  {"name": "a task that waits for another issue", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_dependency", "waitsFor": {"issue": 12, "why": "open"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waits for #12"}},
+  {"name": "a task that waits for a reverted change", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_dependency", "waitsFor": {"issue": 12, "why": "reverted"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waits for #12: its change was reverted"}},
   {"name": "one approval for the viewer", "in": {"state": "waiting_for_human", "phase": "AwaitingHuman", "mine": 1}, "want": {"kind": "waiting-you", "icon": "⏳", "words": "Waiting for you — approve a pending action"}},
   {"name": "several approvals for the viewer", "in": {"state": "running", "mine": 3}, "want": {"kind": "waiting-you", "icon": "⏳", "words": "Waiting for you — decide 3 approvals"}},
   {"name": "approvals only others decide", "in": {"state": "running", "mine": 0, "others": 2}, "want": {"kind": "waiting-other", "icon": "⏳", "words": "Waiting for another approver"}},

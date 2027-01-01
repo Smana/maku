@@ -464,6 +464,16 @@ func WaitingWithPolicyBot(f *envelope.TaskFacts, policyBot bool) (reason, next s
 	return waiting(f, policyBot)
 }
 
+// waitsFor is why a task waits for another issue, and what ends the wait.
+func waitsFor(w envelope.WaitsForFact) (reason, next string) {
+	is, again := "it is still open", ""
+	if w.Why == envelope.WaitReverted {
+		is, again = "its change was reverted", " again"
+	}
+	return fmt.Sprintf("#%d comes first, and %s", w.Issue, is),
+		fmt.Sprintf("nothing to do: it starts once #%d is merged%s, or closed as completed%s", w.Issue, again, again)
+}
+
 func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 	if f == nil {
 		return "", ""
@@ -486,6 +496,11 @@ func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 	}
 	next = nextStep(f)
 	switch f.Phase {
+	case "Triaged": // on its way to a run, unless it waits for another issue
+		if f.WaitsFor == nil {
+			return "", ""
+		}
+		return waitsFor(*f.WaitsFor)
 	case "Queued":
 		if why == "" {
 			why = "queued for a run"

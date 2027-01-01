@@ -37,7 +37,7 @@ stop) can follow almost any phase. `Coordinating` is a multi-repository parent's
 | `spec.source.contentSHA256` | sha256 of the text as labelled |
 | `spec.repository` | `owner/name` |
 | `spec.issue` | The issue the factory narrates on; 0 for none |
-| `spec.dependsOn` | Up to 4 issue numbers in the same repository whose work must be done before this task starts: a pull request merged, or the issue closed as completed. It waits in `Triaged` with reason `waiting_dependency`, and ends `dependency_dropped` when one is closed as not planned or as a duplicate, deleted or moved. Written when a whole plan is filed |
+| `spec.dependsOn` | Up to 4 issue numbers in the same repository whose work must be done before this task starts: a pull request merged, or the issue closed as completed. It waits in `Triaged` with reason `waiting_dependency` (its room says `Waits for #N`), and ends `dependency_dropped` when one is closed as not planned or as a duplicate, deleted or moved. Written when a whole plan is filed |
 | `spec.outcome` | `change` (the default: a pull request), `plan-first` (a plan to approve before any code), `review` (a person's pull request reviewed) or `report` (findings posted on the issue) |
 | `spec.intake` | A planned `api` task's intake record: the plan's class, the planner's suggested workflow and the sponsor's login. Fixed at creation |
 | `spec.routine` | A routine task's provenance: the routine, its generation, what fired it (`cron`, `manual`, `default_branch_red`, `runlore`) and its resolved parameters. Fixed at creation |

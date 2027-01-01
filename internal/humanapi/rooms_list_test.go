@@ -236,6 +236,28 @@ func TestRoomRowCountsTheAnswerNeed(t *testing.T) {
 	}
 }
 
+// waitingRoom is a room whose task waits for issue 12, as its status and its log say it.
+func waitingRoom(v *hubView, id, repo string) *v1alpha1.Room {
+	r := repoRoom(id, repo)
+	r.Status.Task = &v1alpha1.TaskStatus{Phase: "Triaged", Issue: 413}
+	v.evs = append(v.evs, envelope.Event{V: 1, Seq: 11, RoomID: id, Type: envelope.StateChanged, TS: time.Now(),
+		Payload: envelope.TaskStatePayload(envelope.TaskFacts{Phase: "Triaged", Reason: "waiting_dependency",
+			Issue: &envelope.IssueFact{Number: 413, URL: "https://github.com/" + repo + "/issues/413"}, WaitsFor: &envelope.WaitsForFact{Issue: 12, Why: envelope.WaitOpen}})})
+	return r
+}
+
+// A task that waits for another issue has a row of its own, in the Waiting group, which says what for.
+func TestARoomRowSaysWhatItsTaskWaitsFor(t *testing.T) {
+	e := setup(t, func(s *Server, _ *fanout.Hub, v *hubView) { s.Rooms = roomClient(t, waitingRoom(v, roomID, "Smana/a")) })
+	rows := rowsFor(t, e, "", admin("boss"))
+	if len(rows) != 1 || rows[0].Status == nil || *rows[0].Status != (rowStatus{Kind: summary.KindWaiting, Icon: "⏳", Text: "Waits for #12"}) {
+		t.Fatalf("%+v", rows)
+	}
+	if rows[0].State != summary.StateQueued || rows[0].Reason != "waiting_dependency" || rows[0].NeedsYou != 0 {
+		t.Fatalf("it is queued, says why, and needs nobody: %+v", rows[0])
+	}
+}
+
 // G4: the split proposal and a second maintainer's merge are in the row list, and appear in room_wait
 // (offline proofs 6 and 9): the row's count and its first need are needs/v1's, so a proposal that
 // reached nobody is an item and a maintainer who may write the repository merges whether or not they

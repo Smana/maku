@@ -83,6 +83,8 @@ type StatusIn struct {
 	Mine, Others int  // live approvals the viewer may decide, and those only others may
 	Step         *Step
 	Now          time.Time
+	// WaitsFor is the issue the task waits for before it starts.
+	WaitsFor *envelope.WaitsForFact
 }
 
 var roleRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
@@ -159,6 +161,10 @@ func StatusLine(in StatusIn) RunStatus {
 		return s(KindWaiting, "⏳", "Waiting on a maintainer")
 	case in.State == StateWaiting:
 		return s(KindWaiting, "⏳", "Waiting — for the next message or run")
+	case in.Phase == "Triaged" && in.WaitsFor != nil && in.WaitsFor.Why == envelope.WaitReverted:
+		return s(KindWaiting, "⏳", fmt.Sprintf("Waits for #%d: its change was reverted", in.WaitsFor.Issue))
+	case in.Phase == "Triaged" && in.WaitsFor != nil:
+		return s(KindWaiting, "⏳", fmt.Sprintf("Waits for #%d", in.WaitsFor.Issue))
 	case in.State == StateQueued:
 		return s(KindQueued, "○", "Queued")
 	case in.State == StateRunning && in.RunPresent:
@@ -209,6 +215,9 @@ func StatusOf(s Summary, now time.Time) RunStatus {
 	}
 	if s.Status.Issue != nil {
 		in.Issue = s.Status.Issue.Number
+	}
+	if w := s.Status.WaitsFor; w != nil {
+		in.WaitsFor = &w.WaitsForFact
 	}
 	if a := s.Status.Approvals; a != nil {
 		in.Mine, in.Others = a.Mine, a.Others

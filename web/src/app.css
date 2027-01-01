@@ -250,7 +250,7 @@ summary { padding-block: max(0px, (var(--hit) - 1lh) / 2); }
 .controls h2, .controls .group-room > summary, .controls .group-label, .shots-head {
   font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em;
 }
-.waiting, .closed, .mark-text, .sys, .hint, .approval-meta { text-wrap: pretty; }
+.waiting, .closed, .mark-text, .sys, .hint, .approval-meta, .run-status-words { text-wrap: pretty; }
 
 a { color: var(--link); }
 a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 2px; }

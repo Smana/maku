@@ -255,7 +255,7 @@ var table = map[string]Words{
 	"waiting_active_tasks":          {Short: "waiting for other tasks to finish", Long: "the factory's cap on active tasks is reached", Next: ""},
 	"waiting_broker_permission":     {Short: "waiting for the broker's permission", Long: "the broker does not let the factory write to rooms yet", Next: ""},
 	"waiting_daily_budget":          {Short: "waiting for tomorrow's budget", Long: "the factory's daily budget in dollars is spent", Next: "nothing to do: it resumes after 00:00 UTC"},
-	"waiting_dependency":            {Short: "waiting for a dependency to merge", Long: "an issue this task depends on has no merged pull request yet", Next: "nothing to do: it starts once its dependencies merge"},
+	"waiting_dependency":            {Short: "waiting for another issue", Long: "another issue comes first, and its work is not done yet", Next: "nothing to do: it starts once that issue is merged, or closed as completed"},
 	"waiting_human_driver":          {Short: "a person drives its room; the hold ends…", Long: "a person drives its room; the hold ends when they hand the driver back or their lease lapses", Next: ""},
 	"waiting_human_priority":        {Short: "waiting behind a human task", Long: "a human task is waiting for the run slot ahead of this upkeep task", Next: "nothing to do: it starts once the queued human tasks clear"},
 	"waiting_review_wip":            {Short: "waiting for a review slot", Long: "the reviewers are at their limit of pull requests in review", Next: ""},

@@ -93,6 +93,9 @@ func factsOf(t *v1alpha1.Task) envelope.TaskFacts {
 		f.Split = splitFact(sp)
 	}
 	f.Parent = parentFact(t.Spec.Parent)
+	if w := t.Status.WaitsFor; w != nil && !v1alpha1.TerminalPhase(t.Status.Phase) { // an ended task waits for nothing
+		f.WaitsFor = w.Fact()
+	}
 	// Known limit: a task mixing priced and unpriced runs shows the priced dollars only, while its token cap binds.
 	if u, limit := t.Status.Usage.CostMicroUSD, t.Spec.Budget.TaskMicroUSD; u > 0 || limit > 0 {
 		f.Spend = &envelope.SpendFact{UsedMicroUSD: dollars(u), LimitMicroUSD: dollars(limit)}
