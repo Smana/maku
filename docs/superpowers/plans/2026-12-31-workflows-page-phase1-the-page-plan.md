@@ -27,10 +27,10 @@
 - One heavy command at a time: Go suites, `task check`, image builds.
 - Commit messages and pull request text are in English, with no co-author line.
 - Copy, exactly:
-  - Under the title: "What runs when you start a task. When a check fails, the task moves on to the next workflow once."
+  - Under the title: "What runs when you start a task. When a task fails, it moves on to the next workflow once."
   - "yours marks a setting from your platform's config. The rest comes with Maku."
   - In a row: "up to $5.10", "default in acme/api", "default in 2 repositories", "Triage chooses its stages for each task."
-  - On an arrow: "if a check fails", "if it runs out of budget or rounds"
+  - On an arrow: "if it fails", "if it runs out of budget or rounds"
   - In a stage: "standard model", "only where a repository asks", "checks the evidence", "your own role, read-only", "after the reviewer", "runs your checks"
   - An open stage: "Reviewer in careful", then "Model", "On private code", "Effort", "Splits", "Runs", "Your checks", "Code search", "If it stalls", "Judge" and "Rounds"
   - Where a setting comes from: "yours", "shipped", "follows the budget", "the agent's own", "providers read public code only"
@@ -1703,7 +1703,7 @@ new file mode 100644
 +    expect(boxes(card(app, "quick"))).toEqual([[3, "Implementer", "standard model", "runs your checks"]]);
 +    expect(boxes(card(app, "standard"))).toEqual([[3, "Implementer", "standard model", "runs your checks"], [5, "Reviewer yours", "gemini-standard, medium", "2 rounds"]]);
 +    expect(boxes(card(app, "careful"))).toEqual([
-+      [1, "Planner yours", "light model, low", "splits in up to 4"],
++      [1, "Planner yours", "light model, low", "splits into up to 4 parts"],
 +      [2, "Tests first", "standard model", "only where a repository asks"],
 +      [3, "Implementer", "frontier model", "with code search"],
 +      [4, "Judge", "light model", "checks the evidence, 2 rounds"],
@@ -1741,17 +1741,17 @@ new file mode 100644
 +    const { app } = await page();
 +    const next = [...app.querySelectorAll(".workflow-next")];
 +    expect(next.map((n) => [n.querySelector('[aria-hidden="true"]')?.textContent, n.querySelector(".sr-only")?.textContent])).toEqual([
-+      ["if a check fails", "If a check fails, moves to standard once, up to $5.10"],
-+      ["if a check fails", "If a check fails, moves to careful once, up to $13.60"],
++      ["if it fails", "If it fails, moves to standard once, up to $5.10"],
++      ["if it fails", "If it fails, moves to careful once, up to $13.60"],
 +    ]);
 +    expect(next.map((n) => (n.nextElementSibling as HTMLElement).dataset.workflow)).toEqual(["standard", "careful"]);
 +    expect(card(app, "careful").querySelector(".workflow-elsewhere")).toBeNull();
-+    expect(card(app, "thorough").querySelector(".workflow-elsewhere")?.textContent).toBe("If a check fails, moves to standard once, up to $5.10");
++    expect(card(app, "thorough").querySelector(".workflow-elsewhere")?.textContent).toBe("If it fails, moves to standard once, up to $5.10");
 +  });
 +
 +  it.each<[string, Partial<Workflow>, string, string | undefined]>([
-+    ["the step up it set itself", { from: { ...shipped, stepUp: "yours" } }, "if a check fails yours", undefined],
-+    ["a step up over the one below", { stepUp: "careful", stepUpCeilingUSD: 13.6, from: { ...shipped, stepUp: "yours" } }, "", "If a check fails, moves to careful once, up to $13.60 yours"],
++    ["the step up it set itself", { from: { ...shipped, stepUp: "yours" } }, "if it fails yours", undefined],
++    ["a step up over the one below", { stepUp: "careful", stepUpCeilingUSD: 13.6, from: { ...shipped, stepUp: "yours" } }, "", "If it fails, moves to careful once, up to $13.60 yours"],
 +    ["the older form, one workflow for both reasons", { stepUp: undefined, escalation: { outOfBudget: "standard", notConverged: "standard" },
 +      from: { ...shipped, "escalation.outOfBudget": "yours", "escalation.notConverged": "yours" } }, "if it runs out of budget or rounds yours", undefined],
 +    ["the older form, for one reason", { stepUp: undefined, escalation: { outOfBudget: "standard" }, from: { ...shipped, "escalation.outOfBudget": "yours" } },
@@ -1832,7 +1832,7 @@ The columns are fixed: planner, tests first, implementer, judge, reviewer. A rol
    routine: { text: "When this routine runs, what it did, and what it cost.", docs: `${DOCS}use/automation/routines-web-ui/` },
    routineEditor: { text: "When this routine runs, what it may do and how much it may spend.", docs: `${DOCS}use/automation/routines-web-ui/` },
    system: { text: "How this install is set up, and who you are on it.", docs: `${DOCS}install/` },
-+  workflows: { text: "What runs when you start a task. When a check fails, the task moves on to the next workflow once.", docs: `${DOCS}use/workflow/writing-a-good-task/` },
++  workflows: { text: "What runs when you start a task. When a task fails, it moves on to the next workflow once.", docs: `${DOCS}use/workflow/writing-a-good-task/` },
  } satisfies Record<string, Intro>;
 --- a/web/src/main.ts
 +++ b/web/src/main.ts
@@ -1976,7 +1976,7 @@ new file mode 100644
 +// arrow is why a failed task moves to the workflow below, in an arrow's few words; "" when it goes elsewhere.
 +function arrow(w: Workflow, below: string | undefined): string {
 +  if (!below) return "";
-+  if (w.stepUp === below) return "if a check fails";
++  if (w.stepUp === below) return "if it fails";
 +  return w.escalation?.outOfBudget === below && w.escalation.notConverged === below ? "if it runs out of budget or rounds" : "";
 +}
 +
@@ -2137,7 +2137,7 @@ new file mode 100644
  | `/policies` | One row per repository, the one whose policy is closest to going live first and any that cannot be read last: live and shadow policies, pull requests merged on their own and after approval over 30 days, and the next step of the closest policy. Reports are read four at a time and each row fills in alone (`…` until then). A row opens to its policies: mode, agreed decisions with a bar (`4 of 20`), wrong calls, rollback drill and next step; policies with nothing counted fold under **No evidence yet (N)**. A refused binding shows as a word on the row and in full inside it. The policy catalog below links each reusable policy by what it allows and how many repositories use it |
  | `/policies/<owner>/<name>` | A repository's five tabs — **Policies** (default), **Decisions** (`?tab=decisions`), **Edit** (`?tab=edit`), **Skills** (`?tab=skills`), and **Suggestions** (`?tab=suggestions`). On **Policies**: one line when the repository is **Connected and valid**, else a chip per problem in words, a refused binding's field and fix, and the hardening readiness with who can see more. **Repository and merge settings** folds what serves it. Then a row per policy, the closest to going live first: what it merges in plain words, mode, progress, next step. It opens to the rest: raw patterns behind **Show raw file patterns**, statistics under **How sure is this?**, what blocks its promotion, each command with **Copy**. `#class-<policy>` opens one. Folds below say once what holds for every policy: the modes, **Workflows (N)**, **Protected paths (N)**, the factory's guardrails, how confidence is calculated ([light](/images/web-ui/policy-repository-1280-light.png), [dark](/images/web-ui/policy-repository-1280-dark.png)) |
  | `/policies/<owner>/<name>?tab=decisions` | The recent decisions, read when the tab opens, one row per pull request and ten at a time: its latest outcome (the others folded, with a link to everything recorded), policy (linked to its card), deciding criterion with measured files and lines (plus **Create approval rule** on human-held decisions), and age; and a field to open one pull request's timeline |
-@@ -107,6 +108,21 @@ more, a repository's page has a search over their names and modes. Both show how
+@@ -108,6 +109,21 @@ more, a repository's page has a search over their names and modes. Both show how
  `?status=`), so a filtered page can be shared; `/` focuses the field, except while you type in another
  one, and Escape clears it.
  
@@ -2151,10 +2151,10 @@ new file mode 100644
 +|---|---|
 +| **Default in acme/api**, or in several repositories | They run it when nothing names another workflow. Only the repositories you can read are counted and named |
 +| `up to $5.10` | The most one task may spend. A repository can lower it (`workflow.budget`) |
-+| A stage | Its model, its effort when one is set, and what it does: `splits in up to 4`, `with code search`, `2 rounds`. The same stage is always in the same column |
++| A stage | Its model, its effort when one is set, and what it does: `splits into up to 4 parts`, `with code search`, `2 rounds`. The same stage is always in the same column |
 +| A dashed stage | It runs only where a repository asks for it (`workflow.testFirst`) |
 +| `yours` | Your platform's config sets it. The rest comes with Maku |
-+| An arrow, or a sentence | Where a task goes when a check fails. With neither, a person takes it |
++| An arrow, or a sentence | Where a task goes when it fails. With neither, a person takes it |
 +
  ### A policy's page, in words
  
@@ -2289,7 +2289,7 @@ git commit -m "feat(web): a page that shows what each workflow runs"
 +  it.each<[string, string, string[][]]>([
 +    ["quick", "implementer", [["Model", "standard model (agent-default)", "follows the budget"], ["Effort", "high", "the agent's own"], ["Your checks", "on", "shipped"],
 +      ["Code search", "off", "shipped"], ["If it stalls", "ends after 80 steps without a commit", "shipped"], ["Judge", "none", "shipped"]]],
-+    ["careful", "scoper", [["Model", "light model (tier-light)", "yours"], ["Effort", "low", "shipped"], ["Splits", "in up to 4 parts", "shipped"]]],
++    ["careful", "scoper", [["Model", "light model (tier-light)", "yours"], ["Effort", "low", "shipped"], ["Splits", "into up to 4 parts", "shipped"]]],
 +    ["careful", "tester", [["Model", "standard model (agent-default)", "follows the budget"], ["Effort", "high", "the agent's own"], ["Runs", "only where a repository asks", "shipped"]]],
 +    ["careful", "judge", [["Model", "light model (tier-light)", "shipped"], ["Rounds", "2", "shipped"]]],
 +  ])("shows every setting of the %s %s", async (workflow, role, want) => {
@@ -2418,7 +2418,7 @@ Expected: 9 failed, 13 passed. The first says `Cannot read properties of null (r
 +    [judge ? s.from.judge : s.from.model, "Model", words === s.model ? words : `${words} (${s.model})`],
 +    [s.privateModel && "private", "On private code", s.privateModel ?? ""],
 +    [s.from.effort, "Effort", s.effort ?? ""],
-+    [s.from.split, "Splits", s.maxParts ? `in up to ${s.maxParts} parts` : "never"],
++    [s.from.split, "Splits", s.maxParts ? `into up to ${s.maxParts} parts` : "never"],
 +    [s.from.when, "Runs", s.when ? "only where a repository asks" : "always"],
 +    [s.from.checks, "Your checks", onOff(s.checks)],
 +    [s.from.search, "Code search", onOff(s.search)],
@@ -2597,9 +2597,9 @@ Expected: 9 failed, 13 passed. The first says `Cannot read properties of null (r
  }
 --- a/website/content/docs/reference/web-ui-settings.md
 +++ b/website/content/docs/reference/web-ui-settings.md
-@@ -123,6 +123,16 @@ workflows live in your platform's config ([Change a shipped workflow]({{< relref
+@@ -124,6 +124,16 @@ workflows live in your platform's config ([Change a shipped workflow]({{< relref
  | `yours` | Your platform's config sets it. The rest comes with Maku |
- | An arrow, or a sentence | Where a task goes when a check fails. With neither, a person takes it |
+ | An arrow, or a sentence | Where a task goes when it fails. With neither, a person takes it |
  
 +Click a stage to open its settings under the row, each with where it comes from. The address keeps the last one you
 +opened (`/workflows?workflow=careful&stage=reviewer`).
@@ -2681,7 +2681,7 @@ node preview/serve.mjs   # then open http://127.0.0.1:4180/preview/workflows.htm
 Check in light, in dark and at 390 px:
 
 - The implementer is in the same column in all four rows, and "Tests first" is dashed.
-- Two arrows say "if a check fails", and none leaves `careful`.
+- Two arrows say "if it fails", and none leaves `careful`.
 - A click on the reviewer of `standard` opens four lines under the row, and the address names it. A second click closes it.
 - At 390 px the stages stack, a tapped stage opens in view, and nothing scrolls sideways.
 - `?workflow=thorough&stage=security-reviewer` opens that stage and puts the focus on it.
@@ -2762,10 +2762,14 @@ The page opens from System, from a repository's Workflows section and from the w
    expect(card.querySelector(":scope > .workflow-head")!.textContent).not.toMatch(/treatment|control|labeled|tier/);
 --- a/web/test/repository-page.test.ts
 +++ b/web/test/repository-page.test.ts
-@@ -188,6 +188,7 @@ describe("what holds for every policy", () => {
+@@ -187,8 +187,9 @@ describe("what holds for every policy", () => {
+     expect(folds.map((d) => [d.querySelector("summary")!.textContent, d.open])).toEqual([["What the modes mean", false], ["Workflows (1)", false], ["Protected paths (3)", false],
        ["Factory guardrails", false], ["How confidence is calculated", false]]);
      expect(folds[1].querySelector("b")).toBeNull(); // a maintainer's text is text
-     expect(folds[1].querySelector("p")!.textContent).toBe("Default workflow: standard, from .github/maku.yaml");
+-    expect(folds[1].querySelector("p")!.textContent).toBe("Default workflow: standard, from .github/maku.yaml");
+-    expect(folds[1].lastElementChild!.textContent).toBe("A task whose workflow you picked asks before it moves.");
++    expect([...folds[1].children].filter((c) => c.tagName === "P").map((p) => p.textContent)).toEqual(["Default workflow: standard, from .github/maku.yaml",
++      "A task whose workflow you picked asks before it moves.", "See each setting, and where it comes from"]);
 +    expect([...folds[1].querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/workflows"]);
      expect(folds[2].textContent).toContain("docs-links also refuses these.");
      expect([...app.querySelectorAll(".class-card")].some((c) => c.textContent!.includes("One agent") || c.textContent!.includes("^secrets/"))).toBe(false);
@@ -2879,16 +2883,18 @@ Expected: `Workflows:false}, want all true`, then 3 failed tests, one for each w
      head.append(cardRow("Routine", el("a", {
 --- a/web/src/repository-page.ts
 +++ b/web/src/repository-page.ts
-@@ -457,7 +457,12 @@ function sharedFolds(page: RepositoryPage): HTMLElement[] {
+@@ -458,8 +458,13 @@ function sharedFolds(page: RepositoryPage): HTMLElement[] {
      return s;
    })))];
-   const workflows = workflowLines(page.catalogue);
--  if (workflows.length) out.push(fold("repository-workflows", `Workflows (${workflows.length})`, ...defaultWorkflowLine(page.catalogue), list("workflow-list", workflows)));
+   const workflows = workflowLines(page.catalogue), picked = pickedWorkflow(Object.values(page.catalogue?.profiles ?? {}));
+-  if (workflows.length) out.push(fold("repository-workflows", `Workflows (${workflows.length})`, ...defaultWorkflowLine(page.catalogue), list("workflow-list", workflows),
+-    ...(picked ? [el("p", picked)] : [])));
 +  if (workflows.length) {
 +    const all = el("p"), a = el("a", "See each setting, and where it comes from");
 +    a.href = "/workflows";
 +    all.append(a);
-+    out.push(fold("repository-workflows", `Workflows (${workflows.length})`, ...defaultWorkflowLine(page.catalogue), list("workflow-list", workflows), all));
++    out.push(fold("repository-workflows", `Workflows (${workflows.length})`, ...defaultWorkflowLine(page.catalogue), list("workflow-list", workflows),
++      ...(picked ? [el("p", picked)] : []), all));
 +  }
    const { protectedFiles, ...guardrails } = r.guardrails;
    const everywhere = Array.isArray(protectedFiles) ? protectedFiles as string[] : [];
@@ -2963,7 +2969,7 @@ Expected: `Workflows:false}, want all true`, then 3 failed tests, one for each w
  | `/workflows` | What each workflow runs, stage by stage, which settings are yours, and where a failed task goes next ([The Workflows page](#workflows-page)) |
  | `/policies` | One row per repository, the one whose policy is closest to going live first and any that cannot be read last: live and shadow policies, pull requests merged on their own and after approval over 30 days, and the next step of the closest policy. Reports are read four at a time and each row fills in alone (`…` until then). A row opens to its policies: mode, agreed decisions with a bar (`4 of 20`), wrong calls, rollback drill and next step; policies with nothing counted fold under **No evidence yet (N)**. A refused binding shows as a word on the row and in full inside it. The policy catalog below links each reusable policy by what it allows and how many repositories use it |
  | `/policies/<owner>/<name>` | A repository's five tabs — **Policies** (default), **Decisions** (`?tab=decisions`), **Edit** (`?tab=edit`), **Skills** (`?tab=skills`), and **Suggestions** (`?tab=suggestions`). On **Policies**: one line when the repository is **Connected and valid**, else a chip per problem in words, a refused binding's field and fix, and the hardening readiness with who can see more. **Repository and merge settings** folds what serves it. Then a row per policy, the closest to going live first: what it merges in plain words, mode, progress, next step. It opens to the rest: raw patterns behind **Show raw file patterns**, statistics under **How sure is this?**, what blocks its promotion, each command with **Copy**. `#class-<policy>` opens one. Folds below say once what holds for every policy: the modes, **Workflows (N)**, **Protected paths (N)**, the factory's guardrails, how confidence is calculated ([light](/images/web-ui/policy-repository-1280-light.png), [dark](/images/web-ui/policy-repository-1280-dark.png)) |
-@@ -110,9 +110,10 @@ one, and Escape clears it.
+@@ -111,9 +111,10 @@ one, and Escape clears it.
  
  ### The Workflows page {#workflows-page}
  

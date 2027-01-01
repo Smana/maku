@@ -167,7 +167,7 @@ One plan each. Each one is useful alone.
 | Phase | What you get | Done when |
 |---|---|---|
 | [0](../plans/2026-12-31-projects-that-run-phase0-app-links-plan.md) | An answer: can the App link two issues in two repositories? | Tried on two test repositories. If not, your coding agent creates the links with your account, and phase 4 says so |
-| 1 | The page by step, with every reason. Nothing starts yet | A project written by hand on GitHub shows its steps, across two repositories |
+| [1](../plans/2026-12-31-projects-that-run-phase1-page-by-step-plan.md) | The page by step, with every reason. Nothing starts yet | A project written by hand on GitHub shows its steps, across two repositories |
 | 2 | Start, the amount, pause | A project of five issues in one repository runs from one Start |
 | 3 | Releases and the handover | One real feature goes from `maku` to `ai-native-ref` |
 | 4 | One handoff for several repositories | One real feature goes from your coding agent to `cloud-native-ref` with one Start |

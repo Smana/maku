@@ -99,8 +99,8 @@ One plan each.
 | Phase | What you get |
 |---|---|
 | [1](../plans/2026-12-31-workflows-page-phase1-the-page-plan.md) | The page, with every stage, setting and origin |
-| 2 | How each workflow has done, before and after its last change |
-| 3 | Trying a change, with its estimate and YAML |
+| [2](../plans/2026-12-31-workflows-page-phase2-results-plan.md) | How each workflow has done, before and after its last change |
+| [3](../plans/2026-12-31-workflows-page-phase3-try-a-change-plan.md) | Trying a change, with its estimate and YAML |
 
 ## Left out
 
