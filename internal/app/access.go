@@ -118,7 +118,16 @@ func (g githubIssueStarter) StartIssue(ctx context.Context, req humanapi.StartIs
 	if err != nil {
 		return humanapi.StartIssueResult{}, err
 	}
-	return humanapi.StartIssueResult{Number: iss.Number, URL: iss.HTMLURL}, nil
+	return humanapi.StartIssueResult{Number: iss.Number, URL: iss.HTMLURL, CreatedAt: iss.CreatedAt}, nil
+}
+
+func (g githubIssueStarter) FindIssue(ctx context.Context, repository, title string, since time.Time) (humanapi.StartIssueResult, bool, error) {
+	owner, repo, ok := strings.Cut(repository, "/")
+	if !ok {
+		return humanapi.StartIssueResult{}, false, fmt.Errorf("invalid repository %q", repository)
+	}
+	iss, found, err := g.app.FindIssue(ctx, owner, repo, title, since)
+	return humanapi.StartIssueResult{Number: iss.Number, URL: iss.HTMLURL, CreatedAt: iss.CreatedAt}, found, err
 }
 
 // accessTTL is the window a GitHub answer is trusted: human.access's TTL, which config.Load defaults

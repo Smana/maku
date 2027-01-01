@@ -5,6 +5,7 @@ package humanapi
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -22,6 +23,10 @@ const startLease = mcpTimeout + 5*time.Second
 
 // releaseWait bounds the write that ends a claim.
 const releaseWait = 3 * time.Second
+
+// recordGrace is how long the factory waits for the start record of an issue the App labelled
+// (intake's handoffGrace). A record that comes later starts nothing: the label is refused by then.
+const recordGrace = 2 * time.Minute
 
 // The reasons a start stops for, and a change to a plan that has filed issues.
 const (
@@ -153,6 +158,30 @@ func startLabels(is intake.Issue) []string {
 	return append(labels, "factory/ready")
 }
 
+// takeIssue files is on GitHub with labels. A slice that was tried since since may be filed all the same: its
+// issue is looked for first, and late says that the factory no longer waits for the start of the one found.
+func (s *Server) takeIssue(ctx context.Context, st *planStart, is intake.Issue, labels []string, since time.Time) (issue StartIssueResult, late bool, err error) {
+	if !since.IsZero() {
+		found, ok, err := s.IssueStarter.FindIssue(ctx, st.draft.Repository, is.Title, since)
+		if err != nil {
+			return StartIssueResult{}, false, err
+		}
+		// Two slices may have one title: the issue of another slice is not this one's.
+		if ok && !slices.Contains(slices.Collect(maps.Values(st.filed)), found.Number) {
+			return found, s.handoffNow().Sub(found.CreatedAt) >= recordGrace, nil
+		}
+	}
+	issue, err = s.IssueStarter.StartIssue(ctx, StartIssueRequest{
+		Repository: st.draft.Repository,
+		Title:      is.Title,
+		Body:       appendDependsOn(is.Body, st.dependsOn(is)),
+		Labels:     labels,
+		Viewer:     st.login,
+		Principal:  st.by.ID,
+	})
+	return issue, false, err
+}
+
 // fileSlice files one issue of the plan through the factory App, with its labels, and records it. A slice
 // that is filed already is answered as it is. One press at a time files a slice.
 func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue) (handoffStartIssue, *startRefusal) {
@@ -160,7 +189,7 @@ func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue) 
 		return st.already(is.Index, n), nil
 	}
 	now := s.handoffNow()
-	_, ok, err := s.HandoffStarts.ClaimHandoffSlice(ctx, st.id, is.Index, now, now.Add(startLease))
+	since, ok, err := s.HandoffStarts.ClaimHandoffSlice(ctx, st.id, is.Index, now, now.Add(startLease))
 	if err != nil {
 		s.log().Error("handoff slice not claimed", "handoff", st.id, "slice", is.Index, "err", err)
 		return handoffStartIssue{}, startRefused(http.StatusServiceUnavailable, "start_unavailable", "This plan cannot be started right now.")
@@ -176,18 +205,22 @@ func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue) 
 		return handoffStartIssue{}, startRefused(http.StatusConflict, startRunning, "This plan is already being started. Open it again in a moment.")
 	}
 	labels := startLabels(is)
-	issue, err := s.IssueStarter.StartIssue(ctx, StartIssueRequest{
-		Repository: st.draft.Repository,
-		Title:      is.Title,
-		Body:       appendDependsOn(is.Body, st.dependsOn(is)),
-		Labels:     labels,
-		Viewer:     st.login,
-		Principal:  st.by.ID,
-	})
+	issue, late, err := s.takeIssue(ctx, st, is, labels, since)
 	if err != nil {
 		s.log().Warn("handoff start failed", "handoff", st.id, "repository", st.draft.Repository, "err", err)
 		s.releaseSlice(ctx, st.id, is.Index)
 		return handoffStartIssue{}, startRefused(http.StatusServiceUnavailable, startFailed, st.failedText())
+	}
+	if late {
+		if err := s.HandoffStarts.RecordHandoffSlice(ctx, st.id, is.Index, issue.Number, now); err != nil {
+			s.log().Error("handoff slice not recorded", "handoff", st.id, "slice", is.Index, "issue", issue.Number, "err", err)
+			s.releaseSlice(ctx, st.id, is.Index)
+		}
+		text := "The issue was filed at " + issue.URL + " by an earlier start, and the factory no longer starts it by itself: a maintainer can label it factory/ready."
+		if is.Index != st.toFile[len(st.toFile)-1].Index {
+			text += " Start again to file the rest."
+		}
+		return handoffStartIssue{}, startRefused(http.StatusServiceUnavailable, startUnrecorded, text)
 	}
 	// The App applied factory/ready, so the factory's intake starts the task only against this record:
 	// who the broker filed the issue for, never a marker in the issue (broker-confirmed handoff).
@@ -195,8 +228,9 @@ func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue) 
 		Handoff: st.id, Principal: st.by.ID, Sub: st.by.Sub, Login: st.login, Labels: labels, StartedAt: now,
 		ExpiresAt: now.Add(store.HandoffStartTTL)}); err != nil {
 		s.log().Error("handoff start not recorded", "handoff", st.id, "repository", st.draft.Repository, "issue", issue.Number, "err", err)
+		s.releaseSlice(ctx, st.id, is.Index)
 		return handoffStartIssue{}, startRefused(http.StatusServiceUnavailable, startUnrecorded, "The issue was filed at "+issue.URL+
-			", but its start could not be recorded: a maintainer can label it factory/ready.")
+			", but its start could not be recorded. Start again: it is not filed twice.")
 	}
 	return handoffStartIssue{Index: is.Index, Issue: issue.Number, URL: issue.URL, Labels: labels,
 		Link: s.linkToProject(ctx, st.by, st.draft.Project, st.draft.Repository, issue.Number)}, nil

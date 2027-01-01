@@ -1445,15 +1445,19 @@ type StartIssueRequest struct {
 	Principal  string
 }
 
-// StartIssueResult is the filed GitHub issue's number and URL.
+// StartIssueResult is the filed GitHub issue's number and URL, and when GitHub took it.
 type StartIssueResult struct {
-	Number int    `json:"issue"`
-	URL    string `json:"url"`
+	Number    int       `json:"issue"`
+	URL       string    `json:"url"`
+	CreatedAt time.Time `json:"-"`
 }
 
-// IssueStarter files a handoff's issue on GitHub and applies its labels for a linked viewer.
+// IssueStarter files a handoff's issue on GitHub and applies its labels for a linked viewer. FindIssue is
+// the newest issue titled title that it filed on repository since since: GitHub can take an issue, and its
+// answer never arrive.
 type IssueStarter interface {
 	StartIssue(ctx context.Context, req StartIssueRequest) (StartIssueResult, error)
+	FindIssue(ctx context.Context, repository, title string, since time.Time) (issue StartIssueResult, ok bool, err error)
 }
 
 // HandoffStartRecorder records a web start, so the factory can confirm the App's factory/ready on the
@@ -1464,6 +1468,7 @@ type HandoffStartRecorder interface {
 	FiledSlices(ctx context.Context, handoff string) ([]store.FiledSlice, error)
 	ClaimHandoffSlice(ctx context.Context, handoff string, slice int, now, until time.Time) (since time.Time, ok bool, err error)
 	ReleaseHandoffSlice(ctx context.Context, handoff string, slice int, now time.Time) error
+	RecordHandoffSlice(ctx context.Context, handoff string, slice, issue int, now time.Time) error
 }
 
 type handoffCreateResponse struct {

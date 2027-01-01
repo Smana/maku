@@ -538,6 +538,18 @@ func (f *fakeHandoffStarts) ClaimHandoffSlice(_ context.Context, handoff string,
 	return s.tried, true, nil
 }
 
+func (f *fakeHandoffStarts) RecordHandoffSlice(_ context.Context, handoff string, n, issue int, now time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.slice(handoff, n) == nil {
+		f.slices[handoff][n] = &fakeSlice{tried: now, until: now}
+	}
+	if s := f.slices[handoff][n]; s.issue == 0 {
+		s.issue = issue
+	}
+	return nil
+}
+
 func (f *fakeHandoffStarts) ReleaseHandoffSlice(_ context.Context, handoff string, n int, now time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -558,6 +570,10 @@ func (f *fakeHandoffStarts) RecordHandoffStart(_ context.Context, h store.Handof
 		s.issue = h.Issue
 	}
 	return nil
+}
+
+func (f *fakeIssueStarter) FindIssue(context.Context, string, string, time.Time) (StartIssueResult, bool, error) {
+	return StartIssueResult{}, false, nil
 }
 
 func (f *fakeIssueStarter) StartIssue(_ context.Context, req StartIssueRequest) (StartIssueResult, error) {

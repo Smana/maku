@@ -11,16 +11,31 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/store"
 )
 
 // appGitHub is GitHub as the App files on it, from #101: it runs wait, then takes the issue unless down
-// says it does not.
+// says it does not. It takes the issue titled silent and never answers, once.
 type appGitHub struct {
 	fakeIssueStarter
-	wait func(title string)
-	down func(title string) bool
+	wait   func(title string)
+	down   func(title string) bool
+	silent string
+	took   time.Time // when it took its issues
+	looked []string  // the titles looked for
+}
+
+func (g *appGitHub) FindIssue(_ context.Context, repository, title string, _ time.Time) (StartIssueResult, bool, error) {
+	g.looked = append(g.looked, title)
+	for i, r := range slices.Backward(g.reqs) {
+		if r.Title == title {
+			return StartIssueResult{Number: 101 + i, URL: issueURL(repository, 101+i), CreatedAt: g.took}, true, nil
+		}
+	}
+	return StartIssueResult{}, false, nil
 }
 
 func (g *appGitHub) StartIssue(ctx context.Context, req StartIssueRequest) (StartIssueResult, error) {
@@ -30,7 +45,12 @@ func (g *appGitHub) StartIssue(ctx context.Context, req StartIssueRequest) (Star
 	if g.down != nil && g.down(req.Title) {
 		return StartIssueResult{}, errors.New("github is down")
 	}
-	return g.fakeIssueStarter.StartIssue(ctx, req)
+	res, err := g.fakeIssueStarter.StartIssue(ctx, req)
+	if err == nil && req.Title == g.silent {
+		g.silent = ""
+		return StartIssueResult{}, errors.New("no answer from github")
+	}
+	return res, err
 }
 
 // titles are the issues GitHub took, in order.
@@ -143,6 +163,64 @@ func TestAPlanIsFiledOnceHoweverOftenItIsStarted(t *testing.T) {
 	}
 	if len(r.starts.recs) != 3 || r.starts.recs[2].Slice != 3 {
 		t.Fatalf("start records = %+v", r.starts.recs)
+	}
+}
+
+// GitHub took an issue and its answer was lost: the next press finds it instead of filing it again.
+func TestAStartFindsTheIssueWhoseAnswerWasLost(t *testing.T) {
+	const late = "The issue was filed at https://github.com/smana/ai-native-ref/issues/%s by an earlier start, and the factory no longer starts it by itself: a maintainer can label it factory/ready."
+	for _, tc := range []struct {
+		name    string
+		lost    string
+		age     time.Duration // the lost issue's, at the second press
+		refusal string        // the second press's; a third one goes on
+		started bool          // whether the factory gets a start record for the lost issue
+	}{
+		{name: "soon enough for the factory to start it", lost: "intake: slice 2", age: time.Minute, started: true},
+		{name: "after the factory has refused its label", lost: "intake: slice 2", age: 10 * time.Minute,
+			refusal: strings.Replace(late, "%s", "102", 1) + " Start again to file the rest."},
+		{name: "the last one, after the factory has refused its label", lost: "intake: slice 3", age: 10 * time.Minute,
+			refusal: strings.Replace(late, "%s", "103", 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newPlanRig(t, threeSlices...)
+			r.github.silent, r.github.took = tc.lost, r.srv.handoffNow().Add(-tc.age)
+			if _, no := r.start(t, http.StatusServiceUnavailable); no.Error != "start_failed" {
+				t.Fatalf("the first press says %+v", no)
+			}
+			if tc.refusal != "" {
+				if _, no := r.start(t, http.StatusServiceUnavailable); no.Error != "start_unrecorded" || no.Message != tc.refusal {
+					t.Fatalf("the second press says %+v, want %q", no, tc.refusal)
+				}
+			}
+			if got, _ := r.start(t, http.StatusCreated); !slices.Equal(got, []int{101, 102, 103}) {
+				t.Fatalf("the plan is filed as %v", got)
+			}
+			if got := r.github.titles(); !slices.Equal(got, threeSlices) {
+				t.Fatalf("filed in all: %q", got)
+			}
+			if !slices.Equal(r.github.looked, []string{tc.lost}) {
+				t.Fatalf("looked for %q: only a slice tried before is looked for", r.github.looked)
+			}
+			lost := 101 + slices.Index(threeSlices, tc.lost)
+			if got := slices.ContainsFunc(r.starts.recs, func(h store.HandoffStart) bool { return h.Issue == lost }); got != tc.started {
+				t.Fatalf("a start record for the lost issue = %v, want %v", got, tc.started)
+			}
+			if body := r.github.reqs[2].Body; !strings.Contains(body, "<!-- maku depends-on: #102 -->") {
+				t.Fatalf("the last slice does not wait for the second:\n%s", body)
+			}
+		})
+	}
+}
+
+// Two slices of one title: the first one's issue is never taken for the second's.
+func TestAStartTellsTwoSlicesOfOneTitleApart(t *testing.T) {
+	r := newPlanRig(t, "docs: fix a link", "docs: fix a link")
+	calls := 0
+	r.github.down = func(string) bool { calls++; return calls == 2 }
+	r.start(t, http.StatusServiceUnavailable)
+	if got, _ := r.start(t, http.StatusCreated); !slices.Equal(got, []int{101, 102}) {
+		t.Fatalf("the plan is filed as %v, want two issues", got)
 	}
 }
 
