@@ -2,8 +2,9 @@
 
 // The Projects view: the index of the maku projects the viewer may read (/projects) and one
 // project's page (/projects/{id}), both on the shared shell. A project is a GitHub umbrella issue
-// and its sub-issues as the broker filtered them for this viewer, by step: the pages report, and
-// start nothing. Titles come from GitHub and are set as text, never as markup.
+// and its sub-issues as the broker filtered them for this viewer, by step. What a person decides
+// about it (Start, the amount, a pause) is in project-start.ts. Titles come from GitHub and are set
+// as text, never as markup.
 
 import { copyButton } from "./copy";
 import { fetchInstall } from "./install-banner";
@@ -16,6 +17,7 @@ import { mountAutoRefresh, type AutoRefreshOptions } from "./autorefresh";
 import { el } from "./controls";
 import { icon } from "./icons";
 import { INTROS } from "./intros";
+import { amountNeed, amountPart, control, note, projectPresses, unstarted, whoPauses, type ProjectAmount, type ProjectPresses, type ProjectStart } from "./project-start";
 import { emptyState, loadingSkeleton, renderFetchError } from "./states";
 import { cardLink } from "./rooms-list";
 import { authorChip, cell, statusLineOf, type RowStatus } from "./rooms-table";
@@ -49,11 +51,16 @@ export interface ProjectMember {
 // One step: issues that wait for nothing but earlier steps. restricted counts those the viewer cannot see.
 export interface ProjectStep { number: number; state: "done" | "now" | "later"; members: ProjectMember[]; restricted?: number }
 
-// project/v1, GET /api/projects/{id}. costMicroUSD is absent while restricted is above zero.
+// project/v1, GET /api/projects/{id}. costMicroUSD is absent while restricted is above zero. amount is there once
+// people started the project, pending counts the issues a Start approved and no work has begun on, start is what the
+// next one would cover, notStarted the issues it is for once the project runs, and mayControl whether the viewer may
+// pause it, add to its amount and stop it.
 export interface ProjectView {
   schema: "project/v1"; id: string; title: string; url: string; repository: string; issue: number; state: string;
   closedAt?: string; observedAt?: string; progress: ProjectProgress; needsYou: number; costMicroUSD?: number;
-  restricted: number; unserved: number; truncated: number; following?: boolean; steps: ProjectStep[];
+  restricted: number; unserved: number; truncated: number; following?: boolean;
+  amount?: ProjectAmount; paused?: { by: string; at: string }; pending?: number; start?: ProjectStart; mayControl?: boolean;
+  steps: ProjectStep[]; notStarted?: ProjectMember[];
 }
 
 // A project's id, as the broker names it.
@@ -209,11 +216,11 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
   await refetch();
 }
 
-// footerWords is the line below the steps: the members the viewer cannot see, those outside this
-// factory and those beyond the cap. Empty when all three are zero.
+// footerWords is the line below the steps: who may pause the project, when the viewer may not, then the
+// members they cannot see, those outside this factory and those beyond the cap. Empty with none of it.
 function footerWords(v: ProjectView): string {
-  const parts: string[] = [];
-  if (v.restricted > 0) parts.push(`${plural(v.restricted, "member", "members")} you cannot see (the cost total is withheld)`);
+  const parts = [whoPauses(v)].filter(Boolean);
+  if (v.restricted > 0) parts.push(`${plural(v.restricted, "member", "members")} you cannot see${v.amount ? "" : " (the cost total is withheld)"}`);
   if (v.unserved > 0) parts.push(plural(v.unserved, "member in a repository this factory does not serve", "members in repositories this factory does not serve"));
   if (v.truncated > 0) parts.push(`${plural(v.truncated, "member", "members")} beyond the 100 shown`);
   return parts.join(" · ");
@@ -240,18 +247,21 @@ function issueTitle(m: ProjectMember): HTMLElement {
   return href ? el("a", { className: "project-title task-link", href, textContent }) : el("span", { className: "project-title", textContent });
 }
 
-// What waits for another issue, and for nobody, draws an hourglass: the clock is for what waits for a person.
-const HELD = ["circle", "hidden", "blocked"];
+// What waits for its turn, and for nobody, draws an hourglass and has no fill (data-held): the clock is for what
+// waits for a person.
+const HELD = ["paused", "circle", "hidden", "blocked", "amount", "tomorrow", "next"];
 
-function memberCard(m: ProjectMember, home: string): HTMLLIElement {
+// memberCard is one issue. quiet leaves out where it stands, when the heading above says so.
+function memberCard(m: ProjectMember, home: string, quiet = false): HTMLLIElement {
   const li = el("li", { className: "project-card" });
   li.dataset.keep = keyOf(m);
   li.dataset.reason = m.reason;
+  li.toggleAttribute("data-held", HELD.includes(m.reason));
   li.append(issueLink(m, home));
   if (m.costMicroUSD > 0) li.append(el("span", { className: "project-card-cost", textContent: usd(m.costMicroUSD) }));
   const status = statusLineOf(m.status, "");
   if (HELD.includes(m.reason)) status.querySelector(".row-status-icon")?.replaceChildren(icon("hourglass"));
-  li.append(issueTitle(m), status);
+  li.append(issueTitle(m), ...(quiet ? [] : [status]));
   const more = el("p", { className: "project-card-more" });
   const by = authorChip(m.author);
   if (by) more.append(by);
@@ -320,13 +330,15 @@ function needItem(m: ProjectMember, need: ProjectNeed, home: string): HTMLLIElem
   return li;
 }
 
-// projectBody is the page under its header: the totals, what needs the viewer, the steps in order, and the
-// counts of what is not listed.
-function projectBody(v: ProjectView): Node[] {
+// projectBody is the page under its header: the totals and the project's own control, what needs the viewer, the
+// steps in order, what is not started, and the counts of what is not listed.
+function projectBody(v: ProjectView, presses: ProjectPresses, now: number): Node[] {
   const summary = el("p", { className: "project-summary" });
   summary.append(el("span", { className: "project-progress", textContent: `${progressWords(v.progress)} done` }));
   if (v.needsYou > 0) summary.append(el("span", { className: "needs-pill", textContent: plural(v.needsYou, "needs you", "need you") }));
-  if (v.costMicroUSD !== undefined) {
+  const amount = amountPart(v);
+  if (amount) summary.append(amount);
+  else if (v.costMicroUSD !== undefined) {
     const cost = el("span", { className: "project-cost" });
     cost.append(el("span", { className: "fact-label", textContent: "Cost" }), ` ${usd(v.costMicroUSD)}`);
     summary.append(cost);
@@ -335,21 +347,24 @@ function projectBody(v: ProjectView): Node[] {
   const umbrella = el("span", { className: "project-umbrella" });
   umbrella.append(outLink(`${v.repository}#${v.issue}`, v.url));
   summary.append(umbrella);
-  const out: Node[] = [summary];
-  const needs = v.steps.flatMap((s) => s.members).flatMap((m) => (m.need ? [needItem(m, m.need, v.repository)] : []));
+  const end = control(v, presses.press, now);
+  if (end) summary.append(end);
+  const out: Node[] = [summary, presses.said[0], ...note(v)];
+  const needs = [...amountNeed(v, presses.press), ...v.steps.flatMap((s) => s.members).flatMap((m) => (m.need ? [needItem(m, m.need, v.repository)] : []))];
   if (needs.length > 0) {
     const list = el("ul", { className: "project-needs" });
     list.setAttribute("aria-label", "Needs you");
     list.append(...needs);
     out.push(list);
   }
-  if (v.steps.length === 0) {
+  if (v.steps.length === 0 && !v.notStarted?.length) {
     out.push(el("p", { className: "project-empty", textContent: "No members you can see yet. Add sub-issues to the umbrella issue on GitHub." }));
   } else {
     const steps = el("ol", { className: "rooms project-steps" });
     steps.append(...v.steps.map((s) => stepItem(s, v.repository)));
     out.push(steps);
   }
+  out.push(unstarted(v, presses, (m, quiet) => memberCard(m, v.repository, quiet)));
   const foot = footerWords(v);
   if (foot) out.push(el("p", { className: "project-footer", textContent: foot }));
   return out;
@@ -413,9 +428,14 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
   shell.main.append(tools, synced, stale, body);
   const h1 = shell.header.querySelector("h1");
   const crumb = shell.header.querySelector('.breadcrumb [aria-current="page"]');
-  // paint leaves the DOM, and so the focus, alone when a refresh changes nothing.
-  let shown = "";
-  const paint = (v: ProjectView, followEpoch?: number) => {
+  // paint leaves the DOM, and so the focus, alone when a refresh changes nothing, and while a press is on its way
+  // or a question is open (pressed is the redraw that follows one).
+  let shown = "", view = first.view;
+  const presses = projectPresses({ id, body, get, view: () => view, redraw: async () => {
+    const next = await latest();
+    if (next && "view" in next) paint(next.view, undefined, true);
+  } });
+  const paint = (v: ProjectView, followEpoch?: number, pressed = false) => {
     document.title = tabTitle(v.title);
     if (h1) h1.textContent = v.title;
     if (crumb) crumb.textContent = v.title;
@@ -426,14 +446,28 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
     if (synced.textContent !== words[0]) synced.textContent = words[0];
     if (stale.textContent !== words[1]) stale.textContent = words[1];
     const key = JSON.stringify({ ...v, observedAt: undefined });
-    if (key === shown) return;
+    if (key === shown || (!pressed && presses.holds())) return;
     shown = key;
-    keepPlace(body, () => body.replaceChildren(...projectBody(v)));
+    view = v;
+    presses.clear();
+    const said = presses.said.find((p) => p === document.activeElement);
+    keepPlace(body, () => body.replaceChildren(...projectBody(v, presses, at)));
+    said?.focus({ preventScroll: true }); // the same line, put back: the keyboard goes on from there
+  };
+  // latest is undefined when a read asked for since has answered first: a slow answer never covers a newer one.
+  let asked = 0, answered = 0;
+  const latest = async (): Promise<Read | undefined> => {
+    const mark = ++asked;
+    const next = await read();
+    if (mark < answered) return undefined;
+    answered = mark;
+    return next;
   };
   paint(first.view);
   mountAutoRefresh(tools, async () => {
     const followEpoch = follow.epoch();
-    const next = await read();
+    const next = await latest();
+    if (!next) return true;
     if ("view" in next) {
       notice.textContent = "";
       paint(next.view, followEpoch);

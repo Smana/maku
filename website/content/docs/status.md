@@ -159,7 +159,7 @@ One Evidence comment per head stays in sync on the pull request with reviewer ve
 {{< /status-row >}}
 
 {{< status-row title="Projects" state="live" tag="opt-in" >}}
-GitHub umbrella issues mirror into `/projects` with per-viewer access filtering, progress, and cost.
+GitHub umbrella issues mirror into `/projects` with per-viewer access filtering, progress, and cost. One Start runs a project's issues in the order of their links, up to an approved amount.
 {{< status-refs >}}[Projects]({{< relref "/docs/use/repositories/projects.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 

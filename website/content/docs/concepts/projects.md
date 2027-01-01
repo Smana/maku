@@ -1,7 +1,7 @@
 ---
 title: "Projects"
 weight: 65
-description: "A maku project groups the tasks of one feature under a GitHub umbrella issue: what it mirrors, who may see what, its limits, and what it is not."
+description: "A maku project groups the tasks of one feature under a GitHub umbrella issue: what it mirrors, what one Start runs and for how much, who may see what, its limits, and what it is not."
 diataxis: explanation
 ---
 
@@ -11,8 +11,9 @@ it is open. Maku mirrors that tree, joins each member to the task that works on 
 whole feature on one page, step by step: what is done, what needs you, what waits for what, which
 pull requests are open and what it has cost.
 
-A project groups work. It starts no run, holds no plan and has no budget: a member becomes a task
-only when a maintainer puts the trigger label on that member, as for any other issue.
+A project starts nothing by itself. Someone who may start tasks presses **Start** on its page, for an
+amount. Maku then begins each issue once what it waits for is done, until they are all done or the
+amount is used up. No model decides what comes next.
 
 ## How a project reaches the page
 
@@ -27,8 +28,9 @@ only when a maintainer puts the trigger label on that member, as for any other i
    room knows: the member's status line and whether it waits on the viewer.
 4. The web UI renders the answer on `/projects` and `/projects/<id>`.
 
-Maku never writes to the umbrella. Closing the issue on GitHub closes the project; reopening it
-brings the project back.
+On the umbrella, Maku writes only a comment for each Start and each amount added: who, which issues and
+how much. Closing the issue on GitHub closes the project, and nothing new starts; reopening it brings the
+project back.
 
 ## The order of the steps {#the-order-of-the-steps}
 
@@ -40,22 +42,41 @@ What blocks a member is done once its work is merged, or once its issue is close
 issue closed for another reason still holds what comes after it, and so does a change reverted since.
 An issue in a repository the factory does not serve is done only when it is closed as completed.
 
-The links are for reading. They start nothing and stop nothing: an issue given the trigger label runs
-at once, whatever blocks it. Only the parts of one split or handoff wait for each other.
+A Start follows these links. An issue given the trigger label by hand does not: it runs at once, whatever
+blocks it. Only the parts of one split or handoff then wait for each other.
 
 Each issue that is not finished says where it stands. With a task at work, that is the task's status.
-Otherwise:
+Otherwise it is the first of these that holds:
 
 | The page says | What it means, and what to do |
 |---|---|
-| **Waits for #413 and web#88** | They come first. Nothing to do |
-| **Waits for #413: its change was reverted** | #413 was merged, then undone. Finish it, or remove the link on GitHub |
-| **Waits for #413: it was closed without being done** | #413 was closed as a duplicate, or as not planned. Reopen it, or remove the link |
+| **A project of its own** | The issue is itself an umbrella: its card opens that project |
+| **Its sub-issues do its work** | They are members too. A Start leaves the issue above them out |
+| **Not started** | No Start covers it. An issue added after a Start needs one of its own |
+| **Paused by @sam** | Nothing new starts until the project is resumed |
 | **#12 and #14 wait for each other** | The links make a circle. Remove one |
 | **Waits for an issue Maku can't see** | GitHub counts a blocker it does not show to Maku, or one in a repository the factory does not serve is still open. Open the issue on GitHub to see which |
 | **Waits for an issue you can't see** | It is in a repository your GitHub account cannot read |
-| **A project of its own** | The issue is itself an umbrella: its card opens that project |
-| **Not started** | Nothing holds it back. Give it the trigger label when you want it |
+| **Waits for #413 and web#88** | They come first. Nothing to do |
+| **Waits for #413: its change was reverted** | #413 was merged, then undone. Finish it, or remove the link on GitHub |
+| **Waits for #413: it was closed without being done** | #413 was closed as a duplicate, or as not planned. Reopen it, or remove the link |
+| **$1.20 of $35.70 left** | Too little of the amount for its next run. It goes on once a running task leaves some of its share, or once somebody adds to the amount |
+| **Starts tomorrow: today's 30 tasks are used** | The factory's limit for a day. It starts by itself the next day |
+| **Starting**, **Next in line** | Its task comes within a few minutes, or waits for a free place. Nothing to do |
+
+To start an issue that waits for another without it, press **Start anyway** in its room.
+
+## Start, and the amount {#start-and-amount}
+
+- **A Start covers the issues in the repositories where you may start tasks.** The others wait for
+  someone who may. Each Start brings its own amount: what the workflows of its issues may spend at most.
+- **The amount is a limit, not an estimate.** Retries, reviews and deeper runs count in it, and a running
+  task counts at its full cap until it ends
+  ([a project's amount]({{< relref "/docs/reference/budgets.md#project-amount" >}})).
+- **Once it is used up,** running tasks finish and nothing new starts. Whoever may start tasks in the
+  umbrella's repository adds what the waiting issues could still cost, or stops the project there.
+- **When an issue fails, only what comes after it waits.** The rest goes on.
+- **A project never changes how a repository merges.** Every pull request follows its repository's rules.
 
 ## Who sees what
 
@@ -64,7 +85,7 @@ A project follows the rule of the room list: what GitHub lets you read is what m
 | You can read | You see |
 |---|---|
 | The umbrella's repository and a member's repository | The member, with its room, status, pull requests and cost |
-| The umbrella's repository, not a member's | A count of members you cannot see; the project's cost total is withheld, since it would reveal their spend |
+| The umbrella's repository, not a member's | A count of members you cannot see; the project's cost and its amount are withheld, since they would reveal their spend. Whoever may start tasks in the umbrella's repository sees the amount all the same: they decide about it |
 | Not the umbrella's repository | No project: it is absent from the index, its page is `404`, and no room names it |
 
 Progress and "needs you" count only the members you see. A member you cannot read keeps its place in
@@ -97,6 +118,6 @@ listed. When GitHub cannot be read, the page keeps the last answer and says how 
 Work can also be filed straight into a project: a handoff that names one has its issues added
 under the umbrella when they are filed
 ([File work into a project]({{< relref "/docs/use/repositories/projects.md#file-work-into-a-project" >}})).
-Naming a project changes where the issue is listed, never whether or how its task runs.
+They start as any handoff does, and spend nothing of the project's amount.
 
 To make one, see [Group work in a project]({{< relref "/docs/use/repositories/projects.md" >}}).

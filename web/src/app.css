@@ -1432,12 +1432,12 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .project-card > :not(.project-ref, .project-card-cost) { grid-column: 1 / -1; }
 .project-card[data-reason="needs_you"] { border-color: var(--warning-border); }
 .project-card[data-reason="running"] { border-color: var(--primary); }
-.project-card:is([data-reason="circle"], [data-reason="hidden"], [data-reason="blocked"]) { background: transparent; }
+.project-card[data-held] { background: transparent; }
 .project-card:has(.task-link):is(:hover, :focus-within) { background: color-mix(in srgb, var(--primary) 6%, var(--card)); }
 .project-card .row-status { align-items: start; font-size: var(--text-small); line-height: var(--leading-small); }
 .project-card .row-status-icon { padding-top: 3px; }
 .project-card[data-reason="needs_you"] .row-status { color: var(--warning-foreground); }
-.project-card:is([data-reason="circle"], [data-reason="hidden"], [data-reason="blocked"]) :is(.row-status, .row-status .row-status-icon) { color: var(--muted-foreground); }
+.project-card[data-held] :is(.row-status, .row-status .row-status-icon) { color: var(--muted-foreground); }
 .project-card-cost { color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); font-variant-numeric: tabular-nums; }
 .project-card-more { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 6px 0 0; font-size: var(--text-small); line-height: var(--leading-small); }
 .project-card-more .chip-author { margin-left: 0; }
@@ -1460,10 +1460,34 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .project-unread { color: var(--muted-foreground); font-size: var(--text-small); line-height: 28px; }
 .project-footer, .project-empty { margin: 0; padding: 12px 16px 0; color: var(--muted-foreground); font-size: var(--text-small); }
 .project-empty a { color: var(--link); }
+/* What a person decides (project-start.ts): the amount and its bar, one control at the end of the summary line, the
+   amount used up as a need, and the issues no Start covers after the steps. */
+.project-amount { white-space: nowrap; }
+.project-amount .meter-bar { width: 120px; margin-left: 6px; background: color-mix(in srgb, var(--foreground) 14%, transparent); }
+.project-amount .meter-bar::after { background: var(--primary); }
+.project-control { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-left: auto; }
+.project :is(.project-control, .project-need-acts, .project-unstarted) button { min-height: var(--hit); padding: 0 14px; }
+.project button.primary { font-weight: 700; }
+.project-paused { font-weight: 500; overflow-wrap: anywhere; }
+.project-paused time { font: inherit; }
+.project :is(.project-note, .project-start-note) { max-width: 80ch; margin: 0; color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); text-wrap: pretty; overflow-wrap: anywhere; }
+.project .project-note { padding: 4px 16px 0; }
+.project-said { margin: 0; }
+.project-said:not(:empty) { padding: 8px 16px 0; font-weight: 500; text-wrap: pretty; }
+.project-said[data-tone="error"] { color: var(--destructive-text); }
+.project-said:focus { outline: none; }
+.project-unstarted > .project-said { padding: 0; }
+.project-need > .project-need-acts { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 8px; margin-left: 8px; }
+.project-need > .project-need-acts:has(.confirm-box) { grid-column: 1 / -1; grid-row: auto; display: grid; justify-items: start; margin: 12px 0 0; }
+.project-unstarted { display: grid; justify-items: start; margin: 0 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.project-unstarted > h2 { margin: 0; }
+.project-unstarted > h2 ~ :not(:empty) { margin-top: 12px; }
+.project-unstarted > .project-cards { width: 100%; }
 @media (max-width: 640px) {
   .project-need { grid-template-columns: auto minmax(0, 1fr); }
   .project-need .project-need-why { grid-column: 1 / -1; margin-top: 2px; }
-  .project-need > a { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin: 12px 0 0; }
+  .project-need > :is(a, .project-need-acts) { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin: 12px 0 0; }
+  .project-control { flex-basis: 100%; margin: 4px 0 0; }
 }
 @media (max-width: 600px) {
   /* A phone stacks a project's cells under its name, each with its column's word. */

@@ -33,7 +33,7 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | **Oracle class** | Class backed by a deterministic detector (`dead-links`) whose holdout check proves the PR fixed that exact finding |
 | **Held command** | A maintainer's slash command posted before the task reached the phase it applies in: kept in `status.held`, answered, and applied once when the task gets there ([Commands posted early]({{< relref "/docs/concepts/factory.md#commands-posted-early-and-input-that-is-not-acted-on" >}})) |
 | **Split** | Breaking a broad task into bounded parts proposed by the scoper and approved with `/factory split`, **Split** on the plan card, or `maku split accept`. Parts run one at a time, or two at once with `split.parallel: 2` when their declared files do not overlap |
-| **Project** | A GitHub umbrella issue and every issue below it, mirrored as a `Project` object and shown on `/projects` with progress, what needs you, pull requests and cost. It groups tasks and starts none ([Projects]({{< relref "/docs/concepts/projects.md" >}})) |
+| **Project** | A GitHub umbrella issue and every issue below it, mirrored as a `Project` object and shown on `/projects` with progress, what needs you, pull requests and cost. One **Start** on its page runs them all, each in its turn, up to an amount ([Projects]({{< relref "/docs/concepts/projects.md" >}})) |
 | **Kill switch** | `agent-factory-stop` ConfigMap or `factory/stop` on the control issue: pauses intake and revokes active runs |
 | **Narration** | Progress and status comments posted from the factory's outbox onto the issue and pull request |
 | **Needs you** | Items waiting on a viewer: a pending approval, a driver hold, an escalated question, or a human merge |

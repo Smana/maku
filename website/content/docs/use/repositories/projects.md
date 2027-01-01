@@ -8,12 +8,12 @@ aliases:
   - /docs/concepts/multi-repository/
   - /docs/guide/multi-repository/
   - /docs/multi-repository/
-description: "Make a maku project from a GitHub umbrella issue, add sub-issues or file new work into it, hand each one to the factory, and follow the whole feature on one page."
+description: "Make a maku project from a GitHub umbrella issue, add sub-issues or file new work into it, start them all at once up to an amount, and follow the whole feature on one page."
 ---
 
 A project shows one feature on one page: every issue under a GitHub umbrella issue, step by step,
-with the task that works on each. It never starts a run. For what a project is and who may see it,
-read [Projects]({{< relref "/docs/concepts/projects.md" >}}).
+with the task that works on each. One **Start** there runs them in order, up to an amount. For what a
+project is and who may see it, read [Projects]({{< relref "/docs/concepts/projects.md" >}}).
 
 ![Projects. Umbrella issue, labelled maku/project; #413 API; #414 docs; #88 UI; #89 UI tests; Task and room; Project page: progress, needs you, cost; Umbrella issue, labelled maku/project to #413 API: sub-issue; Umbrella issue, labelled maku/project to #414 docs: sub-issue; Umbrella issue, labelled maku/project to #88 UI: sub-issue, other repo, same owner; and 4 more](/images/diagrams/docs-use-repositories-projects-projects.svg)
 
@@ -24,7 +24,7 @@ read [Projects]({{< relref "/docs/concepts/projects.md" >}}).
   ([configuration]({{< relref "/docs/reference/config.md#broker-fields" >}})). The umbrella chart
   sets both from `global.projects.label`. The examples below use the label `maku/project`.
 - You can label issues in a repository the factory serves.
-- The web UI shows **Projects** in its header. If it does not, the feature is off.
+- The web UI shows **Projects** in its header. If not, the feature is off.
 
 ## 1. Label the umbrella issue
 
@@ -34,8 +34,7 @@ Open or pick the issue that describes the feature, and put the project label on 
 gh issue edit 412 --repo acme/platform --add-label maku/project
 ```
 
-Within a minute the project appears on `/projects`, with no member yet. A project can exist
-before its first task.
+Within a minute the project appears on `/projects`, with no member yet.
 
 ## 2. Add sub-issues, and their order
 
@@ -52,26 +51,33 @@ with `gh` 2.94 or later:
 gh issue edit 414 --repo acme/platform --add-blocked-by 413
 ```
 
-The links set the steps you read. They hold nothing back: an issue you hand over starts at once.
+The links set the steps you read, and the order in which a Start runs them.
 
-## 3. Hand each sub-issue to the factory
+## 3. Start the project {#start}
 
-Membership starts nothing. Put the trigger label on each sub-issue you want worked on, as you
-would on any issue:
+Membership starts nothing. Open **Projects**, then the project, and press **Start 7 issues, up to
+$35.70**. Each one starts once the issues it waits for are done, and together they cost at most that
+amount. The button covers the repositories where you may start tasks; the page says who can start the
+rest.
+
+Maku comments on the umbrella who started what, then puts the trigger label on each issue. The first
+tasks appear within a few minutes.
+
+To run one issue by itself, put the trigger label on it. It starts at once, whatever blocks it, and
+outside the amount:
 
 ```bash
 gh issue edit 413 --repo acme/platform --add-label factory/ready
 ```
 
-The issue's card now opens its room and shows its status. Do not put the trigger label on the
-umbrella itself: the factory removes it and comments that the sub-issues are the way in.
+Do not put it on the umbrella: the factory removes it there.
 
-## 4. Follow the project
+## 4. Follow it, and decide what comes next
 
-Open **Projects**, then the project ([web UI]({{< relref "/docs/use/interfaces/web-ui.md#projects" >}})):
+On the project's page ([web UI]({{< relref "/docs/use/interfaces/web-ui.md#projects" >}})):
 
-- The first line gives the progress (finished members over those you see) and the cost. What needs
-  you comes next, each with its button.
+- The first line gives the progress (finished members over those you see) and what is spent of the
+  amount, or the cost so far before a Start. What needs you comes next, each with its button.
 - Then the steps: a finished one on one line, the others as cards that open the room and say
   [where each issue stands]({{< relref "/docs/concepts/projects.md#the-order-of-the-steps" >}}).
 - **Last synced** says when the factory last read the project from GitHub, and a line warns you
@@ -79,8 +85,16 @@ Open **Projects**, then the project ([web UI]({{< relref "/docs/use/interfaces/w
 - A line under the steps counts what is not listed: members you cannot read, members in
   repositories the factory does not serve, and members past the first 100.
 
+| You want to | Press |
+|---|---|
+| Hold back what has not started | **Pause project**, then **Resume project**. Running tasks go on |
+| Start the issues added since | **Start** under **Not started**, for an amount of their own |
+| Go on once the amount is used up | **Add $15.30**: what the waiting issues could still cost |
+| End it there | **Stop here**. Running tasks finish, and what was left of the amount is gone |
+
+Except for **Start**, these take the right to start tasks in the umbrella's repository.
+
 In the room list, a room's row names its project, and `/?project=<id>` keeps one project's rooms.
-The room page's breadcrumb starts with the project.
 
 From a terminal or your coding agent:
 
@@ -93,19 +107,17 @@ From a terminal or your coding agent:
 | A project's rooms (or followed rooms) | `maku rooms --project acme/platform#412` · `maku rooms --following` | `rooms_list` with `project` (includes `By @login` and `following`) |
 | What needs you or your team in it | `maku needs --project acme/platform#412` (`--team` adds teammate blockers) | `inbox` with `project` (and `scope: "team"` for teammate blockers) |
 
-`task` also shows who started each task (`By @login`) and the latest three `Team` comments as read-only untrusted context. To post a `Team` comment yourself, use the web UI, Slack or `maku comment <room> "<text>"`: coding agents never post into `Team` or Slack.
-
 ## 5. Close it
 
-Close the umbrella issue on GitHub when the feature is done. The project moves under the
-**Closed** toggle of the index and is kept for 30 days. Removing the project label instead
-removes the project at once; the issues and their tasks are untouched.
+Close the umbrella issue on GitHub when the feature is done. Nothing new starts, and the project moves
+under the **Closed** toggle of the index for 30 days. Removing the project label instead removes the
+project at once, with its Starts: running tasks go on, and those still waiting end.
 
 ## File work into a project {#file-work-into-a-project}
 
-Steps 2 and 3 add an issue that already exists. To have Maku write the issue and put it under
-the umbrella in one go, name the project when you hand the work over. A project is named by its
-id (`maku projects` lists it), by its umbrella issue as `owner/name#N`, or by that issue's URL.
+Step 2 adds an issue that already exists. To have Maku write the issue, put it under the
+umbrella and start it in one go, name the project when you hand the work over. A project is named by
+its id (`maku projects` lists it), by its umbrella issue as `owner/name#N`, or by that issue's URL.
 
 | From | How |
 |---|---|
@@ -113,34 +125,23 @@ id (`maku projects` lists it), by its umbrella issue as `owner/name#N`, or by th
 | The web UI | Open the project and choose **New task**. The form opens with a `Project:` line; **Remove** drops it |
 | A terminal | `maku start --project acme/platform#412 "fix the dead install link"` |
 
-Maku checks the project before it plans anything. It must be open, you must be able to see it,
-and the repository the work lands in must have the same GitHub owner as the umbrella's. To add
-to a project you also need write access on GitHub to the repository of its umbrella issue;
-reading that repository is enough to see the project, not to add to it. Each
-issue is filed as usual, then added under the umbrella as a sub-issue; within a minute it shows on
-the project's page.
-
-One handoff plans work for one repository. A feature that spans two repositories takes one
-handoff per repository, each naming the same project.
+Maku checks the project first: it must be open, visible to you, under the same GitHub owner, and
+you need write access to its umbrella's repository (reading lets you see it, not add to it). Each
+filed issue is linked as a sub-issue and appears on the project's page within a minute. One handoff
+targets one repository; multi-repository work takes one handoff per repository.
 
 | Refusal | What it means | What to do |
 |---|---|---|
-| `project_unknown` | No project has that name, or you may not see it. The answer is the same for both | Check the name with `maku projects`. If the project is someone else's, ask for read access to the umbrella's repository |
-| `project_closed` | The umbrella issue is closed | Reopen it on GitHub, or hand the work over without a project |
-| `project_read_only` | You can see the project and cannot add to it: you lack write access to the umbrella issue's repository, which the refusal names. Being a Maku admin does not change it | Ask for write access to that repository, ask someone who has it to hand the work over, or hand it over without a project |
-| `project_other_owner` | The work would land in a repository of another GitHub owner | Hand it over without a project, or name a project of that owner |
-| `project_unavailable` | Maku cannot read or link projects right now, or your session cannot be passed on to the factory | Try again. From a broker in local mode, file without a project and add the sub-issue on GitHub |
+| `project_unknown` | Missing, or you may not see it | Check `maku projects`, or ask for read access to the umbrella's repository |
+| `project_closed` | The umbrella issue is closed | Reopen it on GitHub, or hand over without a project |
+| `project_read_only` | No write access to the umbrella's repository (admin does not override) | Ask for write access, have a writer hand over, or omit the project |
+| `project_other_owner` | Target repository has a different GitHub owner | Omit the project, or pick one under that owner |
+| `project_unavailable` | Projects cannot be read or linked right now | Retry; in local mode, file without a project and add the sub-issue on GitHub |
 
 ### When an issue is filed but not linked
 
-Filing and linking are two steps. If the second fails, the issue stays filed and the result
-says `project_link_failed` beside it: the task runs as usual, and only its place under the
-umbrella is missing. Add it by hand:
-
-1. Open the umbrella issue on GitHub. If the issue is already listed among its sub-issues, there
-   is nothing to do: GitHub refuses to add an issue that already has a parent.
-2. Otherwise choose **Create sub-issue**, then **Add existing issue**, and pick the filed issue
-   ([adding sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues)).
-
-Maku links an issue for you only when you could add it yourself on GitHub: you need write
-access to the umbrella's repository and to the repository the issue is in.
+If linking fails, the issue stays filed with `project_link_failed` and its task runs as usual. To
+link it by hand on GitHub, open the umbrella (skip if already listed), choose **Create sub-issue**
+→ **Add existing issue**, and pick the filed issue
+([adding sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues)).
+Maku links only when you have write access to both repositories.
