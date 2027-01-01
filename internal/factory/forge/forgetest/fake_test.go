@@ -37,7 +37,11 @@ type api interface {
 	LinkedPullRequests(ctx context.Context, number int) ([]forge.LinkedPR, error)
 }
 
-var _ api = (*Fake)(nil)
+var (
+	_ api            = (*Fake)(nil)
+	_ forge.LinkRepo = (*Fake)(nil)
+	_ forge.LinkRepo = (*forge.GitHub)(nil)
+)
 
 func TestFakeRecordsWhatTheFactoryDid(t *testing.T) {
 	ctx := t.Context()
