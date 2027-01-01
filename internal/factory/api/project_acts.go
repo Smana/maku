@@ -81,15 +81,9 @@ func (s *Server) startProject(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		next, ok := agreed(pr, asked, in.AmountMicroUSD)
-		switch {
-		case pr.Status.State == factoryv1.ProjectClosed:
-			return errProjectClosed
-		case projectstart.Paused(pr):
-			return refusal{http.StatusConflict, "project_paused"}
-		case slices.ContainsFunc(repositories, s.privateRefused): // v4 D3
-			return refusal{http.StatusForbidden, "private_code_unacknowledged"}
-		case len(s.Cfg.Current().Meter.Prices) == 0:
-			return refusal{http.StatusServiceUnavailable, "meter_unpriced"} // an amount could not be counted
+		switch err := s.notNow(pr, repositories); {
+		case err != nil:
+			return err
 		case !ok:
 			return errProjectChanged
 		case full(pr):
@@ -98,6 +92,21 @@ func (s *Server) startProject(w http.ResponseWriter, r *http.Request) {
 		projectstart.Begin(pr, by, s.nowTime(), next, in.AmountMicroUSD)
 		return nil
 	})
+}
+
+// notNow is why no Start of pr in repositories is taken now, nil when one is.
+func (s *Server) notNow(pr *factoryv1.Project, repositories []string) error {
+	switch {
+	case pr.Status.State == factoryv1.ProjectClosed:
+		return errProjectClosed
+	case projectstart.Paused(pr):
+		return refusal{http.StatusConflict, "project_paused"}
+	case slices.ContainsFunc(repositories, s.privateRefused): // v4 D3
+		return refusal{http.StatusForbidden, "private_code_unacknowledged"}
+	case len(s.Cfg.Current().Meter.Prices) == 0:
+		return refusal{http.StatusServiceUnavailable, "meter_unpriced"} // an amount could not be counted
+	}
+	return nil
 }
 
 // asked is the issues a Start names, none when one of them is no issue of a page, and their repositories, each once.
@@ -208,25 +217,39 @@ func (s *Server) actOnProject(w http.ResponseWriter, r *http.Request, p authn.Pr
 	if !ok {
 		return
 	}
-	login, code, reason := s.linkedLogin(ctx, p, pr.Spec.Repository)
-	if reason != "" {
-		refuse(w, code, reason)
-		return
-	}
 	if len(repositories) == 0 {
 		repositories = []string{pr.Spec.Repository}
+	}
+	if login, ok := s.mayAct(ctx, w, p, pr.Spec.Repository, repositories); ok && s.changeProject(ctx, w, p, act, pr, login, change) {
+		w.WriteHeader(http.StatusOK)
+	}
+}
+
+// mayAct is p's GitHub login, read on umbrella's connection, when they may start tasks in each of repositories.
+// Otherwise it has answered.
+func (s *Server) mayAct(ctx context.Context, w http.ResponseWriter, p authn.Principal, umbrella string, repositories []string) (string, bool) {
+	login, code, reason := s.linkedLogin(ctx, p, umbrella)
+	if reason != "" {
+		refuse(w, code, reason)
+		return "", false
 	}
 	for _, repository := range repositories {
 		may, err := s.mayStart(ctx, s.Cfg.Current(), repository, login)
 		if err != nil {
 			s.failAct(ctx, w, p.ID, "access_unverified", err)
-			return
+			return "", false
 		}
 		if !may {
 			refuse(w, errMayNotStart.code, errMayNotStart.reason)
-			return
+			return "", false
 		}
 	}
+	return login, true
+}
+
+// changeProject writes change to pr for login, and reports whether it did. Otherwise it has answered.
+func (s *Server) changeProject(ctx context.Context, w http.ResponseWriter, p authn.Principal, act string, pr *factoryv1.Project, login string,
+	change func(pr *factoryv1.Project, by string) error) bool {
 	err := project.Change(ctx, s.Rooms, pr, func(pr *factoryv1.Project) error { return change(pr, login) })
 	var no refusal
 	switch {
@@ -236,8 +259,9 @@ func (s *Server) actOnProject(w http.ResponseWriter, r *http.Request, p authn.Pr
 		s.failAct(ctx, w, p.ID, "projects_unavailable", err)
 	default:
 		s.log().InfoContext(ctx, "project act", "project", pr.Name, "act", act, "principal", p.ID)
-		w.WriteHeader(http.StatusOK)
+		return true
 	}
+	return false
 }
 
 // mayStart is whether login may start tasks in repository (PJ13): one this factory serves and owns, whose rule lets

@@ -60,6 +60,7 @@ import (
 	"github.com/Smana/maku/internal/factory/meter"
 	"github.com/Smana/maku/internal/factory/minter"
 	"github.com/Smana/maku/internal/factory/policyview"
+	"github.com/Smana/maku/internal/factory/project"
 	"github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/reconciler"
 	"github.com/Smana/maku/internal/factory/repofiles"
@@ -767,6 +768,16 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			}
 			return c.gh
 		}}
+	var notifyProjectUpdated func(ctx context.Context, project, repository, state string) error
+	if broker != nil {
+		notifyProjectUpdated = broker.ProjectUpdated
+	}
+	projects := func() *project.Poller {
+		return projectPoller(live, conns, choices, fenced, stopped, mgr.GetClient(), ledgers, ns, notifyProjectUpdated, m, log)
+	}
+	apiSrv.Mirror = func(ctx context.Context, repository string, issue int) (*factoryv1.Project, error) {
+		return projects().Mirror(ctx, repository, issue) // a Poller of its own: two people may start at once
+	}
 	if hardened != nil {
 		apiSrv.Trust = hardened.Policies
 	}
@@ -934,11 +945,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	runnables = append(runnables, pollers)
 	// Projects: the leader mirrors each umbrella issue into a Project. projects.label is read every
 	// pass, so the poller is always added: with the label unset a pass reads nothing.
-	var notifyProjectUpdated func(ctx context.Context, project, repository, state string) error
-	if broker != nil {
-		notifyProjectUpdated = broker.ProjectUpdated
-	}
-	runnables = append(runnables, projectPoller(live, conns, choices, fenced, stopped, mgr.GetClient(), ledgers, ns, notifyProjectUpdated, m, log))
+	runnables = append(runnables, projects())
 	// #784 (D11): leader-only poller answering factory/ready once on unserved or fence-missing repositories.
 	runnables = append(runnables, &intake.Unserved{
 		App: &forge.AppClient{API: githubAPIURL(), HTTP: httpx.New(githubTimeout, nil),

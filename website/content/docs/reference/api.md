@@ -1975,6 +1975,20 @@ issue. When the task asks about a dropped issue, a discard also discards the tas
 never takes a person's own token. A task whose issue is deleted on GitHub (`404` or `410` on a
 probe at most every 5 minutes) ends on its own, reason `issue_deleted`.
 
+### `POST /v1/projects` {#post-v1projects}
+
+Starts the issues of a [handoff's plan](#several-repositories) in their project, which the broker filed seconds before.
+It is the `/start` of [the routes below](#post-v1projectsprojectstart) for an umbrella issue that the factory may not
+have read yet: same callers, same record, same refusals. The body is `{umbrella: {repository, issue}, issues:
+[{repository, issue}], amountMicroUSD}`, and the answer is `200 {project}`, the project's id.
+
+- The factory reads the umbrella issue at once. It must be open and carry `projects.label`, else `404 project_unknown`
+  or `409 project_closed`. An umbrella that would be the twenty-first open project is `409 projects_full`.
+- It records the issues named that are still to start, for `amountMicroUSD`, and never for more than these issues may
+  cost now. The project's other issues are left alone.
+- The same request sent again adds nothing and has the same answer. `409 project_changed` means that GitHub does not list
+  one of the issues under the umbrella yet.
+
 ### `POST /v1/projects/{project}/start`, `/add`, `/pause`, `/resume` and `/stop` {#post-v1projectsprojectstart}
 
 What a person does with a [project]({{< relref "/docs/concepts/projects.md" >}}) that runs. Served on the same port while

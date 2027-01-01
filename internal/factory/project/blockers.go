@@ -132,8 +132,10 @@ func (p *Poller) across(ctx context.Context, ps *pass, members []v1alpha1.Projec
 				done[i.Number] = releases.Work{Commit: i.Commit, At: i.At}
 			}
 		}
-		if err := p.released(ctx, ps, f, members, repo, done); err != nil {
-			return err
+		if !ps.asked {
+			if err := p.released(ctx, ps, f, members, repo, done); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

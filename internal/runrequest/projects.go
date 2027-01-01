@@ -61,6 +61,13 @@ type ProjectStart struct {
 	AmountMicroUSD int64                    `json:"amountMicroUSD"`
 }
 
+// PlanStart is the Start of a plan's issues, by the umbrella issue of the project they are in: the factory may not know
+// that project yet.
+type PlanStart struct {
+	Umbrella projectwire.StartIssue `json:"umbrella"`
+	ProjectStart
+}
+
 // ProjectAdd adds to a project's amount, on top of the amount that the person saw approved.
 type ProjectAdd struct {
 	AmountMicroUSD   int64 `json:"amountMicroUSD"`
@@ -79,4 +86,24 @@ func (f Factory) ActOnProject(ctx context.Context, accessToken, project, act str
 		return fmt.Errorf("runrequest: %w", err)
 	}
 	return f.call(ctx, http.MethodPost, accessToken, "/v1/projects/"+project+"/"+act, bytes.NewReader(raw), nil)
+}
+
+// StartPlan is POST /v1/projects with the caller's own token: the factory reads the umbrella issue, records the Start
+// on its project and answers that project's id. The same Start sent again adds nothing and has the same answer; a
+// refusal is an ErrRefused.
+func (f Factory) StartPlan(ctx context.Context, accessToken string, start PlanStart) (project string, err error) {
+	raw, err := json.Marshal(start)
+	if err != nil {
+		return "", fmt.Errorf("runrequest: %w", err)
+	}
+	var out struct {
+		Project string `json:"project"`
+	}
+	if err := f.call(ctx, http.MethodPost, accessToken, "/v1/projects", bytes.NewReader(raw), &out); err != nil {
+		return "", err
+	}
+	if !envelope.ValidID(out.Project) {
+		return "", fmt.Errorf("runrequest: the factory answers %q, no project id", out.Project)
+	}
+	return out.Project, nil
 }
