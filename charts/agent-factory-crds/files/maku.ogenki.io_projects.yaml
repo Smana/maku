@@ -36,9 +36,9 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          Project mirrors one GitHub umbrella issue and its sub-issue tree (projects design): the factory
-          writes it, nobody edits it, and it groups and reports only. Its name is
-          taskid.Name(taskid.ProjectKey(repository, issue)), the project's id everywhere.
+          Project mirrors one GitHub umbrella issue and its sub-issue tree (projects design), and keeps what people
+          decided about it: who started which issues with how much. The factory writes it and nobody edits it. Its
+          name is taskid.Name(taskid.ProjectKey(repository, issue)), the project's id everywhere.
         properties:
           apiVersion:
             description: |-
@@ -80,8 +80,9 @@ spec:
             - message: a Project's spec is fixed at creation
               rule: self == oldSelf
           status:
-            description: 'ProjectStatus is the mirror: the umbrella, its members,
-              and how the last pass went.'
+            description: |-
+              ProjectStatus is the mirror: the umbrella, its members, and how the last pass went. record alone is not
+              read from GitHub.
             properties:
               closedAt:
                 description: 'ClosedAt is when the umbrella closed: the Project is
@@ -148,6 +149,13 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              heldMicroUSD:
+                description: |-
+                  HeldMicroUSD is what those tasks take from the amount approved: one that runs counts at its full cap
+                  until it ends, any other at what it cost.
+                format: int64
+                minimum: 0
+                type: integer
               members:
                 description: Members are the umbrella's descendants in served repositories,
                   breadth-first.
@@ -184,6 +192,13 @@ spec:
                         type: object
                       maxItems: 50
                       type: array
+                    ceilingMicroUSD:
+                      description: |-
+                        CeilingMicroUSD is the most a task on it may spend under the workflow it runs, or would run: what a Start
+                        counts for it.
+                      format: int64
+                      minimum: 0
+                      type: integer
                     hiddenBlockers:
                       description: |-
                         HiddenBlockers counts the issues that block this one without being named here: GitHub does not show
@@ -195,6 +210,10 @@ spec:
                       format: int32
                       minimum: 1
                       type: integer
+                    parent:
+                      description: 'Parent: it has sub-issues of its own, and they
+                        carry its work. A Start leaves it out.'
+                      type: boolean
                     project:
                       description: |-
                         Project is the id of the nested project when this member is itself an umbrella: it is one
@@ -266,9 +285,20 @@ spec:
                             maxLength: 8
                             pattern: ^[a-z2-7]{8}$
                             type: string
+                          reason:
+                            description: Reason is the Task's own code for what it
+                              waits for before a run ("waiting_dependency").
+                            maxLength: 64
+                            type: string
+                          start:
+                            description: |-
+                              Start is the Start that began it, by its time. Unset for a task started in any other way, which is not
+                              in the project's amount.
+                            format: date-time
+                            type: string
                           waiting:
                             description: 'Waiting: the Task has not started, because
-                              an issue it depends on is not done.'
+                              something it waits for is not done.'
                             type: boolean
                         required:
                         - name
@@ -302,6 +332,107 @@ spec:
                 description: ObservedAt is the last successful sync the factory recorded.
                 format: date-time
                 type: string
+              record:
+                description: |-
+                  Record is what people decided about the project, unset until its first Start. Only it proves that an
+                  issue was started: a label, a comment or an issue's text never does.
+                properties:
+                  paused:
+                    description: 'Paused is who paused the project: nothing new starts
+                      until someone resumes it, and running work goes on.'
+                    properties:
+                      at:
+                        format: date-time
+                        type: string
+                      by:
+                        description: By is their GitHub login.
+                        maxLength: 64
+                        type: string
+                    required:
+                    - at
+                    - by
+                    type: object
+                  starts:
+                    description: Starts are each Start and each amount added since,
+                      oldest first.
+                    items:
+                      description: |-
+                        ProjectStart is one Start: the issues it approved and what they may spend. One that names no issue adds its
+                        amount to the project's.
+                      properties:
+                        amountMicroUSD:
+                          description: AmountMicroUSD is what it adds to the project's
+                            amount.
+                          format: int64
+                          minimum: 0
+                          type: integer
+                        at:
+                          description: At is when. No two Starts of a project share
+                            it, so it names this one on the tasks it began.
+                          format: date-time
+                          type: string
+                        by:
+                          description: 'By is the GitHub login of whoever pressed
+                            it: its tasks are theirs.'
+                          maxLength: 64
+                          type: string
+                        issues:
+                          items:
+                            description: ProjectStartIssue is an issue that a Start
+                              approved.
+                            properties:
+                              issue:
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              labelledAt:
+                                description: LabelledAt is when the factory put the
+                                  start label on it. It does so once.
+                                format: date-time
+                                type: string
+                              repository:
+                                maxLength: 140
+                                pattern: ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$
+                                type: string
+                            required:
+                            - issue
+                            - repository
+                            type: object
+                          maxItems: 100
+                          type: array
+                        said:
+                          description: 'Said: the umbrella issue has the comment that
+                            says so.'
+                          type: boolean
+                        stopped:
+                          description: 'Stopped is who stopped the project after it:
+                            an issue that had not started by then needs another Start.'
+                          properties:
+                            at:
+                              format: date-time
+                              type: string
+                            by:
+                              description: By is their GitHub login.
+                              maxLength: 64
+                              type: string
+                          required:
+                          - at
+                          - by
+                          type: object
+                      required:
+                      - amountMicroUSD
+                      - at
+                      - by
+                      type: object
+                    maxItems: 100
+                    type: array
+                type: object
+              spentMicroUSD:
+                description: SpentMicroUSD is what the tasks its Starts began have
+                  cost, those of a stopped Start left out.
+                format: int64
+                minimum: 0
+                type: integer
               state:
                 enum:
                 - open

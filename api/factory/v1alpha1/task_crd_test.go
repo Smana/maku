@@ -35,6 +35,7 @@ func TestTaskCRDCarriesTheDesignRules(t *testing.T) {
 		"- Stopped",
 		"- Split",
 		"spec.parent is fixed at creation",
+		"spec.project is fixed at creation",
 		"spec.scope never changes once set",
 		"spec.intake is fixed at creation",
 		"^[a-z0-9][a-z0-9-]{0,62}$",

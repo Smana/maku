@@ -43,9 +43,10 @@ type tree struct {
 }
 
 type node struct {
-	repo  string
-	issue int
-	depth int
+	repo   string
+	issue  int
+	depth  int
+	member int // its index among the members, -1 for the umbrella
 }
 
 // walk reads the tree under the umbrella breadth-first. It stops at a member that is itself a
@@ -56,13 +57,16 @@ type node struct {
 func (w walker) walk(ctx context.Context, repository string, issue int) (tree, error) {
 	out := tree{subs: map[key]forge.SubIssue{}}
 	seen := map[key]bool{keyOf(repository, issue): true}
-	queue := []node{{repo: repository, issue: issue}}
+	queue := []node{{repo: repository, issue: issue, member: -1}}
 	for len(queue) > 0 {
 		at := queue[0]
 		queue = queue[1:]
 		subs, err := w.list(ctx, at.repo, at.issue)
 		if err != nil {
 			return tree{}, err
+		}
+		if at.member >= 0 && len(subs) > 0 {
+			out.members[at.member].Parent = true
 		}
 		for _, s := range subs {
 			k := keyOf(s.Repository, s.Number)
@@ -90,11 +94,13 @@ func (w walker) walk(ctx context.Context, repository string, issue int) (tree, e
 			nested := hasLabel(s.Labels, w.label)
 			if nested {
 				m.Project = taskid.Name(taskid.ProjectKey(repo, s.Number))
+			} else {
+				m.Parent = s.Children > 0
 			}
 			out.members = append(out.members, m)
 			out.subs[k] = s
 			if !nested && s.Children != 0 && at.depth+1 < MaxDepth {
-				queue = append(queue, node{repo: repo, issue: s.Number, depth: at.depth + 1})
+				queue = append(queue, node{repo: repo, issue: s.Number, depth: at.depth + 1, member: len(out.members) - 1})
 			}
 		}
 	}

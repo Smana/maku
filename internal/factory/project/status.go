@@ -27,11 +27,12 @@ var syncedMessage = map[string]string{
 func heartbeat(period time.Duration) time.Duration { return period + period/2 }
 
 // synced is the status to store after a pass that read GitHub, and whether to write it. built
-// is the mirror just read: no condition, no observedAt. The status is written when it differs
-// from the stored one, observedAt aside, or when observedAt is a heartbeat old; observedAt
-// moves on every write and only then.
+// is the mirror just read: no condition, no observedAt, and no record, which is no part of it and
+// stays as stored. The status is written when it differs from the stored one, observedAt aside, or
+// when observedAt is a heartbeat old; observedAt moves on every write and only then.
 func synced(stored, built v1alpha1.ProjectStatus, now time.Time, period time.Duration) (v1alpha1.ProjectStatus, bool) {
 	next := *built.DeepCopy()
+	next.Record = stored.Record
 	next.Conditions = slices.Clone(stored.Conditions)
 	meta.SetStatusCondition(&next.Conditions, condition(metav1.ConditionTrue, v1alpha1.ReasonProjectSynced, now))
 	next.ObservedAt = stored.ObservedAt
@@ -45,12 +46,13 @@ func synced(stored, built v1alpha1.ProjectStatus, now time.Time, period time.Dur
 }
 
 // visibleChanged reports whether built differs from stored on any user-visible project field
-// (title, URL, state, closedAt, members, unserved, or truncated), ignoring observedAt heartbeats
-// and Synced condition transitions.
+// (title, URL, state, closedAt, members, unserved, truncated, or what its tasks cost), ignoring
+// observedAt heartbeats, Synced condition transitions and the record, which built never holds.
 func visibleChanged(stored, built v1alpha1.ProjectStatus) bool {
 	prev := *stored.DeepCopy()
 	prev.Conditions = nil
 	prev.ObservedAt = nil
+	prev.Record = nil
 	return !apiequality.Semantic.DeepEqual(prev, built)
 }
 

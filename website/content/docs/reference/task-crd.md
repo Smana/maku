@@ -41,6 +41,7 @@ stop) can follow almost any phase.
 | `spec.intake` | A planned `api` task's intake record: the plan's class, the planner's suggested workflow and the sponsor's login. Fixed at creation |
 | `spec.routine` | A routine task's provenance: the routine, its generation, what fired it (`cron`, `manual`, `default_branch_red`, `runlore`) and its resolved parameters. Fixed at creation |
 | `spec.origin` | The `investigate` task whose published issue started this one, set by the issue poller from that task's `status.published` (never from issue text); never changes |
+| `spec.project` | The Start of a project that began the task: the [project]({{< relref "/docs/reference/project-crd.md" >}})'s `name`, and `start`, that Start's time. The issue poller sets it from the `Project`'s record, never from an issue. Fixed at creation |
 | `spec.issueAuthor` | The issue's author, for the room list's "mine" filter |
 | `spec.text` | The sanitised snapshot; admission caps it at `caps.maxTextBytes` |
 | `spec.dataClass` | `public` or `internal`; every run of the task gets it |
@@ -98,5 +99,6 @@ stop) can follow almost any phase.
 | Annotation `agents.ogenki.io/revert` | A maintainer's `factory/revert` |
 | Annotation `maku.ogenki.io/skill-sources-unavailable` | Set on a `skill: generate` task when its latest brief could list no trusted skill sources after its retries: holds the closed failure codes (`<repo>: <why>`, `sources_timeout`, or `sources_not_recorded`); cleared once a brief pins its sources |
 | Label `agents.ogenki.io/issue` | The issue number |
+| Label `agents.ogenki.io/project` | The project whose Start began the task: how the factory lists them and sums what they cost. Only `spec.project` counts |
 | Label `agents.ogenki.io/parent` | A part's parent task: how the factory lists a family and sums its spend. Only `spec.parent` counts as membership |
 | Label `agents.ogenki.io/source-key` | Groups a RunLore finding's tasks |

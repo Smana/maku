@@ -78,6 +78,9 @@ Fixed at creation: another issue is another `Project`.
 | `members` | The umbrella's descendants in served repositories, breadth-first, at most 100 |
 | `unserved` | How many members sit in a repository this factory does not serve or own. Nothing of them is stored, not even a title |
 | `truncated` | How many members were found beyond the 100 kept. Their own sub-issues are not counted |
+| `record` | What people decided about the project, [below](#the-record). Absent until its first Start |
+| `spentMicroUSD` | What the tasks that its Starts began have cost, in millionths of a dollar. Those of a stopped Start are left out |
+| `heldMicroUSD` | What those tasks take from the amount approved: one that runs counts at its full cap until it ends, any other at what it cost |
 | `conditions` | `Synced`, below |
 
 ### A member
@@ -91,9 +94,24 @@ Fixed at creation: another issue is another `Project`.
 | `blockedBy` | The issues this one comes after, each with its `repository`, `issue` and `work`, at most 50: GitHub's "blocked by" links, then the issues its task waits for. Anything but `done` holds it back. The project's steps come from here |
 | `hiddenBlockers` | How many more issues hold it back without being named: GitHub counts them without showing them to this factory, or they sit in a repository it does not serve and were not closed as completed |
 | `project` | Set when the member is itself an umbrella: the id of its own `Project`. It is one row here, and its sub-issues are that project's |
-| `tasks` | The tasks working on the member, newest first, at most 8: `name` (the task's id, and its room's), `costMicroUSD`, `ended`, and `waiting` when it has not started because an issue it depends on is not done. A fix task counts under the issue it fixes, a review task under the member whose pull request it reviews. A deleted task stays, ended, with its last cost; a cost never drops |
+| `parent` | The member has sub-issues of its own, and they carry its work: a Start leaves it out |
+| `ceilingMicroUSD` | The most a task on it may spend under the workflow it runs, or would run: what a Start counts for it |
+| `tasks` | The tasks working on the member, newest first, at most 8: `name` (the task's id, and its room's), `costMicroUSD`, `ended`, `waiting` when it has not started because something it waits for is not done, `reason` (its own code for what it waits for before a run) and `start` (the time of the Start that began it, absent for a task started any other way). A fix task counts under the issue it fixes, a review task under the member whose pull request it reviews. A deleted task stays, ended, with its last cost; a cost never drops |
 | `pullRequests` | At most 5, each `repository`, `number`, `state` (`open`, `closed`, `merged`) and `url`. For a member with a task: its tasks' pull requests. For a member without one: the pull requests GitHub links to the issue as closing it |
 
+### The record
+
+Only the record proves that an issue was started: a label, a comment or an issue's text never does.
+
+| Field | Meaning |
+|---|---|
+| `starts` | Each Start and each amount added since, oldest first, at most 100 |
+| `starts[].by`, `starts[].at` | The GitHub login of whoever pressed it, and when. No two Starts of a project share their time: it names the Start on the tasks it began (`spec.project.start`) |
+| `starts[].amountMicroUSD` | What it adds to the project's amount |
+| `starts[].issues` | The issues it approved: `repository`, `issue`, and `labelledAt`, when the factory put the start label on it. None: it only adds its amount |
+| `starts[].said` | The umbrella issue has the comment that says so |
+| `starts[].stopped` | Who stopped the project after it: `by` and `at`. Its amount no longer counts |
+| `paused` | Who paused the project: `by` and `at`. Absent while it runs |
 ## Lifecycle
 
 | On GitHub | The `Project` |

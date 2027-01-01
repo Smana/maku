@@ -4,11 +4,13 @@
 //
 // An issue carrying projects.label in a served, owned repository is a project. The leader's
 // Poller walks its sub-issue tree, joins each member to the Tasks that work on it and writes the
-// result to a Project's status: one object the broker later reads instead of GitHub. A project
-// groups, orders and reports: each member keeps what became of it and the issues it comes after, from
-// GitHub's "blocked by" links (blockers.go), and internal/projectorder makes the steps from them.
-// Nothing here starts, stops or budgets a task, and no Task or Room carries a project field:
-// membership is this join, made every pass.
+// result to a Project's status: one object the broker later reads instead of GitHub. Each member keeps
+// what became of it and the issues it comes after, from GitHub's "blocked by" links (blockers.go), and
+// internal/projectorder makes the steps from them. Membership is this join, made every pass.
+//
+// The status also holds what GitHub does not know: the record of the project's Starts, its amount and
+// its pause (internal/projectstart), which the factory's API writes. Both write through Change
+// (record.go), so a pass never loses a Start and a Start never loses a pass.
 //
 // The walk (tree.go), the join (join.go) and the status rule (status.go) are pure; the Poller
 // (poller.go) does the reads and the writes. Titles and URLs are GitHub's untrusted text, stored

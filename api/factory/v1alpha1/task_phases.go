@@ -115,6 +115,10 @@ const AnnotationDrillScored = "agents.ogenki.io/drill-scored"
 // selector sum, and the parent finds its children by it.
 const LabelParent = "agents.ogenki.io/parent"
 
+// LabelProject carries the id of the project whose Start began this task (spec.project): what a project's
+// tasks hold of its amount is a selector sum.
+const LabelProject = "agents.ogenki.io/project"
+
 // LabelRoutine carries the name of the upkeep Routine that started this Task.
 const LabelRoutine = "agents.ogenki.io/routine"
 

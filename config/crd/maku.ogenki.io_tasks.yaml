@@ -300,6 +300,25 @@ spec:
                   policy-bot merges (§2).'
                 maxLength: 64
                 type: string
+              project:
+                description: |-
+                  Project is the Start of a project that began this task: it starts when everything before it is done and
+                  while the amount approved lasts. The issue poller sets it from the Project's record, never from an issue.
+                properties:
+                  name:
+                    description: Name is the project's id.
+                    maxLength: 8
+                    pattern: ^[a-z2-7]{8}$
+                    type: string
+                  start:
+                    description: Start is the Start's time, which no other Start of
+                      the project has.
+                    format: date-time
+                    type: string
+                required:
+                - name
+                - start
+                type: object
               repository:
                 maxLength: 140
                 pattern: ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$
@@ -681,6 +700,9 @@ spec:
                 || self.parent == oldSelf.parent)
             - message: spec.origin is fixed at creation
               rule: has(self.origin) == has(oldSelf.origin)
+            - message: spec.project is fixed at creation
+              rule: has(self.project) == has(oldSelf.project) && (!has(self.project)
+                || self.project == oldSelf.project)
             - message: spec.scope never changes once set
               rule: '!has(oldSelf.scope) || (has(self.scope) && self.scope == oldSelf.scope)'
             - message: spec.intake is fixed at creation

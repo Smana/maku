@@ -177,6 +177,7 @@ Broker, bridge and CLI, by pipeline stage:
 | `internal/skillrec` | Skill recommendations: deterministic rules, task outcomes for the 30-day/60-day lines, drafted issues and copy prompts, and **Find more**'s bounded model call; Kubernetes-free |
 | `internal/roomview` | The factory's four room views as `maku` renders them; the one place that makes untrusted text inert |
 | `internal/projectorder` | The order of a project's issues: each one's step, and what its "blocked by" links say holds it back; pure, the same whoever looks |
+| `internal/projectstart` | What a project's Start means: the issues it covers, what its tasks take from the amount approved, and the first thing an issue still waits for; pure, one rule for the factory and whoever looks |
 | `internal/projectwire`, `internal/projectview` | A project's filtered view as its JSON reads (`project/v1`), and the broker's live read of `Project` objects with the per-viewer filter |
 | `internal/ghidentity`, `internal/repoaccess` | A member's GitHub login from their IdP link; whether it may read a room's repository, cached, failing closed |
 | `internal/humanapi` + `ui/dist/` | `:8080` WebSocket, room list, the Projects view, actions, embedded UI; `POST /mcp`, the humans' MCP server, which also serves the maku-handoff skill |

@@ -87,6 +87,27 @@ func TestWalkIsBreadthFirstAcrossRepositories(t *testing.T) {
 	}
 }
 
+// An issue with sub-issues of its own does no work itself, whether GitHub counts them or only lists them.
+func TestWalkSaysWhichMembersAreParents(t *testing.T) {
+	f := newForest()
+	f.add("acme/platform", 412, sub("acme/platform", 413, 1), sub("acme/platform", 414, -1), sub("acme/platform", 415, -1), sub("acme/platform", 416, 2, projectLabel))
+	f.add("acme/platform", 413, sub("acme/platform", 420, 0))
+	f.add("acme/platform", 414, sub("acme/platform", 421, 0))
+	got, err := f.walker("acme/platform").walk(t.Context(), "acme/platform", 412)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parents []int32
+	for _, m := range got.members {
+		if m.Parent {
+			parents = append(parents, m.Issue)
+		}
+	}
+	if fmt.Sprint(parents) != "[413 414]" {
+		t.Fatalf("parents = %v, want 413 and 414: 415 has none, and 416 is a project", parents)
+	}
+}
+
 func TestWalkStops(t *testing.T) {
 	t.Run("at a member that is itself a project", func(t *testing.T) {
 		f := newForest()

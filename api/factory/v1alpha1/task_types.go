@@ -57,6 +57,7 @@ type TaskList struct {
 // TaskSpec is what the task was asked to do, fixed at admission.
 // +kubebuilder:validation:XValidation:rule="has(self.parent) == has(oldSelf.parent) && (!has(self.parent) || self.parent == oldSelf.parent)",message="spec.parent is fixed at creation"
 // +kubebuilder:validation:XValidation:rule="has(self.origin) == has(oldSelf.origin)",message="spec.origin is fixed at creation"
+// +kubebuilder:validation:XValidation:rule="has(self.project) == has(oldSelf.project) && (!has(self.project) || self.project == oldSelf.project)",message="spec.project is fixed at creation"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.scope) || (has(self.scope) && self.scope == oldSelf.scope)",message="spec.scope never changes once set"
 // +kubebuilder:validation:XValidation:rule="has(self.intake) == has(oldSelf.intake) && (!has(self.intake) || self.intake == oldSelf.intake)",message="spec.intake is fixed at creation"
 // +kubebuilder:validation:XValidation:rule="self.source.kind != 'api' || (has(self.maxMicroUSD) && self.maxMicroUSD > 0)",message="an api task carries maxMicroUSD"
@@ -157,6 +158,10 @@ type TaskSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="origin never changes"
 	// +optional
 	Origin string `json:"origin,omitempty"`
+	// Project is the Start of a project that began this task: it starts when everything before it is done and
+	// while the amount approved lasts. The issue poller sets it from the Project's record, never from an issue.
+	// +optional
+	Project *TaskProject `json:"project,omitempty"`
 	// Routine is the upkeep routine provenance and resolved parameters, fixed at creation when
 	// source.kind is routine.
 	// +optional
@@ -165,6 +170,16 @@ type TaskSpec struct {
 	// issue's first lines (skills design D15). Set, the task is of the built-in class skill.
 	// +optional
 	SkillRequest *TaskSkillRequest `json:"skillRequest,omitempty"`
+}
+
+// TaskProject names the Start that began a task.
+type TaskProject struct {
+	// Name is the project's id.
+	// +kubebuilder:validation:Pattern=`^[a-z2-7]{8}$`
+	// +kubebuilder:validation:MaxLength=8
+	Name string `json:"name"`
+	// Start is the Start's time, which no other Start of the project has.
+	Start metav1.Time `json:"start"`
 }
 
 // SkillRequestGenerate is TaskSkillRequest.Kind for a generated skill (skills design D14).
@@ -963,6 +978,14 @@ const (
 	WaitReverted = envelope.WaitReverted
 	WaitDropped  = envelope.WaitDropped
 	WaitMissing  = envelope.WaitMissing
+)
+
+// What else holds back a task that a project's Start began (status.reason), once no issue does.
+const (
+	WaitingProjectPaused = "waiting_project_paused" // someone paused the project, or its umbrella issue is closed
+	WaitingProjectAmount = "waiting_project_amount" // what is left of the amount approved does not cover a run
+	WaitingTaskLimit     = "waiting_task_limit"     // today's tasks are used
+	WaitingDailyBudget   = "waiting_daily_budget"   // today's budget in dollars is spent: any task waits for it
 )
 
 // WaitsFor is an issue a task waits for, as the factory last read it.

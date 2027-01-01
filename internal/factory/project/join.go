@@ -91,13 +91,11 @@ func join(members []v1alpha1.ProjectMember, tasks []v1alpha1.Task, previous []v1
 		}
 		var rows []v1alpha1.ProjectTask
 		for _, t := range working[i] {
-			ended := v1alpha1.TerminalPhase(t.Status.Phase)
-			rows = append(rows, v1alpha1.ProjectTask{Name: t.Name, Ended: ended, Waiting: !ended && t.Status.WaitsFor != nil,
-				CostMicroUSD: max(cost[t.Name], t.Status.Usage.CostMicroUSD)})
+			rows = append(rows, rowOf(t, cost[t.Name]))
 		}
 		for _, pt := range before[k] {
 			if !exists[pt.Name] { // the Task is gone: its last cost stays
-				rows = append(rows, v1alpha1.ProjectTask{Name: pt.Name, CostMicroUSD: pt.CostMicroUSD, Ended: true})
+				rows = append(rows, v1alpha1.ProjectTask{Name: pt.Name, CostMicroUSD: pt.CostMicroUSD, Ended: true, Start: pt.Start})
 			}
 		}
 		if len(rows) > maxTasks {
@@ -106,6 +104,20 @@ func join(members []v1alpha1.ProjectMember, tasks []v1alpha1.Task, previous []v1
 		out[i].Tasks = rows
 	}
 	return out
+}
+
+// rowOf is t as its member keeps it; its cost never drops below recorded.
+func rowOf(t *v1alpha1.Task, recorded int64) v1alpha1.ProjectTask {
+	row := v1alpha1.ProjectTask{Name: t.Name, Ended: v1alpha1.TerminalPhase(t.Status.Phase), CostMicroUSD: max(recorded, t.Status.Usage.CostMicroUSD)}
+	triaged := t.Status.Phase == v1alpha1.PhaseTriaged
+	if (triaged || t.Status.Phase == v1alpha1.PhaseQueued) && strings.HasPrefix(t.Status.Reason, "waiting_") {
+		row.Reason = t.Status.Reason
+	}
+	row.Waiting = !row.Ended && (t.Status.WaitsFor != nil || triaged && row.Reason != "")
+	if t.Spec.Project != nil {
+		row.Start = t.Spec.Project.Start.DeepCopy()
+	}
+	return row
 }
 
 func newestFirst(ts []*v1alpha1.Task) {

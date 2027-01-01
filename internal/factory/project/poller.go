@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/taskid"
+	"github.com/Smana/maku/internal/projectstart"
 )
 
 // A project's result in one pass, the sync counter's label.
@@ -97,6 +98,7 @@ type linkedRead struct {
 
 // pass is what one Poll shares between its projects.
 type pass struct {
+	cfg    *config.Config
 	label  string
 	now    time.Time
 	period time.Duration
@@ -182,7 +184,7 @@ func (p *Poller) Poll(ctx context.Context) error {
 	if err := p.Tasks.List(ctx, &tasks, client.InNamespace(p.Namespace)); err != nil {
 		return fmt.Errorf("list tasks: %w", err)
 	}
-	ps := &pass{label: cfg.Projects.Label, now: now(), period: cfg.Poll.ProjectsInterval(), served: map[string]string{},
+	ps := &pass{cfg: cfg, label: cfg.Projects.Label, now: now(), period: cfg.Poll.ProjectsInterval(), served: map[string]string{},
 		tasks: tasks.Items, live: byIssue(tasks.Items), linked: map[key]linkedRead{}}
 
 	var found []umbrella
@@ -304,20 +306,28 @@ func (p *Poller) sync(ctx context.Context, ps *pass, pr *v1alpha1.Project, title
 		p.mark(ctx, pr, v1alpha1.ReasonProjectGitHubUnavailable, ps.now)
 		return resultError
 	}
+	for i := range t.members {
+		m, k := &t.members[i], keyOf(t.members[i].Repository, int(t.members[i].Issue))
+		m.CeilingMicroUSD = ceiling(ps.cfg, m.Repository, t.subs[k].Labels)
+		for _, tk := range ps.live[k] { // one that runs may have stepped up since
+			m.CeilingMicroUSD = max(m.CeilingMicroUSD, config.MicroUSD(ps.cfg.Tiers[tk.Spec.Budget.Tier].TaskUSD))
+		}
+	}
 	built := v1alpha1.ProjectStatus{Title: clip(title, maxTitle), URL: link(url), State: st, ClosedAt: closedAt,
 		Members: t.members, Unserved: t.unserved, Truncated: t.truncated}
-	changed := visibleChanged(pr.Status, built)
-	next, write := synced(pr.Status, built, ps.now, ps.period)
-	if write {
-		pr.Status = next
-		if err := p.Projects.Status().Update(ctx, pr); err != nil {
-			p.log().Warn("project status write failed", "project", pr.Name, "err", err)
-			return resultError
-		}
-		if changed && p.NotifyProjectUpdated != nil {
-			if err := p.NotifyProjectUpdated(ctx, pr.Name, pr.Spec.Repository, pr.Status.State); err != nil {
-				p.log().Warn("project updated notification failed", "project", pr.Name, "repository", pr.Spec.Repository, "err", err)
-			}
+	changed := false
+	if err := Change(ctx, p.Projects, pr, func(pr *v1alpha1.Project) error {
+		built.SpentMicroUSD, built.HeldMicroUSD = projectstart.Totals(pr, ps.tasks)
+		changed = visibleChanged(pr.Status, built)
+		pr.Status, _ = synced(pr.Status, built, ps.now, ps.period)
+		return nil
+	}); err != nil {
+		p.log().Warn("project status write failed", "project", pr.Name, "err", err)
+		return resultError
+	}
+	if changed && p.NotifyProjectUpdated != nil {
+		if err := p.NotifyProjectUpdated(ctx, pr.Name, pr.Spec.Repository, pr.Status.State); err != nil {
+			p.log().Warn("project updated notification failed", "project", pr.Name, "repository", pr.Spec.Repository, "err", err)
 		}
 	}
 	if built.Truncated > 0 {
