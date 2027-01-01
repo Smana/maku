@@ -282,7 +282,8 @@ still wins for one issue.
   may now spend up to $13.60 instead of $5.10." A choice this factory does not offer fails it, with the workflows it
   has. `maku repo lint` cannot see that one: it runs offline. A commit is checked once: push again after the platform
   adds the workflow.
-- **It is live within five minutes of the merge.**
+- **It is live within five minutes of the merge.** The repository's page then says so, under **Workflows**: "Default
+  workflow: careful, from .github/maku.yaml".
 - **A block with a fault keeps the last good one**, and never changes who owns the repository. The `Repository`'s
   `ConfigValid` condition says what is wrong.
 

@@ -31,6 +31,9 @@ const (
 // NoTemplate is Profile.NotOffered for a profile that sets no template (P15).
 const NoTemplate = "no_template"
 
+// FromPlatform is a Catalogue's DefaultFrom when the platform chose the default workflow.
+const FromPlatform = "platform"
+
 // Catalogue is one repository's offer, as one caller sees it. Since the workflow left the class
 // (WF4), every class offers the same workflows: Profiles, DefaultWorkflow first.
 type Catalogue struct {
@@ -46,6 +49,9 @@ type Catalogue struct {
 	// DefaultWorkflow is the workflow a task runs when no label names one: the repository's
 	// workflow.default (WF3).
 	DefaultWorkflow string `json:"defaultWorkflow"`
+	// DefaultFrom is where DefaultWorkflow comes from (WS3): the repository's own file that chose it, or
+	// FromPlatform. A factory that reads no choice from that file does not send it.
+	DefaultFrom string `json:"defaultFrom,omitempty"`
 	// Profiles are the factory's workflows by name, none excepted (WF1).
 	Profiles map[string]Profile `json:"profiles"`
 	// Outcomes are the task outcomes this factory offers (phase F): change by default.

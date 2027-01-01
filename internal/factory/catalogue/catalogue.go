@@ -7,6 +7,7 @@
 package catalogue
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -112,6 +113,7 @@ func Build(cfg *config.Config, repository string, maintainer bool) (Catalogue, b
 		Maintainer:      maintainer,
 		Classes:         []Class{},
 		DefaultWorkflow: rc.DefaultWorkflow(),
+		DefaultFrom:     cmp.Or(rc.Workflow.DefaultFrom, offer.FromPlatform),
 		Profiles:        map[string]Profile{},
 		Outcomes:        cfg.OutcomesOr(),
 	}

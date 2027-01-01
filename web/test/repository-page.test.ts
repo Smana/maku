@@ -180,13 +180,14 @@ describe("what holds for every policy", () => {
     const p = healthy();
     p.report.guardrails = { protectedFiles: ["^\\.github/", "^secrets/"], maxPatchFiles: 20 };
     p.report.bindings![0].parameters.protectedFiles = ["^secrets/", "^docs/legal/"];
-    p.catalogue = { repository: REPO, evaluation: { mode: "off", controlPercent: 0 }, approveToMerge: true, maintainer: true, classes: [], defaultWorkflow: "standard",
+    p.catalogue = { repository: REPO, evaluation: { mode: "off", controlPercent: 0 }, approveToMerge: true, maintainer: true, classes: [], defaultWorkflow: "standard", defaultFrom: ".github/maku.yaml",
       profiles: { standard: { template: "solo", roles: ["implementer"], tier: "", checks: true, testFirst: false, loop: "", description: "<b>One</b> agent", offered: true } } };
     await mount(HREF, { [API]: p });
     const folds = [...app.querySelectorAll<HTMLDetailsElement>(".repository-policies > details")];
     expect(folds.map((d) => [d.querySelector("summary")!.textContent, d.open])).toEqual([["What the modes mean", false], ["Workflows (1)", false], ["Protected paths (3)", false],
       ["Factory guardrails", false], ["How confidence is calculated", false]]);
     expect(folds[1].querySelector("b")).toBeNull(); // a maintainer's text is text
+    expect(folds[1].querySelector("p")!.textContent).toBe("Default workflow: standard, from .github/maku.yaml");
     expect(folds[2].textContent).toContain("docs-links also refuses these.");
     expect([...app.querySelectorAll(".class-card")].some((c) => c.textContent!.includes("One agent") || c.textContent!.includes("^secrets/"))).toBe(false);
   });
