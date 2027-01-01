@@ -67,6 +67,7 @@ func TestWorkflowHash(t *testing.T) {
 		"a budget":             {"workflows: {careful: {budget: standard}}", false},
 		"the stall steps":      {"loops: {default: {stallSteps: 90}}", false},
 		"a row's model":        {"loops: {careful: {models: {reviewer: {standard: gemini-standard}}}}", false},
+		"its scoper's model, from a triager's row": {"loops: {default: {models: {triager: {standard: gemini-standard}}}}", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := mustParse(t, metered+tc.file+"\n").WorkflowHash(WorkflowCareful); (got == was) != tc.same {
@@ -74,6 +75,13 @@ func TestWorkflowHash(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a triager's row, but its scoper has a model", func(t *testing.T) {
+		withScoper := mustParse(t, metered+"workflows: {careful: {models: {scoper: gemini-standard}}}\n").WorkflowHash(WorkflowCareful)
+		withBoth := mustParse(t, metered+"workflows: {careful: {models: {scoper: gemini-standard}}}\nloops: {default: {models: {triager: {standard: gemini-standard}}}}\n").WorkflowHash(WorkflowCareful)
+		if withBoth != withScoper {
+			t.Fatalf("it was %s, it is %s", withScoper, withBoth)
+		}
+	})
 	if got := tuned.WorkflowHash("nope"); got != "" {
 		t.Errorf("an unknown workflow has a hash: %s", got)
 	}

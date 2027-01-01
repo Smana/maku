@@ -115,7 +115,11 @@ func (c *Config) WorkflowSettings(name string) []WorkflowSetting {
 	}
 	models := c.rowOf(row).Models
 	for _, role := range slices.Sorted(maps.Keys(models)) {
-		if p.Models[role] != "" || !slices.Contains(roles, role) { // the workflow's own model wins (ModelFor)
+		stage := role
+		if role == "triager" && slices.Contains(roles, "scoper") { // a scoper runs as one
+			stage = "scoper"
+		}
+		if p.Models[role] != "" || p.Models[stage] != "" || !slices.Contains(roles, stage) { // the workflow's own model wins (ModelFor)
 			continue
 		}
 		for _, tier := range slices.Sorted(maps.Keys(models[role])) {

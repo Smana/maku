@@ -139,7 +139,8 @@ its split, its code search and its judge, with no warning. Before you upgrade, t
 - **Such an entry gets the rest back.** `careful` with only `models` plans, searches and is judged again,
   and a task may spend up to $13.60. To keep what you run today, write the workflow whole, with `stages`.
   To turn off one part, such as the judge, write it in `overrides`.
-- **An entry that writes `stages`, `template`, `tier`, `loop` or `checks` does not change.**
+- **An entry that writes `stages`, `template`, `tier`, `loop` or `checks` still takes nothing from the shipped
+  workflow.** Only two points below can change what it runs: `stallSteps`, and the scoper's model.
 - **A `loops` row with only `models` no longer replaces the shipped workflow**, nor does `loops.default` with only
   `models` and `stallSteps`. The workflow gets its stages back.
 - **`loops.default.stallSteps` now counts for every workflow that stops a run that commits nothing.** One
@@ -147,6 +148,10 @@ its split, its code search and its judge, with no warning. Before you upgrade, t
 - **Any other row for a shipped workflow still replaces it.** `maku config validate`, `maku workflow show` and the
   factory's log now say what it loses. Write the change in `workflows.<name>.overrides` and remove the row: it will be refused together
   with `templates`.
+- **A workflow that names a model for its scoper now runs it on that model**, on public repositories (on a
+  private one, a `tier-*` name only). Until now the line did nothing, and the scoper ran on its tier's model.
+  On OpenCode, a Gemini model moves [the whole task to OpenHands]({{< relref "/docs/use/repositories/opencode-harness.md#selecting-opencode" >}}),
+  its implementer too. To keep what you run today, remove the line.
 
 See [change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}).
 

@@ -178,6 +178,37 @@ func TestPinModelForEveryRole(t *testing.T) {
 	}
 }
 
+// A workflow names its scoper's model by the stage, as it names its effort, though the run is a triager's.
+func TestTheScoperRunsOnTheModelItsWorkflowNames(t *testing.T) {
+	for name, tc := range map[string]struct {
+		dataClass string
+		models    map[string]config.ModelAlias
+		want      string
+		source    string
+	}{
+		"named by its stage":        {"public", map[string]config.ModelAlias{"scoper": "gemini-standard"}, "gemini-standard", v1alpha1.ModelSourceClassModels},
+		"named by its run's role":   {"public", map[string]config.ModelAlias{"triager": "mistral-light"}, "mistral-light", v1alpha1.ModelSourceClassModels},
+		"named by both":             {"public", map[string]config.ModelAlias{"scoper": "gemini-standard", "triager": "mistral-light"}, "gemini-standard", v1alpha1.ModelSourceClassModels},
+		"in a private repository":   {"internal", map[string]config.ModelAlias{"scoper": "gemini-standard"}, "agent-default", v1alpha1.ModelSourceTier},
+		"another stage's is not it": {"public", map[string]config.ModelAlias{"reviewer": "gemini-standard"}, "agent-default", v1alpha1.ModelSourceTier},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRig(t)
+			cfg := g.r.Cfg.Current()
+			cfg.Tiers["light"] = config.Tier{Model: "agent-default", RunTokens: 300_000, TaskTokens: 600_000, RunMinutes: 20}
+			cfg.HarnessProfiles = map[string]config.HarnessProfile{"careful": {Models: tc.models}}
+			tk := issueTask("3buqdlot", 7, "x")
+			tk.Spec.DataClass, tk.Spec.PredictedClass, tk.Spec.Template = tc.dataClass, "review", "pair"
+			tk.Spec.Budget = v1alpha1.Budget{Tier: "standard", Model: "agent-default", RunTokens: 1_500_000, RunMinutes: 45}
+			tk.Status.Profile = &v1alpha1.ProfileStatus{Name: "careful", Source: "label"}
+			s := scoper(g.r, tk)
+			if got := g.r.pinModel(cfg, tk, &s); s.Model != tc.want || got != tc.source {
+				t.Fatalf("model %q source %q, want %q %q", s.Model, got, tc.want, tc.source)
+			}
+		})
+	}
+}
+
 func scoper(r *Reconciler, t *v1alpha1.Task) runs.Spec { return r.scoperSpec(r.Cfg.Current(), t, "x") }
 func tester(r *Reconciler, t *v1alpha1.Task) runs.Spec { return r.testerSpec(r.Cfg.Current(), t, "x") }
 func investigator(r *Reconciler, t *v1alpha1.Task) runs.Spec {
