@@ -28,7 +28,7 @@ describe("the aurora gradient", () => {
 describe("cards", () => {
   const cards = [".class-card", ".settings-card", ".cli-card", ".policy-header", ".settings .proposal",
     ".approval", ".needs-other li.need", ".tool", ".not-migrated", ".grant", ".sk-msg",
-    ".routine-card"];
+    ".routine-card", ".workflow"];
   it.each(cards)("%s takes the card shape", (sel) => {
     const b = rule(sel);
     expect(b).toMatch(/border-radius:\s*var\(--radius-md\)/);

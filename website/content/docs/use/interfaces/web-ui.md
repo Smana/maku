@@ -149,6 +149,9 @@ the hardening mode, whether routines can be saved from the UI, install notices, 
 recommendation switches (so you can turn them on or off before any tip exists). **Accounts**
 links `/link/github` and `/link/slack`.
 
+`/workflows` shows what each workflow runs, stage by stage, which settings are yours, and where a failed
+task goes next ([reference]({{< relref "/docs/reference/web-ui-settings.md#workflows-page" >}})).
+
 {{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="800" alt="The System page: broker and factory versions, the install's environment and the linked accounts." >}}
 
 ## When something fails {#when-something-fails}

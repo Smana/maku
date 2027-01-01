@@ -67,6 +67,7 @@ bookmarks redirect client-side to `/system` and `/policies*`.
 | Page | Shows |
 |---|---|
 | `/system` | The **Environment** panel printing broker and factory Maku versions (flagging version skew), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices from `GET /api/install` ([light](/images/web-ui/settings-env-1280-light.png), [dark](/images/web-ui/settings-env-1280-dark.png)), followed by **Accounts** (who you are signed in as, whether your GitHub account is linked, and links to `/link/github` and `/link/slack`) and, when `human.recommendations` is on, **Recommendations** switches (toggling the post-task question and the start-form tip via `PUT /api/advice/switches`) |
+| `/workflows` | What each workflow runs, stage by stage, which settings are yours, and where a failed task goes next ([The Workflows page](#workflows-page)) |
 | `/policies` | One row per repository, the one whose policy is closest to going live first and any that cannot be read last: live and shadow policies, pull requests merged on their own and after approval over 30 days, and the next step of the closest policy. Reports are read four at a time and each row fills in alone (`…` until then). A row opens to its policies: mode, agreed decisions with a bar (`4 of 20`), wrong calls, rollback drill and next step; policies with nothing counted fold under **No evidence yet (N)**. A refused binding shows as a word on the row and in full inside it. The policy catalog below links each reusable policy by what it allows and how many repositories use it |
 | `/policies/<owner>/<name>` | A repository's five tabs — **Policies** (default), **Decisions** (`?tab=decisions`), **Edit** (`?tab=edit`), **Skills** (`?tab=skills`), and **Suggestions** (`?tab=suggestions`). On **Policies**: one line when the repository is **Connected and valid**, else a chip per problem in words, a refused binding's field and fix, and the hardening readiness with who can see more. **Repository and merge settings** folds what serves it. Then a row per policy, the closest to going live first: what it merges in plain words, mode, progress, next step. It opens to the rest: raw patterns behind **Show raw file patterns**, statistics under **How sure is this?**, what blocks its promotion, each command with **Copy**. `#class-<policy>` opens one. Folds below say once what holds for every policy: the modes, **Workflows (N)**, **Protected paths (N)**, the factory's guardrails, how confidence is calculated ([light](/images/web-ui/policy-repository-1280-light.png), [dark](/images/web-ui/policy-repository-1280-dark.png)) |
 | `/policies/<owner>/<name>?tab=decisions` | The recent decisions, read when the tab opens, one row per pull request and ten at a time: its latest outcome (the others folded, with a link to everything recorded), policy (linked to its card), deciding criterion with measured files and lines (plus **Create approval rule** on human-held decisions), and age; and a field to open one pull request's timeline |
@@ -107,6 +108,21 @@ more, a repository's page has a search over their names and modes. Both show how
 ("3 of 9 repositories") and offer **Clear** when none does. The choices are kept in the address (`?q=`,
 `?status=`), so a filtered page can be shared; `/` focuses the field, except while you type in another
 one, and Escape clears it.
+
+### The Workflows page {#workflows-page}
+
+`/workflows` shows every workflow, one under the other: `quick`, `standard` and `careful`, then your own. Anyone
+signed in who can read one repository may open it. It needs a factory (`factoryURL`), and it changes nothing:
+workflows live in your platform's config ([Change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}})).
+
+| On a row | Means |
+|---|---|
+| **Default in acme/api**, or in several repositories | They run it when nothing names another workflow. Only the repositories you can read are counted and named |
+| `up to $5.10` | The most one task may spend. A repository can lower it (`workflow.budget`) |
+| A stage | Its model, its effort when one is set, and what it does: `splits into up to 4 parts`, `with code search`, `2 rounds`. The same stage is always in the same column |
+| A dashed stage | It runs only where a repository asks for it (`workflow.testFirst`) |
+| `yours` | Your platform's config sets it. The rest comes with Maku |
+| An arrow, or a sentence | Where a task goes when it fails. With neither, a person takes it |
 
 ### A policy's page, in words
 
