@@ -6,17 +6,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/go-github/v92/github"
 	"github.com/shurcooL/githubv4"
 )
-
-// maxSubIssueCache bounds the sub-issue ETag cache: past it the cache is dropped whole, and the
-// next reads are plain 200s.
-const maxSubIssueCache = 4096
 
 // SubIssue is one direct sub-issue of an issue, as REST lists it.
 type SubIssue struct {
@@ -44,42 +39,21 @@ type LinkedPR struct {
 	MergedAt   time.Time // zero while it has not merged
 }
 
-type subCacheEntry struct {
-	etag  string
-	items []SubIssue
-}
-
-// SubIssues lists issue number's direct sub-issues: one page of 100, a pull request left out. It
-// keeps the last ETag per issue and sends If-None-Match, so an unchanged list answers 304 and
-// spends no primary rate-limit quota, as Labeled does.
+// SubIssues lists issue number's direct sub-issues: one page of 100, a pull request left out.
 func (g *GitHub) SubIssues(ctx context.Context, number int) ([]SubIssue, error) {
 	const doing = "list sub-issues"
 	if number < 1 {
 		return nil, fmt.Errorf("forge: %d is not an issue number", number)
 	}
-	g.subMu.Lock()
-	cached, hasCache := g.subs[number]
-	g.subMu.Unlock()
-
 	u := fmt.Sprintf("repos/%s/%s/issues/%d/sub_issues?per_page=100", g.owner, g.name, number)
 	req, err := g.rest.NewRequest(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, wrap(doing, err)
 	}
-	if hasCache && cached.etag != "" {
-		req.Header.Set("If-None-Match", cached.etag)
-	}
 	var iss []*github.Issue
-	resp, err := g.rest.Do(req, &iss)
-	if resp != nil && resp.StatusCode == http.StatusNotModified && hasCache {
-		g.mark(nil)
-		return cloneSubIssues(cached.items), nil
-	}
+	_, err = g.rest.Do(req, &iss)
 	g.mark(err)
 	if err != nil {
-		g.subMu.Lock()
-		delete(g.subs, number)
-		g.subMu.Unlock()
 		return nil, wrap(doing, err)
 	}
 	out := make([]SubIssue, 0, len(iss))
@@ -105,31 +79,7 @@ func (g *GitHub) SubIssues(ctx context.Context, number int) ([]SubIssue, error) 
 		}
 		out = append(out, s)
 	}
-	var etag string
-	if resp != nil {
-		etag = resp.Header.Get("ETag")
-	}
-	g.subMu.Lock()
-	switch etag {
-	case "":
-		delete(g.subs, number)
-	default:
-		if g.subs == nil || len(g.subs) >= maxSubIssueCache {
-			g.subs = make(map[int]subCacheEntry)
-		}
-		g.subs[number] = subCacheEntry{etag: etag, items: cloneSubIssues(out)}
-	}
-	g.subMu.Unlock()
 	return out, nil
-}
-
-func cloneSubIssues(in []SubIssue) []SubIssue {
-	out := make([]SubIssue, len(in))
-	for i, s := range in {
-		s.Labels = slices.Clone(s.Labels)
-		out[i] = s
-	}
-	return out
 }
 
 // repositoryOf is the owner/name at the end of a REST repository_url
