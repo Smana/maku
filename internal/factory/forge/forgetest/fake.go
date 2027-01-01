@@ -40,6 +40,7 @@ type Fake struct {
 	subListErr      error
 	blockers        map[string][]forge.Blocker
 	blockersErr     error
+	tagged          tagged
 	linked          map[int][]forge.LinkedPR
 	linkedErr       error
 	events          map[int][]forge.LabelEvent

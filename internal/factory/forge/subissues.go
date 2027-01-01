@@ -53,6 +53,8 @@ type LinkedPR struct {
 	State      string // open | closed | merged
 	URL        string
 	MergedAt   time.Time // zero while it has not merged
+	// MergeCommitSHA is what it merged as, as PR's.
+	MergeCommitSHA string
 }
 
 // SubIssues lists issue number's direct sub-issues: one page of 100, a pull request left out.
@@ -171,11 +173,12 @@ func (g *GitHub) LinkedPullRequests(ctx context.Context, number int) ([]LinkedPR
 				Issue struct {
 					Linked struct {
 						Nodes []struct {
-							Number     int
-							State      string
-							URL        string `graphql:"url"`
-							MergedAt   *githubv4.DateTime
-							Repository struct {
+							Number      int
+							State       string
+							URL         string `graphql:"url"`
+							MergedAt    *githubv4.DateTime
+							MergeCommit *struct{ Oid string }
+							Repository  struct {
 								NameWithOwner string `graphql:"nameWithOwner"`
 							}
 						}
@@ -199,6 +202,9 @@ func (g *GitHub) LinkedPullRequests(ctx context.Context, number int) ([]LinkedPR
 		l := LinkedPR{Repository: n.Repository.NameWithOwner, Number: n.Number, State: strings.ToLower(n.State), URL: n.URL}
 		if n.MergedAt != nil {
 			l.MergedAt = n.MergedAt.Time
+		}
+		if n.MergeCommit != nil {
+			l.MergeCommitSHA = n.MergeCommit.Oid
 		}
 		out = append(out, l)
 	}

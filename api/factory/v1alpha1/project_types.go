@@ -244,6 +244,23 @@ type ProjectBlocker struct {
 	Work string `json:"work,omitempty"`
 }
 
+// ProjectRelease is how far what an issue brought is on its way into a version of its repository.
+type ProjectRelease struct {
+	// State is waiting while no version has it, then what the checks of the version say: running, failed, or
+	// passed for their first minutes. It is done once the version counts, and unseen when this factory has no
+	// merger App, which is what reads checks.
+	// +kubebuilder:validation:Enum=waiting;running;failed;passed;done;unseen
+	State string `json:"state"`
+	// Version is the tag of the version, absent while none has it.
+	// +kubebuilder:validation:MaxLength=256
+	// +optional
+	Version string `json:"version,omitempty"`
+	// Check is the check that failed.
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	Check string `json:"check,omitempty"`
+}
+
 // ProjectTask is one Task of a member, kept after the Task is gone.
 type ProjectTask struct {
 	// +kubebuilder:validation:Pattern=`^[a-z2-7]{8}$`
