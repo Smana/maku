@@ -480,6 +480,49 @@ func Inbox(items []Need) []Need {
 	return out
 }
 
+// Ask is what n asks for, for a view that lists needs beside other things: the word for the link to it, as the
+// room list has it (web/src/rooms-list.ts), and a few fixed words with the item's own numbers, never What,
+// which may quote an agent.
+func (n Need) Ask() (label, text string) {
+	switch n.Kind {
+	case NeedMerge:
+		if n.Approve {
+			return "Review", fmt.Sprintf("Approve pull request #%d", n.PR)
+		}
+		return "Review", fmt.Sprintf("Merge pull request #%d", n.PR)
+	case NeedReview:
+		return "Review", fmt.Sprintf("Review pull request #%d", n.PR)
+	case NeedQuestion:
+		if n.Issue > 0 {
+			return "Answer", fmt.Sprintf("Answer the question on issue #%d", n.Issue)
+		}
+		return "Answer", "Answer the question on its issue"
+	case NeedMention:
+		return "Reply", "Answer in Team"
+	case NeedPlanConfirmation:
+		return "Review", "Say whether to split the task"
+	case NeedPlanReview:
+		return "Review", "Review the plan"
+	case NeedApproval:
+		return "Review", "Approve a pending action"
+	case NeedCapabilityApproval:
+		return "Review", "Approve a cloud check"
+	case NeedHold:
+		return "Review", "Let the task go on"
+	case NeedFailedCheck:
+		return "Retry", "Run the failed check again"
+	case NeedRecovery:
+		switch {
+		case n.Type == TypeBlocked: // nothing failed: what the task waited for is not coming
+			return "Decide", "Start the task anyway, or drop it"
+		case n.RetryHeld:
+			return "Review", "Decide what happens to the task"
+		}
+		return "Retry", "Retry the task"
+	}
+	return "Review", "Open the task"
+}
+
 // Key is an item's identity across rooms: "<room>/<kind>/<id>", so two surfaces name the same item.
 func (n Need) Key() string { return n.Room + "/" + n.Kind + "/" + n.ID }
 

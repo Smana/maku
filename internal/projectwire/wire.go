@@ -12,8 +12,8 @@ import "time"
 // Schema is View's schema field.
 const Schema = "project/v1"
 
-// View is GET /api/projects/{id}: one project as one viewer may read it. Progress, NeedsYou and
-// the groups cover the members the viewer sees; Restricted counts those they do not.
+// View is GET /api/projects/{id}: one project as one viewer may read it. Progress, NeedsYou, the
+// steps and the groups cover the members the viewer sees; Restricted counts those they do not.
 type View struct {
 	Schema     string     `json:"schema"`
 	ID         string     `json:"id"`
@@ -34,8 +34,29 @@ type View struct {
 	Unserved     int    `json:"unserved"`
 	Truncated    int    `json:"truncated"`
 	// Following is true when the caller explicitly follows this project.
-	Following bool    `json:"following,omitempty"`
-	Groups    []Group `json:"groups"`
+	Following bool `json:"following,omitempty"`
+	// Steps are the members in the order of their "blocked by" links, as every surface shows them.
+	Steps []Step `json:"steps"`
+	// Groups are the same members by repository, for a reader from before the steps.
+	Groups []Group `json:"groups,omitempty"`
+}
+
+// A step's states. Now is the first step with work left in it.
+const (
+	StepDone  = "done"
+	StepNow   = "now"
+	StepLater = "later"
+)
+
+// Step is the issues that come after one of the step before, and after nothing later: the first step's come
+// after none. Its number and its state are the same whoever reads the project.
+type Step struct {
+	Number int    `json:"number"`
+	State  string `json:"state"`
+	// Members keep the factory's order, those that are finished last.
+	Members []Member `json:"members"`
+	// Restricted counts the step's issues the viewer may not read.
+	Restricted int `json:"restricted,omitempty"`
 }
 
 // Group is the visible members of one repository.
@@ -44,29 +65,47 @@ type Group struct {
 	Members    []Member `json:"members"`
 }
 
-// Member is one issue below the umbrella. Room is its newest task's room, absent without a task;
-// Status is that room's status line, absent once the room is gone. Project is the id of a nested
-// project when the member is itself an umbrella.
+// Member is one issue below the umbrella. Room is its newest task's room, absent without a task.
+// Project is the id of a nested project when the member is itself an umbrella.
 type Member struct {
-	Issue int    `json:"issue"`
-	Title string `json:"title"`
-	URL   string `json:"url"`
-	State string `json:"state"` // open or closed
-	Room  string `json:"room,omitempty"`
+	Repository string `json:"repository"`
+	Issue      int    `json:"issue"`
+	Title      string `json:"title"`
+	URL        string `json:"url"`
+	State      string `json:"state"` // open or closed
+	Room       string `json:"room,omitempty"`
 	// Author is the GitHub login that started the member's newest task, absent when unknown.
-	Author       string        `json:"author,omitempty"`
-	Status       *Status       `json:"status,omitempty"`
-	NeedsYou     bool          `json:"needsYou"`
+	Author string `json:"author,omitempty"`
+	// Status says where the issue stands: its room's status line while a task works on it, else Reason in words.
+	Status *Status `json:"status,omitempty"`
+	// Reason is why it stands there, one of the Reason words.
+	Reason   string `json:"reason,omitempty"`
+	NeedsYou bool   `json:"needsYou"`
+	// Need is what it asks of the viewer, absent when it asks nothing.
+	Need *Need `json:"need,omitempty"`
+	// WaitedBy is how many of the issues the viewer sees wait for this one.
+	WaitedBy     int           `json:"waitedBy,omitempty"`
 	PullRequests []PullRequest `json:"pullRequests,omitempty"`
 	CostMicroUSD int64         `json:"costMicroUSD"`
 	Project      string        `json:"project,omitempty"`
 }
 
-// Status is a room's status line as the room list gives it: fixed words, never agent text.
+// Status is a status line as the room list gives it: fixed words, issue numbers and repository names, never
+// agent text. Kind is a room's status kind, or not-started.
 type Status struct {
 	Kind string `json:"kind"`
 	Icon string `json:"icon"`
 	Text string `json:"text"`
+}
+
+// Need is what a member's room asks of the viewer: the room, what names the need's card on its page, and the
+// broker's fixed words for it.
+type Need struct {
+	Room  string `json:"room"`
+	Kind  string `json:"kind"`
+	ID    string `json:"id"`
+	Label string `json:"label"` // for the link to it: Review
+	Text  string `json:"text"`  // what it asks: Approve pull request #420
 }
 
 // PullRequest is a pull request that carries a member. State is open, closed or merged.
@@ -94,7 +133,7 @@ type Row struct {
 	Following bool `json:"following,omitempty"`
 }
 
-// Progress is the closed members over all the visible ones.
+// Progress is the finished members, done or dropped, over all the visible ones.
 type Progress struct {
 	Done  int `json:"done"`
 	Total int `json:"total"`

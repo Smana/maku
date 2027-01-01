@@ -658,3 +658,40 @@ func TestAnEscalationWhosePullRequestClosedAsksNothing(t *testing.T) {
 		t.Fatalf("items %+v", got)
 	}
 }
+
+// Every kind asks in its own few words, under the word the room list has for it (web/test/rooms-list.test.ts).
+// They hold the item's numbers and never its prose: an approval's What is an agent's.
+func TestNeedAsk(t *testing.T) {
+	kinds := map[string]string{}
+	for _, kind := range summary.NeedKinds() {
+		label, text := summary.Need{Kind: kind, ID: "a1", What: "rm -rf /", Issue: 12, PR: 91}.Ask()
+		if other := kinds[text]; label == "" || text == "" || other != "" || strings.Contains(text, "rm -rf") {
+			t.Errorf("%s asks %q %q, as %q does", kind, label, text, other)
+		}
+		kinds[text] = kind
+	}
+	for name, tc := range map[string]struct {
+		need summary.Need
+		want string
+	}{
+		"a merge an approval settles":          {summary.Need{Kind: summary.NeedMerge, PR: 91, Approve: true}, "Review: Approve pull request #91"},
+		"a merge by hand":                      {summary.Need{Kind: summary.NeedMerge, PR: 91}, "Review: Merge pull request #91"},
+		"a review":                             {summary.Need{Kind: summary.NeedReview, PR: 91}, "Review: Review pull request #91"},
+		"a question":                           {summary.Need{Kind: summary.NeedQuestion, Issue: 12}, "Answer: Answer the question on issue #12"},
+		"a question of an unnumbered one":      {summary.Need{Kind: summary.NeedQuestion}, "Answer: Answer the question on its issue"},
+		"a comment that names the viewer":      {summary.Need{Kind: summary.NeedMention}, "Reply: Answer in Team"},
+		"an approval":                          {summary.Need{Kind: summary.NeedApproval}, "Review: Approve a pending action"},
+		"a check that never settled":           {summary.Need{Kind: summary.NeedFailedCheck}, "Retry: Run the failed check again"},
+		"a task that failed":                   {summary.Need{Kind: summary.NeedRecovery, Type: summary.TypeFailed}, "Retry: Retry the task"},
+		"a task that cannot run again":         {summary.Need{Kind: summary.NeedRecovery, RetryHeld: true}, "Review: Decide what happens to the task"},
+		"a task whose blocker is never coming": {summary.Need{Kind: summary.NeedRecovery, Type: summary.TypeBlocked}, "Decide: Start the task anyway, or drop it"},
+		"a kind from a later broker":           {summary.Need{Kind: "something_new"}, "Review: Open the task"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			label, text := tc.need.Ask()
+			if got := label + ": " + text; got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

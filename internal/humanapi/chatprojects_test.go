@@ -94,9 +94,12 @@ func TestChatProjectGet(t *testing.T) {
 	)
 	mixedProject.Status.Members[1].Title = "SECRET PRIVATE TITLE"
 
+	waits := testMember("Smana/pub", 415, "open")
+	waits.BlockedBy = []factoryv1.ProjectBlocker{{Repository: "smana/pub", Issue: 414}, {Repository: "Smana/priv", Issue: 8}}
 	internalRoomProject := testProject("p234567c", "Smana/pub", 420, factoryv1.ProjectOpen,
 		testMember("Smana/pub", 413, "open", roomID),
 		testMember("Smana/pub", 414, "open", roomC),
+		waits,
 	)
 	internalRoomProject.Status.Members[1].Title = "INTERNAL ROOM SECRET"
 
@@ -217,8 +220,13 @@ func TestChatProjectGet(t *testing.T) {
 			t.Fatalf("status = %d, out = %v", code, out)
 		}
 		raw, _ := json.Marshal(out)
-		if strings.Contains(string(raw), "INTERNAL ROOM SECRET") {
-			t.Fatalf("internal room member leaked: %s", raw)
+		for _, leak := range []string{"INTERNAL ROOM SECRET", "#414", "Smana/priv", "priv#8"} {
+			if strings.Contains(string(raw), leak) {
+				t.Fatalf("internal room member or private blocker leaked %q: %s", leak, raw)
+			}
+		}
+		if !strings.Contains(string(raw), "Waits for 2 issues you can't see") {
+			t.Fatalf("the member that waits for them must say so: %s", raw)
 		}
 		if out["restricted"] != float64(1) {
 			t.Fatalf("restricted = %v, want 1", out["restricted"])
@@ -242,8 +250,8 @@ func TestChatProjectGet(t *testing.T) {
 			out["url"] != "https://maku.example/projects/"+projectOld || out["title"] != "" || out["repository"] != "" {
 			t.Fatalf("unexpected restricted umbrella stub: %v", out)
 		}
-		if groups, ok := out["groups"].([]any); !ok || len(groups) != 0 {
-			t.Fatalf("restricted umbrella must have empty groups, got %v", out["groups"])
+		if steps, ok := out["steps"].([]any); !ok || len(steps) != 0 || out["groups"] != nil {
+			t.Fatalf("restricted umbrella must have no step and no group, got %v and %v", out["steps"], out["groups"])
 		}
 	})
 
