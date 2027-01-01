@@ -85,6 +85,11 @@ func TestADroppedDependencyOffersStartAnyway(t *testing.T) {
 		if c := rig.lastPost(); c.text != "<@U07GHI>: start task #42 without waiting for #12 or any other issue?" || !strings.Contains(string(c.blocks), `"text":"Start anyway"`) {
 			t.Fatalf("%q %s", c.text, c.blocks)
 		}
+		ab.sum.Status.WaitsFor = &summary.WaitsFor{WaitsForFact: envelope.WaitsForFact{Elsewhere: true, Why: envelope.WaitDropped}}
+		pressAct(t, rig, "U07GHI", p.ts, actionActRetry, "v1|act|retry|"+answerRoom, "1729.0602")
+		if c := rig.lastPost(); c.text != "<@U07GHI>: start task #42 without waiting for any other issue?" {
+			t.Fatalf("%q", c.text)
+		}
 	}
 }
 

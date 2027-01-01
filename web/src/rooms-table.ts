@@ -5,6 +5,7 @@
 
 import { statusIcon } from "./icons";
 import { needType, needTypeRank } from "./needs";
+import type { WaitsFor } from "./run-status";
 import { ago } from "./summary";
 
 // One row of GET /api/rooms (docs/reference/api.md). lastEventAt is omitted for a room with no event.
@@ -13,7 +14,7 @@ export interface RoomRow {
   repository?: string; issue?: number; title?: string; author?: string; task?: string; pr?: number;
   prURL?: string; // the pull request on GitHub; absent from an older broker
   following?: boolean; needsYou?: number;
-  need?: { kind: string; type?: string; id: string; what: string; url?: string; retryHeld?: boolean; waitsFor?: { issue: number; why: string } };
+  need?: { kind: string; type?: string; id: string; what: string; url?: string; retryHeld?: boolean; waitsFor?: WaitsFor };
   lastEventAt?: string;
   // status is the room page's status line, computed by the broker (summary.StatusLine): fixed words
   // and numbers, never agent text. Absent from an older broker, or when it does not know the state.

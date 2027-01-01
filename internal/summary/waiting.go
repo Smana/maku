@@ -183,6 +183,7 @@ var summaryReasonCodes = []string{
 	"waiting_upkeep_review_wip",
 	"waiting_human_priority",
 	"waiting_daily_budget",
+	"waiting_project_paused",
 	"waiting_room_log",
 	"waiting_broker_permission",
 	"budget-upkeep",
@@ -467,12 +468,42 @@ func WaitingWithPolicyBot(f *envelope.TaskFacts, policyBot bool) (reason, next s
 
 // waitsFor is why a task waits for another issue, and what ends the wait.
 func waitsFor(w envelope.WaitsForFact) (reason, next string) {
-	is, again := "it is still open", ""
-	if w.Why == envelope.WaitReverted {
+	const anyway = ". To start it anyway, a maintainer comments `/factory retry`"
+	name, is, again := AwaitedWords(w), "it is still open", ""
+	switch w.Why {
+	case envelope.WaitCircle:
+		return name + " comes first, and it waits for this one too", "remove one of the links between them on GitHub" + anyway
+	case envelope.WaitHidden:
+		return name + " comes first", "remove that link on GitHub once its work is done" + anyway
+	case envelope.WaitReverted:
 		is, again = "its change was reverted", " again"
 	}
-	return fmt.Sprintf("#%d comes first, and %s", w.Issue, is),
-		fmt.Sprintf("nothing to do: it starts once #%d is merged%s, or closed as completed%s. To start it anyway, a maintainer comments `/factory retry`", w.Issue, again, again)
+	reason = name + " comes first, and " + is
+	if w.Elsewhere {
+		name = "that issue"
+	}
+	return reason, fmt.Sprintf("nothing to do: it starts once %s is merged%s, or closed as completed%s", name, again, again) + anyway
+}
+
+// AwaitedWords names the issue w is about. A room does not name one of another repository, which its readers may not
+// be able to read.
+func AwaitedWords(w envelope.WaitsForFact) string {
+	switch {
+	case w.Why == envelope.WaitHidden:
+		return "an issue Maku can't see"
+	case w.Elsewhere:
+		return "an issue in another repository"
+	}
+	return fmt.Sprintf("#%d", w.Issue)
+}
+
+// AnywayWords is what a task no longer waits for once it starts anyway: every issue, w's by its number where a room
+// names it.
+func AnywayWords(w envelope.WaitsForFact) string {
+	if w.Why == envelope.WaitHidden || w.Elsewhere {
+		return "any other issue"
+	}
+	return AwaitedWords(w) + " or any other issue"
 }
 
 // BehindWords says how many tasks wait behind the one that asks about w, "" for none.
@@ -508,11 +539,11 @@ func LostWords(w *envelope.WaitsForFact) string {
 	switch {
 	case w == nil:
 	case w.Why == envelope.WaitReverted:
-		return fmt.Sprintf("#%d was reverted", w.Issue)
+		return AwaitedWords(*w) + " was reverted"
 	case w.Why == envelope.WaitDropped:
-		return fmt.Sprintf("#%d was dropped", w.Issue)
+		return AwaitedWords(*w) + " was dropped"
 	case w.Why == envelope.WaitMissing:
-		return fmt.Sprintf("Maku can't find #%d any more", w.Issue)
+		return fmt.Sprintf("Maku can't find %s any more", AwaitedWords(*w))
 	}
 	return ""
 }
@@ -539,11 +570,13 @@ func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 	}
 	next = nextStep(f)
 	switch f.Phase {
-	case "Triaged": // on its way to a run, unless it waits for another issue
-		if f.WaitsFor == nil {
+	case "Triaged": // on its way to a run, unless something comes first
+		switch {
+		case f.WaitsFor != nil:
+			return waitsFor(*f.WaitsFor)
+		case f.Reason == "":
 			return "", ""
 		}
-		return waitsFor(*f.WaitsFor)
 	case "Queued":
 		if why == "" {
 			why = "queued for a run"

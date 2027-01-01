@@ -682,7 +682,7 @@ func View(st State, room, url string, sub matrix.Subject, standing GitHubStandin
 	s.Status.Reason, s.Status.Next = Waiting(st.Facts)
 	if f := st.Facts; f != nil && f.WaitsFor != nil {
 		s.Status.WaitsFor = &WaitsFor{WaitsForFact: *f.WaitsFor}
-		if repo := repoOf(f); repo != "" {
+		if repo := repoOf(f); repo != "" && f.WaitsFor.Issue > 0 {
 			s.Status.WaitsFor.URL = fmt.Sprintf("https://github.com/%s/issues/%d", repo, f.WaitsFor.Issue)
 		}
 	}

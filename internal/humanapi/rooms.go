@@ -751,7 +751,7 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 			row.Project = &ref
 		}
 		in := s.statusIn(room, row, web, live, expired)
-		in.WaitsFor = waitsFor(row.Task, facts)
+		in.WaitsFor, in.ReasonCode = waitsFor(row.Task, facts), row.Reason
 		ins = append(ins, in)
 		if row.State == summary.StateFailed || row.Task == "Escalated" { // an escalation names its reason too
 			failed[row.ID] = roomctrl.ForkSeq(room)

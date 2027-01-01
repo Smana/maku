@@ -427,7 +427,7 @@ func DependencyLost(t *v1alpha1.Task, maintainers []string, roomsURL string) Eve
 	if t.Status.PhaseSince != nil {
 		at = t.Status.PhaseSince.Unix()
 	}
-	lost, closed := fmt.Sprintf("Agent factory task `%s` was waiting for it", t.Name), "this issue is"
+	said, lost, closed := summ.LostWords(w.Fact()), fmt.Sprintf("Agent factory task `%s` was waiting for it", t.Name), "this issue is"
 	if w.Behind > 0 {
 		closed = "their issues are"
 	}
@@ -436,16 +436,16 @@ func DependencyLost(t *v1alpha1.Task, maintainers []string, roomsURL string) Eve
 	}
 	_, retry := summ.AskWords(t.Status.Reason, w.Fact())
 	body := fmt.Sprintf("%s. %s%s.\n\n**To %s**, a maintainer comments `/factory retry`. "+
-		"**To drop %s**, open [its room](%s/r/%s): %s then closed as not planned.", summ.LostWords(w.Fact()), lost, summ.BehindWords(w.Fact()),
+		"**To drop %s**, open [its room](%s/r/%s): %s then closed as not planned.", strings.ToUpper(said[:1])+said[1:], lost, summ.BehindWords(w.Fact()),
 		retry, summ.DropWords(w.Fact()), strings.TrimSuffix(roomsURL, "/"), t.Name, closed)
 	if w.Why != v1alpha1.WaitMissing {
-		body += fmt.Sprintf(" If #%d is reopened, or closed as completed after all, the question goes away by itself.", w.Issue)
+		body += fmt.Sprintf(" If %s is reopened, or closed as completed after all, the question goes away by itself.", summ.AwaitedWords(*w.Fact()))
 	}
 	body += " Without an answer, the task stops when its escalation expires."
 	if len(maintainers) > 0 {
 		body += "\n\n@" + strings.Join(maintainers, " @") + ": this task waits on a maintainer."
 	}
-	return Event{Key: fmt.Sprintf("dependency-lost-%d-%d", w.Issue, at), Class: ClassNeedsYou, Body: body}
+	return Event{Key: fmt.Sprintf("dependency-lost-%d-%d", w.Fact().Issue, at), Class: ClassNeedsYou, Body: body}
 }
 
 // SplitProposed is the split's one comment on the parent issue (splitter design SL4): the plan, and
@@ -795,7 +795,7 @@ func Retrying(t *v1alpha1.Task, by, after string) Event {
 	switch w := t.Status.WaitsFor; {
 	case w == nil:
 	case after == "waiting_dependency", after == "dependency_dropped":
-		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for #%d or any other issue, as @%s asked.", t.Name, w.Issue, by)
+		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for %s, as @%s asked.", t.Name, summ.AnywayWords(*w.Fact()), by)
 	case after == "child_dropped":
 		body = fmt.Sprintf("Agent factory task `%s` goes on without #%d, as @%s asked.", t.Name, w.Issue, by)
 	}

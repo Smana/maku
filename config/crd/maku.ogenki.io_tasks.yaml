@@ -2490,19 +2490,27 @@ spec:
                     format: int32
                     type: integer
                   issue:
-                    description: The issue's number, in the task's repository.
+                    description: The issue's number. Absent for one that GitHub counts
+                      and does not show (hidden).
                     format: int32
                     minimum: 1
                     type: integer
+                  repository:
+                    description: The issue's repository, when it is not the task's
+                      own.
+                    maxLength: 140
+                    pattern: ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$
+                    type: string
                   why:
                     enum:
                     - open
                     - reverted
                     - dropped
                     - missing
+                    - circle
+                    - hidden
                     type: string
                 required:
-                - issue
                 - why
                 type: object
             type: object

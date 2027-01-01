@@ -614,6 +614,10 @@ describe("a need's one action", () => {
     expect(card().querySelector(".need-why")?.textContent).toBe("This task was waiting for it, and 2 more wait behind this one.");
     expect(card().querySelector('[data-act="need-drop"]')?.textContent).toBe("Drop all 3");
     expect([...card().querySelectorAll(".need-starts")].at(-1)?.textContent).toBe("They stop, and their issues close as not planned.");
+    // A room does not name an issue in another repository.
+    const other = needCard({ kind: "recovery", id: "dependency_dropped", what: "w", waitsFor: { elsewhere: true, why: "dropped" } }, { hands: { retry() {} } });
+    expect(other.querySelector(".need-title")?.textContent).toBe("An issue in another repository was dropped");
+    expect(other.querySelector(".need-starts")?.textContent).toBe("It starts now, without waiting for any other issue. Cost not known.");
     // Someone who may start it but not stop it sees one button.
     const one = needCard({ kind: "recovery", id: "dependency_dropped", what: "w", why: "this task was waiting for it", waitsFor: { issue: 12, why: "dropped" } }, { hands: { retry() {} } });
     expect([...one.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Start anyway"]);

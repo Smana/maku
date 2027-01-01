@@ -978,6 +978,8 @@ const (
 	WaitReverted = envelope.WaitReverted
 	WaitDropped  = envelope.WaitDropped
 	WaitMissing  = envelope.WaitMissing
+	WaitCircle   = envelope.WaitCircle
+	WaitHidden   = envelope.WaitHidden
 )
 
 // What else holds back a task that a project's Start began (status.reason), once no issue does.
@@ -990,10 +992,16 @@ const (
 
 // WaitsFor is an issue a task waits for, as the factory last read it.
 type WaitsFor struct {
-	// The issue's number, in the task's repository.
+	// The issue's repository, when it is not the task's own.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`
+	// +kubebuilder:validation:MaxLength=140
+	// +optional
+	Repository string `json:"repository,omitempty"`
+	// The issue's number. Absent for one that GitHub counts and does not show (hidden).
 	// +kubebuilder:validation:Minimum=1
-	Issue int32 `json:"issue"`
-	// +kubebuilder:validation:Enum=open;reverted;dropped;missing
+	// +optional
+	Issue int32 `json:"issue,omitempty"`
+	// +kubebuilder:validation:Enum=open;reverted;dropped;missing;circle;hidden
 	Why string `json:"why"`
 	// How many tasks that never ran wait behind this one, directly or through one another, while it asks
 	// about a dropped or a missing issue: a discard drops them with it.
@@ -1004,9 +1012,13 @@ type WaitsFor struct {
 // Waits reports that t only waits for another issue before it starts: a retry starts it anyway.
 func (t *Task) Waits() bool { return t.Status.Phase == PhaseTriaged && t.Status.WaitsFor != nil }
 
-// Fact is w as the task's room reads it.
+// Fact is w as the task's room reads it: without the name of an issue in another repository.
 func (w WaitsFor) Fact() *envelope.WaitsForFact {
-	return &envelope.WaitsForFact{Issue: int(w.Issue), Why: w.Why, Behind: int(w.Behind)}
+	f := &envelope.WaitsForFact{Issue: int(w.Issue), Why: w.Why, Behind: int(w.Behind)}
+	if w.Repository != "" {
+		f.Issue, f.Elsewhere = 0, true
+	}
+	return f
 }
 
 // SplitStatus is a split as its parent keeps it (SL14).

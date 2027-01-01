@@ -8,6 +8,7 @@ import { reasonText } from "./reasons";
 import { icon } from "./icons";
 import { personEl, personName } from "./person";
 import type { RoomState } from "./room-state";
+import { anywayWords, type WaitsFor } from "./run-status";
 import type { Summary } from "./summary";
 
 // Human copy for an ack's rejected reason (docs/reference/api.md, Actions).
@@ -326,7 +327,7 @@ export function mountStartAnyway(root: HTMLElement, conn: Sender, state: RoomSta
   const acks = answers(stopStallAfter);
   const status = el("span", { className: "stop-ack" });
   status.setAttribute("role", "status");
-  let issue = 0; // the one it waits for, 0 for none
+  let waits: WaitsFor | undefined; // the issue it waits for
   const start = confirmButton("Start anyway", "start_anyway", () => {
     const b = start.querySelector("button")!;
     const seq = act(conn, state, { kind: "retry" });
@@ -337,13 +338,13 @@ export function mountStartAnyway(root: HTMLElement, conn: Sender, state: RoomSta
       b.disabled = !!f && !f.rejected; // taken: the page's next summary says that the task has started
       status.textContent = !f ? stopStalledText : f.rejected ? rejection(f.rejected, "retry") : "Start requested — a run starts next.";
     });
-  }, undefined, { note: () => `It starts now, without waiting for #${issue} or any other issue.` });
+  }, undefined, { note: () => `It starts now, without waiting for ${anywayWords(waits)}.` });
   const span = el("span", { className: "confirm", hidden: true });
   span.append(start, status);
   root.prepend(span);
   const refresh = () => {
     const role = you()?.role;
-    span.hidden = state.sealed || !issue || !on() || (role !== "owner" && role !== "collaborator");
+    span.hidden = state.sealed || !waits || !on() || (role !== "owner" && role !== "collaborator");
     if (span.hidden) { start.disarm(); start.querySelector("button")!.disabled = false; status.textContent = ""; }
   };
   return {
@@ -351,7 +352,7 @@ export function mountStartAnyway(root: HTMLElement, conn: Sender, state: RoomSta
     offered: () => !span.hidden,
     onAck: acks.onAck,
     setSummary(s?: Summary) {
-      issue = s?.status.phase === "Triaged" ? s.status.waitsFor?.issue ?? 0 : 0;
+      waits = s?.status.phase === "Triaged" ? s.status.waitsFor : undefined;
       refresh();
     },
   };

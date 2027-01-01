@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -417,27 +418,40 @@ func assertJSONEqual(t *testing.T, want json.RawMessage, got any) {
 // room waits for nothing.
 func TestAWaitingTaskSaysWhatFor(t *testing.T) {
 	factory := envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"}
-	facts := func(why string) envelope.Event {
-		return ev(1, envelope.StateChanged, factory, envelope.TaskStatePayload(envelope.TaskFacts{Phase: "Triaged", Reason: "waiting_dependency",
-			Issue: &envelope.IssueFact{Number: 13, URL: "https://github.com/Smana/a/issues/13"}, WaitsFor: &envelope.WaitsForFact{Issue: 12, Why: why}}))
+	facts := func(reason string, w *envelope.WaitsForFact) envelope.Event {
+		return ev(1, envelope.StateChanged, factory, envelope.TaskStatePayload(envelope.TaskFacts{Phase: "Triaged", Reason: reason,
+			Issue: &envelope.IssueFact{Number: 13, URL: "https://github.com/Smana/a/issues/13"}, WaitsFor: w}))
 	}
-	for why, want := range map[string][3]string{
-		envelope.WaitOpen: {"⏳ Waits for #12", "#12 comes first, and it is still open",
-			"nothing to do: it starts once #12 is merged, or closed as completed. To start it anyway, a maintainer comments `/factory retry`"},
-		envelope.WaitReverted: {"⏳ Waits for #12: its change was reverted", "#12 comes first, and its change was reverted",
-			"nothing to do: it starts once #12 is merged again, or closed as completed again. To start it anyway, a maintainer comments `/factory retry`"},
+	const anyway = " To start it anyway, a maintainer comments `/factory retry`"
+	for name, tc := range map[string]struct {
+		reason string
+		w      *envelope.WaitsForFact
+		want   [3]string // the status line, the reason, and what ends the wait
+	}{
+		"an open issue": {"waiting_dependency", &envelope.WaitsForFact{Issue: 12, Why: envelope.WaitOpen}, [3]string{"⏳ Waits for #12",
+			"#12 comes first, and it is still open", "nothing to do: it starts once #12 is merged, or closed as completed." + anyway}},
+		"a reverted one": {"waiting_dependency", &envelope.WaitsForFact{Issue: 12, Why: envelope.WaitReverted}, [3]string{"⏳ Waits for #12: its change was reverted",
+			"#12 comes first, and its change was reverted", "nothing to do: it starts once #12 is merged again, or closed as completed again." + anyway}},
+		"an issue in another repository": {"waiting_dependency", &envelope.WaitsForFact{Elsewhere: true, Why: envelope.WaitOpen}, [3]string{"⏳ Waits for an issue in another repository",
+			"an issue in another repository comes first, and it is still open", "nothing to do: it starts once that issue is merged, or closed as completed." + anyway}},
+		"a circle": {"waiting_dependency", &envelope.WaitsForFact{Issue: 14, Why: envelope.WaitCircle}, [3]string{"⏳ Waits for #14, which waits for it too",
+			"#14 comes first, and it waits for this one too", "remove one of the links between them on GitHub." + anyway}},
+		"one Maku can't see": {"waiting_dependency", &envelope.WaitsForFact{Why: envelope.WaitHidden}, [3]string{"⏳ Waits for an issue Maku can't see",
+			"an issue Maku can't see comes first", "remove that link on GitHub once its work is done." + anyway}},
+		"a paused project": {"waiting_project_paused", nil, [3]string{"⏳ Waiting — its project is paused",
+			"someone paused the project, or its umbrella issue is closed", "nothing to do: it starts once someone resumes the project, on the project's page"}},
+		"nothing": {"", nil, [3]string{"○ Queued", "", ""}},
 	} {
-		s := view(summary.Fold([]envelope.Event{facts(why)}), "r", "u", owner(), 0, time.Now())
-		w := s.Status.WaitsFor
-		if w == nil || w.Issue != 12 || w.Why != why || w.URL != "https://github.com/Smana/a/issues/12" {
-			t.Fatalf("%s: %+v", why, w)
+		s := view(summary.Fold([]envelope.Event{facts(tc.reason, tc.w)}), "r", "u", owner(), 0, time.Now())
+		if w := s.Status.WaitsFor; (w == nil) != (tc.w == nil) || w != nil && (w.WaitsForFact != *tc.w || (w.URL == "https://github.com/Smana/a/issues/"+strconv.Itoa(w.Issue)) != (w.Issue > 0)) {
+			t.Fatalf("%s: %+v", name, w)
 		}
-		if got := [3]string{summary.StatusOf(s, time.Now()).String(), s.Status.Reason, s.Status.Next}; got != want {
-			t.Errorf("%s: %q, want %q", why, got, want)
+		if got := [3]string{summary.StatusOf(s, time.Now()).String(), s.Status.Reason, s.Status.Next}; got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
 	}
 	closed := envelope.StatePayload("room_phase", map[string]any{"phase": "Closed", "reason": "owner"})
-	sealed := []envelope.Event{facts(envelope.WaitOpen), ev(2, envelope.StateChanged, envelope.Actor{Kind: envelope.ActorSystem, ID: "system:room-broker"}, closed)}
+	sealed := []envelope.Event{facts("waiting_dependency", &envelope.WaitsForFact{Issue: 12, Why: envelope.WaitOpen}), ev(2, envelope.StateChanged, envelope.Actor{Kind: envelope.ActorSystem, ID: "system:room-broker"}, closed)}
 	if s := view(summary.Fold(sealed), "r", "u", owner(), 0, time.Now()); s.Status.WaitsFor != nil {
 		t.Fatalf("a sealed room waits for %+v", s.Status.WaitsFor)
 	}

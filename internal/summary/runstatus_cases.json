@@ -11,6 +11,11 @@
   {"name": "queued", "in": {"state": "queued", "phase": "Queued"}, "want": {"kind": "queued", "icon": "○", "words": "Queued"}},
   {"name": "a task that waits for another issue", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_dependency", "waitsFor": {"issue": 12, "why": "open"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waits for #12"}},
   {"name": "a task that waits for a reverted change", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_dependency", "waitsFor": {"issue": 12, "why": "reverted"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waits for #12: its change was reverted"}},
+  {"name": "a task that waits for an issue in another repository", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_dependency", "waitsFor": {"elsewhere": true, "why": "open"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waits for an issue in another repository"}},
+  {"name": "two issues that wait for each other", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_dependency", "waitsFor": {"issue": 14, "why": "circle"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waits for #14, which waits for it too"}},
+  {"name": "a task that waits for an issue Maku can't see", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_dependency", "waitsFor": {"why": "hidden"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waits for an issue Maku can't see"}},
+  {"name": "a task of a paused project", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_project_paused"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waiting — its project is paused"}},
+  {"name": "a triaged task, on its way", "in": {"state": "queued", "phase": "Triaged"}, "want": {"kind": "queued", "icon": "○", "words": "Queued"}},
   {"name": "one approval for the viewer", "in": {"state": "waiting_for_human", "phase": "AwaitingHuman", "mine": 1}, "want": {"kind": "waiting-you", "icon": "⏳", "words": "Waiting for you — approve a pending action"}},
   {"name": "several approvals for the viewer", "in": {"state": "running", "mine": 3}, "want": {"kind": "waiting-you", "icon": "⏳", "words": "Waiting for you — decide 3 approvals"}},
   {"name": "approvals only others decide", "in": {"state": "running", "mine": 0, "others": 2}, "want": {"kind": "waiting-other", "icon": "⏳", "words": "Waiting for another approver"}},
@@ -20,6 +25,7 @@
   {"name": "escalated with a failure reason says it", "in": {"state": "waiting_for_human", "phase": "Escalated", "reasonCode": "budget-task"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Escalated — too little task budget left for a run"}},
   {"name": "a task whose dependency was dropped", "in": {"state": "waiting_for_human", "phase": "Escalated", "reasonCode": "dependency_dropped", "waitsFor": {"issue": 12, "why": "dropped"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Escalated — #12 was dropped"}},
   {"name": "a task whose dependency is gone", "in": {"state": "waiting_for_human", "phase": "Escalated", "reasonCode": "dependency_dropped", "waitsFor": {"issue": 12, "why": "missing"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Escalated — Maku can't find #12 any more"}},
+  {"name": "a task whose dependency in another repository was dropped", "in": {"state": "waiting_for_human", "phase": "Escalated", "reasonCode": "dependency_dropped", "waitsFor": {"elsewhere": true, "why": "dropped"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Escalated — an issue in another repository was dropped"}},
   {"name": "a split whose part was reverted", "in": {"state": "waiting_for_human", "phase": "Escalated", "reasonCode": "child_dropped", "waitsFor": {"issue": 501, "why": "reverted"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Escalated — #501 was reverted"}},
   {"name": "escalated for a maintainer", "in": {"state": "waiting_for_human", "phase": "Escalated", "reasonCode": "contract_disputed"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Escalated — a maintainer decides"}},
   {"name": "idle room", "in": {"state": "waiting_for_human", "phase": "Idle"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waiting — for the next message or run"}},
@@ -35,6 +41,7 @@
   {"name": "stopped", "in": {"state": "stopped", "phase": "Stopped"}, "want": {"kind": "stopped", "icon": "■", "words": "Stopped"}},
   {"name": "cancelled from the room", "in": {"state": "stopped", "phase": "Stopped", "reasonCode": "cancelled"}, "want": {"kind": "stopped", "icon": "■", "words": "Stopped — cancelled"}},
   {"name": "stopped as its issue was deleted", "in": {"state": "stopped", "phase": "Stopped", "reasonCode": "issue_deleted"}, "want": {"kind": "stopped", "icon": "■", "words": "Stopped — issue deleted"}},
+  {"name": "stopped with its project", "in": {"state": "stopped", "phase": "Stopped", "reasonCode": "project_stopped"}, "want": {"kind": "stopped", "icon": "■", "words": "Stopped — its project was stopped"}},
   {"name": "a sealed room without a state", "in": {"phase": "Sealed"}, "want": {"kind": "stopped", "icon": "■", "words": "Stopped"}},
   {"name": "an unknown state says nothing", "in": {"state": "", "phase": "Whatever"}, "want": {"kind": "", "icon": "", "words": ""}}
 ]

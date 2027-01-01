@@ -231,7 +231,8 @@ const escalatedPoll = 5 * time.Minute
 type Reconciler struct {
 	Client client.Client
 	// Ledger reads and writes R50's day ledgers live, as the API and the meter do: the cached
-	// client watches one ConfigMap, the stop object. Queued reserves its runs there (#78).
+	// client watches one ConfigMap, the stop object. Queued reserves its runs there (#78). A task's
+	// project is read through it too: what a person pressed a moment ago counts.
 	Ledger    client.Client
 	Namespace string
 	Cfg       config.Source
@@ -1579,7 +1580,7 @@ func (r *Reconciler) triaged(ctx context.Context, cfg *config.Config, t *v1alpha
 		return err
 	}
 	t.Status.RoomRef = t.Name // before the wait: the room says what the task waits for
-	if waits, err := r.awaitDependencies(ctx, cfg, t); waits || err != nil {
+	if waits, err := r.awaitStart(ctx, cfg, t); waits || err != nil {
 		return err
 	}
 	if !scoperPlanned(t) {
@@ -1622,9 +1623,10 @@ func roomApprovers(cfg *config.Config, t *v1alpha1.Task, taken int) []roomv1.Mem
 
 // retryPhase is where a retry sends an escalated task: Queued when it has a room and has run, else
 // Triaged, which checks its room (foreign_room) and its dependencies again and resolves an unscoped
-// task, as a first pass does. A task bounced at intake has a room (askAtIntake) but never ran.
+// task, as a first pass does. A task bounced at intake has a room (askAtIntake) but never ran. A
+// project's task goes there too: running its issue again waits for what its project says.
 func retryPhase(t *v1alpha1.Task) string {
-	if t.Status.RoomRef == "" || len(t.Status.Runs) == 0 {
+	if t.Status.RoomRef == "" || len(t.Status.Runs) == 0 || t.Spec.Project != nil {
 		return v1alpha1.PhaseTriaged
 	}
 	return v1alpha1.PhaseQueued
@@ -1842,6 +1844,15 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 	// #450: after a model provider refusal the next run waits out its backoff; the poll wakes the task.
 	if r.modelHeld(t) {
 		return nil
+	}
+	project, err := r.project(ctx, t)
+	if err != nil {
+		return err
+	}
+	if startsAnew(t) { // it may have been paused or stopped since t was let in
+		if held, err := r.heldByProject(ctx, cfg, t, project); held || err != nil {
+			return err
+		}
 	}
 	ok, why, err := r.slotFree(ctx, cfg, t)
 	if err != nil {

@@ -97,6 +97,13 @@ When a maintainer's workflow pin ([Pinning a workflow]({{< relref "/docs/concept
 
 The room page and `maku status` show the reason and the next step below; the factory's issue comments use the same words.
 
+**Triaged:** the task has its room, and something else comes first.
+
+| Reason | Why |
+|---|---|
+| `waiting_dependency` | Another issue comes first, and its work is not done yet. Next step: nothing to do, the task starts once that issue is merged, or closed as completed; `/factory retry` starts it anyway |
+| `waiting_project_paused` | Someone paused the project that the task belongs to, or its umbrella issue is closed. Next step: resume the project on its page |
+
 **Queued:** the next run waits. Next step, unless the row says otherwise: nothing to do, the run starts once the room and the factory are free.
 
 | Reason | Why |
@@ -258,7 +265,7 @@ A task ends with one of these:
 | `NoOp` | `no_pr` (the run changed nothing and opened no pull request), `no_action` (the triager found nothing to change). Add detail and re-apply `factory/ready` |
 | `Rejected` | `text_too_long` (over `caps.maxTextBytes`), `daily_task_cap` (`caps.tasksPerDay`), `overlap_active_duplicate` (an enforced exact or scoper-confirmed active outcome match; see [outcome-overlap detection]({{< relref "/docs/concepts/factory.md#outcome-overlap-detection" >}})), `skill_not_found` (a `skill: remove` request names a skill absent from the default branch), `skill_removal_branch_exists` (an earlier `maku/skill-remove-<name>` branch still exists; a maintainer deletes it and re-files), `skill_removal_unsupported` (the skill's directory is a symlink or file, holds a submodule or more than 500 files, or GitHub returned a truncated tree; remove it by hand), `skill_removal_off` (no App connection with `contents: write` is wired to open a removal pull request). Fix it and re-apply `factory/ready`; an overlap refusal's citations identify the existing work to reuse or coordinate with |
 | `Closed` | `pr_closed`, `stale`, `child_dropped` (a split went on without every one of its parts) |
-| `Stopped` | `stopped_by_label`, `stopped_by_annotation`, `superseded`, `kill_switch`, `escalation_expired`, `family_dropped` (a part stopped because its parent task did), `cancelled` (its owner or a maintainer cancelled it), `issue_deleted`, `issue_closed` (its issue was closed while it had no pull request) |
+| `Stopped` | `stopped_by_label`, `stopped_by_annotation`, `superseded`, `kill_switch`, `escalation_expired`, `family_dropped` (a part stopped because its parent task did), `cancelled` (its owner or a maintainer cancelled it), `issue_deleted`, `issue_closed` (its issue was closed while it had no pull request), `project_stopped` (the project that started it was stopped, or Maku doesn't follow it any more) |
 | `Reverted` | `main_red`, `revert_requested` |
 
 **Run ends that are not failures.** `approved_early`: a maintainer approved the head a reviewer was still reading, so the reviewer was stopped to save its spend; the approval stands as the decision. `outside_declared_files`: a split part changed a file outside its declared files; the task escalates and the family goes back to one part at a time.
