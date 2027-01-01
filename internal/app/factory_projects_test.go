@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/fence"
 	"github.com/Smana/maku/internal/factory/forge"
@@ -59,6 +60,34 @@ func TestProjectPollerReadsReleasesAsTheMerger(t *testing.T) {
 	for repo, want := range map[string]bool{"o/merger": true, "o/absent": false, "o/typed-nil": false, "o/unknown": false} {
 		if f, ok := p.Versions(repo); ok != want || (f != nil) != want {
 			t.Errorf("%s: %v, %v, want a connection: %v", repo, f, ok, want)
+		}
+	}
+}
+
+// The catalogue's Releases uses the same Publishes and Versions rules as the project poller.
+func TestTheCatalogueSaysWhatThePollerWaitsFor(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	conns := newRepoConns(log)
+	conns.by = map[string]repoConn{
+		"o/seen":   {gh: &forge.GitHub{}, merger: &forge.GitHub{}},
+		"o/unseen": {gh: &forge.GitHub{}, merger: forge.Absent{}},
+		"o/merged": {gh: &forge.GitHub{}, merger: &forge.GitHub{}},
+		"o/fault":  {gh: &forge.GitHub{}, merger: &forge.GitHub{}},
+	}
+	choices := &ownChoices{}
+	choices.read("o/seen", "maku.yaml", []byte("factory: aws-0\nreleases: \"v*\"\n"))
+	choices.read("o/unseen", "maku.yaml", []byte("factory: aws-0\nreleases: \"v*\"\n"))
+	choices.read("o/merged", "maku.yaml", []byte("factory: aws-0\n"))
+	choices.read("o/fault", "maku.yaml", []byte("factory: aws-0\nreleases: [v*]\n"))
+	got := releasesOf(projectPoller(&config.Config{}, conns, choices, &fence.Fence{}, nil, nil, nil, "agent-system", nil, nil, log))
+	for repo, want := range map[string]string{
+		"o/seen":   catalogue.ReleasesSeen,
+		"o/unseen": catalogue.ReleasesUnseen,
+		"o/merged": "",
+		"o/fault":  catalogue.ReleasesSeen,
+	} {
+		if r := got(repo); r != want {
+			t.Errorf("%s: got %q, want %q", repo, r, want)
 		}
 	}
 }

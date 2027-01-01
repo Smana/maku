@@ -183,6 +183,8 @@ type Server struct {
 	Writers func(ctx context.Context, repository, login string) (bool, error)
 	// InstallUnsafe is the factory's banner codes (GET /v1/install, v4 D3); nil lists none.
 	InstallUnsafe func() []string
+	// Releases is the catalogue's answer on what a repository publishes; nil says nothing of it.
+	Releases func(repository string) string
 	// StagesCache holds each repository's folded stage report for the catalogue's typical cost (WR5).
 	StagesCache *stages.Cache
 	// RoutineState reads and updates operational pause flags and skip diagnostics for upkeep routines.

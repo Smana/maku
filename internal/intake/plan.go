@@ -143,6 +143,9 @@ type Issue struct {
 	// DependsOn is the indices of the earlier issues this one waits for; `Compose` keeps only the
 	// values that name an earlier index, so a plan can be ordered but never circular.
 	DependsOn []int `json:"dependsOn"`
+	// CeilingUSD is the most this issue's task may cost, in a plan whose issues go into a project (Priced). It
+	// is 0 elsewhere: there the plan's budget says what one task may cost.
+	CeilingUSD float64 `json:"ceilingUSD,omitempty"`
 	// Suggestion is the planner's suggested profile and the merge outcome the broker computed:
 	// display, so a person sees it and confirms nothing by it. Nil when the plan was made without
 	// the factory's catalogue.
@@ -226,6 +229,20 @@ func (p Plan) Repositories() []string {
 	return out
 }
 
+// Priced is p with the most that each of its issues may cost, in dollars and in their order, and their sum as its
+// budget. The hash is renewed: an amount is part of what the person approves.
+func Priced(p Plan, usd []float64) Plan {
+	out := cloneRevision(p)
+	var total int64
+	for i := range out.Issues {
+		out.Issues[i].CeilingUSD = usd[i]
+		total += microUSD(usd[i])
+	}
+	out.Budget.CeilingUSD, out.Budget.StepUpCeilingUSD = float64(total)/1e6, 0
+	out.Hash = Hash(out)
+	return out
+}
+
 // Class is one row of the broker's class table: the roles a plan of that class carries and the
 // ceiling its work is charged against, from config or, per repository, from the factory's
 // catalogue. `Compose` reads it and `Check` refuses a class that is not in the table.
@@ -269,6 +286,8 @@ type materialIssue struct {
 	DependsOn []int    `json:"dependsOn"`
 	// Repository is the issue's own, absent when it is the plan's.
 	Repository string `json:"repository,omitempty"`
+	// CeilingMicroUSD is absent for an issue that has no amount of its own.
+	CeilingMicroUSD int64 `json:"ceilingMicroUSD,omitempty"`
 }
 
 // The ceiling is hashed in micro-dollars: two processes formatting a float64 the same way is a
@@ -299,9 +318,10 @@ func Material(p Plan) ([]byte, error) {
 			Title:      is.Title,
 			Body:       is.Body,
 			Class:      is.Class,
-			Roles:      list(is.Roles),
-			DependsOn:  list(is.DependsOn),
-			Repository: is.Repository,
+			Roles:           list(is.Roles),
+			DependsOn:       list(is.DependsOn),
+			Repository:      is.Repository,
+			CeilingMicroUSD: microUSD(is.CeilingUSD),
 		}
 		if p.APIVersion != APIVersionV1 {
 			mi.Profile = &is.Profile // "" is hashed too: the factory's choice is a promise

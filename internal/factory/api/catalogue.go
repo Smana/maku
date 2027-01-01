@@ -167,6 +167,12 @@ func (s *Server) catalogue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Starter = login != "" && rc.MayStart(login, cfg.Budgets)
+	if !c.Starter && !p.Sponsored {
+		c.Starters = rc.Maintainers
+	}
+	if s.Releases != nil {
+		c.Releases = s.Releases(rc.Name)
+	}
 	if p.Sponsored {
 		if sp := cfg.SponsoredBy(p.ID); sp != nil {
 			c.Principal = &catalogue.PrincipalCaps{MaxCostUSD: sp.MaxCostUSD, DailyUSD: sp.DailyUSD}

@@ -778,6 +778,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	apiSrv.Mirror = func(ctx context.Context, repository string, issue int) (*factoryv1.Project, error) {
 		return projects().Mirror(ctx, repository, issue) // a Poller of its own: two people may start at once
 	}
+	apiSrv.Releases = releasesOf(projects())
 	if hardened != nil {
 		apiSrv.Trust = hardened.Policies
 	}

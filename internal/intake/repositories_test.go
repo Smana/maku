@@ -56,3 +56,16 @@ func TestAPlanOverSeveralRepositories(t *testing.T) {
 		t.Fatalf("merge outcomes = %s, %s", a, b)
 	}
 }
+
+// Each issue of a plan in a project has an amount of its own, and the plan's is their sum, to the cent.
+func TestPriced(t *testing.T) {
+	p, _ := acrossPlan()
+	p.Budget.StepUpCeilingUSD = 12
+	got := intake.Priced(p, []float64{5.1, 10.2})
+	if got.Issues[0].CeilingUSD != 5.1 || got.Issues[1].CeilingUSD != 10.2 || got.Budget.CeilingUSD != 15.3 || got.Budget.StepUpCeilingUSD != 0 {
+		t.Fatalf("issues = %v and %v, budget = %+v", got.Issues[0].CeilingUSD, got.Issues[1].CeilingUSD, got.Budget)
+	}
+	if got.Hash != intake.Hash(got) || got.Hash == p.Hash || p.Issues[0].CeilingUSD != 0 {
+		t.Fatalf("hash = %s, of a plan whose hash was %s", got.Hash, p.Hash)
+	}
+}

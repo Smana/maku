@@ -137,7 +137,7 @@ func IsOutcomeRevision(base, candidate Plan) bool {
 		b, c := base.Issues[i], candidate.Issues[i]
 		changed = changed || NormalizeOutcome(c.Outcome) != NormalizeOutcome(b.Outcome)
 		if c.Index != b.Index || c.Repository != b.Repository || c.Title != b.Title || c.Body != b.Body || c.Class != b.Class ||
-			c.Profile != b.Profile || !slices.Equal(c.Roles, b.Roles) || !slices.Equal(c.DependsOn, b.DependsOn) {
+			c.Profile != b.Profile || c.CeilingUSD != b.CeilingUSD || !slices.Equal(c.Roles, b.Roles) || !slices.Equal(c.DependsOn, b.DependsOn) {
 			return false
 		}
 	}

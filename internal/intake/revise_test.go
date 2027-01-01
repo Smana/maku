@@ -149,6 +149,7 @@ func TestReviseRejects(t *testing.T) {
 		{name: "issue index", mutate: func(p *intake.Plan) { p.Issues[0].Index = 2 }},
 		{name: "issue title", mutate: func(p *intake.Plan) { p.Issues[0].Title = "docs: rewritten" }},
 		{name: "issue repository", mutate: func(p *intake.Plan) { p.Issues[0].Repository = "owner/other" }},
+		{name: "issue ceiling", mutate: func(p *intake.Plan) { p.Issues[0].CeilingUSD = 9 }},
 		{name: "issue class", mutate: func(p *intake.Plan) { p.Issues[0].Class = "other" }},
 		{name: "issue roles", mutate: func(p *intake.Plan) { p.Issues[0].Roles = []string{"admin"} }},
 		{name: "dependencies", mutate: func(p *intake.Plan) { p.Issues[1].DependsOn = nil }},

@@ -2106,7 +2106,8 @@ it is mounted whenever the API is. Callers:
 - A human token reads it as themselves: `maintainer` is whether their linked GitHub login is in the
   repository's `maintainers`, and `false` for a login that is not linked. `starter` is whether they
   may start a task: a maintainer, or anyone where the repository's `access.start: write` is in
-  effect; the web **Start** is offered on it, and GitHub's write check still applies.
+  effect; the web **Start** is offered on it, and GitHub's write check still applies. For a person who may not,
+  `starters` are the maintainers' logins.
 - A sponsored principal names the Slack user it reads for in `?onBehalfOf=slack:<team>/<user>`,
   resolved exactly as [`POST /v1/tasks`](#post-v1tasks) resolves it (the config's map, else the
   self-serve link); `maintainer` is that login's. Without `onBehalfOf`, `403 human_only`; for a user
@@ -2140,6 +2141,9 @@ caller's GitHub login cannot be resolved. The body is `Cache-Control: no-store`:
 
 - **The default workflow:** what a task runs when no label names one. `defaultFrom` is the repository's own file when
   it [picked it]({{< relref "/docs/reference/config.md#a-repository-picks-its-workflow" >}}), else `platform`.
+- **Releases:** `releases` is there when the repository's own file says that it publishes versions: an issue of another
+  repository then waits for one, not for a merge. `seen` when the factory can read their checks, `unseen` without a
+  merger App.
 - **Classes offered:** every class of the repository except `revert` (the factory's own), adopted
   classes (`author.adopt`: another author's pull requests) and oracle classes (their tasks come from a
   detector). `review` is always offered, from the factory default when the repository omits it.

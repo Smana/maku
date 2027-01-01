@@ -9,6 +9,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/fence"
 	"github.com/Smana/maku/internal/factory/fmetrics"
@@ -41,4 +42,19 @@ func projectPoller(cfg config.Source, conns *repoConns, choices *ownChoices, fen
 		Owned: fenced.Owned, Unread: fenced.Unread, Stopped: stopped, Tasks: tasks, Projects: live, Namespace: namespace, Now: time.Now, Metrics: m,
 		NotifyProjectUpdated: notify,
 		Log:                  log.With("poller", "projects")}
+}
+
+// releasesOf answers the catalogue's Releases for a repository using the same rules as
+// project.Poller.toRelease: empty when a merge is enough, ReleasesUnseen when the repository
+// publishes versions without a merger App, and ReleasesSeen otherwise.
+func releasesOf(p *project.Poller) func(repository string) string {
+	return func(repository string) string {
+		if _, publishes := p.Publishes(repository); !publishes {
+			return ""
+		}
+		if _, ok := p.Versions(repository); !ok {
+			return catalogue.ReleasesUnseen
+		}
+		return catalogue.ReleasesSeen
+	}
 }

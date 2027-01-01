@@ -51,6 +51,7 @@ func TestPlanHashCoversTheMaterialSetOnly(t *testing.T) {
 			p.NewProject = intake.NewProject{Title: "Ship the importer", Body: "What it is for."}
 		},
 		"ceiling":    func(p *intake.Plan) { p.Budget.CeilingUSD = 2.5 },
+		"its share":  func(p *intake.Plan) { p.Issues[0].CeilingUSD = 2.5 },
 		"budget src": func(p *intake.Plan) { p.Budget.Source = "channel:C1.maxCostUSD" },
 		"index":      func(p *intake.Plan) { p.Issues[0].Index = 2 },
 		"title":      func(p *intake.Plan) { p.Issues[0].Title = "docs: another" },
