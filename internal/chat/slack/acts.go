@@ -28,6 +28,7 @@ const (
 	actStopPromptNoIssue  = "<@%s>: stop this task? Its run ends now and the pull request stays open."
 	actRetryPrompt        = "<@%s>: retry task #%d? It runs again from where it stopped."
 	actRetryPromptNoIssue = "<@%s>: retry this task? It runs again from where it stopped."
+	actStartAnywayPrompt  = "<@%s>: start task #%d without waiting for #%d or any other issue?"
 
 	actConfirmStopLabel        = "Stop the task"
 	actConfirmRetryLabel       = "Retry the task"
@@ -36,6 +37,7 @@ const (
 	actLineStopLabel           = "Stop"
 	actLineRetryLabel          = "Retry"
 	actLineRetryDeeperLabel    = "Run again deeper"
+	actStartAnywayLabel        = "Start anyway"
 
 	actOnlyPresserLine   = "Only <@%s> confirms this."
 	actExpiredLine       = "This confirmation expired."
@@ -117,8 +119,8 @@ func parseActValue(v string) (action, room string, ok bool) {
 }
 
 // actLineBlocks attaches modal and action buttons to thread lines: Answer (modal trigger, D10) on
-// needs_author waits when answer is enabled, Stop on waiting-for-human lines when stop is enabled,
-// and Retry on escalated end lines when retry is enabled, with Run again deeper where a step is offered.
+// needs_author waits when answer is enabled, Start anyway (a retry) on a dropped dependency's when retry is
+// enabled, Stop on waiting-for-human lines when stop is enabled, and Retry on escalated end lines when retry is enabled, with Run again deeper where a step is offered.
 func actLineBlocks(e webhook.Event, ch Channel, line string, sums ...summary.Summary) json.RawMessage {
 	return actLineBlocksWith(e, ch.actsOn, line, sums...)
 }
@@ -137,6 +139,15 @@ func actLineBlocksWith(e webhook.Event, actsOn func(string) bool, line string, s
 				Text:     &slackBlockText{Type: "plain_text", Text: modalAnswerLabel},
 				ActionID: actionModalAnswer,
 				Value:    modalValue(modalActionAnswer, e.Room),
+				Style:    chat.StylePrimary,
+			})
+		}
+		if webhook.Clip("reason", e.Reason) == reasonDependencyDropped && actsOn(actRetry) {
+			buttons = append(buttons, slackButton{
+				Type:     "button",
+				Text:     &slackBlockText{Type: "plain_text", Text: actStartAnywayLabel},
+				ActionID: actionActRetry,
+				Value:    actValue(actRetry, e.Room),
 				Style:    chat.StylePrimary,
 			})
 		}
@@ -238,9 +249,12 @@ func (a *App) actConfirm(ctx context.Context, th Thread, action, room, user stri
 		text = deeperConfirm(user, issue, wf, ceilUSD)
 	default:
 		confirmLabel, style = actConfirmRetryLabel, "primary"
-		if issue > 0 {
+		switch w := sum.Status.WaitsFor; {
+		case w != nil && issue > 0:
+			confirmLabel, text = actStartAnywayLabel, fmt.Sprintf(actStartAnywayPrompt, user, issue, w.Issue)
+		case issue > 0:
 			text = fmt.Sprintf(actRetryPrompt, user, issue)
-		} else {
+		default:
 			text = fmt.Sprintf(actRetryPromptNoIssue, user)
 		}
 	}

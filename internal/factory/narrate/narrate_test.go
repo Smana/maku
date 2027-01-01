@@ -921,6 +921,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 	tk.Spec.Parent = &v1alpha1.Parent{Task: "parent01", Index: 1, Of: 2}
 	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 12, URL: "https://github.com/Smana/x/pull/12", HeadSHA: "abcdef1", MergeCommitSHA: "1234567"}
 	tk.Status.Split = &v1alpha1.SplitStatus{Of: 2}
+	tk.Status.WaitsFor = &v1alpha1.WaitsFor{Issue: 12, Why: v1alpha1.WaitDropped}
 	now := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
 
 	constructors := map[string]struct {
@@ -939,6 +940,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"PublishRefused":           {PublishRefused(7, "no_proposal", now), ClassChanged},
 		"PublishRejected":          {PublishRejected(7, "3buqdlot", "daily_task_cap", now), ClassChanged},
 		"NeedsAuthor":              {NeedsAuthor(tk, "Which command?", "Use task check", []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
+		"DependencyLost":           {DependencyLost(tk, []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
 		"SplitProposed":            {SplitProposed(tk, "too wide", []string{"part 1", "part 2"}, []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
 		"PlanProposed":             {PlanProposed(tk, nil, nil, "https://rooms.example"), ClassNeedsYou},
 		"PlanParked":               {PlanParked(tk, 72, []string{"smana"}, "https://rooms.example"), ClassNeedsYou},

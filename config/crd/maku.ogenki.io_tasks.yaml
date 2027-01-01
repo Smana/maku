@@ -3449,6 +3449,10 @@ spec:
                   type: object
                 maxItems: 16
                 type: array
+              startAnyway:
+                description: 'A maintainer started the task anyway: spec.dependsOn
+                  holds it back no longer.'
+                type: boolean
               statusComment:
                 description: StatusComment is the issue's one live status comment
                   and its last successful remote body.

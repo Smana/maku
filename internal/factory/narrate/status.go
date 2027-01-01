@@ -25,6 +25,7 @@ type StatusFacts struct {
 	CeilingMicroUSD int64
 	PlanParkedHours int
 	Split           *envelope.SplitFact
+	WaitsFor        *envelope.WaitsForFact
 }
 
 const statusIssueMarker = "<!-- agent-factory issue-status -->"
@@ -61,7 +62,7 @@ func Status(t *v1alpha1.Task, roomsURL string, wf StatusFacts, mergeByApproval .
 	}
 
 	waiting := "nobody"
-	facts := &envelope.TaskFacts{Phase: t.Status.Phase, Reason: t.Status.Reason,
+	facts := &envelope.TaskFacts{Phase: t.Status.Phase, Reason: t.Status.Reason, WaitsFor: wf.WaitsFor,
 		MergeByApproval: len(mergeByApproval) > 0 && mergeByApproval[0]}
 	if pr := t.Status.PullRequest; pr != nil {
 		facts.PR = &envelope.PRFact{Number: pr.Number, URL: pr.URL}

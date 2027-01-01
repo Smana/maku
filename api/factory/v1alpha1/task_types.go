@@ -679,6 +679,9 @@ type TaskStatus struct {
 	// once nothing holds the task back.
 	// +optional
 	WaitsFor *WaitsFor `json:"waitsFor,omitempty"`
+	// A maintainer started the task anyway: spec.dependsOn holds it back no longer.
+	// +optional
+	StartAnyway bool `json:"startAnyway,omitempty"`
 	// The scoper's outcome (scoper design SC8): set when the scoper ends, cleared on a plan revision.
 	// +optional
 	Plan *PlanGateStatus `json:"plan,omitempty"`

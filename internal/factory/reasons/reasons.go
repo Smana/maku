@@ -79,7 +79,7 @@ var table = map[string]Words{
 	"daily_task_cap":              {Short: "the factory has reached its daily task …", Long: "the factory has reached its daily task cap", Next: ""},
 	"deadline":                    {Short: "the run hit its time limit", Long: "the run hit its wall-clock limit", Next: "split the issue, or start it again on a workflow whose run is longer (`runMinutes`)"},
 	"deleted":                     {Short: "the run's claim was deleted", Long: "the run's claim was deleted", Next: ""},
-	"dependency_dropped":          {Short: "a dependency was closed unmerged", Long: "an issue this task depends on was closed without a merged pull request", Next: ""},
+	"dependency_dropped":          {Short: "an issue it waited for was dropped", Long: "an issue this task waited for was closed as not planned, or Maku cannot find it any more", Next: "a maintainer starts the task anyway (`/factory retry`), or drops it from its room"},
 	"diff_unreadable":             {Short: "a changed file could not be read, so th…", Long: "a changed file could not be read, so the gate cannot prove the diff", Next: "a maintainer inspects the unreadable file and merges by hand"},
 	"diff_unrecorded":             {Short: "the recorded diff is unavailable", Long: "the pull request's immutable diff or original oracle findings were not recorded, so a backtest cannot re-decide it", Next: "inspect the pull request directly; unknown is not unchanged"},
 	"discarded":                   {Short: "its owner or a maintainer discarded it …", Long: "its owner or a maintainer discarded it from its room: its pull request is closed, its branch deleted, and this issue closed as not planned (a GitHub App cannot delete an issue; a repository admin can)", Next: ""},

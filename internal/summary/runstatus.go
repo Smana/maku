@@ -3,6 +3,7 @@
 package summary
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -83,7 +84,7 @@ type StatusIn struct {
 	Mine, Others int  // live approvals the viewer may decide, and those only others may
 	Step         *Step
 	Now          time.Time
-	// WaitsFor is the issue the task waits for before it starts.
+	// WaitsFor is the issue the task waits for before it starts, or asks about.
 	WaitsFor *envelope.WaitsForFact
 }
 
@@ -153,7 +154,7 @@ func StatusLine(in StatusIn) RunStatus {
 	case in.Step != nil && in.Step.Kind == StepAnswer && in.Issue > 0:
 		return s(KindWaiting, "⏳", fmt.Sprintf("Waiting — answer the question on issue #%d", in.Issue))
 	case in.Phase == "Escalated":
-		if w := failureWords()[in.ReasonCode]; w != "" {
+		if w := cmp.Or(LostWords(in.WaitsFor), failureWords()[in.ReasonCode]); w != "" {
 			return s(KindWaiting, "⏳", "Escalated — "+w)
 		}
 		return s(KindWaiting, "⏳", "Escalated — a maintainer decides")

@@ -277,6 +277,7 @@ var summaryReasonCodes = []string{
 	"budget-family",
 	"children_merged",
 	"child_dropped",
+	"dependency_dropped",
 	"family_dropped",
 	"parent_not_split",
 	"parent_missing",
@@ -474,6 +475,18 @@ func waitsFor(w envelope.WaitsForFact) (reason, next string) {
 		fmt.Sprintf("nothing to do: it starts once #%d is merged%s, or closed as completed%s", w.Issue, again, again)
 }
 
+// LostWords is what became of an issue no wait brings back, "" for one a task still waits for.
+func LostWords(w *envelope.WaitsForFact) string {
+	switch {
+	case w == nil:
+	case w.Why == envelope.WaitDropped:
+		return fmt.Sprintf("#%d was dropped", w.Issue)
+	case w.Why == envelope.WaitMissing:
+		return fmt.Sprintf("Maku can't find #%d any more", w.Issue)
+	}
+	return ""
+}
+
 func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 	if f == nil {
 		return "", ""
@@ -532,6 +545,9 @@ func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 			}
 		}
 	case "Escalated":
+		if w := LostWords(f.WaitsFor); w != "" {
+			return w + "; this task was waiting for it", "a maintainer comments `/factory retry` to start it anyway, or drops the task from its room"
+		}
 		if why == "" {
 			why = "the factory could not finish the task"
 		}

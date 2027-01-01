@@ -3,7 +3,7 @@ title: "6. When the factory needs you"
 linkTitle: "6. When it needs you"
 weight: 60
 diataxis: how-to
-description: "Every kind of need, what to do for each and where: an approval in the room or Slack, a merge or review on GitHub, a question, a plan or a split to decide, a failed check, a recovery, a hold, a coordination plan."
+description: "Every kind of need, what to do for each and where: an approval in the room or Slack, a merge or review on GitHub, a question, a plan or a split to decide, a dropped issue, a failed check, a recovery, a hold, a coordination plan."
 aliases:
   - /docs/guide/when-the-factory-needs-you/
 ---
@@ -19,6 +19,7 @@ By the end of this chapter you will know what to do each time a task stops and w
 | [Plan](#split): a plan-first task's plan | `/factory plan approve\|revise\|split`, `maku plan …`, Slack's plan card, or the room | Yes, where room acts are on |
 | [Split](#split): a proposed split | `/factory split` or `/factory retry`, `maku split accept\|decline`, Slack's split card | No |
 | [Merge](#hand-off) or [review](#review) | GitHub: review or approve the current head, or `maku approve` | Link to GitHub |
+| [Dropped issue](#dropped-issue): the issue a task waits for will not be done | `/factory retry`, `maku retry`, `maku cancel --discard`, Slack, or the room | **Start anyway**, **Drop this task** |
 | [Failed check](#failed-check) or [recovery](#recovery) | GitHub re-run, `/factory retry [deeper]`, `maku retry`, Slack, or the room | **Retry**, **Run again deeper** |
 | [Hold](#hold) or [coordination](#coordination) | The room's **Session › Driver**, or its coordination panel | Yes |
 
@@ -74,12 +75,16 @@ assumption and pauses the task (`factory/needs-author`):
 
 ## Plans, splits, failed checks, recovery, holds and coordination {#split}
 
-<span id="failed-check"></span><span id="recovery"></span><span id="hold"></span><span id="coordination"></span>
+<span id="failed-check"></span><span id="recovery"></span><span id="hold"></span><span id="coordination"></span><span id="dropped-issue"></span>
 
 - **Plan (`plan_review`):** approve it, revise it once with a comment, or split it
   ([Plan first]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-first" >}})).
 - **Split (`factory/split-proposed`):** `/factory split` to accept, charged to you, or `/factory
   retry` to run it as one task ([Splits]({{< relref "/docs/use/workflow/plans-and-splits.md#splits" >}})).
+- **Dropped issue (`dependency_dropped`):** the issue this task waits for was closed as not planned or
+  as a duplicate, deleted, or moved to another repository. **Start anyway** runs the task without it, and
+  without any other issue it waits for; **Drop this task** stops it and closes its issue as not planned. Reopen that other issue, or close it
+  as completed, and the question goes away by itself.
 - **Failed check or recovery** (`budget-task`, `stalled`, `not_met`, a reverted merge): re-run a
   flaky check on GitHub, or retry. `/factory retry deeper` (or **Run again deeper**) retries one
   workflow up ([chapter 8]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}})).

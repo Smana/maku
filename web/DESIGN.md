@@ -320,8 +320,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   while a run is on: with none on, Send is secondary, since a note for a later run is not the page's act).
   Send keeps the open composer field's height (two lines) and sits at its bottom edge: a field
   that grows with its text never stretches it. Steer now, the secondary button beside it, matches.
-- **One question, one blue answer.** A card in Needs you is headed by the question it asks; one
-  answer is Primary, the others secondary. Under each answer that starts a run: what starts and its
+- **One question, one blue answer.** A card in Needs you is headed by the question it asks (a dropped
+  dependency's by what happened, "#12 was dropped"); one answer is Primary, the others secondary. Under each answer that starts a run: what starts and its
   ceiling, or "Cost not known." when the broker holds none.
 - **Destructive** (`tone: "destructive"` on `confirmButton`): only an act that ends or discards
   something (Interrupt, Stop, Close room), in pink. An act that asks first for another reason is

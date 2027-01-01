@@ -17,7 +17,7 @@ export interface StatusIn {
   runRole?: string; runStartedAt?: string; runPresent?: boolean;
   pr?: number; issue?: number;
   mergedByHand?: boolean; // a person merged the pull request, not Maku and not another App
-  waitsFor?: { issue: number; why: string }; // the issue a Triaged task waits for, and what became of it
+  waitsFor?: { issue: number; why: string }; // the issue the task waits for or asks about, and what became of it
   mine?: number; others?: number; // live approvals the viewer may decide, and those only others may
   step?: { kind: string; label?: string; approve?: boolean } | null; // approve: an approval settles the PR
   now?: number; // ms since the epoch
@@ -37,6 +37,12 @@ const FAILURES: Record<string, string> = {
 const STOPS: Record<string, string> = { cancelled: "cancelled", discarded: "discarded", issue_deleted: "issue deleted" };
 
 const ROLE = /^[a-z][a-z0-9-]{0,23}$/;
+
+// lostWords is what became of an issue no wait brings back, "" for one a task still waits for:
+// internal/summary/waiting.go's LostWords.
+export function lostWords(w?: { issue: number; why: string }): string {
+  return w?.why === "dropped" ? `#${w.issue} was dropped` : w?.why === "missing" ? `Maku can't find #${w.issue} any more` : "";
+}
 
 export function statusLine(i: StatusIn): RunStatus {
   const s = (kind: StatusKind, icon: string, words: string): RunStatus => ({ kind, icon, words });
@@ -59,7 +65,7 @@ export function statusLine(i: StatusIn): RunStatus {
   if (i.step?.kind === "pr" && pr > 0) return s("waiting-pr", "⏳", `Waiting — review and merge PR #${pr}`);
   if (i.step?.kind === "answer" && issue > 0) return s("waiting", "⏳", `Waiting — answer the question on issue #${issue}`);
   if (i.phase === "Escalated") {
-    const w = i.reasonCode && Object.hasOwn(FAILURES, i.reasonCode) ? FAILURES[i.reasonCode] : "";
+    const w = lostWords(i.waitsFor) || (i.reasonCode && Object.hasOwn(FAILURES, i.reasonCode) ? FAILURES[i.reasonCode] : "");
     return s("waiting", "⏳", w ? `Escalated — ${w}` : "Escalated — a maintainer decides");
   }
   if (i.phase === "AwaitingHuman") return s("waiting", "⏳", "Waiting on a maintainer");

@@ -31,7 +31,7 @@ func (r *Reconciler) statusFactsCtx(ctx context.Context, cfg *config.Config, t *
 		fl.Ghosts = []string{}
 	}
 	sf.Strip = summary.StripWithDurations(fl)
-	sf.Split = f.Split
+	sf.Split, sf.WaitsFor = f.Split, f.WaitsFor
 	if t.Status.Phase == v1alpha1.PhaseAwaitingHuman && t.Status.Reason == ReasonPlanReview &&
 		t.Status.Plan != nil && t.Status.Plan.Parked {
 		sf.PlanParkedHours = r.repo(cfg, t).PlanGateHoursOr()

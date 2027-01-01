@@ -41,9 +41,10 @@ type dependency struct {
 }
 
 // awaitDependencies reports whether t still waits for an issue it depends on, and records which: it holds
-// no run and no slot until then. A read that fails leaves it waiting, and the retried pass asks again.
+// no run and no slot until then. One that is dropped or missing is asked about (WS6). A read that fails
+// leaves it waiting, and the retried pass asks again.
 func (r *Reconciler) awaitDependencies(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) (bool, error) {
-	if len(t.Spec.DependsOn) == 0 {
+	if len(t.Spec.DependsOn) == 0 || t.Status.StartAnyway {
 		return false, nil
 	}
 	if t.Status.WaitsFor == nil {
@@ -56,9 +57,39 @@ func (r *Reconciler) awaitDependencies(ctx context.Context, cfg *config.Config, 
 	}
 	t.Status.WaitsFor = w
 	if w != nil && lost(w.Why) {
-		return true, r.end(ctx, cfg, t, v1alpha1.PhaseNoOp, ReasonDependencyDropped)
+		r.to(t, v1alpha1.PhaseEscalated, ReasonDependencyDropped)
+		narrateLater(t, narrate.DependencyLost(t, r.repo(cfg, t).Maintainers, cfg.RoomsURL))
+		r.outcome(ctx, cfg, t)
 	}
 	return w != nil, nil
+}
+
+// dependencyReturn sends t, which asks about a dependency, back to Triaged once that issue is open again or
+// done after all, and reports whether it did. A read that fails is no answer: the question stays.
+func (r *Reconciler) dependencyReturn(ctx context.Context, t *v1alpha1.Task) bool {
+	if t.Status.Reason != ReasonDependencyDropped {
+		return false
+	}
+	w, err := r.waitsFor(ctx, t)
+	if err != nil {
+		r.log().Warn("dependency unreadable", "task.id", t.Name, "err", err)
+		return false
+	}
+	t.Status.WaitsFor = w
+	if w == nil {
+		r.to(t, v1alpha1.PhaseTriaged, "")
+	} else if !lost(w.Why) {
+		r.to(t, v1alpha1.PhaseTriaged, ReasonWaitingDependency)
+	}
+	return t.Status.Phase == v1alpha1.PhaseTriaged
+}
+
+// startAnyway is what a retry means to a task that asked about a dependency, its reason until then: it waits
+// for none of them any more.
+func startAnyway(t *v1alpha1.Task, reason string) {
+	if reason == ReasonDependencyDropped {
+		t.Status.StartAnyway, t.Status.WaitsFor = true, nil
+	}
 }
 
 // sayWhoDidTheWork posts in t's room who closed the issues it waited for, once each: no merge of Maku's

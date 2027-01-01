@@ -17,9 +17,11 @@ import { inlineCode, spendWords, type Evidence, type FlowNode, type Summary } fr
 const nodesOf = (s: Summary): FlowNode[] => s.flow?.nodes ?? [];
 
 // isEnded: no run is on, and nothing more comes until a person acts. Between two runs, on CI or in
-// the queue the factory still works. A room that waits before its first run has no outcome yet.
+// the queue the factory still works. A room that waits before its first run has no outcome yet, and
+// neither has one whose task asks about an issue it needs.
 export function isEnded(s: Summary): boolean {
   const st = s.status;
+  if (st.waitsFor) return false;
   if ((st.run && !st.run.endedAt) || nodesOf(s).some(isLive)) return false;
   if (terminal.has(st.phase)) return true;
   return nodesOf(s).length > 0 && st.state !== "running" && st.state !== "queued";

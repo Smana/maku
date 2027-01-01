@@ -14,7 +14,7 @@ export interface RoomRow {
   repository?: string; issue?: number; title?: string; author?: string; task?: string; pr?: number;
   prURL?: string; // the pull request on GitHub; absent from an older broker
   following?: boolean; needsYou?: number;
-  need?: { kind: string; type?: string; id: string; what: string; url?: string; retryHeld?: boolean };
+  need?: { kind: string; type?: string; id: string; what: string; url?: string; retryHeld?: boolean; waitsFor?: { issue: number; why: string } };
   lastEventAt?: string;
   // status is the room page's status line, computed by the broker (summary.StatusLine): fixed words
   // and numbers, never agent text. Absent from an older broker, or when it does not know the state.

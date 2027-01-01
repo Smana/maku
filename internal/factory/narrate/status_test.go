@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
 )
@@ -453,4 +454,15 @@ func (f *statusForge) count(call string) int {
 		}
 	}
 	return n
+}
+
+// The issue's status comment says what the task waits for, as its room does: after a question that went away
+// by itself, it would otherwise read "waiting on: nobody".
+func TestStatusSaysWhatATaskWaitsFor(t *testing.T) {
+	tk := statusTask()
+	tk.Status.Phase, tk.Status.Reason, tk.Status.PullRequest = v1alpha1.PhaseTriaged, "waiting_dependency", nil
+	got := Status(tk, statusRoomsURL, StatusFacts{WaitsFor: &envelope.WaitsForFact{Issue: 12, Why: envelope.WaitOpen}})
+	if !strings.Contains(got, "waiting on: #12 comes first, and it is still open; next: nothing to do") {
+		t.Fatalf("%s", got)
+	}
 }

@@ -545,6 +545,9 @@ func (r *Reconciler) escalated(ctx context.Context, cfg *config.Config, t *v1alp
 	if done, err := r.escalatedSplit(ctx, cfg, t, pr); done || err != nil {
 		return err
 	}
+	if r.dependencyReturn(ctx, t) {
+		return nil
+	}
 	// #628: a return the factory cannot read is no return: it never blocks a retry or the expiry.
 	if back, err := r.escalatedReturn(ctx, cfg, t, pr); err != nil {
 		r.log().Warn("merge gate return unreadable", "task.id", t.Name, "reason", t.Status.Reason, "err", err)
@@ -576,6 +579,7 @@ func (r *Reconciler) escalated(ctx context.Context, cfg *config.Config, t *v1alp
 			r.intervention(ctx, cfg, t, "retry")
 			r.to(t, retryPhase(t), "")
 			narrateLater(t, narrate.Retrying(t, rc.Author, after))
+			startAnyway(t, after)
 			return nil
 		}
 	}
@@ -617,6 +621,7 @@ func (r *Reconciler) escalated(ctx context.Context, cfg *config.Config, t *v1alp
 	r.intervention(ctx, cfg, t, "retry")
 	r.to(t, retryPhase(t), "") // escalated before it had a room (foreign_room), or at intake: triage it again
 	narrateLater(t, narrate.Retrying(t, c.Author, after))
+	startAnyway(t, after)
 	return nil
 }
 

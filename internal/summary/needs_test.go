@@ -488,6 +488,32 @@ func TestARecoveryOffersNoDeeperRunAboveTheConfirmedCost(t *testing.T) {
 	}
 }
 
+// A task whose dependency was dropped asks one question: start it anyway, today's retry, or drop it. It never
+// failed, so the inbox does not say so.
+func TestADroppedDependencyIsAQuestionOfItsOwn(t *testing.T) {
+	in := summary.NeedsIn{Room: "chld2222", URL: "https://rooms.example/r/chld2222", Repository: "Smana/maku", FactsRead: true,
+		GitHub: summary.GitHubStanding{Login: "bob", MayWrite: true},
+		Facts: &envelope.TaskFacts{Phase: "Escalated", Reason: "dependency_dropped", WaitsFor: &envelope.WaitsForFact{Issue: 12, Why: envelope.WaitDropped},
+			Issue: &envelope.IssueFact{Number: 13, URL: "https://github.com/Smana/maku/issues/13"}}}
+	got := summary.Items(in)
+	if len(got) != 1 || got[0].Kind != summary.NeedRecovery || got[0].Type != summary.TypeBlocked || got[0].Act != "retry" || got[0].ID != "dependency_dropped" {
+		t.Fatalf("items %+v", got)
+	}
+	n := got[0]
+	if n.What != "#12 was dropped: a maintainer comments `/factory retry` on issue #13 to start it anyway, or drops the task from its room" ||
+		n.Why != "this task was waiting for it" || n.Action.Label != "start it anyway or drop the task" || n.WaitsFor == nil || *n.WaitsFor != *in.Facts.WaitsFor {
+		t.Fatalf("%+v", n)
+	}
+	why, next := summary.Waiting(in.Facts)
+	if why != "#12 was dropped; this task was waiting for it" || next != "a maintainer comments `/factory retry` to start it anyway, or drops the task from its room" {
+		t.Fatalf("%q, %q", why, next)
+	}
+	in.Facts.WaitsFor.Why = envelope.WaitMissing
+	if n := summary.Items(in)[0]; !strings.HasPrefix(n.What, "Maku can't find #12 any more: ") {
+		t.Fatalf("%q", n.What)
+	}
+}
+
 // F-4, gcp-0 drill (#519): at a held task cap the recovery offers no plain retry, and its next step
 // says so; an offered deeper run stays the card's act.
 func TestARecoveryAtAHeldCapOffersNoRetry(t *testing.T) {

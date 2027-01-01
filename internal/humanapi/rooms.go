@@ -871,9 +871,10 @@ func (s *Server) stampStatus(ctx context.Context, rows []roomRow, ins []summary.
 // waits are the task phases whose rows carry a reason, as the summary's status does.
 var waits = map[string]bool{"Triaged": true, "Queued": true, "AwaitingCI": true, "AwaitingHuman": true, "Escalated": true}
 
-// waitsFor is the issue a task in phase waits for, from its room's last facts: read only while it may wait.
+// waitsFor is the issue a task in phase waits for or asks about, from its room's last facts: read only while
+// it may do either.
 func waitsFor(phase string, facts factsFn) *envelope.WaitsForFact {
-	if phase != "Triaged" {
+	if phase != "Triaged" && phase != "Escalated" {
 		return nil
 	}
 	if f := facts(); f != nil {

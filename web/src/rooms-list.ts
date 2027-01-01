@@ -47,6 +47,7 @@ export function roomAct(row: RoomRow): { label: string; href: string } | undefin
   let label = "Review";
   if (n?.kind === "mention") label = "Reply";
   else if (n && (n.type || needType(n.kind)) === "question") label = "Answer";
+  else if (n?.waitsFor) label = "Decide";
   else if ((n?.kind === "recovery" || n?.kind === "failed_check") && !n.retryHeld) label = "Retry";
   return { label, href: cardLink(row.id, n) };
 }

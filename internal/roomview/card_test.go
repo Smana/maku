@@ -879,6 +879,16 @@ func TestCardYouCanNamesCLICommands(t *testing.T) {
 	}
 }
 
+// The two answers to a dropped dependency are today's retry and today's discard, named for what they do.
+func TestCardNamesTheAnswersToADroppedDependency(t *testing.T) {
+	w := &envelope.WaitsForFact{Issue: 12, Why: envelope.WaitDropped}
+	txt := card1(t, summary.Summary{Room: "3buqdlot", URL: rooms + "/r/3buqdlot",
+		NeedsYou: []summary.Need{{Kind: summary.NeedRecovery, ID: "dependency_dropped", WaitsFor: w}}}, textOpts(now))
+	if !strings.Contains(txt, "start it anyway with maku retry 3buqdlot · drop the task with maku cancel --discard 3buqdlot") {
+		t.Fatalf("%s", txt)
+	}
+}
+
 func TestCardRendersParentSplitParts(t *testing.T) {
 	s := summary.Summary{Room: "parent01", URL: rooms + "/r/parent01"}
 	s.Status.Phase = "Split"

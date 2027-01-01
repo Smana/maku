@@ -148,8 +148,8 @@ func TestWhatBecameOfADependency(t *testing.T) {
 			case w == nil || w.Issue != 12 || w.Why != tc.why:
 				t.Fatalf("%s %s, waits for %+v: want #12 %s", got.Status.Phase, got.Status.Reason, w, tc.why)
 			case tc.why == v1alpha1.WaitDropped || tc.why == v1alpha1.WaitMissing:
-				if got.Status.Phase != v1alpha1.PhaseNoOp || got.Status.Reason != ReasonDependencyDropped {
-					t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
+				if got.Status.Phase != v1alpha1.PhaseEscalated || got.Status.Reason != ReasonDependencyDropped || len(g.runs.specs) != 0 {
+					t.Fatalf("%s %s, %d runs", got.Status.Phase, got.Status.Reason, len(g.runs.specs))
 				}
 			default:
 				if got.Status.Phase != v1alpha1.PhaseTriaged || got.Status.Reason != ReasonWaitingDependency || len(g.runs.specs) != 0 {
@@ -327,38 +327,107 @@ func TestARevertedDependencyIsReadSlowly(t *testing.T) {
 	}
 }
 
-// Phase H2: a dependency issue closed as not planned ends its dependents NoOp dependency_dropped with no
-// run started.
-func TestADroppedDependencyEndsItsDependents(t *testing.T) {
-	dep := issueTask("dep11111", 12, "# Base change\n\n## Acceptance check\n- tests pass")
-	dep.Labels = map[string]string{v1alpha1.LabelIssue: "12"}
+// dropped is dependentRig with #12 closed as not planned, after chld2222 escalated to ask about it.
+func dropped(t *testing.T) *rig {
+	t.Helper()
+	g := dependentRig(t)
+	g.reconcile(t, "chld2222", 2)
+	g.f.SetIssue(forge.Issue{Number: 12, State: "CLOSED", StateReason: "NOT_PLANNED", ClosedAt: now})
+	g.reconcile(t, "chld2222", 1)
+	return g
+}
 
-	child := issueTask("chld2222", 13, "# Dependent change\n\n## Acceptance check\n- tests pass")
-	child.Labels = map[string]string{v1alpha1.LabelIssue: "13"}
-	child.Spec.DependsOn = []int32{12}
-
-	g := newRig(t, dep, child)
-	g.f.SetIssue(forge.Issue{Number: 12, State: "OPEN"})
-	g.f.SetIssue(forge.Issue{Number: 13, State: "OPEN"})
-
-	// First waits in Triaged while #12 is open.
+// WS6: a dropped dependency ends nothing. Its task asks a maintainer, once, in its room and on its issue.
+func TestADroppedDependencyAsks(t *testing.T) {
+	g := dropped(t)
 	got := g.reconcile(t, "chld2222", 2)
-	if got.Status.Phase != v1alpha1.PhaseTriaged || got.Status.Reason != ReasonWaitingDependency {
-		t.Fatalf("before close: phase=%q reason=%q", got.Status.Phase, got.Status.Reason)
+	if got.Status.Phase != v1alpha1.PhaseEscalated || got.Status.Reason != ReasonDependencyDropped || len(g.runs.specs) != 0 {
+		t.Fatalf("%s %s, %d runs", got.Status.Phase, got.Status.Reason, len(g.runs.specs))
 	}
+	if f := g.log.facts[got.Status.Facts.Seq]; f.Phase != v1alpha1.PhaseEscalated || f.WaitsFor == nil || *f.WaitsFor != (envelope.WaitsForFact{Issue: 12, Why: envelope.WaitDropped}) {
+		t.Fatalf("its room is told what about: %+v", f)
+	}
+	said := eventCommentBodies(g.f, 13)
+	if len(said) != 1 || !strings.Contains(said[0], "#12 was dropped") || !strings.Contains(said[0], "comments `/factory retry`") || !strings.Contains(said[0], "@Smana") {
+		t.Fatalf("%q", said)
+	}
+}
 
-	// #12 is closed as not planned.
-	g.f.SetIssue(forge.Issue{Number: 12, State: "CLOSED", StateReason: "NOT_PLANNED"})
-	g.r.Now = func() time.Time { return now.Add(time.Minute) }
+// A maintainer answers with today's retry or today's discard. The question goes away by itself when #12 is
+// reopened, or closed as completed after all; unanswered, it expires as any other does.
+func TestHowAQuestionAboutADependencyEnds(t *testing.T) {
+	annotate := func(t *testing.T, g *rig, key, value string) {
+		t.Helper()
+		tk := g.reconcile(t, "chld2222", 0)
+		tk.Annotations = map[string]string{key: value}
+		if err := g.c.Update(t.Context(), tk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		then          func(t *testing.T, g *rig)
+		phase, reason string
+		why           string // why it waits then, "" for nothing
+	}{
+		"nobody has answered yet": {func(*testing.T, *rig) {}, v1alpha1.PhaseEscalated, ReasonDependencyDropped, v1alpha1.WaitDropped},
+		"#12 is reopened": {func(_ *testing.T, g *rig) {
+			g.f.SetIssue(forge.Issue{Number: 12, State: "OPEN", StateReason: "REOPENED"})
+		}, v1alpha1.PhaseTriaged, ReasonWaitingDependency, v1alpha1.WaitOpen},
+		"#12 is completed after all": {func(_ *testing.T, g *rig) {
+			g.f.SetIssue(forge.Issue{Number: 12, State: "CLOSED", StateReason: "COMPLETED", ClosedAt: now})
+		}, v1alpha1.PhaseImplementing, "", ""},
+		"#12 is deleted then": {func(_ *testing.T, g *rig) { g.f.DeleteIssue(12) }, v1alpha1.PhaseEscalated, ReasonDependencyDropped, v1alpha1.WaitMissing},
+		"/factory retry":      {func(_ *testing.T, g *rig) { g.f.SetComments(13, retryBy(77, "Smana", 0)) }, v1alpha1.PhaseImplementing, "", ""},
+		"/factory retry harness=openhands": {func(t *testing.T, g *rig) {
+			tk := g.reconcile(t, "chld2222", 0)
+			tk.Status.Profile = &v1alpha1.ProfileStatus{Name: "standard", Source: "repository", Cohort: "treatment", Harness: "opencode"}
+			if err := g.c.Status().Update(t.Context(), tk); err != nil {
+				t.Fatal(err)
+			}
+			c := retryBy(77, "Smana", 0)
+			c.Body = "/factory retry harness=openhands"
+			g.f.SetComments(13, c)
+		}, v1alpha1.PhaseImplementing, "", ""},
+		"maku retry": {func(t *testing.T, g *rig) { annotate(t, g, v1alpha1.AnnotationRetry, "0:smana") }, v1alpha1.PhaseImplementing, "", ""},
+		"a retry while GitHub cannot say what became of #12": {func(_ *testing.T, g *rig) {
+			g.f.SetIssue(forge.Issue{Number: 12, State: "CLOSED", StateReason: "COMPLETED", ClosedAt: now})
+			g.f.SetRevertsError(errors.New("502 Bad Gateway"))
+			g.f.SetComments(13, retryBy(77, "Smana", 0))
+		}, v1alpha1.PhaseImplementing, "", ""},
+		"maku cancel --discard": {func(t *testing.T, g *rig) { annotate(t, g, v1alpha1.AnnotationStop, "discard") }, v1alpha1.PhaseStopped, StopDiscarded, v1alpha1.WaitDropped},
+		"a week goes by": {func(_ *testing.T, g *rig) {
+			g.r.Cfg.Current().Caps.EscalatedHours = new(168)
+			g.r.Now = func() time.Time { return now.Add(168 * time.Hour) }
+		}, v1alpha1.PhaseStopped, "escalation_expired", v1alpha1.WaitDropped},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := dropped(t)
+			tc.then(t, g)
+			got := g.reconcile(t, "chld2222", 4)
+			w := got.Status.WaitsFor
+			if got.Status.Phase != tc.phase || got.Status.Reason != tc.reason || (w == nil) != (tc.why == "") || w != nil && w.Why != tc.why {
+				t.Fatalf("%s %s, waits for %+v: want %s %s %s", got.Status.Phase, got.Status.Reason, w, tc.phase, tc.reason, tc.why)
+			}
+			started := strings.HasPrefix(name, "/factory") || strings.HasPrefix(name, "maku retry") || strings.HasPrefix(name, "a retry")
+			if got.Status.StartAnyway != started {
+				t.Fatalf("startAnyway %v: only a retry says it waits for nothing any more", got.Status.StartAnyway)
+			}
+			if said := strings.Join(eventCommentBodies(g.f, 13), "\n"); strings.Contains(said, "starts without waiting for #12 or any other issue, as @") != started {
+				t.Fatalf("%s", said)
+			}
+		})
+	}
+}
 
-	got = g.reconcile(t, "chld2222", 1)
-	if got.Status.Phase != v1alpha1.PhaseNoOp || got.Status.Reason != ReasonDependencyDropped {
-		t.Fatalf("after unmerged close: phase=%q reason=%q, want NoOp / %s", got.Status.Phase, got.Status.Reason, ReasonDependencyDropped)
+// Dropped, reopened, then dropped again is a second question.
+func TestADependencyDroppedAgainAsksAgain(t *testing.T) {
+	g := dropped(t)
+	for i, issue := range []forge.Issue{{Number: 12, State: "OPEN", StateReason: "REOPENED"}, {Number: 12, State: "CLOSED", StateReason: "NOT_PLANNED"}} {
+		g.r.Now = func() time.Time { return now.Add(time.Duration(i+1) * time.Hour) }
+		g.f.SetIssue(issue)
+		g.reconcile(t, "chld2222", 2)
 	}
-	if len(got.Status.Runs) != 0 || len(g.runs.specs) != 0 {
-		t.Fatalf("dropped dependent must start no run: runs=%d specs=%d", len(got.Status.Runs), len(g.runs.specs))
-	}
-	if g.r.noopRetryable(got) {
-		t.Fatal("dependency_dropped NoOp task must not be retryable")
+	if said := eventCommentBodies(g.f, 13); len(said) != 2 || g.reconcile(t, "chld2222", 0).Status.Phase != v1alpha1.PhaseEscalated {
+		t.Fatalf("%q", said)
 	}
 }

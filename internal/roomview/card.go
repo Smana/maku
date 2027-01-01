@@ -867,6 +867,11 @@ func (c *card) actions(s summary.Summary) {
 					"revise with "+c.command("maku plan revise "+s.Room+" \"<comment>\""),
 					"split with "+c.command("maku plan split "+s.Room))
 			case summary.NeedRecovery:
+				if n.WaitsFor != nil {
+					can = append(can, "start it anyway with "+c.command("maku retry "+s.Room),
+						"drop the task with "+c.command("maku cancel --discard "+s.Room))
+					break
+				}
 				if n.RetryHeld && n.Deeper == nil {
 					break // F-4: the factory refuses a plain retry
 				}

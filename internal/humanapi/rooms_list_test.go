@@ -258,6 +258,25 @@ func TestARoomRowSaysWhatItsTaskWaitsFor(t *testing.T) {
 	}
 }
 
+// askingRoom is a room whose task asks about w, the issue it waited for.
+func askingRoom(v *hubView, id, repo string, w envelope.WaitsForFact) *v1alpha1.Room {
+	r := waitingRoom(v, id, repo)
+	r.Status.Task.Phase = "Escalated"
+	v.evs[len(v.evs)-1].Payload = envelope.TaskStatePayload(envelope.TaskFacts{Phase: "Escalated", Reason: "dependency_dropped", WaitsFor: &w})
+	return r
+}
+
+// Once that issue is dropped, the row says so and needs its owner.
+func TestARoomRowSaysItsDependencyWasDropped(t *testing.T) {
+	e := setup(t, func(s *Server, _ *fanout.Hub, v *hubView) {
+		s.Rooms = roomClient(t, askingRoom(v, roomID, "Smana/a", envelope.WaitsForFact{Issue: 12, Why: envelope.WaitDropped}))
+	})
+	rows := rowsFor(t, e, "", admin("boss"))
+	if len(rows) != 1 || rows[0].Status == nil || rows[0].Status.Text != "Escalated — #12 was dropped" || rows[0].NeedsYou != 1 || rows[0].Need == nil || rows[0].Need.WaitsFor == nil {
+		t.Fatalf("%+v", rows)
+	}
+}
+
 // G4: the split proposal and a second maintainer's merge are in the row list, and appear in room_wait
 // (offline proofs 6 and 9): the row's count and its first need are needs/v1's, so a proposal that
 // reached nobody is an item and a maintainer who may write the repository merges whether or not they

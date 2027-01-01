@@ -240,6 +240,9 @@ type Need struct {
 	// RetryHeld marks a recovery need whose plain retry the factory would not take (TaskFacts.RetryHeld,
 	// F-4, or a reason no retry answers): no view offers Retry on it; Deeper, when set, is still offered.
 	RetryHeld bool `json:"retryHeld,omitempty"`
+	// WaitsFor marks a recovery need that asks what becomes of a task whose dependency was dropped or is
+	// missing: a retry starts it anyway, a stop with discard drops it. Absent for every other need.
+	WaitsFor *envelope.WaitsForFact `json:"waitsFor,omitempty"`
 	// Source is where the item was derived from: for the tests, never in the object a surface renders.
 	Source NeedSource `json:"-"`
 }
