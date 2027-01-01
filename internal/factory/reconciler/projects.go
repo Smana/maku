@@ -123,7 +123,11 @@ func comesAfter(pr *v1alpha1.Project, t *v1alpha1.Task) (own []int, others []dep
 	for _, b := range pr.Status.Members[i].BlockedBy {
 		switch n := int(b.Issue); {
 		case !strings.EqualFold(b.Repository, t.Spec.Repository):
-			others = append(others, dependency.Issue{Repository: b.Repository, Number: n, Why: whyOf(b)})
+			d := dependency.Issue{Repository: b.Repository, Number: n, Why: whyOf(b)}
+			if b.Release != nil {
+				d.Version = b.Release.Version
+			}
+			others = append(others, d)
 		case !slices.Contains(own, n):
 			own = append(own, n)
 		}

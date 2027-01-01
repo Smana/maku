@@ -437,6 +437,10 @@ func (w writes) LabelHistory(ctx context.Context, n int, label string) ([]forge.
 	return w.Merger.LabelHistory(ctx, n, label)
 }
 
+func (w writes) PullFiles(ctx context.Context, n int) ([]forge.FilePatch, error) {
+	return w.Merger.PullFiles(ctx, n)
+}
+
 func (w writes) RemoveLabel(ctx context.Context, n int, label string) error {
 	return w.Merger.RemoveLabel(ctx, n, label)
 }

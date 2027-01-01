@@ -45,6 +45,7 @@ a cluster.
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
 - [A repository publishes releases](#repository-releases)
+- [A project's next agent is told what came before](#project-handover)
 - [Tasks started from New task move on by themselves](#new-task-steps-up)
 - [A repository picks its workflow](#repository-workflow)
 - [A shipped workflow keeps what you leave out](#shipped-workflow-keys)
@@ -141,6 +142,13 @@ issues in another repository then waits for a version that has their changes. No
 **Upgrade the factory first.** An older factory does not know the `releases` key: it relies on its last-valid-owner
 fallback to keep existing owned repositories (a new repository, or one restarted without fallback state, loses
 ownership) and pauses automatic merges until the key is gone or the factory is upgraded.
+
+## A project's next agent is told what came before {#project-handover}
+
+When an issue of a project starts, its agent now reads what the issues before it did: the pull request's description
+and the files it changed ([what passes]({{< relref "/docs/concepts/projects.md#what-the-next-agent-is-told" >}})).
+**Between two private repositories of one owner, that text can be read in a room of the second**, by someone who may
+not read the first. To a public repository, or another owner's, only the version passes. There is nothing to set.
 
 ## Tasks started from New task move on by themselves {#new-task-steps-up}
 

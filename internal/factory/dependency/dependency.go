@@ -39,6 +39,8 @@ type Issue struct {
 	Commit string
 	At     time.Time // when it merged, or when the issue was closed
 	Closed string    // who closed it as completed, in words, when no merge Maku knows of did the work
+	// Version is the version of its repository that has it, when a project waited for one. Read does not set it.
+	Version string
 
 	merged   time.Time // when one of its pull requests last merged, zero for none known
 	pull     int       // that one, and what it merged as

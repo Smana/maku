@@ -85,7 +85,10 @@ func (r *Reconciler) startTester(ctx context.Context, cfg *config.Config, t *v1a
 		if err != nil {
 			return err
 		}
-		text = TesterBrief(t, r.Nonce(), sc)
+		nonce := r.Nonce()
+		if text, err = r.handOver(ctx, t, TesterBrief(t, nonce, sc), nonce); err != nil {
+			return err
+		}
 	}
 	return r.startRun(ctx, cfg, t, r.testerSpec(cfg, t, text), nextTrigger(t))
 }

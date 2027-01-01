@@ -103,6 +103,28 @@ after that.
 Maku reads the tags and their checks with the App that merges. A factory that has none cannot see a version: the page
 says so, and you start what waits for it from its room.
 
+## What the next agent is told {#what-the-next-agent-is-told}
+
+Each agent works in one repository. So when an issue of a project starts, its agent is told what the issues before it
+did:
+
+> This task waited for acme/web#88, "Add the export page". It was merged in pull request #91 and is in v1.4.0. Its
+> description (first 2,000 characters) and its changed files (first 50) follow.
+
+It is told of each issue done in another repository, and of each one done in its own since the project was started:
+what is older is in the code it reads. The texts are cut to the room its brief has, and given as untrusted text, like
+an issue's. A title or a description that changed after the merge is left out, unless someone whom that repository
+trusts wrote it.
+
+| From | To | What passes |
+|---|---|---|
+| A public repository | Any | All of it |
+| A private repository | A private one of the same owner | All of it |
+| A private repository | A public one, or another owner's | The version, and nothing else |
+
+Nothing passes from a repository that this Maku does not serve. An agent's brief is in the room of its task: someone
+who may read that repository, and not the private one before it, reads there what that one left.
+
 ## Who sees what
 
 A project follows the rule of the room list: what GitHub lets you read is what maku shows you.
