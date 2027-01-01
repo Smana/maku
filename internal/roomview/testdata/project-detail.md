@@ -1,11 +1,16 @@
-**SSO for tenants** · 4 of 6 · 1 needs you · $3.40
+**SSO for tenants** · 3 of 8 · 1 needs you · $3.40
 [acme/platform#412](https://github.com/acme/platform/issues/412) · `k3f7a2qz`
 
-**acme/platform**
-- #413 OAuth callback · by @alice · Done · [PR #58](https://github.com/acme/platform/pull/58) · [huwttc64](https://rooms.example/r/huwttc64)
-- #414 Session cookie · by @bob · Waiting on approval · [26zfnuxm](https://rooms.example/r/26zfnuxm)
-- #415 Audit events · not started
+**Needs you**
+- Approve a pending action · platform#414 Session cookie · 2 issues wait for it · [26zfnuxm](https://rooms.example/r/26zfnuxm)
 
-**acme/web**
-- #19 Login button · by @alice · Implementing · [k3vlmkwq](https://rooms.example/r/k3vlmkwq)
-- #20 Logout button · closed
+**Step 1 · done** · platform#413 OAuth callback · by @alice · Merged in \#58 · [PR #58](https://github.com/acme/platform/pull/58) · [huwttc64](https://rooms.example/r/huwttc64)
+
+**Step 2 · now**
+- platform#414 Session cookie · by @bob · Waiting for you — approve a pending action · [26zfnuxm](https://rooms.example/r/26zfnuxm)
+- web#19 Login button · by @alice · Running — implementer, 12 min · [k3vlmkwq](https://rooms.example/r/k3vlmkwq)
+
+**Step 3**
+- platform#415 Audit events · Waits for \#414 and web\#19
+
+**Step 4 · done** · web#20 and octo/lib#3

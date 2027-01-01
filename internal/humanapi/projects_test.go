@@ -234,6 +234,20 @@ func projectPage(t *testing.T, e env, id string, h http.Header) (projectwire.Vie
 	return view, keys, code
 }
 
+// issueOf is view's member repo#issue, as its steps list it.
+func issueOf(t *testing.T, view projectwire.View, repo string, issue int) projectwire.Member {
+	t.Helper()
+	for _, s := range view.Steps {
+		for _, m := range s.Members {
+			if m.Repository == repo && m.Issue == issue {
+				return m
+			}
+		}
+	}
+	t.Fatalf("no step lists %s#%d: %+v", repo, issue, view.Steps)
+	return projectwire.Member{}
+}
+
 func groupNames(v projectwire.View) string {
 	names := []string{}
 	for _, g := range v.Groups {
@@ -284,13 +298,13 @@ func TestProjectPageFiltersPerViewer(t *testing.T) {
 // A member's status is the room list's row status for the same caller, never a second computation.
 func TestProjectMembersCarryTheRoomRowsStatus(t *testing.T) {
 	e, _ := ssoEnv(t, ssoProjects(), func(s *Server, _ *fanout.Hub, _ *hubView) {
-		a := repoRoom(roomID, "Smana/a")
-		a.Status.Task = &v1alpha1.TaskStatus{Phase: "Queued", Issue: 413}
-		s.Rooms = roomClient(t, a, repoRoom(roomB, "Smana/b"))
+		b := repoRoom(roomB, "Smana/b")
+		b.Status.Task = &v1alpha1.TaskStatus{Phase: "Queued", Issue: 7}
+		s.Rooms = roomClient(t, repoRoom(roomID, "Smana/a"), b)
 	})
 	var want *rowStatus
 	for _, r := range rowsFor(t, e, "", admin("boss")) {
-		if r.ID == roomID {
+		if r.ID == roomB {
 			want = r.Status
 		}
 	}
@@ -301,7 +315,7 @@ func TestProjectMembersCarryTheRoomRowsStatus(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("%d", code)
 	}
-	got := view.Groups[0].Members[0].Status
+	got := issueOf(t, view, "Smana/b", 7).Status
 	if got == nil || got.Kind != want.Kind || got.Icon != want.Icon || got.Text != want.Text {
 		t.Fatalf("member status %+v, the row's is %+v", got, want)
 	}
@@ -309,19 +323,64 @@ func TestProjectMembersCarryTheRoomRowsStatus(t *testing.T) {
 
 // F7: a member whose task waits links to its room, which exists from the start, and says what it waits for.
 func TestAProjectMemberThatWaitsLinksToItsRoom(t *testing.T) {
-	e, _ := ssoEnv(t, ssoProjects(), func(s *Server, _ *fanout.Hub, v *hubView) {
-		s.Rooms = roomClient(t, waitingRoom(v, roomID, "Smana/a"), repoRoom(roomB, "Smana/b"))
+	waits := testMember("Smana/a", 413, "open", roomID)
+	waits.Tasks[0].Waiting = true
+	f := &fakeProjects{items: []factoryv1.Project{testProject(projectSSO, "Smana/a", 412, factoryv1.ProjectOpen, waits)}}
+	e, _ := ssoEnv(t, f, func(s *Server, _ *fanout.Hub, v *hubView) {
+		s.Rooms = roomClient(t, waitingRoom(v, roomID, "Smana/a"))
 	})
 	view, _, code := projectPage(t, e, projectSSO, admin("boss"))
 	if code != http.StatusOK {
 		t.Fatalf("%d", code)
 	}
-	m := view.Groups[0].Members[0]
-	if m.Room != roomID || m.Status == nil || m.Status.Text != "Waits for #12" || m.Status.Kind != summary.KindWaiting {
+	m := issueOf(t, view, "Smana/a", 413)
+	if m.Reason != projectwire.ReasonBlocked || m.Room != roomID || m.Status == nil || m.Status.Text != "Waits for #12" || m.Status.Kind != summary.KindWaiting {
 		t.Fatalf("room %q, status %+v", m.Room, m.Status)
 	}
 	if code, body := get(t, e, "/api/rooms/"+m.Room+"/summary", admin("boss")); code != http.StatusOK || !strings.Contains(body, `"waitsFor":{"issue":12`) {
 		t.Fatalf("the room behind the link: %d %s", code, body)
+	}
+}
+
+// What a member asks of the caller is the room list's: the split proposal on splitRoom waits on a maintainer.
+func TestAProjectMembersNeedIsItsRoomRows(t *testing.T) {
+	f := &fakeProjects{items: []factoryv1.Project{testProject(projectSSO, "Smana/a", 412, factoryv1.ProjectOpen,
+		testMember("Smana/a", 2238, "open", splitRoom))}}
+	e := setup(t, needsWorld(t, nil), projectsOn(f))
+	view, _, _ := projectPage(t, e, projectSSO, admin("dev"))
+	m := issueOf(t, view, "Smana/a", 2238)
+	want := projectwire.Need{Room: splitRoom, Kind: summary.NeedPlanConfirmation, ID: "2238", Label: "Review", Text: "Say whether to split the task"}
+	if m.Reason != projectwire.ReasonNeedsYou || m.Need == nil || *m.Need != want {
+		t.Fatalf("%s, %+v, want %+v", m.Reason, m.Need, want)
+	}
+}
+
+// A blocker outside the project, and the pull request that did the work in another repository, are named to a
+// viewer who reads their repository and to nobody else.
+func TestProjectPageNamesOnlyWhatTheViewerReads(t *testing.T) {
+	done, waits := testMember("Smana/a", 413, "closed"), testMember("Smana/a", 414, "open")
+	done.Work = factoryv1.WorkDone
+	done.PullRequests = []factoryv1.ProjectPullRequest{{Repository: "Smana/b", Number: 91, State: "merged", URL: "https://github.com/Smana/b/pull/91"}}
+	waits.BlockedBy = []factoryv1.ProjectBlocker{{Repository: "Smana/b", Issue: 90}}
+	w := world(map[string][]string{"Smana/a": {"dev1", "dev2"}, "Smana/b": {"dev2"}})
+	e := setup(t, abc(t), w.option(), projectsOn(&fakeProjects{items: []factoryv1.Project{
+		testProject(projectSSO, "Smana/a", 412, factoryv1.ProjectOpen, done, waits)}}))
+	for name, tc := range map[string]struct {
+		h             http.Header
+		merged, waits string
+		links         int
+	}{
+		"who reads both":             {header("dev2"), "Merged in b#91", "Waits for b#90", 1},
+		"who reads the umbrella's":   {header("dev1"), "Closed as completed", "Waits for an issue you can't see", 0},
+		"an admin, who is not asked": {admin("boss"), "Merged in b#91", "Waits for b#90", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			view, _, _ := projectPage(t, e, projectSSO, tc.h)
+			d, m := issueOf(t, view, "Smana/a", 413), issueOf(t, view, "Smana/a", 414)
+			if d.Status.Text != tc.merged || m.Status.Text != tc.waits || len(d.PullRequests) != tc.links {
+				t.Errorf("%q, %q, links %+v", d.Status.Text, m.Status.Text, d.PullRequests)
+			}
+		})
 	}
 }
 

@@ -12,20 +12,25 @@ import (
 	"time"
 )
 
-// The spec's project/v1 example, key for key and in its order.
-const specExample = `{"schema":"project/v1","id":"k3f7a2qz","title":"SSO for tenants","url":"https://github.com/acme/platform/issues/412","repository":"acme/platform","issue":412,"state":"open","observedAt":"2026-12-16T10:02:11Z","progress":{"done":4,"total":6},"needsYou":1,"costMicroUSD":8420000,"restricted":0,"unserved":1,"truncated":0,"groups":[{"repository":"acme/platform","members":[{"issue":413,"title":"OIDC client","url":"https://github.com/acme/platform/issues/413","state":"open","room":"h2k9x4mb","status":{"kind":"reviewing","icon":"review","text":"Reviewing"},"needsYou":false,"pullRequests":[{"repository":"acme/platform","number":420,"state":"open","url":"https://github.com/acme/platform/pull/420"}],"costMicroUSD":2310000}]}]}`
+// The project/v1 example, key for key and in its order.
+const specExample = `{"schema":"project/v1","id":"k3f7a2qz","title":"SSO for tenants","url":"https://github.com/acme/platform/issues/412","repository":"acme/platform","issue":412,"state":"open","observedAt":"2026-12-16T10:02:11Z","progress":{"done":4,"total":6},"needsYou":1,"costMicroUSD":8420000,"restricted":0,"unserved":1,"truncated":0,` +
+	`"steps":[{"number":1,"state":"now","members":[` + memberExample + `],"restricted":1}],"groups":[{"repository":"acme/platform","members":[` + memberExample + `]}]}`
+
+const memberExample = `{"repository":"acme/platform","issue":413,"title":"OIDC client","url":"https://github.com/acme/platform/issues/413","state":"open","room":"h2k9x4mb","status":{"kind":"waiting-pr","icon":"⏳","text":"Waiting — review and approve PR #420"},"reason":"needs_you","needsYou":true,"need":{"room":"h2k9x4mb","kind":"merge","id":"420","label":"Review","text":"Approve pull request #420"},"waitedBy":2,"pullRequests":[{"repository":"acme/platform","number":420,"state":"open","url":"https://github.com/acme/platform/pull/420"}],"costMicroUSD":2310000}`
 
 func example() View {
 	at := time.Date(2026, 12, 16, 10, 2, 11, 0, time.UTC)
 	cost := int64(8420000)
+	oidc := Member{Repository: "acme/platform", Issue: 413, Title: "OIDC client", URL: "https://github.com/acme/platform/issues/413", State: "open", Room: "h2k9x4mb",
+		Status: &Status{Kind: "waiting-pr", Icon: "⏳", Text: "Waiting — review and approve PR #420"}, Reason: ReasonNeedsYou, NeedsYou: true, WaitedBy: 2,
+		Need:         &Need{Room: "h2k9x4mb", Kind: "merge", ID: "420", Label: "Review", Text: "Approve pull request #420"},
+		PullRequests: []PullRequest{{Repository: "acme/platform", Number: 420, State: "open", URL: "https://github.com/acme/platform/pull/420"}},
+		CostMicroUSD: 2310000}
 	return View{Schema: Schema, ID: "k3f7a2qz", Title: "SSO for tenants", URL: "https://github.com/acme/platform/issues/412",
 		Repository: "acme/platform", Issue: 412, State: "open", ObservedAt: &at, Progress: Progress{Done: 4, Total: 6},
 		NeedsYou: 1, CostMicroUSD: &cost, Unserved: 1,
-		Groups: []Group{{Repository: "acme/platform", Members: []Member{{Issue: 413, Title: "OIDC client",
-			URL: "https://github.com/acme/platform/issues/413", State: "open", Room: "h2k9x4mb",
-			Status:       &Status{Kind: "reviewing", Icon: "review", Text: "Reviewing"},
-			PullRequests: []PullRequest{{Repository: "acme/platform", Number: 420, State: "open", URL: "https://github.com/acme/platform/pull/420"}},
-			CostMicroUSD: 2310000}}}}}
+		Steps:  []Step{{Number: 1, State: StepNow, Members: []Member{oidc}, Restricted: 1}},
+		Groups: []Group{{Repository: "acme/platform", Members: []Member{oidc}}}}
 }
 
 func TestViewReadsAsTheSpecsJSON(t *testing.T) {

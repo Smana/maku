@@ -734,7 +734,7 @@ Each count covers the members the caller may see. The `X-Rooms-Access` header is
 | `repository`, `issue` | The umbrella: `owner/name` and its number |
 | `state` | `open` or `closed`, the umbrella's |
 | `repositories` | How many repositories the visible members sit in |
-| `progress` | `{done, total}`: the visible members whose issue is closed, over the visible members |
+| `progress` | `{done, total}`: the visible members that are finished, over the visible members. Finished is merged, or closed, and not reverted since |
 | `needsYou` | How many visible members have a room that waits on the caller |
 | `open` | `total` less `done` |
 
@@ -748,9 +748,10 @@ Each count covers the members the caller may see. The `X-Rooms-Access` header is
 
 ### `GET /api/projects/{id}`
 
-One project as the caller may read it. The broker reads the `Project` object, drops every member
-whose repository the caller may not read, and adds the status line and "needs you" of the members
-whose room it can read for the caller. The unfiltered object never leaves the broker.
+One project as the caller may read it. The broker reads the `Project` object, puts its members in
+the order of their "blocked by" links, drops every member whose repository the caller may not read,
+and adds the status line and "needs you" of the members whose room it can read for the caller. The
+unfiltered object never leaves the broker.
 
 ```json
 {
@@ -768,24 +769,30 @@ whose room it can read for the caller. The unfiltered object never leaves the br
   "restricted": 0,
   "unserved": 2,
   "truncated": 0,
-  "groups": [
+  "steps": [
     {
-      "repository": "acme/platform",
+      "number": 1,
+      "state": "now",
       "members": [
         {
+          "repository": "acme/platform",
           "issue": 413,
           "title": "OIDC client",
           "url": "https://github.com/acme/platform/issues/413",
           "state": "open",
           "room": "h2k9x4mb",
-          "status": {"kind": "waiting-you", "icon": "!", "text": "Waiting for your review"},
+          "status": {"kind": "waiting-pr", "icon": "⏳", "text": "Waiting — review and approve PR #420"},
+          "reason": "needs_you",
           "needsYou": true,
+          "need": {"room": "h2k9x4mb", "kind": "merge", "id": "420", "label": "Review", "text": "Approve pull request #420"},
+          "waitedBy": 2,
           "pullRequests": [{"repository": "acme/platform", "number": 420, "state": "open", "url": "https://github.com/acme/platform/pull/420"}],
           "costMicroUSD": 2310000
         }
       ]
     }
-  ]
+  ],
+  "groups": [{"repository": "acme/platform", "members": ["the same members"]}]
 }
 ```
 
@@ -797,12 +804,29 @@ whose room it can read for the caller. The unfiltered object never leaves the br
 | `observedAt?` | When the factory last read the project on GitHub: the web UI says the data's age past three minutes. Absent before the first read |
 | `progress`, `needsYou` | Over the visible members, as on a row |
 | `costMicroUSD?` | What the visible members' tasks cost, in millionths of a dollar. Absent while `restricted` is above zero: a total would reveal the hidden members' spend |
-| `restricted` | Members the caller may not read. They are in no group |
+| `restricted` | Members the caller may not read. They are in no step's `members` and in no group |
 | `unserved` | Members in repositories this factory does not serve |
 | `truncated` | Members past the 100 the factory keeps |
 | `following?` | `true` when the caller explicitly follows this project |
-| `groups` | `[{repository, members}]`, the umbrella's repository first, then by name; `[]` when no member is visible |
-| `groups[].members[]` | `issue`, `title`, `url`, `state` (`open` or `closed`, the issue's); `room?`, the room of the member's newest task; `author?`, the GitHub login that started the member's newest task; `status?`, that room's status line as the room list gives it (`{kind, icon, text}`), absent once the room is gone or when it cannot be read; `needsYou`, whether a room of the member waits on the caller; `pullRequests?` (`[{repository, number, state, url}]`, `state` one of `open`, `closed`, `merged`, at most 5); `costMicroUSD`, the member's tasks' cost; `project?`, the id of the member's own project when it is itself an umbrella |
+| `steps` | `[{number, state, members, restricted?}]`, in order. An issue's step is one more than the highest step among the issues that block it, so a step's number is the same for every caller. `state` is `done`, `now` (the first step with work left) or `later`; `restricted?` counts its members the caller may not read. In a step the finished members come last |
+| `steps[].members[]` | `repository`, `issue`, `title`, `url`, `state` (`open` or `closed`, the issue's); `room?`, the room of the member's newest task; `author?`, the GitHub login that started it; `status`, where the issue stands (`{kind, icon, text}`): the room's status line as the room list gives it while a task works on it, else `reason` in words; `reason`, below; `needsYou`, whether a room of the member waits on the caller, and `need?`, what for (`{room, kind, id, label, text}`, `label` the word for the link to it); `waitedBy?`, how many of the members the caller sees wait for this one; `pullRequests?` (`[{repository, number, state, url}]`, `state` one of `open`, `closed`, `merged`, at most 5, those of a repository the caller may read); `costMicroUSD`, the member's tasks' cost; `project?`, the id of the member's own project when it is itself an umbrella |
+| `groups?` | `[{repository, members}]`: the same members by repository, the umbrella's first, for a `maku` older than the steps. Absent when no member is visible |
+
+`reason` is the first of these that holds. An issue the caller may not read is counted in the words
+and never named.
+
+| `reason` | The issue |
+|---|---|
+| `done` | Merged, or closed as completed |
+| `dropped` | Closed as a duplicate, or as not planned |
+| `needs_you` | Its task waits on the caller |
+| `running` | A task works on it |
+| `circle` | It and other issues block each other |
+| `hidden` | An issue Maku can't see blocks it: one GitHub counts and does not list, or an unfinished one in a repository Maku does not serve |
+| `blocked` | An issue that blocks it is not done: open, dropped, or its change was reverted |
+| `nested` | It is a project of its own |
+| `stopped` | Its last task ended, or its change was reverted, and nothing blocks it |
+| `not_started` | Nothing blocks it, and no task has started |
 
 | Status | When |
 |---|---|
@@ -1042,7 +1066,7 @@ disagrees with the body is `-32020`, HTTP `400`. A version `/mcp` does not serve
 | `handoff` | any member; a sponsored principal | `text` to begin with the broker planner (with `repository?`, `candidates?`, `context?`, `evidence?`), `issues` (1 to 5 locally compiled Default Spec slices, with `repository?`, `context?`) for deterministic $0-LLM validation, or `id` with `answer` or `acceptRest: true` to continue; `project?` on the first call, to [file into a project](#filing-into-a-project); a sponsored principal's `on_behalf_of` and `ceiling` | `{apiVersion: "handoff/v1", id, text, question?, ready, workflow, budget}`: the plan as the text (to show as it is), the one question to ask with its recommendation, `ready` once no gap is left, the workflow the plan names and its budget in USD. The broker stores the plan under `id` for 24 hours, bound to the caller, and files nothing ([the planner](#the-planner-on-mcp)). With LLM planning off, `{text}` is refused `planning_unavailable` (a sponsored principal reads `Planning is not available here; file on GitHub.`) while `{issues}` still validates whenever the handoff store and catalogue are wired |
 | `inbox` | any member; a sponsored principal, the rooms it watches | `since?` (RFC 3339 UTC instant, not in the future), `room?`, `repo?`, `project?` (a project, [named in one of three ways](#filing-into-a-project)), `scope?` (`"mine"` default or `"team"`) | The caller's needs across the rooms they may read (including unread Team `@mentions`), as `needs/v1`, as the text and as `structuredContent`: [`GET /api/needs`](#get-apineeds)'s `{apiVersion, scope?, items, teamItems?, cursor, access, unread?}`, item for item and in the same order. With `scope: "team"`, appends open actionable teammate needs under **Team needs you can unblock**. It decides nothing: each item's `action` is a link — a merge on GitHub, an approval on the room page. When `human.needs.enabled` is off, or nothing waits, the text is instead the table of the caller's own tasks (the rows of `GET /api/rooms` for issues they filed or labelled and pull requests they authored or review) and `items` is empty |
 | `task` | a reader of the room; a sponsored principal, its own task's room | `task` (the 8-character room id), `since?` (`seq:N`, the `cursor` of the last call, or an RFC 3339 instant) | Where one task stands, as the text (Markdown) and as `structuredContent`, `task/v1`: `{apiVersion, room, url?, since?, text, cursor, author?, teamComments?, status, runs?, needsYou?, question?, items?, more?, canStart, canStartWhy?, untrusted: true}`. It is the room's [summary](#get-apiroomsidsummary) card (state, `By @login`, budget, the merge gate's decision once the pull request has been evaluated), what needs you, the scoper's `question` (`{text, recommended}`) when one is open, up to 3 newest read-only `team_comment` entries in `teamComments` (each clipped to 200 UTF-8 runes, inert-escaped, `via`-tagged, always under `untrusted: true`; omitted on restricted stubs), and the milestones since `since` (without one, the last 24 hours; at most 2,000 events scanned, `more > 0` says there is more to read). Pass `cursor` back as `since`: a cursor past the room's last event is clamped to it. `canStart` is true when `human.mcp.start` offers start for the task's repository (with a planner, one it serves: the factory catalog's repositories, narrowed by `human.intake.plan.repositories` when set) and the caller writes to it on GitHub; else `canStartWhy` is `repository_not_offered`, `access_unwired` (no `human.access` check wired), `sponsored` (a sponsored caller), `not_linked`, `no_write` (read only, or the GitHub App cannot see the repository) or `unverified` (the check or the catalog read failed). The broker logs a refused start once per caller and repository. A fork's copied events are not its own milestones. No MCP tool writes `team_comment` |
-| `project` | any human member (sponsored principals receive `project_unknown`) | `project?` (8-character id, `owner/name#N` or umbrella issue URL; omit to list projects), `closed?` (boolean, include closed projects when listing) | Read-only project view. Without `project`, renders open visible projects and returns `{projects, access, untrusted: true}`. With `project`, resolves the selector and renders the consolidated detail block (progress, members by repository with `By @login`, room-less issues, pull requests, needs, cost when `restricted == 0`, and restricted/unserved/truncated counts) alongside `project/v1` fields (`{...View, access, untrusted: true}`). Missing, unreadable or switched-off projects all answer `project_unknown` |
+| `project` | any human member (sponsored principals receive `project_unknown`) | `project?` (8-character id, `owner/name#N` or umbrella issue URL; omit to list projects), `closed?` (boolean, include closed projects when listing) | Read-only project view. Without `project`, renders open visible projects and returns `{projects, access, untrusted: true}`. With `project`, resolves the selector and renders the project as its page does (progress, cost when `restricted == 0`, what needs the caller, the steps with why each issue stands where it does, and restricted/unserved/truncated counts) alongside `project/v1` fields without `groups` (`{...View, access, untrusted: true}`). Missing, unreadable or switched-off projects all answer `project_unknown` |
 | `rooms_list` | any member | `repo?`, `project?`, `mine?`, `needsMe?`, `all?` | The rooms the caller may read as a Markdown overview table (with `By` author column) and `{rooms, access}` in `structuredContent` (including `author` and `following` on each row) |
 | `room_tail` | a reader of the room | `room`, `cursor?` (`seq:N`), `kinds?` (at most 10 event types) | `{room, state, events: {untrusted: true, items}, cursor, more}`: at most 100 events and 256 KiB of payload past the first, at most 2,000 scanned for `kinds`; without a cursor, the last 50. Pass `cursor` back; `more` says the log held more when it was read |
 | `room_fork` | as the `fork` action | `room`, `at`, `role?`, `prUrl?`, `egress?`, `note?` | `{room, url, run?, runError?}`. The note is machine-sent |
@@ -1710,7 +1734,7 @@ otherwise), scoped strictly to the caller's configured provider and workspace.
   restricted stub) for projects whose umbrella repository is in the principal's
   `human.mcp.sponsored[].repositories` list (`404 not_found` outside it — empty fails closed). When
   `allowPrivateRepos` is false, private member repositories or non-public member rooms collapse into
-  `restricted` counts and omit `costMicroUSD`.
+  `restricted` counts, omit `costMicroUSD`, and are named in no other member's words.
 - **`GET /api/chat/projects?selector=<id|owner/name#N|url>[&user=<u>][&repo=<r>...]`** resolves a
   project selector server-side (case-insensitive repository matching) for on-demand chat lookups.
   Optional repeated `repo` parameters restrict the umbrella repository to a channel's served list

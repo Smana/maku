@@ -124,14 +124,14 @@ func TestFilterCopiesTheUmbrellaAndItsMembers(t *testing.T) {
 		t.Fatalf("umbrella: %+v", view)
 	}
 	oidc := view.Groups[0].Members[0]
-	want := projectwire.Member{Issue: 413, Title: "issue 413", URL: "https://github.com/acme/platform/issues/413", State: "open",
+	want := projectwire.Member{Repository: "acme/platform", Reason: projectwire.ReasonNeedsYou, Issue: 413, Title: "issue 413", URL: "https://github.com/acme/platform/issues/413", State: "open",
 		Room: "h2k9x4mb", Author: "alice", Status: status, NeedsYou: true, CostMicroUSD: 2_410_000,
 		PullRequests: []projectwire.PullRequest{{Repository: "acme/platform", Number: 420, State: "open", URL: "https://github.com/acme/platform/pull/420"}}}
 	if !reflect.DeepEqual(oidc, want) {
 		t.Fatalf("member\n got %+v\nwant %+v", oidc, want)
 	}
 	infra := view.Groups[1].Members[0]
-	if infra.Room != "" || infra.Status != nil || infra.NeedsYou || infra.Project != "n5h7c4sb" {
+	if infra.Room != "" || infra.Reason != projectwire.ReasonNested || infra.NeedsYou || infra.Project != "n5h7c4sb" {
 		t.Fatalf("a member without a task: %+v", infra)
 	}
 }
@@ -140,7 +140,7 @@ func TestFilterDefaultsBeforeTheFirstSync(t *testing.T) {
 	p := v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "k3f7a2qz"}, Spec: v1alpha1.ProjectSpec{Repository: "acme/platform", Issue: 412}}
 	view, ok := Filter(p, Viewer{Admin: true}, nil)
 	if !ok || view.Title != "acme/platform#412" || view.State != "open" || view.ObservedAt != nil ||
-		view.Groups == nil || len(view.Groups) != 0 || view.CostMicroUSD == nil || *view.CostMicroUSD != 0 {
+		view.Steps == nil || len(view.Steps) != 0 || view.Groups == nil || len(view.Groups) != 0 || view.CostMicroUSD == nil || *view.CostMicroUSD != 0 {
 		t.Fatalf("%+v", view)
 	}
 }

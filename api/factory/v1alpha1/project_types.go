@@ -115,10 +115,26 @@ type ProjectMember struct {
 	URL string `json:"url,omitempty"`
 	// +kubebuilder:validation:Enum=open;closed
 	State string `json:"state"`
-	// StateReason is GitHub's state_reason: completed, not_planned, reopened or empty.
+	// StateReason is GitHub's state_reason: completed, not_planned, duplicate, reopened or empty.
 	// +kubebuilder:validation:MaxLength=32
 	// +optional
 	StateReason string `json:"stateReason,omitempty"`
+	// Work is what became of the issue: done once its change merged or it was closed as completed, dropped
+	// once it was closed as not planned or as a duplicate, reverted once its change was taken back. Empty
+	// while it is still to do, and again once it is reopened and gets a new task.
+	// +kubebuilder:validation:Enum=done;dropped;reverted
+	// +optional
+	Work string `json:"work,omitempty"`
+	// BlockedBy are the issues this one comes after, in repositories this factory serves: GitHub's
+	// "blocked by" links, then those its task waits for. The project's steps come from them.
+	// +kubebuilder:validation:MaxItems=50
+	// +optional
+	BlockedBy []ProjectBlocker `json:"blockedBy,omitempty"`
+	// HiddenBlockers counts the issues that block this one without being named here: GitHub does not show
+	// them to this factory, or this factory does not serve their repository and they are not completed.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	HiddenBlockers int32 `json:"hiddenBlockers,omitempty"`
 	// Project is the id of the nested project when this member is itself an umbrella: it is one
 	// row here, and its own members are that project's.
 	// +kubebuilder:validation:Pattern=`^[a-z2-7]{8}$`
@@ -134,6 +150,19 @@ type ProjectMember struct {
 	PullRequests []ProjectPullRequest `json:"pullRequests,omitempty"`
 }
 
+// ProjectBlocker is an issue that another one comes after.
+type ProjectBlocker struct {
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`
+	// +kubebuilder:validation:MaxLength=140
+	Repository string `json:"repository"`
+	// +kubebuilder:validation:Minimum=1
+	Issue int32 `json:"issue"`
+	// Work is what became of it, as a member's: anything but done holds the other one back.
+	// +kubebuilder:validation:Enum=done;dropped;reverted
+	// +optional
+	Work string `json:"work,omitempty"`
+}
+
 // ProjectTask is one Task of a member, kept after the Task is gone.
 type ProjectTask struct {
 	// +kubebuilder:validation:Pattern=`^[a-z2-7]{8}$`
@@ -146,6 +175,9 @@ type ProjectTask struct {
 	// Ended: the Task reached a terminal phase, or is gone.
 	// +optional
 	Ended bool `json:"ended,omitempty"`
+	// Waiting: the Task has not started, because an issue it depends on is not done.
+	// +optional
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 // ProjectPullRequest is a pull request that carries a member.

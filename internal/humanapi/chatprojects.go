@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -245,20 +246,8 @@ func (s *Server) serveChatProject(ctx context.Context, w http.ResponseWriter, p 
 	}
 
 	var userViewer projectview.Viewer
+	repos := namedRepos(project)
 	if person != nil {
-		repos := projectRepos([]factoryv1.Project{project})
-		seen := make(map[string]bool, len(repos))
-		for _, r := range repos {
-			seen[r] = true
-		}
-		for _, m := range project.Status.Members {
-			for _, pr := range m.PullRequests {
-				if pr.Repository != "" && !seen[pr.Repository] {
-					seen[pr.Repository] = true
-					repos = append(repos, pr.Repository)
-				}
-			}
-		}
 		var access string
 		var unverified map[string]bool
 		userViewer, access, unverified = s.projectViewer(ctx, *person, repos, nil)
@@ -276,7 +265,7 @@ func (s *Server) serveChatProject(ctx context.Context, w http.ResponseWriter, p 
 	}
 
 	// Resolve Lock 3, sponsored-scope, and optional user-CanRead visibility once per distinct
-	// repository across the umbrella, every member, and every cross-repo linked pull request.
+	// repository the page may name.
 	repoVisible := make(map[string]bool)
 	resolveRepo := func(repo string) {
 		if repo == "" {
@@ -304,12 +293,8 @@ func (s *Server) serveChatProject(ctx context.Context, w http.ResponseWriter, p 
 		}
 		repoVisible[key] = verr == nil && pub
 	}
-	resolveRepo(project.Spec.Repository)
-	for _, m := range project.Status.Members {
-		resolveRepo(m.Repository)
-		for _, pr := range m.PullRequests {
-			resolveRepo(pr.Repository)
-		}
+	for _, repo := range repos {
+		resolveRepo(repo)
 	}
 	isRepoVisible := func(repo string) bool {
 		if repo == "" {
@@ -331,7 +316,7 @@ func (s *Server) serveChatProject(ctx context.Context, w http.ResponseWriter, p 
 				URL:        s.PublicURL + "/projects/" + project.Name,
 				State:      state,
 				Restricted: len(project.Status.Members),
-				Groups:     []projectwire.Group{},
+				Steps:      []projectwire.Step{},
 			},
 			Private: true,
 		})
@@ -339,19 +324,17 @@ func (s *Server) serveChatProject(ctx context.Context, w http.ResponseWriter, p 
 	}
 
 	// Inspect live rooms for visible members, applying Room CR DataClass Lock 3 checks across
-	// every task (not only the newest) and stripping non-visible cross-repo linked PRs.
-	filtered := *project.DeepCopy()
-	kept := make([]factoryv1.ProjectMember, 0, len(filtered.Status.Members))
+	// every task (not only the newest). A member it holds back is hidden from the view.
 	live := make(map[string]projectview.Live)
-	extraRestricted := 0
-	for _, m := range filtered.Status.Members {
+	hidden := make(map[string]bool)
+	issue := func(repo string, n int32) string { return fmt.Sprintf("%s#%d", strings.ToLower(repo), n) }
+	for _, m := range project.Status.Members {
 		if !isRepoVisible(m.Repository) {
-			kept = append(kept, m) // projectview.Filter counts it in Restricted
-			continue
+			continue // projectview.Filter counts it in Restricted
 		}
 		if len(m.Tasks) > 0 {
 			if !cfg.AllowPrivateRepos && s.Rooms == nil {
-				extraRestricted++
+				hidden[issue(m.Repository, m.Issue)] = true
 				continue
 			}
 			if s.Rooms != nil {
@@ -385,33 +368,17 @@ func (s *Server) serveChatProject(ctx context.Context, w http.ResponseWriter, p 
 					}
 				}
 				if memberRestricted {
-					extraRestricted++
-					continue
+					hidden[issue(m.Repository, m.Issue)] = true
 				}
 			}
 		}
-		if len(m.PullRequests) > 0 {
-			prs := make([]factoryv1.ProjectPullRequest, 0, len(m.PullRequests))
-			for _, pr := range m.PullRequests {
-				if isRepoVisible(cmp.Or(pr.Repository, m.Repository)) {
-					prs = append(prs, pr)
-				}
-			}
-			m.PullRequests = prs
-		}
-		kept = append(kept, m)
 	}
-	filtered.Status.Members = kept
 
-	viewer := projectview.Viewer{CanRead: isRepoVisible}
-	view, ok := projectview.Filter(filtered, viewer, live)
+	viewer := projectview.Viewer{CanRead: isRepoVisible, Hides: func(repo string, n int32) bool { return hidden[issue(repo, n)] }}
+	view, ok := projectview.Filter(project, viewer, live)
 	if !ok {
 		chatAnswer(w, http.StatusNotFound, slackNotFound)
 		return
-	}
-	if extraRestricted > 0 {
-		view.Restricted += extraRestricted
-		view.CostMicroUSD = nil
 	}
 	writeJSON(w, chatProjectOut{View: view})
 }

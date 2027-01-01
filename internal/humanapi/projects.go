@@ -92,6 +92,26 @@ func projectRepos(projects []factoryv1.Project) []string {
 	return out
 }
 
+// namedRepos is every repository p's page may name: projectRepos', then those of the issues its members wait
+// for and of the pull requests that carry them.
+func namedRepos(p factoryv1.Project) []string {
+	out := projectRepos([]factoryv1.Project{p})
+	add := func(repo string) {
+		if repo != "" && !slices.Contains(out, repo) {
+			out = append(out, repo)
+		}
+	}
+	for _, m := range p.Status.Members {
+		for _, b := range m.BlockedBy {
+			add(b.Repository)
+		}
+		for _, pr := range m.PullRequests {
+			add(pr.Repository)
+		}
+	}
+	return out
+}
+
 // projectViewer is p's standing over repos, for projectview: an admin reads all; anyone else is
 // asked about each repository once, through the room gate (D7) on a Room that carries only the
 // repository, at most roomRepoCheckLimit at a time. known holds answers this request already has.
@@ -172,7 +192,7 @@ func (s *Server) projectViewer(ctx context.Context, p authn.Principal, repos []s
 }
 
 // projectLive is what only a live room knows of projects' visible members, keyed by room: its
-// status line and whether it waits on p. It reads them through roomRows, the room list's own
+// status line, whether it waits on p and what for. It reads them through roomRows, the room list's own
 // builder, so a project page and the room list cannot disagree. Rooms that cannot be read leave
 // their members without a status; they never fail the project.
 func (s *Server) projectLive(ctx context.Context, p authn.Principal, projects []factoryv1.Project, viewer projectview.Viewer) map[string]projectview.Live {
@@ -193,6 +213,10 @@ func (s *Server) projectLive(ctx context.Context, p authn.Principal, projects []
 		l := projectview.Live{NeedsYou: rows[i].NeedsYou > 0, Author: rows[i].Author}
 		if st := rows[i].Status; st != nil {
 			l.Status = &projectwire.Status{Kind: st.Kind, Icon: st.Icon, Text: st.Text}
+		}
+		if n := rows[i].Need; n != nil {
+			label, text := n.Ask()
+			l.Need = &projectwire.Need{Room: rows[i].ID, Kind: n.Kind, ID: n.ID, Label: label, Text: text}
 		}
 		live[rows[i].ID] = l
 	}
@@ -302,7 +326,7 @@ func (s *Server) projectFor(ctx context.Context, id string, p authn.Principal) (
 		return projectwire.View{}, "", errProjectsUnavailable
 	}
 	one := []factoryv1.Project{project}
-	viewer, access, unverified := s.projectViewer(ctx, p, projectRepos(one), nil)
+	viewer, access, unverified := s.projectViewer(ctx, p, namedRepos(project), nil)
 	view, ok := projectview.Filter(project, viewer, s.projectLive(ctx, p, one, viewer))
 	switch {
 	case ok:

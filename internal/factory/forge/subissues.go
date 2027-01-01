@@ -28,6 +28,22 @@ type SubIssue struct {
 	Children int
 	// UpdatedAt is GitHub's updated_at: the caller's cue that the issue changed.
 	UpdatedAt time.Time
+	// ClosedAt is when it closed, zero while it is open.
+	ClosedAt time.Time
+	// NodeID is GitHub's id for it, what Blockers asks with.
+	NodeID string
+	// Blockers is how many issues block it as GitHub counts them: closed ones too, and those it does not
+	// list to this factory.
+	Blockers int
+}
+
+// Blocker is an issue that another one's "blocked by" link names.
+type Blocker struct {
+	Repository  string // owner/name
+	Number      int
+	State       string    // open | closed
+	StateReason string    // as SubIssue's
+	ClosedAt    time.Time // zero while it is open
 }
 
 // LinkedPR is a pull request GitHub links to an issue as closing it.
@@ -70,6 +86,9 @@ func (g *GitHub) SubIssues(ctx context.Context, number int) ([]SubIssue, error) 
 			StateReason: strings.ToLower(i.GetStateReason()),
 			Children:    -1,
 			UpdatedAt:   i.GetUpdatedAt().Time,
+			ClosedAt:    i.GetClosedAt().Time,
+			NodeID:      i.GetNodeID(),
+			Blockers:    i.IssueDependenciesSummary.GetTotalBlockedBy(),
 		}
 		if i.SubIssuesSummary != nil {
 			s.Children = i.SubIssuesSummary.GetTotal()
@@ -78,6 +97,53 @@ func (g *GitHub) SubIssues(ctx context.Context, number int) ([]SubIssue, error) 
 			s.Labels = append(s.Labels, l.GetName())
 		}
 		out = append(out, s)
+	}
+	return out, nil
+}
+
+// Blockers are the issues that block each of ids (SubIssue.NodeID, 100 at most), by that id and in the links'
+// order: one point of GitHub's hourly GraphQL allowance, however many there are. One this factory may not
+// read is left out, and only SubIssue.Blockers tells.
+func (g *GitHub) Blockers(ctx context.Context, ids []string) (map[string][]Blocker, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var q struct {
+		Nodes []struct {
+			Issue struct {
+				ID        string `graphql:"id"`
+				BlockedBy struct {
+					Nodes []struct {
+						Number      int
+						State       string
+						StateReason string `graphql:"stateReason"`
+						ClosedAt    *githubv4.DateTime
+						Repository  struct {
+							NameWithOwner string `graphql:"nameWithOwner"`
+						}
+					}
+				} `graphql:"blockedBy(first: 50)"`
+			} `graphql:"... on Issue"`
+		} `graphql:"nodes(ids: $ids)"`
+	}
+	nodes := make([]githubv4.ID, 0, len(ids))
+	for _, id := range ids {
+		nodes = append(nodes, id)
+	}
+	err := g.v4.Query(ctx, &q, map[string]any{"ids": nodes})
+	g.mark(err)
+	if err != nil {
+		return nil, wrap("read what blocks the issues", err)
+	}
+	out := map[string][]Blocker{}
+	for _, n := range q.Nodes {
+		for _, by := range n.Issue.BlockedBy.Nodes {
+			b := Blocker{Repository: by.Repository.NameWithOwner, Number: by.Number, State: strings.ToLower(by.State), StateReason: strings.ToLower(by.StateReason)}
+			if by.ClosedAt != nil {
+				b.ClosedAt = by.ClosedAt.Time
+			}
+			out[n.Issue.ID] = append(out[n.Issue.ID], b)
+		}
 	}
 	return out, nil
 }

@@ -154,6 +154,43 @@ spec:
                 items:
                   description: ProjectMember is one issue under the umbrella.
                   properties:
+                    blockedBy:
+                      description: |-
+                        BlockedBy are the issues this one comes after, in repositories this factory serves: GitHub's
+                        "blocked by" links, then those its task waits for. The project's steps come from them.
+                      items:
+                        description: ProjectBlocker is an issue that another one comes
+                          after.
+                        properties:
+                          issue:
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          repository:
+                            maxLength: 140
+                            pattern: ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$
+                            type: string
+                          work:
+                            description: 'Work is what became of it, as a member''s:
+                              anything but done holds the other one back.'
+                            enum:
+                            - done
+                            - dropped
+                            - reverted
+                            type: string
+                        required:
+                        - issue
+                        - repository
+                        type: object
+                      maxItems: 50
+                      type: array
+                    hiddenBlockers:
+                      description: |-
+                        HiddenBlockers counts the issues that block this one without being named here: GitHub does not show
+                        them to this factory, or this factory does not serve their repository and they are not completed.
+                      format: int32
+                      minimum: 0
+                      type: integer
                     issue:
                       format: int32
                       minimum: 1
@@ -205,7 +242,7 @@ spec:
                       type: string
                     stateReason:
                       description: 'StateReason is GitHub''s state_reason: completed,
-                        not_planned, reopened or empty.'
+                        not_planned, duplicate, reopened or empty.'
                       maxLength: 32
                       type: string
                     tasks:
@@ -229,6 +266,10 @@ spec:
                             maxLength: 8
                             pattern: ^[a-z2-7]{8}$
                             type: string
+                          waiting:
+                            description: 'Waiting: the Task has not started, because
+                              an issue it depends on is not done.'
+                            type: boolean
                         required:
                         - name
                         type: object
@@ -239,6 +280,16 @@ spec:
                       type: string
                     url:
                       maxLength: 512
+                      type: string
+                    work:
+                      description: |-
+                        Work is what became of the issue: done once its change merged or it was closed as completed, dropped
+                        once it was closed as not planned or as a duplicate, reverted once its change was taken back. Empty
+                        while it is still to do, and again once it is reopened and gets a new task.
+                      enum:
+                      - done
+                      - dropped
+                      - reverted
                       type: string
                   required:
                   - issue

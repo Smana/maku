@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package projectwire
+
+// Why an issue of a project stands where it stands: a closed list. The first that holds, in this order, is the
+// member's reason, and its status says it in words, so a reader that does not know a later one shows the words.
+const (
+	ReasonDone       = "done"        // its change merged, or it was closed as completed
+	ReasonDropped    = "dropped"     // it was closed as not planned, or as a duplicate
+	ReasonNeedsYou   = "needs_you"   // its task waits for the viewer
+	ReasonRunning    = "running"     // a task works on it
+	ReasonCircle     = "circle"      // it and other issues wait for each other
+	ReasonHidden     = "hidden"      // an issue Maku cannot see blocks it
+	ReasonBlocked    = "blocked"     // an issue it comes after is not done
+	ReasonNested     = "nested"      // it is a project of its own, whose page says where it stands
+	ReasonStopped    = "stopped"     // its last task ended or its change was reverted, and nothing holds it back
+	ReasonNotStarted = "not_started" // nothing holds it back, and no task has started
+)

@@ -348,7 +348,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **Background:** Panel (`--card`).
 - **Shadow Strategy:** none (see Elevation & Depth).
 - **Border:** 1 px hairline. A refused call tones its border `--warning-border`, a failed call
-  `--destructive`. A pending approval or need keeps a 3 px `--warning-border` bar on its left
+  `--destructive`. On a project's page an issue that needs you wears `--warning-border` and a running
+  one `--primary`, each beside the words that say so. A pending approval or need keeps a 3 px `--warning-border` bar on its left
   edge (the owner's choice, #345), drawn straight between the 16 px corners, never bent round
   them. An expired approval (`data-state="expired"`) greys that bar to `--border` and sets
   `Expired` in bold `--warning-foreground`: a word plus a tone, never the tone alone.
@@ -453,6 +454,21 @@ status waits: nothing is called finished on a guess. A row is two lines at every
 the status, the repository, the pull request and the age at the small size. A room that needs you ends
 with an outlined link that names the act; the list links to the card and never acts. The page's one
 primary act (`ShellOptions.action`) stands in the title row at every width.
+
+### Project page
+A project reads from top to bottom (`projectBody`, `projects.ts`): the summary line, what needs you, then the
+steps.
+- **What needs you** is one amber banner per act: the act in words, then the issue and how many wait for it,
+  and the page's blue answer at its end. So **New task** is a plain button here.
+- **The steps** are an `<ol>` with one 28 px mark per step on a 2 px line: a green check once the step is
+  finished, a blue disc for the first step with work left (`aria-current="step"`), a plain number after it. The
+  mark is decorative; the step's `h2`, set as an eyebrow, says the same.
+- **A finished step is one line:** its issue, or "3 issues done · $9.20", a fold that opens on them. Finished
+  issues of a step with work left go the same way, under its cards.
+- **Every other issue is a card** (`memberCard`): its number (GitHub) and cost, its title (its task, from
+  anywhere on the card), then the line that says where it stands. `data-reason` picks the look. An issue that
+  waits for another has no fill and an hourglass; the clock is for what waits for a person.
+- The order and every word come from the broker: the page sorts nothing and explains nothing of its own.
 
 ### Options
 An **Options** button opens a panel (`disclosure.ts`) for what is set once or rarely; its accessible name

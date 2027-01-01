@@ -15,7 +15,7 @@ import (
 	"github.com/Smana/maku/internal/roomview"
 )
 
-const projectDescription = "List open projects or inspect one project's progress, members, authors, pull requests, and needs."
+const projectDescription = "List open projects or inspect one project: what needs you, its steps in order, and why each issue stands where it does."
 
 var projectInputSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"project":{"type":"string","minLength":1,"maxLength":512,"description":"a project's 8-character id, owner/name#N, or umbrella issue URL; omit to list projects"},"closed":{"type":"boolean","description":"include closed projects when listing"}}}`)
 
@@ -83,6 +83,7 @@ func (s *Server) projectTool(ctx context.Context, p authn.Principal, args json.R
 		if err := roomview.ProjectDetail(&text, view, s.viewOptions(false)); err != nil {
 			return nil, err
 		}
+		view.Groups = nil // the steps hold the same members
 		state := roomview.BlockRunning
 		switch {
 		case view.State == factoryv1.ProjectClosed:

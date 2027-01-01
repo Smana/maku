@@ -2,7 +2,7 @@
 
 // The Projects view: the index of the maku projects the viewer may read (/projects) and one
 // project's page (/projects/{id}), both on the shared shell. A project is a GitHub umbrella issue
-// and its sub-issues as the broker filtered them for this viewer: the pages group and report, and
+// and its sub-issues as the broker filtered them for this viewer, by step: the pages report, and
 // start nothing. Titles come from GitHub and are set as text, never as markup.
 
 import { copyButton } from "./copy";
@@ -14,9 +14,11 @@ import { plural, usd } from "./format";
 import { api, SignInRequired } from "./api";
 import { mountAutoRefresh, type AutoRefreshOptions } from "./autorefresh";
 import { el } from "./controls";
+import { icon } from "./icons";
 import { INTROS } from "./intros";
 import { emptyState, loadingSkeleton, renderFetchError } from "./states";
-import { authorChip, cell, statusCell, type RowStatus } from "./rooms-table";
+import { cardLink } from "./rooms-list";
+import { authorChip, cell, statusLineOf, type RowStatus } from "./rooms-table";
 import { mountShell, tabTitle } from "./shell";
 import { mountFollowButton } from "./subscription";
 import { ago } from "./summary";
@@ -32,20 +34,26 @@ export interface ProjectRow {
 
 export interface ProjectPullRequest { repository: string; number: number; state: string; url: string }
 
-// A member of a project: room is its newest task's room, status that room's status line (absent
-// once the room is gone), project the id of a nested project when the member is itself an umbrella.
+// What a member needs from the viewer: the card in room it leads to, and the broker's words for the act.
+export interface ProjectNeed { room: string; kind: string; id: string; label: string; text: string }
+
+// A member of a project: status says where it stands and reason is the same as one closed word, which
+// picks its look. room is its newest task's room, waitedBy how many issues wait for it, project the id
+// of a nested project when the member is itself an umbrella.
 export interface ProjectMember {
-  issue: number; title: string; url: string; state: string; room?: string; author?: string; status?: RowStatus; needsYou: boolean;
+  repository: string; issue: number; title: string; url: string; state: string; room?: string; author?: string;
+  status: RowStatus; reason: string; needsYou: boolean; need?: ProjectNeed; waitedBy?: number;
   pullRequests?: ProjectPullRequest[]; costMicroUSD: number; project?: string;
 }
 
-export interface ProjectGroup { repository: string; members: ProjectMember[] }
+// One step: issues that wait for nothing but earlier steps. restricted counts those the viewer cannot see.
+export interface ProjectStep { number: number; state: "done" | "now" | "later"; members: ProjectMember[]; restricted?: number }
 
 // project/v1, GET /api/projects/{id}. costMicroUSD is absent while restricted is above zero.
 export interface ProjectView {
   schema: "project/v1"; id: string; title: string; url: string; repository: string; issue: number; state: string;
   closedAt?: string; observedAt?: string; progress: ProjectProgress; needsYou: number; costMicroUSD?: number;
-  restricted: number; unserved: number; truncated: number; following?: boolean; groups: ProjectGroup[];
+  restricted: number; unserved: number; truncated: number; following?: boolean; steps: ProjectStep[];
 }
 
 // A project's id, as the broker names it.
@@ -63,7 +71,7 @@ export function projectRoute(pathname: string): { id?: string } | null {
   return m ? { id: m[1] } : null;
 }
 
-// progressWords is the closed members over the visible ones, in words: no bar to misread.
+// progressWords is the finished members over the visible ones, in words: no bar to misread.
 export function progressWords(p: ProjectProgress): string {
   return `${p.done} of ${p.total}`;
 }
@@ -201,7 +209,7 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
   await refetch();
 }
 
-// footerWords is the line below the groups: the members the viewer cannot see, those outside this
+// footerWords is the line below the steps: the members the viewer cannot see, those outside this
 // factory and those beyond the cap. Empty when all three are zero.
 function footerWords(v: ProjectView): string {
   const parts: string[] = [];
@@ -211,56 +219,109 @@ function footerWords(v: ProjectView): string {
   return parts.join(" · ");
 }
 
-const MEMBER_COLUMNS = ["Issue", "Status", "Pull requests", "Cost"];
+// repoIn is a repository's name for someone reading about home: without the owner when they share it.
+function repoIn(home: string, repository: string): string {
+  const [owner, name] = repository.split("/");
+  return owner.toLowerCase() === home.split("/")[0].toLowerCase() ? name : repository;
+}
 
-function memberRow(m: ProjectMember, repository: string): HTMLTableRowElement {
-  const text = [`#${m.issue}`, m.title].filter(Boolean).join(" ");
-  const tr = document.createElement("tr");
-  tr.dataset.keep = `${repository}#${m.issue}`;
-  const name = cell("td");
-  // A nested project opens its own page and a member with a task its room, through the row's
-  // stretched link; any other member is the issue on GitHub.
-  const inside = m.project ? `/projects/${encodeURIComponent(m.project)}` : m.room ? `/r/${encodeURIComponent(m.room)}` : "";
-  if (inside) {
-    tr.className = "room-row";
-    name.append(el("a", { className: "task-link", href: inside, textContent: text }));
-  } else {
-    name.append(outLink(text, m.url));
-  }
-  if (m.needsYou) name.append(" ", el("span", { className: "needs-pill", textContent: "Needs you" }));
+const keyOf = (m: ProjectMember): string => `${m.repository}#${m.issue}`;
+// dotted joins facts on one line; the dot stays with the fact before it, so no line starts with one.
+const dotted = (...facts: (string | false)[]): string => facts.filter(Boolean).join("\u00a0· ");
+
+const nameOf = (m: ProjectMember, home: string): string => `${repoIn(home, m.repository)}#${m.issue}`;
+const issueLink = (m: ProjectMember, home: string): Node => outLink(nameOf(m, home), m.url, "project-ref");
+
+// issueTitle leads to the issue's own project, else to its task's room, from anywhere on its card or line
+// (.task-link); an issue with neither is text.
+function issueTitle(m: ProjectMember): HTMLElement {
+  const href = m.project ? `/projects/${encodeURIComponent(m.project)}` : m.room ? `/r/${encodeURIComponent(m.room)}` : "";
+  const textContent = m.title || `#${m.issue}`;
+  return href ? el("a", { className: "project-title task-link", href, textContent }) : el("span", { className: "project-title", textContent });
+}
+
+// What waits for another issue, and for nobody, draws an hourglass: the clock is for what waits for a person.
+const HELD = ["circle", "hidden", "blocked"];
+
+function memberCard(m: ProjectMember, home: string): HTMLLIElement {
+  const li = el("li", { className: "project-card" });
+  li.dataset.keep = keyOf(m);
+  li.dataset.reason = m.reason;
+  li.append(issueLink(m, home));
+  if (m.costMicroUSD > 0) li.append(el("span", { className: "project-card-cost", textContent: usd(m.costMicroUSD) }));
+  const status = statusLineOf(m.status, "");
+  if (HELD.includes(m.reason)) status.querySelector(".row-status-icon")?.replaceChildren(icon("hourglass"));
+  li.append(issueTitle(m), status);
+  const more = el("p", { className: "project-card-more" });
   const by = authorChip(m.author);
-  if (by) name.append(" ", by);
-  const prs = cell("td");
-  const links = el("span", { className: "pr-links" });
+  if (by) more.append(by);
   for (const pr of m.pullRequests ?? []) {
     const one = el("span", { className: "pr-link" });
-    one.append(outLink(pr.repository === repository ? `#${pr.number}` : `${pr.repository}#${pr.number}`, pr.url), " ",
-      el("span", { className: "pr-state", textContent: pr.state }));
-    links.append(one);
+    const repo = pr.repository === m.repository ? "" : repoIn(m.repository, pr.repository);
+    one.append(outLink(`${repo}#${pr.number}`, pr.url), " ", el("span", { className: "pr-state", textContent: pr.state }));
+    more.append(one);
   }
-  if (links.childElementCount > 0) prs.append(links);
-  // The room's status line when it has one, else the issue's own state as a chip.
-  tr.append(name, statusCell(m.status, m.state === "closed" ? "Closed" : "Open"), prs, cell("td", m.costMicroUSD > 0 ? usd(m.costMicroUSD) : "—"));
-  return labelCells(tr, MEMBER_COLUMNS);
+  if (more.childElementCount > 0) li.append(more);
+  return li;
 }
 
-function groupSection(g: ProjectGroup): HTMLElement {
-  const table = el("table", { className: "rooms project-table project-members" });
-  table.setAttribute("aria-label", `Members in ${g.repository}`);
-  const head = document.createElement("tr");
-  head.append(...MEMBER_COLUMNS.map((h) => cell("th", h)));
-  const thead = document.createElement("thead");
-  thead.append(head);
-  const tbody = document.createElement("tbody");
-  tbody.append(...g.members.map((m) => memberRow(m, g.repository)));
-  table.append(thead, tbody);
-  const section = el("section", { className: "project-group" });
-  section.append(el("h2", { textContent: g.repository }), table);
-  return section;
+function finishedLine(m: ProjectMember, home: string): HTMLElement {
+  const p = el("p", { className: "project-finished" });
+  p.dataset.keep = keyOf(m);
+  p.append(issueLink(m, home), " ", issueTitle(m), " ",
+    el("span", { className: "project-how", textContent: dotted(m.status.text, m.costMicroUSD > 0 && usd(m.costMicroUSD)) }));
+  return p;
 }
 
-// projectBody is the page under its header: the totals, one section per repository, and the counts of
-// what is not listed.
+// finishedPart is what a step finished, on one line: the issue, or how many there are, which opens. One that was
+// dropped is closed, not done.
+function finishedPart(members: ProjectMember[], home: string): HTMLElement[] {
+  const lines = members.map((m) => finishedLine(m, home));
+  if (lines.length < 2) return lines;
+  const fold = el("details", { className: "project-fold" });
+  const cost = members.reduce((sum, m) => sum + m.costMicroUSD, 0);
+  const how = members.some((m) => m.reason === "dropped") ? "closed" : "done";
+  fold.append(el("summary", { textContent: dotted(`${lines.length} issues ${how}`, cost > 0 && usd(cost)) }), ...lines);
+  return [fold];
+}
+
+function stepItem(s: ProjectStep, home: string): HTMLLIElement {
+  const li = el("li", { className: "project-step" });
+  li.dataset.keep = `step ${s.number}`;
+  li.dataset.state = s.state;
+  if (s.state === "now") li.setAttribute("aria-current", "step");
+  // The mark is the heading for the eye; a finished step shows it alone, beside its one line.
+  const mark = el("span", { className: "project-mark" });
+  mark.setAttribute("aria-hidden", "true");
+  mark.append(s.state === "done" ? icon("check") : String(s.number));
+  const name = el("h2", { className: s.state === "done" ? "sr-only" : "project-step-name",
+    textContent: dotted(`Step ${s.number}`, s.state !== "later" && s.state) });
+  li.append(mark, name);
+  const over = (m: ProjectMember) => m.reason === "done" || m.reason === "dropped";
+  const left = s.members.filter((m) => !over(m));
+  if (left.length > 0) {
+    const cards = el("ul", { className: "project-cards" });
+    cards.append(...left.map((m) => memberCard(m, home)));
+    li.append(cards);
+  }
+  li.append(...finishedPart(s.members.filter(over), home));
+  if (s.restricted) li.append(el("p", { className: "project-unread", textContent: `${plural(s.restricted, "issue", "issues")} you can't see` }));
+  return li;
+}
+
+// needItem is one thing the project waits on the viewer for: the act, the issue, and what it holds back.
+function needItem(m: ProjectMember, need: ProjectNeed, home: string): HTMLLIElement {
+  const li = el("li", { className: "project-need" });
+  li.dataset.keep = `need ${keyOf(m)}`;
+  const act = el("a", { className: "primary", href: cardLink(need.room, need), textContent: need.label });
+  act.setAttribute("aria-label", `${need.label}: ${m.title}`);
+  li.append(icon("clock"), el("p", { className: "project-need-ask", textContent: need.text }),
+    el("p", { className: "project-need-why", textContent: dotted(`${nameOf(m, home)} ${m.title}`, !!m.waitedBy && plural(m.waitedBy, "issue waits for it", "issues wait for it")) }), act);
+  return li;
+}
+
+// projectBody is the page under its header: the totals, what needs the viewer, the steps in order, and the
+// counts of what is not listed.
 function projectBody(v: ProjectView): Node[] {
   const summary = el("p", { className: "project-summary" });
   summary.append(el("span", { className: "project-progress", textContent: `${progressWords(v.progress)} done` }));
@@ -275,17 +336,27 @@ function projectBody(v: ProjectView): Node[] {
   umbrella.append(outLink(`${v.repository}#${v.issue}`, v.url));
   summary.append(umbrella);
   const out: Node[] = [summary];
-  if (v.groups.length === 0) {
-    out.push(el("p", { className: "project-empty", textContent: "No members you can see yet. Add sub-issues to the umbrella issue on GitHub." }));
+  const needs = v.steps.flatMap((s) => s.members).flatMap((m) => (m.need ? [needItem(m, m.need, v.repository)] : []));
+  if (needs.length > 0) {
+    const list = el("ul", { className: "project-needs" });
+    list.setAttribute("aria-label", "Needs you");
+    list.append(...needs);
+    out.push(list);
   }
-  out.push(...v.groups.map(groupSection));
+  if (v.steps.length === 0) {
+    out.push(el("p", { className: "project-empty", textContent: "No members you can see yet. Add sub-issues to the umbrella issue on GitHub." }));
+  } else {
+    const steps = el("ol", { className: "rooms project-steps" });
+    steps.append(...v.steps.map((s) => stepItem(s, v.repository)));
+    out.push(steps);
+  }
   const foot = footerWords(v);
   if (foot) out.push(el("p", { className: "project-footer", textContent: foot }));
   return out;
 }
 
 // mountProject renders /projects/{id}: the shell with a breadcrumb back to the index, the totals,
-// and the members grouped by repository. The project is read before the shell is mounted, so the
+// what needs the viewer and the members by step. The project is read before the shell is mounted, so the
 // header carries its title from the first paint. A project that is missing, or that the viewer may
 // not read, is one message; one that cannot be read is an error beside Retry. It refreshes on its
 // own (refresh carries that control's clock and storage, and now the page's clock, for tests).

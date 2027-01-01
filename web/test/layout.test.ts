@@ -78,7 +78,12 @@ describe("every column can be reached", () => {
   it("stacks a project's row on a phone and hides none of its cells", () => {
     const phone = media("(max-width: 600px)");
     expect(decl(phone, ".project-table tr")).toMatch(/display:\s*flex;\s*flex-wrap:\s*wrap/);
-    expect(phone).not.toMatch(/\.project-(index|members) td[^{]*{\s*display:\s*none/);
+    expect(phone).not.toMatch(/\.project-index td[^{]*{\s*display:\s*none/);
+  });
+  it("keeps a project's cards as wide as the page allows, and each one's link inside its card", () => {
+    expect(decl(css, ".project-cards")).toMatch(/grid-template-columns:\s*repeat\(auto-fill, minmax\(min\(100%, 20rem\), 1fr\)\)/);
+    expect(decl(css, ":is(.project-card, .project-finished)")).toMatch(/position:\s*relative/);
+    expect(decl(css, ".project :is(.project-need p, .project-ref, .project-title, .row-status-words, .project-how)")).toMatch(/overflow-wrap:\s*anywhere/);
   });
   it("wraps a repository's name and a table's words instead of pushing columns out", () => {
     expect(decl(css, ".rooms td.repo")).toMatch(/overflow-wrap:\s*anywhere/);

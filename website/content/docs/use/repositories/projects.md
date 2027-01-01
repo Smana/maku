@@ -11,14 +11,11 @@ aliases:
 description: "Make a maku project from a GitHub umbrella issue, add sub-issues or file new work into it, hand each one to the factory, and follow the whole feature on one page."
 ---
 
-A project shows one feature on one page: every issue under a GitHub umbrella issue, with the task
-that works on each. It groups and reports; it never starts a run. For what a project is and who may
-see it, read [Projects]({{< relref "/docs/concepts/projects.md" >}}).
+A project shows one feature on one page: every issue under a GitHub umbrella issue, step by step,
+with the task that works on each. It never starts a run. For what a project is and who may see it,
+read [Projects]({{< relref "/docs/concepts/projects.md" >}}).
 
 ![Projects. Umbrella issue, labelled maku/project; #413 API; #414 docs; #88 UI; #89 UI tests; Task and room; Project page: progress, needs you, cost; Umbrella issue, labelled maku/project to #413 API: sub-issue; Umbrella issue, labelled maku/project to #414 docs: sub-issue; Umbrella issue, labelled maku/project to #88 UI: sub-issue, other repo, same owner; and 4 more](/images/diagrams/docs-use-repositories-projects-projects.svg)
-
-Each viewer sees only the members in repositories their GitHub account can read; the page counts
-the rest without naming them.
 
 ## Before you start
 
@@ -40,7 +37,7 @@ gh issue edit 412 --repo acme/platform --add-label maku/project
 Within a minute the project appears on `/projects`, with no member yet. A project can exist
 before its first task.
 
-## 2. Add sub-issues
+## 2. Add sub-issues, and their order
 
 Add each piece of work as a sub-issue of the umbrella, on GitHub
 ([adding sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues)).
@@ -48,7 +45,14 @@ A sub-issue may sit in another repository of the same owner, and may have sub-is
 every issue below the umbrella is a member, eight levels deep at most. A factory follows up to 20
 open projects, 100 members each.
 
-Members show as plain rows that link to GitHub until a task works on them.
+Then say what waits for what: on the issue's page, **Relationships**, then **Mark as blocked by**, or
+with `gh` 2.94 or later:
+
+```bash
+gh issue edit 414 --repo acme/platform --add-blocked-by 413
+```
+
+The links set the steps you read. They hold nothing back: an issue you hand over starts at once.
 
 ## 3. Hand each sub-issue to the factory
 
@@ -59,21 +63,20 @@ would on any issue:
 gh issue edit 413 --repo acme/platform --add-label factory/ready
 ```
 
-The member's row now links to its room and shows the room's status line. Do not put the trigger
-label on the umbrella itself: the factory removes it and comments that the sub-issues are the way
-in.
+The issue's card now opens its room and shows its status. Do not put the trigger label on the
+umbrella itself: the factory removes it and comments that the sub-issues are the way in.
 
 ## 4. Follow the project
 
 Open **Projects**, then the project ([web UI]({{< relref "/docs/use/interfaces/web-ui.md#projects" >}})):
 
-- The header line gives the progress (closed members over the members you see), what needs you,
-  and the cost so far.
+- The first line gives the progress (finished members over those you see) and the cost. What needs
+  you comes next, each with its button.
+- Then the steps: a finished one on one line, the others as cards that open the room and say
+  [where each issue stands]({{< relref "/docs/concepts/projects.md#the-order-of-the-steps" >}}).
 - **Last synced** says when the factory last read the project from GitHub, and a line warns you
   when it has stopped.
-- Members are grouped by repository. A row opens its room, or the issue on GitHub when it has no
-  task.
-- A line under the groups counts what is not listed: members you cannot read, members in
+- A line under the steps counts what is not listed: members you cannot read, members in
   repositories the factory does not serve, and members past the first 100.
 
 In the room list, a room's row names its project, and `/?project=<id>` keeps one project's rooms.
@@ -84,7 +87,7 @@ From a terminal or your coding agent:
 | You want | Terminal | Coding agent |
 |---|---|---|
 | The projects you can see | `maku projects` (`--closed` adds the closed ones) | `project` with no arguments (or `{closed: true}`) |
-| One project's consolidated view (progress, authors, PRs, needs, cost) | `maku project acme/platform#412` | `project` with `project: "acme/platform#412"` |
+| One project's steps, what needs you and what each issue waits for | `maku project acme/platform#412` | `project` with `project: "acme/platform#412"` |
 | Follow live across the project's open rooms | `maku watch --project acme/platform#412` | `wait` with `project: "acme/platform#412"` (watches up to 20 open tasks, including teammates', and wakes on needs, PRs, endings or `@mentions`) |
 | Follow or unfollow the project | `maku follow acme/platform#412` · `maku unfollow acme/platform#412` | — |
 | A project's rooms (or followed rooms) | `maku rooms --project acme/platform#412` · `maku rooms --following` | `rooms_list` with `project` (includes `By @login` and `following`) |

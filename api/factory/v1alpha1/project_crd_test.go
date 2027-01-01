@@ -47,8 +47,8 @@ func TestProjectCRDCarriesTheDesignRules(t *testing.T) {
 	}
 }
 
-// etcd stores the object: every string has a maxLength and every list a maxItems, and the three
-// lists carry the design's bounds.
+// etcd stores the object: every string has a maxLength and every list a maxItems, and the lists carry
+// the design's bounds.
 func TestProjectCRDBoundsEveryStringAndList(t *testing.T) {
 	_, crd := readCRD(t, "projects")
 	v := crd.Spec.Versions[0].Schema.OpenAPIV3Schema
@@ -59,8 +59,9 @@ func TestProjectCRDBoundsEveryStringAndList(t *testing.T) {
 	member := members.Items.Schema.Properties
 	for name, got := range map[string]*int64{
 		"members": members.MaxItems, "members[].tasks": member["tasks"].MaxItems, "members[].pullRequests": member["pullRequests"].MaxItems,
+		"members[].blockedBy": member["blockedBy"].MaxItems,
 	} {
-		want := map[string]int64{"members": 100, "members[].tasks": 8, "members[].pullRequests": 5}[name]
+		want := map[string]int64{"members": 100, "members[].tasks": 8, "members[].pullRequests": 5, "members[].blockedBy": 50}[name]
 		if got == nil || *got != want {
 			t.Errorf("status.%s maxItems = %v, want %d", name, got, want)
 		}
@@ -102,6 +103,25 @@ func TestProjectAdmission(t *testing.T) {
 		}
 		if err := a.c.Update(ctx, u); err == nil || !strings.Contains(err.Error(), "a Project's spec is fixed at creation") {
 			t.Fatalf("got %v, want the spec refused", err)
+		}
+	})
+	t.Run("what became of an issue is one of three words, or nothing", func(t *testing.T) {
+		for _, tc := range []struct {
+			work string
+			ok   bool
+		}{{"", true}, {WorkDone, true}, {WorkDropped, true}, {WorkReverted, true}, {"open", false}} {
+			blocker := map[string]any{"repository": "acme/web", "issue": int64(7)}
+			row := map[string]any{"repository": "acme/platform", "issue": int64(413), "state": "open", "blockedBy": []any{blocker}}
+			if tc.work != "" {
+				row["work"], blocker["work"] = tc.work, tc.work
+			}
+			u := get()
+			if err := unstructured.SetNestedSlice(u.Object, []any{row}, "status", "members"); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.c.Status().Update(ctx, u); (err == nil) != tc.ok {
+				t.Errorf("work %q: %v, want it stored: %v", tc.work, err, tc.ok)
+			}
 		}
 	})
 	t.Run("the status keeps at most 100 members", func(t *testing.T) {

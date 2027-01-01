@@ -49,7 +49,7 @@ func (r *Reconciler) splitAtTriage(cfg *config.Config, t *v1alpha1.Task, row str
 // The split's reasons, label and verb (splitter design SL4, SL10, SL12; plan SR18).
 const (
 	ReasonSplitProposed  = "split_proposed"
-	ReasonChildrenMerged = "children_merged"
+	ReasonChildrenMerged = v1alpha1.ReasonChildrenMerged
 	ReasonChildDropped   = "child_dropped"
 	ReasonBudgetFamily   = "budget-family"
 	LabelSplitProposed   = "factory/split-proposed"

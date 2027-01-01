@@ -85,7 +85,7 @@ confirms the same stored plan from your terminal.
 
 | Tool | Does |
 |---|---|
-| `project` | Lists open projects, or inspects one project's progress, members by repository with authors (`By @login`), unstarted GitHub issues, pull requests, needs and cost |
+| `project` | Lists open projects, or shows one as its page does: progress and cost, what needs you, then its steps and what each issue waits for |
 | `wait` | Follows a task or a whole project (`project`, up to 20 open tasks including teammates') until one needs you, mentions you in Team (`mentioned`), opens a pull request or ends. Where the agent can run it in the background, it does so right after `start`, unasked |
 | `task` | Where one task stands, who started it (`By @login`), what it needs, what changed since you last asked, its spend, the gate's decision and the latest three read-only `Team` comments |
 | `inbox` | Everything waiting for you across your tasks, including unread `@mentions`; `scope: "team"` adds open teammate blockers you can unblock |

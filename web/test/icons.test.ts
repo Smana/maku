@@ -23,8 +23,8 @@ describe("icon", () => {
       for (const a of n.attributes) expect(a.name === "style" || a.name.startsWith("on"), a.name).toBe(false);
     }
   });
-  it("provides gear, shield, rooms, play and pause on the same 16×16 1.5 px outline grid", () => {
-    for (const name of ["gear", "shield", "rooms", "folder", "play", "pause"] as const) {
+  it("provides gear, shield, rooms, play, pause and hourglass on the same 16×16 1.5 px outline grid", () => {
+    for (const name of ["gear", "shield", "rooms", "folder", "play", "pause", "hourglass"] as const) {
       const svg = icon(name);
       expect(svg.getAttribute("viewBox")).toBe("0 0 16 16");
       expect([svg.getAttribute("fill"), svg.getAttribute("stroke"), svg.getAttribute("stroke-width")]).toEqual(["none", "currentColor", "1.5"]);
@@ -38,7 +38,7 @@ describe("statusIcon", () => {
   it("draws one glyph per run-status kind, decorative, and none for an unknown kind", () => {
     const want: Record<string, string> = {
       running: "dot", queued: "circle", "waiting-you": "clock", "waiting-other": "clock", "waiting-pr": "clock",
-      waiting: "clock", finished: "check", done: "check", failed: "x", stopped: "square",
+      waiting: "clock", finished: "check", done: "check", failed: "x", stopped: "square", "not-started": "circle",
     };
     for (const [kind, name] of Object.entries(want)) {
       const svg = statusIcon(kind)!;

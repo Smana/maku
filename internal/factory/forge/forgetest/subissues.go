@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Smana/maku/internal/factory/forge"
 )
@@ -37,6 +38,41 @@ func (f *Fake) FailSubIssueLists(err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.subListErr = err
+}
+
+// SetBlockers sets what Blockers returns for the issue whose node id is id.
+func (f *Fake) SetBlockers(id string, by ...forge.Blocker) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.blockers == nil {
+		f.blockers = map[string][]forge.Blocker{}
+	}
+	f.blockers[id] = slices.Clone(by)
+}
+
+// Blockers implements the forge's Blockers, recorded in Calls as "blockers <id> <id>...": what
+// SetBlockers stored for each id, or FailBlockers' error.
+func (f *Fake) Blockers(_ context.Context, ids []string) (map[string][]forge.Blocker, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "blockers "+strings.Join(ids, " "))
+	if f.blockersErr != nil {
+		return nil, f.blockersErr
+	}
+	out := map[string][]forge.Blocker{}
+	for _, id := range ids {
+		if by := f.blockers[id]; len(by) > 0 {
+			out[id] = slices.Clone(by)
+		}
+	}
+	return out, nil
+}
+
+// FailBlockers makes every Blockers fail with err; nil heals it.
+func (f *Fake) FailBlockers(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.blockersErr = err
 }
 
 // SetLinkedPRs sets the pull requests LinkedPullRequests returns for issue n.

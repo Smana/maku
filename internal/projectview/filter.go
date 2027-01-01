@@ -11,11 +11,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/projectorder"
 	"github.com/Smana/maku/internal/projectwire"
 )
-
-// memberClosed is a member issue's closed state, as GitHub and the Project's status spell it.
-const memberClosed = "closed"
 
 // Viewer is what one caller may read. An admin reads every repository; anyone else reads the
 // repositories CanRead answers true for. The consumer resolves each repository once per request
@@ -24,6 +22,8 @@ const memberClosed = "closed"
 type Viewer struct {
 	Admin   bool
 	CanRead func(repository string) bool
+	// Hides, when set, holds back an issue of a repository the viewer reads, as if it did not.
+	Hides func(repository string, issue int32) bool
 }
 
 // reads fails closed: no repository, or no check, reads nothing.
@@ -34,20 +34,27 @@ func (v Viewer) reads(repository string) bool {
 	return repository != "" && v.CanRead != nil && v.CanRead(repository)
 }
 
+// sees reports whether v may read one issue. Of one it may not, no number and no title leaves this package.
+func (v Viewer) sees(repository string, issue int32) bool {
+	return v.reads(repository) && (v.Hides == nil || !v.Hides(repository, issue))
+}
+
 // Live is what only a live room knows of a task, keyed by room id in Filter's argument: its
-// status line, whether it waits on the viewer, and who started the task.
+// status line, whether it waits on the viewer and what for, and who started the task.
 type Live struct {
 	Status   *projectwire.Status
 	NeedsYou bool
+	Need     *projectwire.Need
 	Author   string
 }
 
 // Filter is p as v may read it, and whether v may read it at all. Without read on the umbrella's
-// repository the project does not exist for v: the zero View and false. A member whose repository
-// v cannot read is counted in Restricted and never listed; progress, needs-you and the groups
-// cover the visible members only, and the cost is withheld while any member is restricted. Groups
-// lead with the umbrella's repository, then go by name; members keep the factory's order. live
-// holds the rooms the consumer could read for v, keyed by room id.
+// repository the project does not exist for v: the zero View and false. A member v may not read is
+// counted in Restricted and never listed; progress, needs-you, the steps and the groups cover the
+// visible members only, and the cost is withheld while any member is restricted. The steps come from
+// every member (projectorder.Order), so their numbers are the same for everyone. Groups lead with the
+// umbrella's repository, then go by name; members keep the factory's order. live holds the rooms the
+// consumer could read for v, keyed by room id.
 func Filter(p v1alpha1.Project, v Viewer, live map[string]Live) (projectwire.View, bool) {
 	if !v.reads(p.Spec.Repository) {
 		return projectwire.View{}, false
@@ -57,15 +64,26 @@ func Filter(p v1alpha1.Project, v Viewer, live map[string]Live) (projectwire.Vie
 		ClosedAt: timeOf(p.Status.ClosedAt), ObservedAt: timeOf(p.Status.ObservedAt),
 		Unserved: int(p.Status.Unserved), Truncated: int(p.Status.Truncated), Groups: []projectwire.Group{}}
 	at := map[string]int{} // a repository's index in view.Groups
+	places := projectorder.Order(p.Status.Members)
+	view.Steps = steps(p.Status.Members, places)
 	var cost int64
-	for _, m := range p.Status.Members {
-		if !v.reads(m.Repository) {
+	for k, m := range p.Status.Members {
+		step := &view.Steps[places[k].Step-1]
+		if !v.sees(m.Repository, m.Issue) {
 			view.Restricted++
+			step.Restricted++
 			continue
 		}
-		out := memberOf(m, live)
+		out := memberOf(m, v, live)
+		out.Reason, out.Status = standing(m, places[k], out, v)
+		for _, j := range places[k].Holds {
+			if next := p.Status.Members[j]; v.sees(next.Repository, next.Issue) && !started(next) {
+				out.WaitedBy++
+			}
+		}
+		step.Members = append(step.Members, out)
 		view.Progress.Total++
-		if out.State == memberClosed {
+		if finished(m) {
 			view.Progress.Done++
 		}
 		if out.NeedsYou {
@@ -86,6 +104,9 @@ func Filter(p v1alpha1.Project, v Viewer, live map[string]Live) (projectwire.Vie
 		}
 		return cmp.Compare(a.Repository, b.Repository)
 	})
+	for i := range view.Steps {
+		slices.SortStableFunc(view.Steps[i].Members, func(a, b projectwire.Member) int { return cmp.Compare(rank(settled(a)), rank(settled(b))) })
+	}
 	if view.Restricted == 0 {
 		view.CostMicroUSD = &cost
 	}
@@ -118,7 +139,7 @@ func RefFor(projects []v1alpha1.Project, v Viewer) map[string]projectwire.Ref {
 		}
 		ref := projectwire.Ref{ID: p.Name, Title: titleOf(*p)}
 		for _, m := range p.Status.Members {
-			if !v.reads(m.Repository) {
+			if !v.sees(m.Repository, m.Issue) {
 				continue
 			}
 			for _, t := range m.Tasks {
@@ -131,10 +152,11 @@ func RefFor(projects []v1alpha1.Project, v Viewer) map[string]projectwire.Ref {
 	return refs
 }
 
-// memberOf is m on the wire. Its room is its newest task's; its cost is the sum of its tasks';
-// it needs the viewer when any of its tasks' rooms does, since an older task can still hold a merge.
-func memberOf(m v1alpha1.ProjectMember, live map[string]Live) projectwire.Member {
-	out := projectwire.Member{Issue: int(m.Issue), Title: m.Title, URL: m.URL, State: m.State, Project: m.Project}
+// memberOf is m on the wire, as v may read it: a pull request in a repository v cannot read is left out. Its
+// room is its newest task's; its cost is the sum of its tasks'; it needs the viewer when any of its tasks'
+// rooms does, since an older task can still hold a merge.
+func memberOf(m v1alpha1.ProjectMember, v Viewer, live map[string]Live) projectwire.Member {
+	out := projectwire.Member{Repository: m.Repository, Issue: int(m.Issue), Title: m.Title, URL: m.URL, State: m.State, Project: m.Project}
 	for i, t := range m.Tasks {
 		out.CostMicroUSD += t.CostMicroUSD
 		l, ok := live[t.Name]
@@ -145,11 +167,15 @@ func memberOf(m v1alpha1.ProjectMember, live map[string]Live) projectwire.Member
 				out.Author = l.Author
 			}
 		}
-		out.NeedsYou = out.NeedsYou || (ok && l.NeedsYou)
+		if ok && l.NeedsYou && !out.NeedsYou {
+			out.NeedsYou, out.Need = true, l.Need
+		}
 	}
 	for _, pr := range m.PullRequests {
-		out.PullRequests = append(out.PullRequests, projectwire.PullRequest{Repository: pr.Repository, Number: int(pr.Number),
-			State: pr.State, URL: pr.URL})
+		if v.reads(pr.Repository) {
+			out.PullRequests = append(out.PullRequests, projectwire.PullRequest{Repository: pr.Repository, Number: int(pr.Number),
+				State: pr.State, URL: pr.URL})
+		}
 	}
 	return out
 }

@@ -70,70 +70,30 @@ func TestProjectsViewKeepsATitleInert(t *testing.T) {
 func projectDetailView() projectwire.View {
 	cost := int64(3_400_000)
 	return projectwire.View{
-		Schema:       projectwire.Schema,
-		ID:           "k3f7a2qz",
-		Title:        "SSO for tenants",
-		URL:          "https://github.com/acme/platform/issues/412",
-		Repository:   "acme/platform",
-		Issue:        412,
-		State:        "open",
-		Progress:     projectwire.Progress{Done: 4, Total: 6},
-		NeedsYou:     1,
-		CostMicroUSD: &cost,
-		Groups: []projectwire.Group{
-			{
-				Repository: "acme/platform",
-				Members: []projectwire.Member{
-					{
-						Issue:  413,
-						Title:  "OAuth callback",
-						URL:    "https://github.com/acme/platform/issues/413",
-						State:  "closed",
-						Room:   "huwttc64",
-						Author: "alice",
-						Status: &projectwire.Status{Kind: "done", Text: "Done"},
-						PullRequests: []projectwire.PullRequest{
-							{Repository: "acme/platform", Number: 58, State: "merged", URL: "https://github.com/acme/platform/pull/58"},
-						},
-					},
-					{
-						Issue:    414,
-						Title:    "Session cookie",
-						URL:      "https://github.com/acme/platform/issues/414",
-						State:    "open",
-						Room:     "26zfnuxm",
-						Author:   "bob",
-						Status:   &projectwire.Status{Kind: "needs_you", Text: "Waiting on approval"},
-						NeedsYou: true,
-					},
-					{
-						Issue: 415,
-						Title: "Audit events",
-						URL:   "https://github.com/acme/platform/issues/415",
-						State: "open",
-					},
-				},
-			},
-			{
-				Repository: "acme/web",
-				Members: []projectwire.Member{
-					{
-						Issue:  19,
-						Title:  "Login button",
-						URL:    "https://github.com/acme/web/issues/19",
-						State:  "open",
-						Room:   "k3vlmkwq",
-						Author: "alice",
-						Status: &projectwire.Status{Kind: "running", Text: "Implementing"},
-					},
-					{
-						Issue: 20,
-						Title: "Logout button",
-						URL:   "https://github.com/acme/web/issues/20",
-						State: "closed",
-					},
-				},
-			},
+		Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "SSO for tenants", URL: "https://github.com/acme/platform/issues/412",
+		Repository: "acme/platform", Issue: 412, State: "open", Progress: projectwire.Progress{Done: 3, Total: 8}, NeedsYou: 1, CostMicroUSD: &cost,
+		Steps: []projectwire.Step{
+			{Number: 1, State: projectwire.StepDone, Members: []projectwire.Member{
+				{Repository: "acme/platform", Issue: 413, Title: "OAuth callback", URL: "https://github.com/acme/platform/issues/413", State: "closed",
+					Room: "huwttc64", Author: "alice", Reason: projectwire.ReasonDone, Status: &projectwire.Status{Kind: "done", Icon: "✓", Text: "Merged in #58"},
+					PullRequests: []projectwire.PullRequest{{Repository: "acme/platform", Number: 58, State: "merged", URL: "https://github.com/acme/platform/pull/58"}}},
+			}},
+			{Number: 2, State: projectwire.StepNow, Members: []projectwire.Member{
+				{Repository: "acme/platform", Issue: 414, Title: "Session cookie", URL: "https://github.com/acme/platform/issues/414", State: "open",
+					Room: "26zfnuxm", Author: "bob", Reason: projectwire.ReasonNeedsYou, NeedsYou: true, WaitedBy: 2,
+					Status: &projectwire.Status{Kind: "waiting-you", Icon: "⏳", Text: "Waiting for you — approve a pending action"},
+					Need:   &projectwire.Need{Room: "26zfnuxm", Kind: "approval", ID: "a7", Label: "Review", Text: "Approve a pending action"}},
+				{Repository: "acme/web", Issue: 19, Title: "Login button", URL: "https://github.com/acme/web/issues/19", State: "open", Room: "k3vlmkwq",
+					Author: "alice", Reason: projectwire.ReasonRunning, Status: &projectwire.Status{Kind: "running", Icon: "●", Text: "Running — implementer, 12 min"}},
+			}},
+			{Number: 3, State: projectwire.StepLater, Members: []projectwire.Member{
+				{Repository: "acme/platform", Issue: 415, Title: "Audit events", URL: "https://github.com/acme/platform/issues/415", State: "open",
+					Reason: projectwire.ReasonBlocked, Status: &projectwire.Status{Kind: "waiting", Icon: "⏳", Text: "Waits for #414 and web#19"}},
+			}},
+			{Number: 4, State: projectwire.StepDone, Members: []projectwire.Member{
+				{Repository: "acme/web", Issue: 20, Title: "Logout button", State: "closed", Reason: projectwire.ReasonDone},
+				{Repository: "octo/lib", Issue: 3, Title: "A flag", State: "closed", Reason: projectwire.ReasonDropped},
+			}},
 		},
 	}
 }
@@ -156,6 +116,33 @@ func TestProjectDetailGolden(t *testing.T) {
 }
 
 func TestProjectDetailView(t *testing.T) {
+	t.Run("a viewer who reads less is told how many issues of a step they cannot see", func(t *testing.T) {
+		v := projectDetailView()
+		v.Steps[0].Restricted, v.Steps[2].Restricted = 1, 2
+		v.Steps[3] = projectwire.Step{Number: 4, State: projectwire.StepDone, Restricted: 1}
+		v.Steps = append(v.Steps, projectwire.Step{Number: 5, State: projectwire.StepLater}) // a kind of step from a later broker
+		out := projectDetail1(t, v, textOpts(now))
+		for _, want := range []string{"\nStep 1 · done · platform#413 and 1 issue you can't see\n", "\nStep 4 · done · 1 issue you can't see\n",
+			"\nStep 3\n- platform#415 Audit events · Waits for #414 and web#19\n- 2 issues you can't see\n"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "Step 5") {
+			t.Errorf("a step with nothing to show has a heading:\n%s", out)
+		}
+	})
+
+	t.Run("an older broker's answer, by repository", func(t *testing.T) {
+		v := projectwire.View{ID: "k3f7a2qz", Title: "SSO for tenants", Progress: projectwire.Progress{Total: 2}, Groups: []projectwire.Group{
+			{Repository: "acme/platform", Members: []projectwire.Member{{Issue: 415, Title: "Audit events", State: "open"}}},
+			{Repository: "acme/web", Members: []projectwire.Member{{Issue: 20, Title: "Logout button", State: "closed"}}}}}
+		want := "SSO for tenants · 0 of 2\nk3f7a2qz\n\nacme/platform\n- #415 Audit events · not started\n\nacme/web\n- #20 Logout button · closed\n"
+		if out := projectDetail1(t, v, textOpts(now)); out != want {
+			t.Errorf("got:\n%s\nwant:\n%s", out, want)
+		}
+	})
+
 	t.Run("cost omitted when restricted is non-zero and footer joins counts", func(t *testing.T) {
 		cost := int64(5_000_000)
 		v := projectDetailView()
@@ -213,11 +200,15 @@ func TestProjectDetailKeepsTextInert(t *testing.T) {
 		Issue:      412,
 		State:      "open",
 		Progress:   projectwire.Progress{Done: 0, Total: 1},
-		Groups: []projectwire.Group{
+		Steps: []projectwire.Step{
 			{
-				Repository: "acme/platform",
+				Number: 1,
+				State:  "[now](https://evil.example)",
 				Members: []projectwire.Member{
 					{
+						Repository: "acme/[x](https://evil.example)",
+						Need:       &projectwire.Need{Room: "bad)[x](https://evil.example", Text: "[press](https://evil.example)<b>"},
+
 						Issue:  10,
 						Title:  "fix [click](https://evil.example) <script>alert(1)</script> \x1b[31m",
 						URL:    "https://evil.example/issue/10",
@@ -247,10 +238,7 @@ func TestProjectDetailKeepsTextInert(t *testing.T) {
 		ID:       "k3f7a2qz",
 		Title:    "Hidden room",
 		Progress: projectwire.Progress{Done: 0, Total: 1},
-		Groups: []projectwire.Group{{
-			Repository: "acme/platform",
-			Members:    []projectwire.Member{{Issue: 1, Title: "x", State: "open", Room: "\u200b"}},
-		}},
+		Steps:    []projectwire.Step{{Number: 1, State: projectwire.StepNow, Members: []projectwire.Member{{Issue: 1, Title: "x", State: "open", Room: "\u200b"}}}},
 	}
 	if out := projectDetail1(t, hidden, Options{Format: Markdown, Now: now, Rooms: rooms}); strings.Contains(out, "`  `") {
 		t.Fatalf("hidden-only room emitted empty code span:\n%s", out)

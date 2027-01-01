@@ -33,6 +33,7 @@ type api interface {
 	EditPR(ctx context.Context, number int, title, body string) (forge.PR, error)
 	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
 	SubIssues(ctx context.Context, number int) ([]forge.SubIssue, error)
+	Blockers(ctx context.Context, ids []string) (map[string][]forge.Blocker, error)
 	LinkedPullRequests(ctx context.Context, number int) ([]forge.LinkedPR, error)
 }
 
