@@ -9,7 +9,7 @@
 import { actOnTip, fetchAdvice, type Tip } from "./advice-api";
 import { outLink } from "./links";
 import { usd } from "./format";
-import { api, SignInRequired } from "./api";
+import { api, nav, SignInRequired } from "./api";
 import { busy as waiting } from "./busy";
 import { button, el, labelled, named } from "./controls";
 import { icon } from "./icons";
@@ -95,6 +95,7 @@ interface HandoffCheckResponse {
   repository?: string;
   project?: HandoffProject;
   filed?: FiledIssue[]; // filed already, by an earlier start from anywhere: a start files only the rest
+  approval?: object; // a plan in a project that is read and started on a page of its own (plan-page.ts)
   tip?: Tip;
   plan?: {
     repository?: string;
@@ -174,10 +175,10 @@ const issueCount = (checked: HandoffCheckResponse): number => checked.wholePlans
 const upTo = (eachUSD: number, count: number): string =>
   `up to ${usd(eachUSD * 1e6)}${count > 1 ? ` each, ${usd(eachUSD * count * 1e6)} in all` : ""}`;
 
-function choiceLabel(c: WorkflowChoice, isDefault: boolean, count: number): string {
+export function choiceLabel(c: WorkflowChoice, isDefault: boolean, count = 1): string {
   const parts: string[] = [];
   if (isDefault) parts.push("default");
-  if (c.description) parts.push(c.description);
+  if (c.description) parts.push(c.description.replace(/\.$/, ""));
   if (c.ceilingUSD && c.ceilingUSD > 0) parts.push(upTo(c.ceilingUSD, count));
   return parts.length > 0 ? `${c.name} (${parts.join(", ")})` : c.name;
 }
@@ -246,7 +247,7 @@ function linkGitHubNotice(): HTMLElement {
   return p;
 }
 
-function startRefusalCopy(why?: string): string {
+export function startRefusalCopy(why?: string): string {
   switch (why) {
     case "no_write":
       return "You do not have write access to this repository on GitHub.";
@@ -262,7 +263,7 @@ function startRefusalCopy(why?: string): string {
   }
 }
 
-async function readRefusal(r: Response): Promise<RefusalBody> {
+export async function readRefusal(r: Response): Promise<RefusalBody> {
   try {
     return (await r.json()) as RefusalBody;
   } catch {
@@ -364,6 +365,11 @@ function readDraft(store: Storage | undefined): TaskDraft | undefined {
     const d = JSON.parse(store?.getItem(draftKey) ?? "null") as TaskDraft | null;
     return d && typeof d.text === "string" ? d : undefined;
   } catch { return undefined; }
+}
+
+// forgetTaskPlan drops the kept draft whose plan was started on the plan's own page.
+export function forgetTaskPlan(id: string): void {
+  try { if (readDraft(sessionStorage)?.plan === id) sessionStorage.removeItem(draftKey); } catch { /* storage refused */ }
 }
 
 export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
@@ -538,6 +544,20 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     unread = "";
     void checkHandoff(currentId, {}, false);
   } });
+
+  // renderReady leads to the page of a plan that has its own, at once when the plan has just arrived.
+  const renderReady = (checked: HandoffCheckResponse, arrived: boolean) => {
+    currentChecked = checked;
+    plan = checked.id;
+    keep(); // the way back from there ends here
+    const href = `/plans/${encodeURIComponent(plan)}`;
+    const line = el("p", { className: "new-task-filed", textContent: "The plan is ready. " });
+    line.append(el("a", { href, textContent: "Read it, then start it" }));
+    preview.hidden = false;
+    preview.replaceChildren(line, stale);
+    checkStale();
+    if (arrived) nav.go(href);
+  };
 
   const renderNotLinked = () => {
     preview.hidden = false;
@@ -721,7 +741,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
         return;
       }
       const checked = (await r.json()) as HandoffCheckResponse;
-      renderChecked(checked, arrived);
+      if (checked.approval) renderReady(checked, arrived);
+      else renderChecked(checked, arrived);
     } catch (err) {
       if (!(err instanceof SignInRequired)) {
         showNotice(`Could not check the plan: ${err instanceof Error ? err.message : String(err)}`);

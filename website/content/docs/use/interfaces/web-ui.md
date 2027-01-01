@@ -78,12 +78,12 @@ that need you: `(2) Rooms · Maku`. An install with an unsafe setting shows a ba
 1. The planner drafts the issue and shows the **Outcome**, **Workflow**, **Will run** and cost
    (`up to $5.10`, plus what a step-up would cost). If it asks a question, answer it or press
    **Accept recommendation**.
-2. Click an issue's title to read its text. A plan of several pull requests says what each issue may
-   spend and all of them together (`up to $5.10 each, $20.40 in all`), and when each one starts
-   (`2 of 4 · starts after 1`).
+2. Click an issue's title to read its text. Multi-PR plans show per-issue and total cost
+   (`up to $5.10 each, $20.40 in all`) and order (`2 of 4 · starts after 1`). Project plans open on
+   [their own page]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-in-a-project" >}}).
 3. Maintainers (or writers, where the factory allows it) get **Start** or **Start all N**. The
    broker files the issues for your GitHub login and labels them; otherwise the form says whom to ask.
-4. The form then links the task's room as soon as the list has it.
+4. The form then links the task's room once the list has it.
 
 If GitHub stops in the middle of a plan, the form shows the issues it has, with links, and the button
 becomes **File the rest**. A plan is filed once: pressing Start again never files an issue twice.

@@ -1512,6 +1512,65 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   .project-table td:empty { display: none; }
   .project-table td[data-label]::before { content: attr(data-label) " "; color: var(--muted-foreground); font-size: var(--text-small); }
 }
+/* A plan's page (plan-page.ts): the project's page before it runs. An issue is one line of its step, which opens on
+   its text. What Start does, and its button, stay at the foot of the window. */
+.plan { max-width: 64rem; box-sizing: border-box; padding-bottom: 0; }
+.plan-umbrella { margin: 0 16px; }
+.plan-umbrella > p { margin: 0 0 8px; }
+.plan-issues { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+.plan-issue + .plan-issue { border-top: 1px solid var(--border); }
+/* The repositories' names have one width, in the letters of their font: the summary's own. */
+.plan-issue summary {
+  display: grid; grid-template-columns: auto var(--plan-ref) minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding-inline: 16px;
+  font: 500 var(--text-small)/var(--leading-small) var(--font-mono);
+}
+.plan-issue summary::before { margin: 0; translate: 0 -3px; }
+.plan-issue .project-ref { color: var(--muted-foreground); }
+.plan-issue .project-title { font: 700 var(--text-body)/var(--leading-body) var(--font-sans); }
+.plan-cost { color: var(--muted-foreground); font: 400 var(--text-small)/var(--leading-small) var(--font-sans); font-variant-numeric: tabular-nums; }
+.plan-open { display: grid; gap: 12px; padding: 4px 16px 16px 33px; }
+.plan-open :is(p, pre) { margin: 0; }
+:is(.plan-open, .plan-umbrella) > pre { max-height: none; } /* what is approved is read whole */
+.plan-waits { display: flex; gap: 8px; color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
+.plan-waits .icon { margin-top: 3px; }
+.plan-open .new-task-options { align-items: end; }
+.plan-open :is(select, .new-task-check) { min-height: var(--hit); }
+.plan-start {
+  position: sticky; bottom: calc(var(--dock-h, 0px) + 12px); z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 24px; align-items: center;
+  max-width: calc(64rem - 32px); box-sizing: border-box; margin: 0 16px; padding: 12px 16px;
+  background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-dock);
+}
+/* What takes the focus clears the Start too. */
+:root:has(.plan-start) { scroll-padding-bottom: calc(var(--dock-h, 0px) + 128px); }
+.plan-press { display: contents; }
+.plan-start p { margin: 0; font-size: var(--text-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
+.plan-does { grid-row: 2; display: grid; gap: 4px; color: var(--muted-foreground); }
+.plan-said[data-tone="bad"] { color: var(--destructive-text); }
+.plan-start button { min-height: 44px; padding: 0 18px; }
+.plan-start .primary { grid-area: 1 / 2 / span 2; font-weight: 700; }
+:is(.plan-does, .plan-said):empty { display: none; }
+/* One of the two alone stands level with the button. */
+.plan-does:empty + .plan-press > .plan-said, .plan-does:has(+ .plan-press > .plan-said:empty + .primary) { grid-row: 1 / span 2; }
+@media (max-width: 640px) {
+  /* A phone puts a title under its repository and its cost, and the cost under the repository when the two do not fit. */
+  .plan-issue summary { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 10px 16px 10px 33px; }
+  .plan-issue summary::before { position: absolute; left: 16px; top: 20px; translate: none; }
+  .plan-issue .project-title { order: 1; flex: 1 0 100%; line-height: 22px; }
+  .plan-cost { line-height: var(--leading-body); }
+  .plan-open { padding-left: 16px; }
+  /* It keeps in sight what the press needs alone; the sentences about it are at the plan's end, and scroll. */
+  #app > main:has(> .plan-start) { flex: 1 0 auto; display: flex; flex-direction: column; }
+  .plan-start { display: contents; }
+  .plan-does { margin: 0 16px 16px; }
+  .plan-press {
+    position: sticky; bottom: var(--dock-h, 0px); z-index: 2; display: grid; gap: 8px; margin: auto -16px -16px; padding: 12px 16px;
+    background: var(--surface-raised); border-top: 1px solid var(--border); box-shadow: var(--shadow-dock);
+  }
+  .plan-start .primary { grid-area: auto; }
+}
+@media (max-height: 599.98px) {
+  .plan-start, .plan-press { position: static; }
+}
 
 /* Approval card: the plain-words block leads, the raw command folds under details. */
 .approval-intent { margin: 0; font-weight: 700; }

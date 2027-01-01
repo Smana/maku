@@ -236,14 +236,14 @@ function footerWords(v: ProjectView): string {
 }
 
 // repoIn is a repository's name for someone reading about home: without the owner when they share it.
-function repoIn(home: string, repository: string): string {
+export function repoIn(home: string, repository: string): string {
   const [owner, name] = repository.split("/");
   return owner.toLowerCase() === home.split("/")[0].toLowerCase() ? name : repository;
 }
 
 const keyOf = (m: ProjectMember): string => `${m.repository}#${m.issue}`;
 // dotted joins facts on one line; the dot stays with the fact before it, so no line starts with one.
-const dotted = (...facts: (string | false)[]): string => facts.filter(Boolean).join("\u00a0· ");
+export const dotted = (...facts: (string | false)[]): string => facts.filter(Boolean).join("\u00a0· ");
 
 const nameOf = (m: ProjectMember, home: string): string => `${repoIn(home, m.repository)}#${m.issue}`;
 const issueLink = (m: ProjectMember, home: string): Node => outLink(nameOf(m, home), m.url, "project-ref");
@@ -305,7 +305,7 @@ function finishedPart(members: ProjectMember[], home: string): HTMLElement[] {
 }
 
 // markOf is what stands on the steps' line, for the eye alone: the words beside it say the same.
-function markOf(sign: Node | string): HTMLElement {
+export function markOf(sign: Node | string): HTMLElement {
   const mark = el("span", { className: "project-mark" });
   mark.setAttribute("aria-hidden", "true");
   mark.append(sign);

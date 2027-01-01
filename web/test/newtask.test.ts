@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { offerTaskRooms, draftKey, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan, setTaskProject } from "../src/newtask";
+import { nav } from "../src/api";
+import { choiceLabel, offerTaskRooms, draftKey, forgetTaskPlan, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan, setTaskProject } from "../src/newtask";
 
 function jsonResp(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -203,6 +204,8 @@ describe("newTaskForm", () => {
     expect(wfSelect.options[1].textContent).toContain("careful");
     expect(wfSelect.options[1].textContent).toContain("Careful multi-file workflow");
     expect(wfSelect.options[1].textContent).toContain("up to $13.60");
+    expect(choiceLabel({ name: "careful", description: "Planned first, judged before review. For wide or unclear tasks.", ceilingUSD: 13.6 }, false, 1))
+      .toBe("careful (Planned first, judged before review. For wide or unclear tasks, up to $13.60)");
 
     // Toggle Plan first -> re-checks with outcome: "plan-first".
     const planFirst = root.querySelector('input[name="planFirst"]') as HTMLInputElement;
@@ -663,6 +666,40 @@ describe("New task into a project", () => {
     expect(note.textContent).toBe("Not linked under the project: #43 ↗. Add it as a sub-issue of <b>SSO</b> for tenants ↗ on GitHub.");
     expect([...note.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
       "https://github.com/acme/web/issues/43", "https://github.com/acme/platform/issues/412"]);
+  });
+
+  // A plan in a project has its own page, except in a factory with no model prices: the tests above.
+  it("leaves a plan that has a page of its own to that page", async () => {
+    const went = vi.spyOn(nav, "go").mockImplementation(() => {});
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    const get = broker(calls, checked({ project, approval: { label: "Start 1 issue, up to $5.10" } }), undefined) as unknown as typeof fetch;
+    const root = newTaskForm(get);
+    setTaskProject(root, { id: project.id, title: project.title });
+    root.querySelector("textarea")!.value = "fix the dead install link";
+    root.querySelector("form")!.requestSubmit();
+    await vi.waitFor(() => expect(went.mock.calls).toEqual([["/plans/h1"]]));
+    expect(root.querySelector(".workflow-card, [data-act='start-task']")).toBeNull(); // it is started there
+
+    const again = newTaskForm(get);
+    restoreTaskPlan(again);
+    await vi.waitFor(() => expect(again.querySelector(".new-task-filed")?.textContent).toBe("The plan is ready. Read it, then start it"));
+    expect(again.querySelector(".new-task-filed a")?.getAttribute("href")).toBe("/plans/h1");
+    expect(went).toHaveBeenCalledTimes(1); // who came back stays here
+    const text = again.querySelector("textarea")!, stale = again.querySelector<HTMLElement>(".new-task-stale")!;
+    expect([text.value, stale.hidden]).toEqual(["fix the dead install link", true]);
+    text.value = "fix every link";
+    text.dispatchEvent(new Event("input"));
+    expect(stale.hidden).toBe(false);
+    went.mockRestore();
+  });
+
+  it("drops a draft once its plan is started on the plan's page, and no other", () => {
+    const draft = JSON.stringify({ text: "fix the dead install link", plan: "h1" });
+    sessionStorage.setItem(draftKey, draft);
+    forgetTaskPlan("h2");
+    expect(sessionStorage.getItem(draftKey)).toBe(draft);
+    forgetTaskPlan("h1");
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
   });
 
   it("Remove drops the project, and the plan is sent without it", async () => {
