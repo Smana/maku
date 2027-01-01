@@ -293,6 +293,7 @@ function swap(was: HTMLElement, next: HTMLElement) {
 // decisionsPanel reads the recent decisions, a GitHub search of seconds, the first time it is opened.
 function decisionsPanel(panel: HTMLElement, page: RepositoryPage, repository: string, get: typeof fetch): () => void {
   const list = el("div", undefined, "recent-decisions");
+  list.setAttribute("aria-live", "polite");
   const wait = () => list.replaceChildren(el("p", "Reading recent decisions\u2026", "reading"));
   const load = async () => {
     wait();
@@ -302,18 +303,41 @@ function decisionsPanel(panel: HTMLElement, page: RepositoryPage, repository: st
         : el("p", "No decision was recorded in the last 30 days."));
   };
   const form = el("form", undefined, "timeline-form");
+  form.noValidate = true;
   const pr = el("input");
   pr.type = "number";
   pr.name = "pr";
   pr.min = "1";
+  pr.setAttribute("inputmode", "numeric");
+  pr.autocomplete = "off";
   pr.placeholder = "PR #";
   pr.setAttribute("aria-label", "pull request number");
   const go = el("button", "Open its decisions");
   go.type = "submit";
-  form.append(pr, go);
+  const err = el("p", undefined, "notice timeline-error");
+  err.setAttribute("role", "alert");
+  err.hidden = true;
+  pr.oninput = () => {
+    err.hidden = true;
+    err.textContent = "";
+    pr.removeAttribute("aria-invalid");
+  };
+  form.append(pr, go, err);
   form.onsubmit = (ev) => {
     ev.preventDefault();
-    if (Number(pr.value) > 0) location.assign(`/policies/${repoPath(repository)}/decisions/${Number(pr.value)}`);
+    const raw = pr.value.trim();
+    const num = Number(raw);
+    if (!raw || !Number.isInteger(num) || num < 1) {
+      err.textContent = "Enter a positive pull request number.";
+      err.hidden = false;
+      pr.setAttribute("aria-invalid", "true");
+      pr.focus();
+      return;
+    }
+    err.hidden = true;
+    err.textContent = "";
+    pr.removeAttribute("aria-invalid");
+    location.assign(`/policies/${repoPath(repository)}/decisions/${num}`);
   };
   panel.append(list, el("h2", "Look up one pull request"), form);
   let opened = false;

@@ -44,6 +44,7 @@ describe("a class card", () => {
     expect(row.querySelector("a, button")).toBeNull(); // the whole row is the control
     const order = [...c.querySelector(".class-body")!.children].map((e) => e.className || e.tagName.toLowerCase());
     expect(order.slice(0, 3)).toEqual(["class-outcome", "policy-sentence", "evidence-progress"]);
+    expect(c.querySelector(".class-outcome")?.getAttribute("aria-live")).toBe("polite");
     expect(c.querySelector("details.class-conditions")).toBeNull();
     expect(c.querySelector(".class-source")).toBeNull();
   });

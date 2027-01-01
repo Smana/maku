@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Frame, Snapshot } from "../src/conn";
-import { confirmButton, hasControls, mountComposer, mountControls, mountGuideComposer, mountStop, rejection, takeNote } from "../src/controls";
+import { confirmButton, hasControls, mountComposer, mountControls, mountGuideComposer, mountStartAnyway, mountStop, rejection, stopStallAfter, takeNote } from "../src/controls";
 import { RoomState } from "../src/room-state";
 import { newRoomForm } from "../src/view";
 
@@ -238,6 +238,84 @@ describe("mountControls", () => {
     expect(d.acts()).toEqual([{ kind: "promote_queued", ref: 8 }, { kind: "remove_queued", ref: 8 }]);
   });
 
+  it("labels queue-edit textarea, restores focus on save/cancel, and labels each Remove button by ref", () => {
+    const c = setup(you("human:b", "collaborator"));
+    c.state.apply(queued(7, "human:b", "first draft"));
+    c.state.apply(queued(9, "human:b", "second draft"));
+    c.controls.refresh();
+    document.body.append(c.wrap);
+    try {
+      const items = [...c.root.querySelectorAll("ul.queue li")];
+      const remove0 = items[0].querySelector<HTMLButtonElement>('[data-act="remove_queued"]')!;
+      const remove1 = items[1].querySelector<HTMLButtonElement>('[data-act="remove_queued"]')!;
+      expect(remove0.textContent).toBe("Remove");
+      expect(remove0.getAttribute("aria-label")).toBe("Remove queued instruction #7");
+      expect(remove1.getAttribute("aria-label")).toBe("Remove queued instruction #9");
+
+      const editBtn = items[0].querySelector<HTMLButtonElement>('[data-act="edit_queued"]')!;
+      editBtn.click();
+      const form = items[0].querySelector<HTMLFormElement>("form.queue-edit")!;
+      const area = form.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!;
+      expect(area.getAttribute("aria-label")).toBe("Edit queued instruction");
+      expect(document.activeElement).toBe(area);
+
+      // Cancel closes the inline form and restores focus to Edit.
+      form.querySelector<HTMLButtonElement>('[data-act="cancel_edit_queued"]')!.click();
+      expect(items[0].querySelector("form.queue-edit")).toBeNull();
+      expect(editBtn.hidden).toBe(false);
+      expect(document.activeElement).toBe(editBtn);
+
+      // Submitting empty text keeps the form open and focuses the textarea.
+      editBtn.click();
+      const form2 = items[0].querySelector<HTMLFormElement>("form.queue-edit")!;
+      const area2 = form2.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!;
+      area2.value = "   ";
+      form2.querySelector<HTMLButtonElement>('[data-act="replace_queued"]')!.focus();
+      form2.dispatchEvent(new Event("submit", { cancelable: true }));
+      expect(items[0].querySelector("form.queue-edit")).toBe(form2);
+      expect(document.activeElement).toBe(area2);
+      expect(c.acts()).toEqual([]);
+
+      // Saving closes the form and restores focus to Edit.
+      area2.value = "updated draft";
+      form2.dispatchEvent(new Event("submit", { cancelable: true }));
+      expect(items[0].querySelector("form.queue-edit")).toBeNull();
+      expect(editBtn.hidden).toBe(false);
+      expect(document.activeElement).toBe(editBtn);
+      expect(c.acts()).toEqual([{ kind: "replace_queued", ref: 7, text: "updated draft" }]);
+    } finally {
+      c.wrap.remove();
+    }
+  });
+
+  it("focuses empty inputs on submit for give, take over and invite, and sets autocomplete off on takeReason", () => {
+    const driver = setup(you("human:a", "owner"));
+    document.body.append(driver.wrap);
+    try {
+      const giveTo = driver.field<HTMLInputElement>("giveTo");
+      driver.btn("driver_give")!.click();
+      expect(document.activeElement).toBe(giveTo);
+
+      const invitee = driver.field<HTMLInputElement>("invitee");
+      driver.btn("invite")!.click();
+      expect(document.activeElement).toBe(invitee);
+    } finally {
+      driver.wrap.remove();
+    }
+
+    const owner = setup(you("human:o", "owner"));
+    document.body.append(owner.wrap);
+    try {
+      const takeReason = owner.field<HTMLInputElement>("takeReason");
+      expect(takeReason.autocomplete).toBe("off");
+      owner.btn("driver_take")!.click();
+      expect(document.activeElement).toBe(takeReason);
+      expect(owner.notices.at(-1)).toBe("Say why you take over.");
+    } finally {
+      owner.wrap.remove();
+    }
+  });
+
   // A sealed room answers every action sealed: its queue shows, with no actions (review 4.5 M3).
   it("offers no queue action in a sealed room", () => {
     const c = setup(you("human:a", "owner"));
@@ -429,6 +507,113 @@ describe("the control groups", () => {
       vi.advanceTimersByTime(10_000);
       expect(document.activeElement).toBe(b);
     } finally { span.remove(); }
+  });
+
+  it("cancels confirmButton on Escape, returns focus to trigger, and resets auto-dismiss timer on focusin/keydown", () => {
+    vi.useFakeTimers();
+    let done = 0;
+    const outerKey = vi.fn();
+    const host = document.createElement("div");
+    host.addEventListener("keydown", outerKey);
+    const span = confirmButton("Interrupt", "interrupt", () => done++);
+    host.append(span);
+    document.body.append(host);
+    try {
+      const b = span.querySelector<HTMLButtonElement>('button[data-act="interrupt"]')!;
+      b.click();
+      const cancel = span.querySelector<HTMLButtonElement>('[data-act="interrupt-cancel"]')!;
+      vi.advanceTimersByTime(7_000);
+      cancel.focus(); // focusin resets the 10 s timer
+      vi.advanceTimersByTime(7_000);
+      expect(b.textContent).toBe("Confirm: interrupt"); // still armed at 14 s total
+      cancel.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+      vi.advanceTimersByTime(7_000);
+      expect(b.textContent).toBe("Confirm: interrupt"); // keydown reset the timer again
+
+      // Escape cancels immediately, returns focus to the trigger button, and does not bubble out.
+      outerKey.mockClear();
+      const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      cancel.dispatchEvent(esc);
+      expect(esc.defaultPrevented).toBe(true);
+      expect(outerKey).not.toHaveBeenCalled();
+      expect(b.textContent).toBe("Interrupt");
+      expect(span.querySelector('[data-act="interrupt-cancel"]')).toBeNull();
+      expect(document.activeElement).toBe(b);
+      expect(done).toBe(0);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it("cancels mountStop on Escape and resets auto-dismiss timer on keyboard interaction", () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    try {
+      const state = new RoomState("human:a", 4);
+      const stop = mountStop(host, { send: () => true }, state, () => you("human:o", "owner"));
+      stop.setSummary({ status: { phase: "Implementing", issue: null } } as never);
+      const btn = host.querySelector<HTMLButtonElement>('button[data-act="stop_task"]')!;
+      btn.click();
+      const discard = host.querySelector<HTMLInputElement>('input[name="stopDiscard"]')!;
+      vi.advanceTimersByTime(7_000);
+      discard.focus();
+      vi.advanceTimersByTime(7_000);
+      expect(btn.textContent).toBe("Confirm: stop"); // focusin kept it armed
+
+      const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      discard.dispatchEvent(esc);
+      expect(esc.defaultPrevented).toBe(true);
+      expect(btn.textContent).toBe("Stop");
+      expect(host.querySelector('input[name="stopDiscard"]')).toBeNull();
+      expect(document.activeElement).toBe(btn);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it("keeps mountStartAnyway flat in the DOM and recovers from a stalled ack", async () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    const sent: Record<string, any>[] = [];
+    const state = new RoomState("human:a", 4);
+    const start = mountStartAnyway(host, { send: (f) => { sent.push(f); return true; } }, state, () => you("human:o", "owner"), () => true);
+    start.setSummary({ status: { phase: "Triaged", waitsFor: { issue: 12, why: "open" } } } as never);
+
+    // Flat DOM: no .confirm nested inside .confirm.
+    expect(host.querySelectorAll(".confirm")).toHaveLength(1);
+    expect(host.querySelector(".confirm .confirm")).toBeNull();
+
+    const btn = host.querySelector<HTMLButtonElement>('button[data-act="start_anyway"]')!;
+    const ack = host.querySelector<HTMLElement>(".stop-ack")!;
+    btn.click();
+    btn.click();
+    expect(btn.disabled).toBe(true);
+    expect(ack.textContent).toBe("Sending…");
+
+    // Accepted ack keeps the button disabled until the task moves, or recovers after stopStallAfter.
+    start.onAck({ type: "ack", clientSeq: sent[0].clientSeq, seq: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(btn.disabled).toBe(true);
+    expect(ack.textContent).toBe("Start requested — a run starts next.");
+
+    await vi.advanceTimersByTimeAsync(stopStallAfter - 1);
+    expect(btn.disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(btn.disabled).toBe(false);
+    expect(ack.textContent).toContain("has not moved yet");
+
+    // When the task moves and hides Start anyway before the stall timeout, the timer is cancelled cleanly.
+    btn.click();
+    btn.click();
+    start.onAck({ type: "ack", clientSeq: sent[1].clientSeq, seq: 2 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(btn.disabled).toBe(true);
+    start.setSummary({ status: { phase: "Queued" } } as never);
+    expect(start.offered()).toBe(false);
+    await vi.advanceTimersByTimeAsync(stopStallAfter);
+    expect(ack.textContent).toBe("");
+    expect(btn.disabled).toBe(false);
   });
 
   // MUST: an armed confirm whose control is hidden disarms, so a re-shown one asks again.
