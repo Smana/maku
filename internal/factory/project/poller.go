@@ -44,6 +44,7 @@ type Forge interface {
 	Labeled(ctx context.Context, label string) ([]forge.Item, error)
 	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
 	SubIssues(ctx context.Context, number int) ([]forge.SubIssue, error)
+	Blockers(ctx context.Context, ids []string) (map[string][]forge.Blocker, error)
 	LinkedPullRequests(ctx context.Context, number int) ([]forge.LinkedPR, error)
 }
 
@@ -325,7 +326,8 @@ func (p *Poller) sync(ctx context.Context, ps *pass, pr *v1alpha1.Project, title
 	return resultOK
 }
 
-// members reads pr's members: the sub-issue tree, then each member's tasks and pull requests.
+// members reads pr's members: the sub-issue tree, what blocks each, then each member's tasks and
+// pull requests.
 func (p *Poller) members(ctx context.Context, ps *pass, pr *v1alpha1.Project) (tree, error) {
 	w := walker{label: ps.label, served: ps.servedName, list: func(ctx context.Context, repo string, issue int) ([]forge.SubIssue, error) {
 		f, ok := p.Forges(repo)
@@ -338,11 +340,16 @@ func (p *Poller) members(ctx context.Context, ps *pass, pr *v1alpha1.Project) (t
 	if err != nil {
 		return tree{}, err
 	}
+	by, err := p.blockers(ctx, t)
+	if err != nil {
+		return tree{}, err
+	}
+	settle(t, by, ps)
 	linked := map[key][]v1alpha1.ProjectPullRequest{}
 	for _, m := range t.members {
 		k := keyOf(m.Repository, int(m.Issue))
 		if len(ps.live[k]) == 0 && m.Project == "" {
-			linked[k] = p.linkedFor(ctx, ps, m, t.updated[k], pr.Status.Members)
+			linked[k] = p.linkedFor(ctx, ps, m, t.subs[k].UpdatedAt, pr.Status.Members)
 		}
 	}
 	t.members = join(t.members, ps.tasks, pr.Status.Members, linked)

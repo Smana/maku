@@ -39,6 +39,10 @@ func pull(n int) func(*v1alpha1.Task) {
 	}
 }
 
+func waits(issue int32) func(*v1alpha1.Task) {
+	return func(t *v1alpha1.Task) { t.Status.WaitsFor = &v1alpha1.WaitsFor{Issue: issue, Why: v1alpha1.WaitOpen} }
+}
+
 // review is a review task of repo's pull request pr.
 func review(name, repo string, pr, age int) v1alpha1.Task {
 	return task(name, repo, 0, age, func(t *v1alpha1.Task) {
@@ -64,6 +68,13 @@ func TestJoinTasks(t *testing.T) {
 				task("aaaaaaa4", "acme/platform", 413, 2, phase(v1alpha1.PhaseEscalated)),
 			},
 			want: []v1alpha1.ProjectTask{{Name: "aaaaaaa3", CostMicroUSD: 50}, {Name: "aaaaaaa4"}, {Name: "aaaaaaa2", CostMicroUSD: 100, Ended: true}},
+		},
+		"a task that waits for another issue has not started": {
+			tasks: []v1alpha1.Task{
+				task("aaaaaaa2", "acme/platform", 413, 5, phase(v1alpha1.PhaseTriaged), waits(412)),
+				task("aaaaaaa3", "acme/platform", 413, 0, phase(v1alpha1.PhaseNoOp), waits(412)), // it ended waiting
+			},
+			want: []v1alpha1.ProjectTask{{Name: "aaaaaaa2", Waiting: true}, {Name: "aaaaaaa3", Ended: true}},
 		},
 		"a fix task carries its issue, so it counts under it": {
 			tasks: []v1alpha1.Task{task("aaaaaaa2", "acme/platform", 413, 0, phase(v1alpha1.PhaseDone)), task("fixfixf2", "acme/platform", 413, 9)},

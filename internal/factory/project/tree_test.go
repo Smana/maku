@@ -51,7 +51,7 @@ func (f *forest) walker(served ...string) walker {
 
 func sub(repo string, n, children int, labels ...string) forge.SubIssue {
 	return forge.SubIssue{Repository: repo, Number: n, Title: fmt.Sprintf("issue %d", n), State: "open",
-		URL: fmt.Sprintf("https://github.com/%s/issues/%d", repo, n), Children: children, Labels: labels}
+		URL: fmt.Sprintf("https://github.com/%s/issues/%d", repo, n), Children: children, Labels: labels, NodeID: fmt.Sprintf("%s#%d", repo, n)}
 }
 
 func issues(members []v1alpha1.ProjectMember) []string {
@@ -186,8 +186,8 @@ func TestWalkBoundsGitHubsText(t *testing.T) {
 	if m.URL != "" || m.State != "closed" || len(m.StateReason) != maxStateReason {
 		t.Errorf("member = %+v", m)
 	}
-	if !got.updated[keyOf("acme/platform", 413)].Equal(time.Unix(1700000000, 0)) {
-		t.Errorf("updated = %v", got.updated)
+	if !got.subs[keyOf("acme/platform", 413)].UpdatedAt.Equal(time.Unix(1700000000, 0)) {
+		t.Errorf("subs = %v", got.subs)
 	}
 }
 

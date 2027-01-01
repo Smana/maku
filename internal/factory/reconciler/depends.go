@@ -3,7 +3,6 @@
 package reconciler
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
@@ -27,9 +25,6 @@ const (
 	ReasonDependencyDropped = "dependency_dropped"
 )
 
-// revertEndClosed marks a task whose revert pull request was closed without merging (revertWatch).
-const revertEndClosed = "revert-end-closed"
-
 // dependency is one issue a task's work comes after, as this pass read it.
 type dependency struct {
 	issue    int
@@ -37,6 +32,7 @@ type dependency struct {
 	done     time.Time // when its work was last done
 	merged   time.Time // when one of its pull requests last merged, zero for none known
 	reverted time.Time // when one of them was last reverted, zero for never
+	begun    time.Time // when the last of its tasks without a merge began, zero for none
 	pulls    []int     // its pull requests, as far as they are known
 	closed   string    // who closed it as completed, in words, when no merge Maku knows of did the work
 	open     bool      // its issue is open, as this pass read it
@@ -264,38 +260,35 @@ func (r *Reconciler) readDependencies(ctx context.Context, repository string, is
 	return deps, nil
 }
 
-// readTask adds to d what dt, a task on its issue, says: when its pull request merged and when Maku reverted it.
+// readTask adds to d what dt, a task on its issue, says: when its pull request merged, else when the task began,
+// and when Maku reverted it.
 func (r *Reconciler) readTask(ctx context.Context, dt *v1alpha1.Task, d *dependency) error {
-	ref, since := dt.Status.PullRequest, cmp.Or(dt.Status.PhaseSince, &metav1.Time{Time: r.Now()}).Time
-	if dt.Status.Phase == v1alpha1.PhaseReverted && !slices.Contains(dt.Status.Narrated, revertEndClosed) {
-		d.reverted = latest(d.reverted, since)
-	}
+	ref, merged := dt.Status.PullRequest, v1alpha1.MergedAt(dt, r.Now())
 	if ref != nil && ref.Number > 0 {
 		d.pulls = append(d.pulls, ref.Number)
-	}
-	switch {
-	case ref != nil && ref.MergedAt != nil:
-		d.merged = latest(d.merged, ref.MergedAt.Time)
-	case dt.Status.Phase == v1alpha1.PhaseMerged, dt.Status.Phase == v1alpha1.PhaseVerifying,
-		dt.Status.Phase == v1alpha1.PhaseDone && (ref != nil || dt.Status.Reason == ReasonChildrenMerged):
-		d.merged = latest(d.merged, since)
-	case ref != nil && ref.Number > 0: // a person may merge it after its task ended
-		pr, err := r.gh(ctx).PullRequest(ctx, ref.Number)
-		if err != nil {
-			return fmt.Errorf("read the pull request a task waits for: %w", err)
-		}
-		if pr.State == "MERGED" {
-			d.merged = latest(d.merged, pr.MergedAt)
+		if merged.IsZero() { // a person may merge it after its task ended
+			pr, err := r.gh(ctx).PullRequest(ctx, ref.Number)
+			if err != nil {
+				return fmt.Errorf("read the pull request a task waits for: %w", err)
+			}
+			if pr.State == "MERGED" {
+				merged = pr.MergedAt
+			}
 		}
 	}
+	if merged.IsZero() {
+		d.begun = latest(d.begun, dt.CreationTimestamp.Time)
+	}
+	d.merged, d.reverted = latest(d.merged, merged), latest(d.reverted, v1alpha1.RevertedAt(dt, r.Now()))
 	return nil
 }
 
 // settleDependency says from what d holds, and from its issue unless a merge already settles it, whether
-// its work is done. A revert comes first: Maku's own leaves the issue closed as completed.
+// its work is done. A revert comes first: Maku's own leaves the issue closed as completed. A merge with a
+// later task settles nothing by itself: the issue may be open again.
 func (r *Reconciler) settleDependency(ctx context.Context, d *dependency) error {
 	d.why, d.closed, d.open, d.done = "", "", false, d.merged
-	if d.merged.After(d.reverted) {
+	if d.merged.After(d.reverted) && !d.begun.After(d.merged) {
 		return nil
 	}
 	st, err := r.gh(ctx).IssueState(ctx, d.issue)
@@ -303,21 +296,19 @@ func (r *Reconciler) settleDependency(ctx context.Context, d *dependency) error 
 		return fmt.Errorf("read the issue a task waits for: %w", err)
 	}
 	d.open = !st.Closed && !st.Gone && !st.Moved
-	closed := st.Closed && (d.reverted.IsZero() || st.ClosedAt.After(d.reverted))
-	switch {
+	switch work := v1alpha1.WorkOf(d.merged, d.reverted, d.begun, st.Closed, st.ClosedAt, st.Reason); {
 	case st.Gone, st.Moved:
 		d.why = v1alpha1.WaitMissing
-	case closed && (st.Reason == "not_planned" || st.Reason == "duplicate"):
-		d.why = v1alpha1.WaitDropped
-	case closed:
+	case work == v1alpha1.WorkDone && d.merged.After(d.reverted) && st.Reason != "completed": // what began since was dropped
+	case work == v1alpha1.WorkDone:
 		d.done, d.closed = st.ClosedAt, fmt.Sprintf("#%d was closed as completed", d.issue)
 		if st.ClosedBy != "" {
 			d.closed += " by @" + st.ClosedBy
 		}
-	case !d.reverted.IsZero():
-		d.why = v1alpha1.WaitReverted
-	default:
+	case work == "":
 		d.why = v1alpha1.WaitOpen
+	default: // dropped or reverted: the wait has the same word
+		d.why = work
 	}
 	return nil
 }

@@ -91,7 +91,8 @@ func join(members []v1alpha1.ProjectMember, tasks []v1alpha1.Task, previous []v1
 		}
 		var rows []v1alpha1.ProjectTask
 		for _, t := range working[i] {
-			rows = append(rows, v1alpha1.ProjectTask{Name: t.Name, Ended: v1alpha1.TerminalPhase(t.Status.Phase),
+			ended := v1alpha1.TerminalPhase(t.Status.Phase)
+			rows = append(rows, v1alpha1.ProjectTask{Name: t.Name, Ended: ended, Waiting: !ended && t.Status.WaitsFor != nil,
 				CostMicroUSD: max(cost[t.Name], t.Status.Usage.CostMicroUSD)})
 		}
 		for _, pt := range before[k] {

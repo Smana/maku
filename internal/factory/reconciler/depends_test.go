@@ -54,6 +54,16 @@ func depended(t *testing.T, g *rig, phase string, at time.Time, mergedAt *time.T
 	}
 }
 
+// triedAgain is a second task on #12, begun at at, whose pull request did not merge.
+func triedAgain(t *testing.T, g *rig, at time.Time) {
+	t.Helper()
+	again := issueTask("dep33333", 12, "# Base change, again\n\n## Acceptance check\n- tests pass")
+	again.CreationTimestamp = metav1.NewTime(at)
+	if err := g.c.Create(t.Context(), again); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // What became of #12 decides what the task that waits for it does. A revert is read first: Maku's own
 // leaves the issue closed as completed.
 func TestWhatBecameOfADependency(t *testing.T) {
@@ -80,6 +90,10 @@ func TestWhatBecameOfADependency(t *testing.T) {
 		"deleted":                        {func(_ *testing.T, g *rig) { g.f.DeleteIssue(12) }, v1alpha1.WaitMissing},
 		"moved to another repository":    {func(_ *testing.T, g *rig) { g.f.MoveIssue(12) }, v1alpha1.WaitMissing},
 		"its task's pull request merged": {func(t *testing.T, g *rig) { depended(t, g, v1alpha1.PhaseDone, merged, &merged) }, ""},
+		"merged, then reopened with another task": {func(t *testing.T, g *rig) {
+			depended(t, g, v1alpha1.PhaseDone, merged, &merged)
+			triedAgain(t, g, since)
+		}, v1alpha1.WaitOpen},
 		"merged by a person after its task ended": {func(t *testing.T, g *rig) {
 			depended(t, g, v1alpha1.PhaseClosed, merged, nil)
 			g.f.SetPR(forge.PR{Number: 101, State: "MERGED", MergedAt: merged})
@@ -305,6 +319,22 @@ func TestATaskThatStartsSaysWhoDidTheWork(t *testing.T) {
 	}
 	if len(said) != 2 || !strings.Contains(said[0], "Dependent change") || said[1] != "#12 was closed as completed by @sam." {
 		t.Fatalf("%q", said)
+	}
+}
+
+// Its merge did the work when what began since was dropped: nobody closed it as completed.
+func TestAMergeDidTheWorkWhenTheNextTryIsDropped(t *testing.T) {
+	g, merged := dependentRig(t), now.Add(-3*time.Hour)
+	depended(t, g, v1alpha1.PhaseDone, merged, &merged)
+	triedAgain(t, g, now.Add(-2*time.Hour))
+	g.f.SetIssue(forge.Issue{Number: 12, State: "CLOSED", StateReason: "NOT_PLANNED", ClosedAt: now.Add(-time.Hour)})
+	if got := g.reconcile(t, "chld2222", 4); got.Status.Phase != v1alpha1.PhaseImplementing {
+		t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
+	}
+	for _, said := range g.log.states {
+		if strings.Contains(said, "closed as completed") {
+			t.Fatalf("its room says %q", said)
+		}
 	}
 }
 

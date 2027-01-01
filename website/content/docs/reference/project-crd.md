@@ -11,9 +11,10 @@ one `Project` for each open issue that carries `projects.label`
 refreshes it every `poll.projects`, and deletes it. Nobody else writes it. Source:
 `api/factory/v1alpha1/project_types.go`.
 
-A project groups and reports. It starts, stops, orders and budgets nothing: each sub-issue becomes
+A project groups, orders and reports. It starts, stops and budgets nothing: each sub-issue becomes
 a task the usual way, when a maintainer labels it. A `Task` or a `Room` carries no project field;
-membership is read from GitHub's sub-issues on every pass.
+membership is read from GitHub's sub-issues, and the order from their "blocked by" links, on every
+pass.
 
 ![Project Crd. GitHub: umbrella issue, + sub-issue tree; factory project poller; Tasks working, on the members; Project, (spec + status); broker; /projects, maku projects, --project, MCP rooms_list / inbox; GitHub: umbrella issue, + sub-issue tree to factory project poller: leader, every poll.projects; Tasks working, on the members to factory project poller: joined; and 2 more](/images/diagrams/docs-reference-project-crd-project-crd.svg)
 
@@ -37,6 +38,7 @@ status:
       url: https://github.com/acme/platform/issues/413
       state: closed
       stateReason: completed
+      work: done
       tasks:
         - {name: 3kq7x2ma, costMicroUSD: 1200000, ended: true}
       pullRequests:
@@ -46,6 +48,8 @@ status:
       title: Tenant login page
       url: https://github.com/acme/web/issues/7
       state: open
+      blockedBy:
+        - {repository: acme/platform, issue: 413, work: done}
   unserved: 1
   conditions:
     - {type: Synced, status: "True", reason: synced, message: "The last pass read GitHub.", lastTransitionTime: "2026-12-16T09:00:00Z"}
@@ -82,9 +86,12 @@ Fixed at creation: another issue is another `Project`.
 |---|---|
 | `repository`, `issue` | The member issue. It may live in another repository than the umbrella, under the same GitHub owner: linking an issue in another owner's repository through `maku start --project` is refused `project_other_owner` |
 | `title`, `url` | As for the umbrella |
-| `state`, `stateReason` | `open` or `closed`, and GitHub's reason (`completed`, `not_planned`, `reopened`) |
+| `state`, `stateReason` | `open` or `closed`, and GitHub's reason (`completed`, `not_planned`, `duplicate`, `reopened`) |
+| `work` | What became of the issue. `done`: its change merged, or it was closed as completed, and nothing took it back since. `dropped`: closed as not planned or as a duplicate. `reverted`: Maku reverted its change. Absent: still to do, or reopened with a new task on it |
+| `blockedBy` | The issues this one comes after, each with its `repository`, `issue` and `work`, at most 50: GitHub's "blocked by" links, then the issues its task waits for. Anything but `done` holds it back. The project's steps come from here |
+| `hiddenBlockers` | How many more issues hold it back without being named: GitHub counts them without showing them to this factory, or they sit in a repository it does not serve and were not closed as completed |
 | `project` | Set when the member is itself an umbrella: the id of its own `Project`. It is one row here, and its sub-issues are that project's |
-| `tasks` | The tasks working on the member, newest first, at most 8: `name` (the task's id, and its room's), `costMicroUSD` and `ended`. A fix task counts under the issue it fixes, a review task under the member whose pull request it reviews. A deleted task stays, ended, with its last cost; a cost never drops |
+| `tasks` | The tasks working on the member, newest first, at most 8: `name` (the task's id, and its room's), `costMicroUSD`, `ended`, and `waiting` when it has not started because an issue it depends on is not done. A fix task counts under the issue it fixes, a review task under the member whose pull request it reviews. A deleted task stays, ended, with its last cost; a cost never drops |
 | `pullRequests` | At most 5, each `repository`, `number`, `state` (`open`, `closed`, `merged`) and `url`. For a member with a task: its tasks' pull requests. For a member without one: the pull requests GitHub links to the issue as closing it |
 
 ## Lifecycle
@@ -108,9 +115,12 @@ as they were until an operator deletes them.
 | Members per project | 100 | The rest are counted in `status.truncated` |
 | Depth under the umbrella | 8 | Deeper sub-issues are not read |
 | Linked pull request reads | 60 per pass | The rest are read on the next passes |
+| Blockers per member | 50 | The rest are counted in its `hiddenBlockers` |
 
 A member's linked pull requests are read again when the member changes on GitHub and, while it is
-open, every 10 minutes.
+open, every 10 minutes. What blocks the members is read every pass, once for each repository that
+has a blocked one: one point of GitHub's hourly GraphQL allowance. A project with no link costs
+nothing.
 
 ## Conditions
 
@@ -120,7 +130,7 @@ says how old it is. The message is fixed text per reason; it never quotes GitHub
 | Reason | Meaning |
 |---|---|
 | `synced` | The last pass read GitHub |
-| `github_unavailable` | The labelled list, the umbrella or a sub-issue list could not be read |
+| `github_unavailable` | The labelled list, the umbrella, a sub-issue list or what blocks the members could not be read |
 | `repository_unserved` | The factory no longer serves or owns the umbrella's repository |
 | `over_limit` | More than 20 projects are open and this one is past the bound, or its repository has 100 or more labelled issues and the factory cannot tell whether it still carries the label |
 

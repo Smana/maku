@@ -5,7 +5,6 @@ package project
 import (
 	"context"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -37,8 +36,8 @@ type walker struct {
 // tree is what a walk found.
 type tree struct {
 	members []v1alpha1.ProjectMember
-	// updated is each member's updated_at, the cue to read its linked pull requests again.
-	updated   map[key]time.Time
+	// subs is each member as GitHub listed it.
+	subs      map[key]forge.SubIssue
 	unserved  int32
 	truncated int32
 }
@@ -55,7 +54,7 @@ type node struct {
 // and at MaxMembers (the rest counted in truncated, a lower bound since they are not descended).
 // A failed read fails the walk: a half tree is never a mirror.
 func (w walker) walk(ctx context.Context, repository string, issue int) (tree, error) {
-	out := tree{updated: map[key]time.Time{}}
+	out := tree{subs: map[key]forge.SubIssue{}}
 	seen := map[key]bool{keyOf(repository, issue): true}
 	queue := []node{{repo: repository, issue: issue}}
 	for len(queue) > 0 {
@@ -93,7 +92,7 @@ func (w walker) walk(ctx context.Context, repository string, issue int) (tree, e
 				m.Project = taskid.Name(taskid.ProjectKey(repo, s.Number))
 			}
 			out.members = append(out.members, m)
-			out.updated[k] = s.UpdatedAt
+			out.subs[k] = s
 			if !nested && s.Children != 0 && at.depth+1 < MaxDepth {
 				queue = append(queue, node{repo: repo, issue: s.Number, depth: at.depth + 1})
 			}
