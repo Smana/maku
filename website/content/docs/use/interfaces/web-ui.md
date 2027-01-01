@@ -83,6 +83,9 @@ that need you: `(2) Rooms · Maku`. An install with an unsafe setting shows a ba
    broker files the issues for your GitHub login and labels them; otherwise the form says whom to ask.
 4. The form then links the task's room as soon as the list has it.
 
+If GitHub stops in the middle of a plan, the form shows the issues it has, with links, and the button
+becomes **File the rest**. A plan is filed once: pressing Start again never files an issue twice.
+
 Nothing runs before you press Start. If you change the request after Plan, the plan is marked out of
 date and Start waits for a new one.
 
