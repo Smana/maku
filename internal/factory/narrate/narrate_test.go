@@ -940,6 +940,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"PublishRefused":           {PublishRefused(7, "no_proposal", now), ClassChanged},
 		"PublishRejected":          {PublishRejected(7, "3buqdlot", "daily_task_cap", now), ClassChanged},
 		"NeedsAuthor":              {NeedsAuthor(tk, "Which command?", "Use task check", []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
+		"ProjectStarted":           {ProjectStarted("zrhrt6hq", v1alpha1.ProjectStart{By: "smana", At: metav1.NewTime(now)}, nil, 0, "https://rooms.example"), ClassChanged},
 		"DependencyLost":           {DependencyLost(tk, []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
 		"SplitProposed":            {SplitProposed(tk, "too wide", []string{"part 1", "part 2"}, []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
 		"PlanProposed":             {PlanProposed(tk, nil, nil, "https://rooms.example"), ClassNeedsYou},

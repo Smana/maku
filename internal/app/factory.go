@@ -927,7 +927,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		return &intake.IssuePoller{Forge: c.gh, Client: mgr.GetClient(), Namespace: ns, Cfg: live,
 			Repository: name, Demo: cfg.Demo, Errors: m, Skills: m, Log: log.With("repository", name), Stopped: stopped, Owned: fenced.Owned, Ledger: ledgers,
 			CanWrite:      func(ctx context.Context, login string) (bool, error) { return perms.CanWrite(ctx, name, login) },
-			HandoffStarts: handoffStarts(broker), Logins: logins,
+			HandoffStarts: handoffStarts(broker), Logins: logins, Projects: ledgers,
 			Proposal: proposal, Redact: redactor, Breaker: breaker}, true
 	}}
 	pollers.Sync(conns.names())
@@ -938,7 +938,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	if broker != nil {
 		notifyProjectUpdated = broker.ProjectUpdated
 	}
-	runnables = append(runnables, projectPoller(live, conns, fenced.Owned, mgr.GetClient(), ledgers, ns, notifyProjectUpdated, m, log))
+	runnables = append(runnables, projectPoller(live, conns, fenced.Owned, stopped, mgr.GetClient(), ledgers, ns, notifyProjectUpdated, m, log))
 	// #784 (D11): leader-only poller answering factory/ready once on unserved or fence-missing repositories.
 	runnables = append(runnables, &intake.Unserved{
 		App: &forge.AppClient{API: githubAPIURL(), HTTP: httpx.New(githubTimeout, nil),

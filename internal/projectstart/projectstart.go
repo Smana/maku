@@ -103,7 +103,7 @@ func Paused(p *v1alpha1.Project) bool {
 // or parent of its own, no task works on it, and no Start speaks for it.
 func Startable(p *v1alpha1.Project, i int) bool {
 	m := &p.Status.Members[i]
-	if m.State != v1alpha1.ProjectOpen || m.Work == v1alpha1.WorkDone || m.Work == v1alpha1.WorkDropped || m.Project != "" || m.Parent {
+	if !idle(m) {
 		return false
 	}
 	start := speaks(p, m)
@@ -114,6 +114,12 @@ func Startable(p *v1alpha1.Project, i int) bool {
 		}
 	}
 	return start == nil
+}
+
+// idle reports whether m has work left that a task of its own would do: neither a project nor a parent, whose work
+// is in the issues under it.
+func idle(m *v1alpha1.ProjectMember) bool {
+	return m.State == v1alpha1.ProjectOpen && m.Work != v1alpha1.WorkDone && m.Work != v1alpha1.WorkDropped && m.Project == "" && !m.Parent
 }
 
 // speaks is the Start that still speaks for m. One does until the task it began ends, or until its label brought
@@ -136,6 +142,45 @@ func speaks(p *v1alpha1.Project, m *v1alpha1.ProjectMember) *v1alpha1.ProjectSta
 		return nil
 	}
 	return start
+}
+
+// Due are the issues of p whose start label is still to be put on, in the project's order: a Start covers them and has
+// begun no task on them, they have work left, and nobody works on them.
+func Due(p *v1alpha1.Project) []v1alpha1.ProjectStartIssue {
+	var out []v1alpha1.ProjectStartIssue
+	for i := range p.Status.Members {
+		m := &p.Status.Members[i]
+		s := Covering(p.Status.Record, m.Repository, m.Issue)
+		if s == nil || !idle(m) || entry(s, m.Repository, m.Issue).LabelledAt != nil {
+			continue
+		}
+		if !slices.ContainsFunc(m.Tasks, func(t v1alpha1.ProjectTask) bool { return !t.Ended || t.Start.Equal(&s.At) }) {
+			out = append(out, v1alpha1.ProjectStartIssue{Repository: m.Repository, Issue: m.Issue})
+		}
+	}
+	return out
+}
+
+// Labelled notes on p that issues have had their start label since now.
+func Labelled(p *v1alpha1.Project, issues []v1alpha1.ProjectStartIssue, now time.Time) {
+	for _, i := range issues {
+		if s := Covering(p.Status.Record, i.Repository, i.Issue); s != nil {
+			if e := entry(s, i.Repository, i.Issue); e.LabelledAt == nil {
+				at := metav1.NewTime(now.UTC().Truncate(time.Second))
+				e.LabelledAt = &at
+			}
+		}
+	}
+}
+
+// Said notes on p that the umbrella issue has the comment of the Start at at.
+func Said(p *v1alpha1.Project, at metav1.Time) {
+	rec := recordOf(p)
+	for i := range rec.Starts {
+		if rec.Starts[i].At.Equal(&at) {
+			rec.Starts[i].Said = true
+		}
+	}
 }
 
 // Next is what a Start pressed now would cover, in the project's order: the issues of the repositories where may

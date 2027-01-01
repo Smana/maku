@@ -11,10 +11,12 @@ one `Project` for each open issue that carries `projects.label`
 refreshes it every `poll.projects`, and deletes it. Nobody else writes it. Source:
 `api/factory/v1alpha1/project_types.go`.
 
-A project groups, orders and reports. It starts, stops and budgets nothing: each sub-issue becomes
-a task the usual way, when a maintainer labels it. A `Task` or a `Room` carries no project field;
-membership is read from GitHub's sub-issues, and the order from their "blocked by" links, on every
-pass.
+Membership is read from GitHub's sub-issues, and the order from their "blocked by" links, on every
+pass. A sub-issue becomes a task when a maintainer labels it, as any issue does, or when a
+[Start of the project](#the-record) names it: the leader then posts one comment on the umbrella issue,
+puts the start label on each issue (at most 20 a pass, over every project), and the issue poller
+makes a task of each, which names its Start in `spec.project`. A Start only ever begins a task: how a
+repository merges stays its own.
 
 ![Project Crd. GitHub: umbrella issue, + sub-issue tree; factory project poller; Tasks working, on the members; Project, (spec + status); broker; /projects, maku projects, --project, MCP rooms_list / inbox; GitHub: umbrella issue, + sub-issue tree to factory project poller: leader, every poll.projects; Tasks working, on the members to factory project poller: joined; and 2 more](/images/diagrams/docs-reference-project-crd-project-crd.svg)
 
@@ -120,7 +122,7 @@ Only the record proves that an issue was started: a label, a comment or an issue
 | A sub-issue is added, closed, renamed or removed | The mirror follows on the next pass |
 | The umbrella closes | Mirrored one last time, then `state: closed` and `closedAt`; deleted 30 days later |
 | The umbrella reopens with its label | `state: open` again, `closedAt` cleared |
-| The label is removed from an open umbrella, or the issue is deleted | Deleted on the next pass |
+| The label is removed from an open umbrella, or the issue is deleted | Deleted on the next pass, its record with it: after that, a new Start is needed |
 
 Setting `projects.label` back to nothing stops every read and write: the `Project` objects stay
 as they were until an operator deletes them.

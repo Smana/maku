@@ -78,8 +78,7 @@ func TestPollKeepsTheRecord(t *testing.T) {
 
 // Someone presses Start while a pass reads GitHub: the pass writes its mirror beside the new record.
 func TestAPassAndAStartLoseNothingOfEachOther(t *testing.T) {
-	r := sso(t)
-	r.poll()
+	r := startable(t)
 	r.gh["acme/platform"].SetSubIssues(412, sub("acme/platform", 413, 0), sub("acme/platform", 414, 0))
 	forges, pressed := r.p.Forges, false
 	r.p.Forges = func(repo string) (Forge, bool) {

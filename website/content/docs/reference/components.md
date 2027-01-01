@@ -191,7 +191,7 @@ The factory, by the same stages. Its wiring is `internal/app/factory.go`.
 | Entry | `cmd/maku-factory` | The binary; `FACTORY_CONFIG`, `POD_NAMESPACE` |
 | Entry | `internal/factory/config` | The factory's config file: strict decode, defaults, validation, its hash |
 | Entry | `internal/factory/configsource` | The live config: the file merged with the `Factory`, `Repository`, `MergePolicy` and `Routine` objects, rebuilt on a watch event |
-| Intake | `internal/factory/intake` | The issue poller: maintainer labels, snapshots, dedup, stop labels |
+| Intake | `internal/factory/intake` | The issue poller: maintainer labels, the App's own on an issue that a project's Start or a confirmed handoff covers, snapshots, dedup, stop labels |
 | Intake | `internal/factory/sanitize`, `internal/factory/taskid` | Untrusted text defused to a fixpoint; task names and ids |
 | Intake | `internal/factory/fence` | The single-owner fence: a repository is acted on only by the factory its default branch's `.github/maku.yaml` names |
 | Intake | `internal/factory/finding` | What both RunLore intakes write the same way: the task text, the public stub issue, the label charset that keeps attacker-influenced identifiers inert |
@@ -204,7 +204,7 @@ The factory, by the same stages. Its wiring is `internal/app/factory.go`.
 | Tasks | `internal/factory/steering` | A task class's steering note, read on the default branch at triage; an agent pull request that changes one is refused |
 | Tasks | `internal/factory/ledger` | The budget ledger: one ConfigMap per UTC day, its resourceVersion the transaction; admission reserves a run's ceiling, the run's end releases it, the meter owns the spent and settled columns; `api`, `intake`, `meter` and `reconciler` import it |
 | Tasks | `internal/factory/dependency` | Whether the work on an issue is done, for what comes after it: merged, or closed as completed, and not reverted since; one rule for a waiting task and for a project's issue that waits for another repository |
-| Tasks | `internal/factory/project` | The project poller: each open issue carrying `projects.label` in an owned repository mirrored, with its sub-issue tree, into a `Project`, its members joined to the tasks that work on them, each with what became of it and the issues it comes after; starts nothing, leader-only, bounded |
+| Tasks | `internal/factory/project` | The project poller: each open issue carrying `projects.label` in an owned repository mirrored, with its sub-issue tree, into a `Project`, its members joined to the tasks that work on them, each with what became of it and the issues it comes after; keeps the record of its Starts and takes each one to GitHub once, the start labels last; leader-only, bounded |
 | Tasks | `internal/factory/stages` | Ended tasks' per-stage costs and effects folded into the report `maku stages` prints, and a workflow's dry-run |
 | Gate | `internal/factory/filefence`, `internal/factory/mdlinks`, `internal/factory/semverdiff` | A class's file conditions on a diff, one implementation for the gate and the adopt poller; Markdown link targets as the links-only shape reads them; whether a diff is a dependency bump of one kind |
 | Gate | `internal/factory/skillpin` | Default-branch run skills offered to a role: head commit, each skill validated once per git tree, at most 20 by name |

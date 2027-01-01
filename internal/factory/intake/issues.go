@@ -116,6 +116,9 @@ type IssuePoller struct {
 	// nothing: the App's label is refused like any non-maintainer's.
 	HandoffStarts HandoffStarts
 	Logins        Logins
+	// Projects reads the Projects live: the App's label on an issue that a project's Start covers is the label of
+	// whoever pressed Start. nil confirms none.
+	Projects client.Reader
 	// Owned is v2 D7's fence: whether the repository's default branch names this factory. Not
 	// owned, the poller still honours stops and the control issue, and starts nothing; nil owns
 	// nothing.
@@ -389,8 +392,9 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	gen, last, ok := Generation(evs, func(login string) bool {
 		return rc.MayStart(login, cfg.Budgets) && !forge.SameLogin(login, cfg.FactoryLogin)
 	})
-	requester := last.Actor
+	requester, approved := last.Actor, last.At
 	var handoff *handoffConfirmation
+	var project *v1alpha1.TaskProject
 	if !ok && rc.WriteStartsConfigured() && !rc.WriteStarts(cfg.Budgets) && !rc.IsMaintainer(last.Actor) &&
 		!forge.SameLogin(last.Actor, cfg.FactoryLogin) {
 		// Set but not in effect: say why rather than refuse as for any labeller.
@@ -403,6 +407,10 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 		case !w:
 			return p.refuse(ctx, cfg, n, last, "unauthorised_labeller")
 		}
+	} else if by, login, err := p.startedBy(ctx, cfg, n, last); err != nil {
+		return err // no answer is no refusal either
+	} else if by != nil {
+		project, requester, approved = by, login, by.Start.Time
 	} else {
 		// Broker-confirmed handoff: the factory App's label on an issue the broker filed for a
 		// maintainer is that maintainer's; any other non-maintainer's label is refused.
@@ -438,7 +446,7 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	if projectUmbrella(cfg, iss) {
 		return p.refuse(ctx, cfg, n, last, reasonProjectUmbrella)
 	}
-	if iss.LastEditedAt.After(last.At) || iss.TitleEditedAt.After(last.At) {
+	if iss.LastEditedAt.After(approved) || iss.TitleEditedAt.After(approved) {
 		return p.refuse(ctx, cfg, n, last, "edited_after_label") // R5: the body and the title are the snapshot
 	}
 	if _, elsewhere := ParseDependsOn(iss.Body, rc.Name, n); elsewhere != "" {
@@ -498,6 +506,12 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 		// The intake record names the confirmed human, so the App's workflow pin is theirs: triage
 		// applies it only while they maintain the repository (P6), and attributes it to them.
 		t.Spec.Intake = &v1alpha1.TaskIntake{Profile: handoff.Workflow, Login: handoff.Login, StepUpShown: handoff.StepUpShown}
+	}
+	if project != nil {
+		t.Spec.Project, t.Labels[v1alpha1.LabelProject] = project, project.Name
+		if name := startedWorkflow(cfg, iss.Labels); name != "" {
+			t.Spec.Intake = &v1alpha1.TaskIntake{Profile: name, Login: requester}
+		}
 	}
 	var outcomes []string
 	if config.HasLabel(iss.Labels, LabelPlanFirst) {

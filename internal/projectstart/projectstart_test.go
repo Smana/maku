@@ -219,6 +219,48 @@ func TestStartable(t *testing.T) {
 	}
 }
 
+// The start label goes once on each issue that a Start covers, in the project's order, while nobody works on it.
+func TestDue(t *testing.T) {
+	first := at(0)
+	merged, parent := member(3), member(4)
+	merged.Work, parent.Parent = v1alpha1.WorkDone, true
+	p := seen(member(1), member(2, v1alpha1.ProjectTask{Name: "aaaaaaa2"}), merged, parent,
+		member(5, v1alpha1.ProjectTask{Name: "aaaaaaa5", Start: first, Waiting: true}), member(6, v1alpha1.ProjectTask{Name: "aaaaaaa6", Start: first, Ended: true}),
+		member(7, v1alpha1.ProjectTask{Name: "aaaaaaa7", Ended: true}), member(8), member(9))
+	due := func() string {
+		var out []string
+		for _, i := range Due(p) {
+			out = append(out, fmt.Sprint(i.Issue))
+		}
+		return strings.Join(out, " ")
+	}
+	if got := due(); got != "" {
+		t.Fatalf("a project nobody started: %s", got)
+	}
+	Begin(p, "sam", t0, issues(1, 2, 3, 4, 5, 6, 7, 8), 40*usd)
+	if got := due(); got != "1 7 8" {
+		t.Fatalf("due = %s, want 1, 7 whose task ended before the Start, and 8: 2 is worked on by hand, 3 is done, 4 is a parent, "+
+			"5 and 6 had their task from this Start, 9 is not in it", got)
+	}
+	Labelled(p, issues(1, 8), t0.Add(time.Minute))
+	Labelled(p, issues(1), t0.Add(time.Hour))
+	if got := due(); got != "7" {
+		t.Fatalf("after two labels: %s", got)
+	}
+	if at := p.Status.Record.Starts[0].Issues[0].LabelledAt; !at.Time.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("#1 was labelled at %s, want the first time", at)
+	}
+	p.Status.Members[7].State, p.Status.Members[6].State = v1alpha1.ProjectClosed, v1alpha1.ProjectClosed
+	if got := due(); got != "" {
+		t.Fatalf("a closed issue is due: %s", got)
+	}
+	p.Status.Members[6].State = v1alpha1.ProjectOpen
+	Stop(p, "sam", t0.Add(time.Hour))
+	if got := due(); got != "" {
+		t.Fatalf("a stopped project: %s", got)
+	}
+}
+
 // A Start covers the repositories where whoever presses it may start tasks. The others wait for someone who may.
 func TestNext(t *testing.T) {
 	web := member(7)

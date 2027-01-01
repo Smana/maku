@@ -41,12 +41,17 @@ const maxReadsPerPass = 60
 // errNoForge is a read on a repository this factory has no connection to.
 var errNoForge = errors.New("project: no forge for the repository")
 
-// Forge is what the poller reads on one repository. *forge.GitHub implements it.
+// Forge is what the poller reads and writes on one repository. *forge.GitHub implements it.
 type Forge interface {
 	dependency.Forge
 	Labeled(ctx context.Context, label string) ([]forge.Item, error)
 	SubIssues(ctx context.Context, number int) ([]forge.SubIssue, error)
 	Blockers(ctx context.Context, ids []string) (map[string][]forge.Blocker, error)
+	// What a Start takes to GitHub (starts.go).
+	RecentComments(ctx context.Context, number int) ([]forge.Comment, error)
+	Comment(ctx context.Context, number int, body string) error
+	AddLabels(ctx context.Context, number int, labels ...string) error
+	Public(ctx context.Context) (bool, error)
 }
 
 // counter is the part of fmetrics.Set the poller counts on.
@@ -70,6 +75,8 @@ type Poller struct {
 	Tasks client.Reader
 	// Projects reads and writes Projects: an uncached client, so no informer needs the CRD.
 	Projects client.Client
+	// Stopped is the stop of the whole factory: while it holds, no Start reaches GitHub. nil never holds.
+	Stopped func(context.Context) bool
 	// Namespace is where Tasks and Projects live.
 	Namespace string
 	// Now is the clock; nil means time.Now.
@@ -108,6 +115,7 @@ type pass struct {
 	linked map[key]linkedRead
 	reads  int // GraphQL reads so far
 	failed int // GraphQL reads that failed
+	labels int // start labels put on so far
 }
 
 func (ps *pass) servedName(repository string) (string, bool) {
@@ -329,6 +337,10 @@ func (p *Poller) sync(ctx context.Context, ps *pass, pr *v1alpha1.Project, title
 		if err := p.NotifyProjectUpdated(ctx, pr.Name, pr.Spec.Repository, pr.Status.State); err != nil {
 			p.log().Warn("project updated notification failed", "project", pr.Name, "repository", pr.Spec.Repository, "err", err)
 		}
+	}
+	if err := p.carry(ctx, ps, pr); err != nil {
+		p.log().Warn("a project's start is not all on GitHub yet", "project", pr.Name, "err", err)
+		return resultError
 	}
 	if built.Truncated > 0 {
 		return resultTruncated
