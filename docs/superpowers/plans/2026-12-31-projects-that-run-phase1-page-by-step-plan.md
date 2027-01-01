@@ -31,7 +31,7 @@
   - "#12 and #14 wait for each other", "#12 waits for itself", "Waits for an issue Maku can't see"
   - "Merged in #431", "Closed as completed", "Closed as not planned", "Closed as a duplicate", "Done"
   - "Not started", "A project of its own", "Its last task ended", "Its change was reverted"
-  - On the page: "Step 2 · now", "2 issues done", "1 issue you can't see", "2 issues wait for it"
+  - On the page: "Step 2 · now", "2 issues done" ("2 issues closed" when one was dropped), "1 issue you can't see", "2 issues wait for it"
 
 ## From GitHub to the page
 
@@ -53,7 +53,7 @@ The first row that holds is the issue's reason. The code goes on the wire as `re
 
 | Code | It holds when | The words |
 |---|---|---|
-| `done` | Its change merged and was not reverted since, or it was closed as completed | "Merged in #431" or "Closed as completed" |
+| `done` | Its change merged and was not reverted since, or it was closed as completed. Not once it is open again with a new task | "Merged in #431" or "Closed as completed" |
 | `dropped` | It was closed as not planned, or as a duplicate | "Closed as not planned" |
 | `needs_you` | One of its rooms asks the viewer for something | The room's status line |
 | `running` | A task works on it | The room's status line |
@@ -64,7 +64,7 @@ The first row that holds is the issue's reason. The code goes on the wire as `re
 | `stopped` | Its last task ended or its change was reverted, and nothing holds it back | The room's status line, or "Its change was reverted" |
 | `not_started` | Nothing holds it back, and no task has started | "Not started" |
 
-A blocker that was dropped or reverted still holds what comes after it, as it does for a waiting task since the workflow fixes. Both read the same rule, `WorkOf` (task 2).
+A blocker that was dropped or reverted still holds what comes after it, as it does for a waiting task since the workflow fixes. Both read the same rule, `WorkOf` (task 2). An issue that merged and was reopened counts as to do again from the moment a new task begins on it.
 
 ## File map
 
@@ -429,13 +429,13 @@ The reconciler already decides what became of an issue that a task waits for. Th
 - Create: `api/factory/v1alpha1/work.go`, `internal/factory/project/blockers.go`
 - Modify: `api/factory/v1alpha1/project_types.go`, `internal/factory/reconciler/depends.go`, `internal/factory/reconciler/split.go`, `internal/factory/project/tree.go`, `internal/factory/project/join.go`, `internal/factory/project/poller.go`, `internal/factory/project/doc.go`, `AGENTS.md`, `website/content/docs/reference/components.md`, `website/content/docs/reference/project-crd.md`
 - Generated: `api/factory/v1alpha1/zz_generated.deepcopy.go`, `config/crd/maku.ogenki.io_projects.yaml`, `charts/agent-factory-crds/files/maku.ogenki.io_projects.yaml`
-- Test: `api/factory/v1alpha1/work_test.go` (new), `api/factory/v1alpha1/project_crd_test.go`, `internal/factory/project/blockers_test.go` (new), `internal/factory/project/tree_test.go`, `internal/factory/project/join_test.go`
+- Test: `api/factory/v1alpha1/work_test.go` (new), `api/factory/v1alpha1/project_crd_test.go`, `internal/factory/project/blockers_test.go` (new), `internal/factory/project/tree_test.go`, `internal/factory/project/join_test.go`, `internal/factory/reconciler/depends_test.go`
 
 **Interfaces:**
 - Consumes: task 1's `SubIssue.{ClosedAt,NodeID,Blockers}`, `Blocker` and `Blockers`
 - Produces, in `v1alpha1`:
   - `WorkDone = "done"`, `WorkDropped = "dropped"`, `WorkReverted = "reverted"`; an empty word means still to do
-  - `WorkOf(merged, reverted time.Time, closed bool, closedAt time.Time, reason string) string`
+  - `WorkOf(merged, reverted, begun time.Time, closed bool, closedAt time.Time, reason string) string`, `begun` being when the last of its tasks without a merge began
   - `MergedAt(t *Task, now time.Time) time.Time`, `RevertedAt(t *Task, now time.Time) time.Time`
   - `ProjectMember` gains `Work string`, `BlockedBy []ProjectBlocker` (50 at most) and `HiddenBlockers int32`
   - `type ProjectBlocker struct{ Repository string; Issue int32; Work string }`, and `ProjectTask.Waiting bool`
@@ -497,7 +497,7 @@ The reconciler already decides what became of an issue that a task waits for. Th
 new file mode 100644
 --- /dev/null
 +++ b/api/factory/v1alpha1/work_test.go
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,83 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package v1alpha1
@@ -543,13 +543,15 @@ new file mode 100644
 +	}
 +}
 +
-+// What became of an issue: a merge after the last revert, else how it was closed since that revert.
++// What became of an issue: a merge after the last revert, unless it is open again with a task begun since, else how it was
++// closed since that revert.
 +func TestWorkOf(t *testing.T) {
 +	first := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
 +	second, third := first.Add(time.Hour), first.Add(2*time.Hour)
 +	none := time.Time{}
 +	for name, tc := range map[string]struct {
 +		merged, reverted time.Time
++		begun            time.Time // its last task without a merge
 +		closedAt         time.Time // zero: open
 +		reason           string
 +		want             string
@@ -557,6 +559,9 @@ new file mode 100644
 +		"open":                                {want: ""},
 +		"reopened":                            {reason: "reopened", want: ""},
 +		"merged, the issue still open":        {merged: first, want: WorkDone},
++		"merged, reopened and taken up again": {merged: second, begun: third, reason: "reopened", want: ""},
++		"merged since that task began":        {merged: third, begun: second, reason: "reopened", want: WorkDone},
++		"merged, a later task, closed again":  {merged: first, begun: second, closedAt: third, reason: "not_planned", want: WorkDone},
 +		"closed as completed":                 {closedAt: first, reason: "completed", want: WorkDone},
 +		"closed with no reason given":         {closedAt: first, want: WorkDone},
 +		"closed as not planned":               {closedAt: first, reason: "not_planned", want: WorkDropped},
@@ -565,11 +570,12 @@ new file mode 100644
 +		"reverted, still closed by its merge": {merged: first, reverted: second, closedAt: first, reason: "completed", want: WorkReverted},
 +		"reverted and reopened":               {merged: first, reverted: second, reason: "reopened", want: WorkReverted},
 +		"reverted, then merged again":         {merged: third, reverted: second, closedAt: first, reason: "completed", want: WorkDone},
++		"reverted, its new task at work":      {merged: first, reverted: second, begun: third, reason: "reopened", want: WorkReverted},
 +		"reverted, closed as completed since": {merged: first, reverted: second, closedAt: third, reason: "completed", want: WorkDone},
 +		"reverted, given up since":            {merged: first, reverted: second, closedAt: third, reason: "not_planned", want: WorkDropped},
 +	} {
 +		t.Run(name, func(t *testing.T) {
-+			if got := WorkOf(tc.merged, tc.reverted, tc.closedAt != none, tc.closedAt, tc.reason); got != tc.want {
++			if got := WorkOf(tc.merged, tc.reverted, tc.begun, tc.closedAt != none, tc.closedAt, tc.reason); got != tc.want {
 +				t.Errorf("got %q, want %q", got, tc.want)
 +			}
 +		})
@@ -578,7 +584,7 @@ new file mode 100644
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/project/blockers_test.go
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,198 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package project
@@ -703,6 +709,15 @@ new file mode 100644
 +			tasks: []v1alpha1.Task{task("aaaaaaa2", "acme/platform", 413, 0, phase(v1alpha1.PhaseReverted), pull(431), since(time.Hour))},
 +			want:  []string{"#413 reverted", "#414 to do, after acme/platform#413 reverted"},
 +		},
++		"merged, then reopened with a task of its own again": {
++			subs: []forge.SubIssue{sub("acme/platform", 413, 0), blockedSub("acme/platform", 414, 1)},
++			by:   map[string][]forge.Blocker{"acme/platform#414": {blocker("acme/platform", 413, "")}},
++			tasks: []v1alpha1.Task{
++				task("aaaaaaa2", "acme/platform", 413, 0, phase(v1alpha1.PhaseDone), pull(431), since(time.Second)),
++				task("aaaaaaa3", "acme/platform", 413, 5),
++			},
++			want: []string{"#413 to do", "#414 to do, after acme/platform#413 to do"},
++		},
 +	} {
 +		t.Run(name, func(t *testing.T) {
 +			f := newForest()
@@ -817,17 +832,72 @@ new file mode 100644
  	}
  }
  
+--- a/internal/factory/reconciler/depends_test.go
++++ b/internal/factory/reconciler/depends_test.go
+@@ -54,6 +54,16 @@ func depended(t *testing.T, g *rig, phase string, at time.Time, mergedAt *time.T
+ 	}
+ }
+ 
++// triedAgain is a second task on #12, begun at at, whose pull request did not merge.
++func triedAgain(t *testing.T, g *rig, at time.Time) {
++	t.Helper()
++	again := issueTask("dep33333", 12, "# Base change, again\n\n## Acceptance check\n- tests pass")
++	again.CreationTimestamp = metav1.NewTime(at)
++	if err := g.c.Create(t.Context(), again); err != nil {
++		t.Fatal(err)
++	}
++}
++
+ // What became of #12 decides what the task that waits for it does. A revert is read first: Maku's own
+ // leaves the issue closed as completed.
+ func TestWhatBecameOfADependency(t *testing.T) {
+@@ -80,6 +90,10 @@ func TestWhatBecameOfADependency(t *testing.T) {
+ 		"deleted":                        {func(_ *testing.T, g *rig) { g.f.DeleteIssue(12) }, v1alpha1.WaitMissing},
+ 		"moved to another repository":    {func(_ *testing.T, g *rig) { g.f.MoveIssue(12) }, v1alpha1.WaitMissing},
+ 		"its task's pull request merged": {func(t *testing.T, g *rig) { depended(t, g, v1alpha1.PhaseDone, merged, &merged) }, ""},
++		"merged, then reopened with another task": {func(t *testing.T, g *rig) {
++			depended(t, g, v1alpha1.PhaseDone, merged, &merged)
++			triedAgain(t, g, since)
++		}, v1alpha1.WaitOpen},
+ 		"merged by a person after its task ended": {func(t *testing.T, g *rig) {
+ 			depended(t, g, v1alpha1.PhaseClosed, merged, nil)
+ 			g.f.SetPR(forge.PR{Number: 101, State: "MERGED", MergedAt: merged})
+@@ -308,6 +322,22 @@ func TestATaskThatStartsSaysWhoDidTheWork(t *testing.T) {
+ 	}
+ }
+ 
++// Its merge did the work when what began since was dropped: nobody closed it as completed.
++func TestAMergeDidTheWorkWhenTheNextTryIsDropped(t *testing.T) {
++	g, merged := dependentRig(t), now.Add(-3*time.Hour)
++	depended(t, g, v1alpha1.PhaseDone, merged, &merged)
++	triedAgain(t, g, now.Add(-2*time.Hour))
++	g.f.SetIssue(forge.Issue{Number: 12, State: "CLOSED", StateReason: "NOT_PLANNED", ClosedAt: now.Add(-time.Hour)})
++	if got := g.reconcile(t, "chld2222", 4); got.Status.Phase != v1alpha1.PhaseImplementing {
++		t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
++	}
++	for _, said := range g.log.states {
++		if strings.Contains(said, "closed as completed") {
++			t.Fatalf("its room says %q", said)
++		}
++	}
++}
++
+ // Each look at a dependency a person reverted searches GitHub for reverts, so it comes every five minutes.
+ func TestARevertedDependencyIsReadSlowly(t *testing.T) {
+ 	g := dependentRig(t)
 ````
 
 - [ ] **Step 2: See them fail**
 
 ```bash
-go test ./api/factory/v1alpha1 ./internal/factory/project -run 'TestMergedAt|TestWorkOf|TestProject|TestSettle|TestPoll|TestJoin|TestWalk' -count=1
+go test ./api/factory/v1alpha1 ./internal/factory/project ./internal/factory/reconciler -run 'TestMergedAt|TestWorkOf|TestProject|TestSettle|TestPoll|TestJoin|TestWalk|TestWhatBecameOfADependency' -count=1
 ```
 
-Expected: both builds fail, with `undefined: MergedAt` and `undefined: settle`.
+Expected: the first two builds fail, with `undefined: MergedAt` and `undefined: settle`. In the third package, `merged, then reopened with another task` starts at once, and the test wants it to wait for #12.
 
 - [ ] **Step 3: One rule for what became of an issue**
+
+It changes one thing for a waiting task. A merge settled the question for good, also when somebody reopened the issue and a new task worked on it. Now that issue is to do until its new task merges. A task of its own that merged never counts as a new one. When the new task is given up and the issue closes as not planned, the first merge is still what did the work.
 
 ````diff
 --- a/api/factory/v1alpha1/project_types.go
@@ -843,7 +913,7 @@ Expected: both builds fail, with `undefined: MergedAt` and `undefined: settle`.
  	StateReason string `json:"stateReason,omitempty"`
 +	// Work is what became of the issue: done once its change merged or it was closed as completed, dropped
 +	// once it was closed as not planned or as a duplicate, reverted once its change was taken back. Empty
-+	// while it is still to do.
++	// while it is still to do, and again once it is reopened and gets a new task.
 +	// +kubebuilder:validation:Enum=done;dropped;reverted
 +	// +optional
 +	Work string `json:"work,omitempty"`
@@ -893,7 +963,7 @@ Expected: both builds fail, with `undefined: MergedAt` and `undefined: settle`.
 new file mode 100644
 --- /dev/null
 +++ b/api/factory/v1alpha1/work.go
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,73 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package v1alpha1
@@ -946,12 +1016,16 @@ new file mode 100644
 +	return t.Status.PhaseSince.Time
 +}
 +
-+// WorkOf is what became of an issue, from when a change of it last merged and was last reverted (zero for
-+// never) and how GitHub says it was closed. A revert leaves the issue closed as completed, so a close counts
-+// only when it came after. A dependency's wait and a project's steps both read this rule.
-+func WorkOf(merged, reverted time.Time, closed bool, closedAt time.Time, reason string) string {
++// WorkOf is what became of an issue, from when a change of it last merged and was last reverted, when the last
++// of its tasks without a merge began (each zero for never), and how GitHub says it was closed. A merge no longer
++// counts once the issue is open again with such a task begun since. A revert leaves the issue closed as completed,
++// so a close counts only when it came after. A dependency's wait and a project's steps both read this rule.
++func WorkOf(merged, reverted, begun time.Time, closed bool, closedAt time.Time, reason string) string {
++	again := !closed && begun.After(merged)
 +	closed = closed && (reverted.IsZero() || closedAt.After(reverted))
 +	switch {
++	case merged.After(reverted) && again:
++		return ""
 +	case merged.After(reverted):
 +		return WorkDone
 +	case closed && (reason == "not_planned" || reason == "duplicate"):
@@ -991,16 +1065,29 @@ new file mode 100644
  // dependency is one issue a task's work comes after, as this pass read it.
  type dependency struct {
  	issue    int
-@@ -266,20 +261,13 @@ func (r *Reconciler) readDependencies(ctx context.Context, repository string, is
+@@ -37,6 +32,7 @@ type dependency struct {
+ 	done     time.Time // when its work was last done
+ 	merged   time.Time // when one of its pull requests last merged, zero for none known
+ 	reverted time.Time // when one of them was last reverted, zero for never
++	begun    time.Time // when the last of its tasks without a merge began, zero for none
+ 	pulls    []int     // its pull requests, as far as they are known
+ 	closed   string    // who closed it as completed, in words, when no merge Maku knows of did the work
+ 	open     bool      // its issue is open, as this pass read it
+@@ -264,38 +260,35 @@ func (r *Reconciler) readDependencies(ctx context.Context, repository string, is
+ 	return deps, nil
+ }
  
- // readTask adds to d what dt, a task on its issue, says: when its pull request merged and when Maku reverted it.
+-// readTask adds to d what dt, a task on its issue, says: when its pull request merged and when Maku reverted it.
++// readTask adds to d what dt, a task on its issue, says: when its pull request merged, else when the task began,
++// and when Maku reverted it.
  func (r *Reconciler) readTask(ctx context.Context, dt *v1alpha1.Task, d *dependency) error {
 -	ref, since := dt.Status.PullRequest, cmp.Or(dt.Status.PhaseSince, &metav1.Time{Time: r.Now()}).Time
 -	if dt.Status.Phase == v1alpha1.PhaseReverted && !slices.Contains(dt.Status.Narrated, revertEndClosed) {
 -		d.reverted = latest(d.reverted, since)
 -	}
--	if ref != nil && ref.Number > 0 {
--		d.pulls = append(d.pulls, ref.Number)
++	ref, merged := dt.Status.PullRequest, v1alpha1.MergedAt(dt, r.Now())
+ 	if ref != nil && ref.Number > 0 {
+ 		d.pulls = append(d.pulls, ref.Number)
 -	}
 -	switch {
 -	case ref != nil && ref.MergedAt != nil:
@@ -1009,28 +1096,53 @@ new file mode 100644
 -		dt.Status.Phase == v1alpha1.PhaseDone && (ref != nil || dt.Status.Reason == ReasonChildrenMerged):
 -		d.merged = latest(d.merged, since)
 -	case ref != nil && ref.Number > 0: // a person may merge it after its task ended
-+	ref, merged := dt.Status.PullRequest, v1alpha1.MergedAt(dt, r.Now())
-+	d.merged, d.reverted = latest(d.merged, merged), latest(d.reverted, v1alpha1.RevertedAt(dt, r.Now()))
-+	if ref == nil || ref.Number < 1 {
-+		return nil
+-		pr, err := r.gh(ctx).PullRequest(ctx, ref.Number)
+-		if err != nil {
+-			return fmt.Errorf("read the pull request a task waits for: %w", err)
+-		}
+-		if pr.State == "MERGED" {
+-			d.merged = latest(d.merged, pr.MergedAt)
++		if merged.IsZero() { // a person may merge it after its task ended
++			pr, err := r.gh(ctx).PullRequest(ctx, ref.Number)
++			if err != nil {
++				return fmt.Errorf("read the pull request a task waits for: %w", err)
++			}
++			if pr.State == "MERGED" {
++				merged = pr.MergedAt
++			}
+ 		}
+ 	}
++	if merged.IsZero() {
++		d.begun = latest(d.begun, dt.CreationTimestamp.Time)
 +	}
-+	d.pulls = append(d.pulls, ref.Number)
-+	if merged.IsZero() { // a person may merge it after its task ended
- 		pr, err := r.gh(ctx).PullRequest(ctx, ref.Number)
- 		if err != nil {
- 			return fmt.Errorf("read the pull request a task waits for: %w", err)
-@@ -303,21 +291,18 @@ func (r *Reconciler) settleDependency(ctx context.Context, d *dependency) error
++	d.merged, d.reverted = latest(d.merged, merged), latest(d.reverted, v1alpha1.RevertedAt(dt, r.Now()))
+ 	return nil
+ }
+ 
+ // settleDependency says from what d holds, and from its issue unless a merge already settles it, whether
+-// its work is done. A revert comes first: Maku's own leaves the issue closed as completed.
++// its work is done. A revert comes first: Maku's own leaves the issue closed as completed. A merge with a
++// later task settles nothing by itself: the issue may be open again.
+ func (r *Reconciler) settleDependency(ctx context.Context, d *dependency) error {
+ 	d.why, d.closed, d.open, d.done = "", "", false, d.merged
+-	if d.merged.After(d.reverted) {
++	if d.merged.After(d.reverted) && !d.begun.After(d.merged) {
+ 		return nil
+ 	}
+ 	st, err := r.gh(ctx).IssueState(ctx, d.issue)
+@@ -303,21 +296,19 @@ func (r *Reconciler) settleDependency(ctx context.Context, d *dependency) error
  		return fmt.Errorf("read the issue a task waits for: %w", err)
  	}
  	d.open = !st.Closed && !st.Gone && !st.Moved
 -	closed := st.Closed && (d.reverted.IsZero() || st.ClosedAt.After(d.reverted))
 -	switch {
-+	switch work := v1alpha1.WorkOf(d.merged, d.reverted, st.Closed, st.ClosedAt, st.Reason); {
++	switch work := v1alpha1.WorkOf(d.merged, d.reverted, d.begun, st.Closed, st.ClosedAt, st.Reason); {
  	case st.Gone, st.Moved:
  		d.why = v1alpha1.WaitMissing
 -	case closed && (st.Reason == "not_planned" || st.Reason == "duplicate"):
 -		d.why = v1alpha1.WaitDropped
 -	case closed:
++	case work == v1alpha1.WorkDone && d.merged.After(d.reverted) && st.Reason != "completed": // what began since was dropped
 +	case work == v1alpha1.WorkDone:
  		d.done, d.closed = st.ClosedAt, fmt.Sprintf("#%d was closed as completed", d.issue)
  		if st.ClosedBy != "" {
@@ -1073,7 +1185,7 @@ A failed read fails the pass, and the last mirror stays: a page that forgot a li
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/project/blockers.go
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,112 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package project
@@ -1170,16 +1282,21 @@ new file mode 100644
 +// work is what became of the issue k, from its tasks and from how GitHub says it was closed. A revert that a
 +// person made with GitHub's button is in neither, so it does not show here.
 +func (ps *pass) work(k key, st, reason string, closedAt time.Time) string {
-+	var merged, reverted time.Time
-+	for _, t := range ps.live[k] {
-+		if at := v1alpha1.MergedAt(t, ps.now); at.After(merged) {
-+			merged = at
-+		}
-+		if at := v1alpha1.RevertedAt(t, ps.now); at.After(reverted) {
-+			reverted = at
++	var merged, reverted, begun time.Time
++	last := func(at *time.Time, t time.Time) {
++		if t.After(*at) {
++			*at = t
 +		}
 +	}
-+	return v1alpha1.WorkOf(merged, reverted, state(st) == v1alpha1.ProjectClosed, closedAt, reason)
++	for _, t := range ps.live[k] {
++		at := v1alpha1.MergedAt(t, ps.now)
++		if at.IsZero() {
++			last(&begun, t.CreationTimestamp.Time)
++		}
++		last(&merged, at)
++		last(&reverted, v1alpha1.RevertedAt(t, ps.now))
++	}
++	return v1alpha1.WorkOf(merged, reverted, begun, state(st) == v1alpha1.ProjectClosed, closedAt, reason)
 +}
 --- a/internal/factory/project/doc.go
 +++ b/internal/factory/project/doc.go
@@ -1349,7 +1466,7 @@ new file mode 100644
  | `title`, `url` | As for the umbrella |
 -| `state`, `stateReason` | `open` or `closed`, and GitHub's reason (`completed`, `not_planned`, `reopened`) |
 +| `state`, `stateReason` | `open` or `closed`, and GitHub's reason (`completed`, `not_planned`, `duplicate`, `reopened`) |
-+| `work` | What became of the issue. `done`: its change merged, or it was closed as completed, and nothing took it back since. `dropped`: closed as not planned or as a duplicate. `reverted`: Maku reverted its change. Absent: still to do |
++| `work` | What became of the issue. `done`: its change merged, or it was closed as completed, and nothing took it back since. `dropped`: closed as not planned or as a duplicate. `reverted`: Maku reverted its change. Absent: still to do, or reopened with a new task on it |
 +| `blockedBy` | The issues this one comes after, each with its `repository`, `issue` and `work`, at most 50: GitHub's "blocked by" links, then the issues its task waits for. Anything but `done` holds it back. The project's steps come from here |
 +| `hiddenBlockers` | How many more issues hold it back without being named: GitHub counts them without showing them to this factory, or they sit in a repository it does not serve and were not closed as completed |
  | `project` | Set when the member is itself an umbrella: the id of its own `Project`. It is one row here, and its sub-issues are that project's |
@@ -2725,7 +2842,7 @@ new file mode 100644
 +
 +// workOf is what became of m. A mirror from before the factory kept it has only how the issue was closed.
 +func workOf(m v1alpha1.ProjectMember) string {
-+	return cmp.Or(m.Work, v1alpha1.WorkOf(time.Time{}, time.Time{}, m.State == v1alpha1.ProjectClosed, time.Time{}, m.StateReason))
++	return cmp.Or(m.Work, v1alpha1.WorkOf(time.Time{}, time.Time{}, time.Time{}, m.State == v1alpha1.ProjectClosed, time.Time{}, m.StateReason))
 +}
 +
 +// finished reports whether nothing is left to do on m.
@@ -3837,7 +3954,7 @@ The layout is the one of the spec's picture, [project-by-step.png](../specs/asse
      expect(line.querySelector(".needs-pill")?.textContent).toBe("1 needs you");
      expect(line.querySelector(".project-cost")?.textContent).toBe("Cost $8.42");
      const umbrella = line.querySelector<HTMLAnchorElement>(".project-umbrella a")!;
-@@ -219,53 +232,78 @@ describe("mountProject", () => {
+@@ -219,53 +232,80 @@ describe("mountProject", () => {
      expect(two.querySelector(".project-summary .chip")?.textContent).toBe("Closed");
    });
  
@@ -3934,10 +4051,12 @@ The layout is the one of the spec's picture, [project-by-step.png](../specs/asse
 +  it("folds several finished issues, in a finished step and below the cards of one with work left", async () => {
 +    const app = await page(view({ steps: [
 +      { number: 1, state: "done", members: [merged(413, 420, 3_100_000), merged(414, 421, 1_000_000), merged(416, 422)] },
-+      { number: 2, state: "now", members: [member(415, "Audit events"), merged(417, 423), merged(418, 424)] }] }));
++      { number: 2, state: "now", members: [member(415, "Audit events"), merged(417, 423), merged(418, 424)] },
++      { number: 3, state: "done", members: [merged(425, 426), member(427, "Old docs",
++        { state: "closed", reason: "dropped", status: { kind: "stopped", icon: "■", text: "Closed as not planned" } })] }] }));
 +    const folds = [...app.querySelectorAll<HTMLDetailsElement>("details.project-fold")];
 +    expect(folds.map((d) => [d.open, text(d.querySelector("summary")), d.querySelectorAll(".project-finished").length])).toEqual([
-+      [false, "3 issues done · $4.10", 3], [false, "2 issues done", 2]]);
++      [false, "3 issues done · $4.10", 3], [false, "2 issues done", 2], [false, "2 issues closed", 2]]);
 +    const last = app.querySelectorAll(".project-step")[1];
 +    expect(last.querySelector(".project-cards")!.compareDocumentPosition(folds[1])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 +  });
@@ -3953,7 +4072,7 @@ The layout is the one of the spec's picture, [project-by-step.png](../specs/asse
      for (const [counts, want] of [
        [{ restricted: 0, unserved: 0, truncated: 0 }, null],
        [{ restricted: 1, unserved: 0, truncated: 0 }, "1 member you cannot see (the cost total is withheld)"],
-@@ -283,9 +321,9 @@ describe("mountProject", () => {
+@@ -283,9 +323,9 @@ describe("mountProject", () => {
      expect(old.querySelector(".project-stale")?.textContent).toBe("The factory has stopped refreshing this project: what follows may be out of date.");
      expect(old.querySelector(".project-synced")?.textContent).toBe("Last synced 5 min ago");
      expect(old.querySelector(".project-stale")?.getAttribute("role")).toBe("status");
@@ -3965,7 +4084,7 @@ The layout is the one of the spec's picture, [project-by-step.png](../specs/asse
    });
  
    it("draws the page's shell before the project is read", async () => {
-@@ -328,15 +366,15 @@ describe("mountProject", () => {
+@@ -328,15 +368,15 @@ describe("mountProject", () => {
      const m = manual();
      let answer: () => Response = () => json(view());
      const app = await page(() => answer(), NOW, m.refresh);
@@ -3984,7 +4103,7 @@ The layout is the one of the spec's picture, [project-by-step.png](../specs/asse
    });
  
    it("changes only the age when a refresh brings nothing new, and keeps the focus when it does", async () => {
-@@ -349,18 +387,17 @@ describe("mountProject", () => {
+@@ -349,18 +389,17 @@ describe("mountProject", () => {
      const synced = app.querySelector(".project-synced")!;
      expect(synced.textContent).toBe("Last synced just now");
      expect(synced.closest("[role=status], [aria-live]")).toBeNull();
@@ -4006,7 +4125,7 @@ The layout is the one of the spec's picture, [project-by-step.png](../specs/asse
      app.remove();
    });
  
-@@ -378,24 +415,10 @@ describe("mountProject", () => {
+@@ -378,24 +417,10 @@ describe("mountProject", () => {
      expect((root.querySelector("a.project-new-task") as HTMLAnchorElement).hidden).toBe(true);
    });
  
@@ -4175,7 +4294,7 @@ Expected: 23 tests fail, in three files. Most say `Cannot read properties of und
  // factory and those beyond the cap. Empty when all three are zero.
  function footerWords(v: ProjectView): string {
    const parts: string[] = [];
-@@ -211,56 +219,107 @@ function footerWords(v: ProjectView): string {
+@@ -211,56 +219,109 @@ function footerWords(v: ProjectView): string {
    return parts.join(" · ");
  }
  
@@ -4273,13 +4392,15 @@ Expected: 23 tests fail, in three files. Most say `Cannot read properties of und
 +  return p;
 +}
 +
-+// finishedPart is what a step finished, on one line: the issue, or how many there are, which opens.
++// finishedPart is what a step finished, on one line: the issue, or how many there are, which opens. One that was
++// dropped is closed, not done.
 +function finishedPart(members: ProjectMember[], home: string): HTMLElement[] {
 +  const lines = members.map((m) => finishedLine(m, home));
 +  if (lines.length < 2) return lines;
 +  const fold = el("details", { className: "project-fold" });
 +  const cost = members.reduce((sum, m) => sum + m.costMicroUSD, 0);
-+  fold.append(el("summary", { textContent: dotted(plural(lines.length, "issue done", "issues done"), cost > 0 && usd(cost)) }), ...lines);
++  const how = members.some((m) => m.reason === "dropped") ? "closed" : "done";
++  fold.append(el("summary", { textContent: dotted(`${lines.length} issues ${how}`, cost > 0 && usd(cost)) }), ...lines);
 +  return [fold];
 +}
 +
@@ -4325,7 +4446,7 @@ Expected: 23 tests fail, in three files. Most say `Cannot read properties of und
  function projectBody(v: ProjectView): Node[] {
    const summary = el("p", { className: "project-summary" });
    summary.append(el("span", { className: "project-progress", textContent: `${progressWords(v.progress)} done` }));
-@@ -275,17 +334,27 @@ function projectBody(v: ProjectView): Node[] {
+@@ -275,17 +336,27 @@ function projectBody(v: ProjectView): Node[] {
    umbrella.append(outLink(`${v.repository}#${v.issue}`, v.url));
    summary.append(umbrella);
    const out: Node[] = [summary];
@@ -4828,6 +4949,8 @@ Description:
 >
 > `maku project` and the coding agent's `project` tool show the same order, because it is computed once, in the broker.
 >
+> - An issue that is reopened and gets a new task is to do again, on the page and for a task that waits for it. Until now its first merge counted for good.
+> - The project card in Slack shows the same words, such as "Waits for web#20". It names only issues in repositories that its channel may read, as before.
 > - Nothing starts or stops because of a link yet. An issue you hand to Maku still starts at once, whatever blocks it on GitHub.
 > - Each repository with a blocked issue costs one more point of GitHub's hourly allowance, each minute.
 > - `Project` has new optional fields. Upgrade the CRDs with the factory, as for every release.
@@ -4875,6 +4998,7 @@ Close "First" as completed. A minute later step 1 is one line, and "Second" read
 | A `Project` from an older factory | It has no links and no record of what became of an issue. All its issues are in step 1 until the next pass, and how GitHub closed each one says whether it is done |
 | "3 of 8 done" | Counts the finished issues: also one whose change merged while its issue is still open. It counted only the closed ones |
 | What someone learns of an issue they cannot read | That it exists, and whether its step is finished. Never its number, its title or its repository |
+| The project card in Slack | It takes each issue's words from the same place, so it can name a blocker in another repository. The broker filters those words for what the channel may read, as it does the card's own lines |
 | "2 issues wait for it" | Counts the issues that come right after and have not started. A maintainer can start a waiting task anyway, and that one no longer waits |
 | The word on the button | It comes from the broker, with the sentence beside it, and is the one the room list uses. So a task whose blocker was dropped says "Decide" in both |
 | New task | It is now a plain button. The only filled one is the answer to what needs you, until Start joins it in phase 2 |
