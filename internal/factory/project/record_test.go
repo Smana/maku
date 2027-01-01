@@ -185,6 +185,47 @@ func TestPollCountsTheAmount(t *testing.T) {
 	}
 }
 
+// An ended task that had stepped up does not inflate CeilingMicroUSD for future Starts.
+func TestEndedSteppedUpTaskDoesNotInflateCeiling(t *testing.T) {
+	ended := task("aaaaaaa2", "acme/platform", 413, 1, phase(v1alpha1.PhaseDone), cost(1*usd))
+	ended.Spec.Budget.Tier = "frontier"
+	r := sso(t, &ended)
+	r.p.Cfg = &config.Config{Projects: config.Projects{Label: projectLabel},
+		Tiers:           map[string]config.Tier{"standard": {TaskUSD: 5}, "frontier": {TaskUSD: 15}},
+		HarnessProfiles: map[string]config.HarnessProfile{"standard": {Budget: "standard"}, "thorough": {Budget: "frontier"}},
+		Repositories:    []config.Repository{{Name: "acme/platform"}}}
+	r.gh["acme/platform"].SetSubIssues(412, sub("acme/platform", 413, 0))
+	r.poll()
+
+	st := r.must("acme/platform", 412).Status
+	if got := st.Members[0].CeilingMicroUSD; got != 5*usd {
+		t.Fatalf("ceiling = %d, want %d (ended stepped-up task must not inflate ceiling)", got, 5*usd)
+	}
+}
+
+// Marking a project unsynced during a concurrent Start preserves the new record and still writes the condition.
+func TestMarkUsesChangeOnConflict(t *testing.T) {
+	r := startable(t)
+	r.gh["acme/platform"].FailSubIssueLists(errors.New("github is down"))
+	forges, pressed := r.p.Forges, false
+	r.p.Forges = func(repo string) (Forge, bool) {
+		if !pressed {
+			pressed = true
+			r.begin("sam", "acme/platform", 412, 5*usd, 413)
+		}
+		return forges(repo)
+	}
+	r.after(time.Minute)
+
+	got := r.must("acme/platform", 412)
+	if projectstart.Covering(got.Status.Record, "acme/platform", 413) == nil {
+		t.Fatalf("concurrent Start lost: record %+v", got.Status.Record)
+	}
+	if c := r.synced(got); c.Status != metav1.ConditionFalse || c.Reason != v1alpha1.ReasonProjectGitHubUnavailable {
+		t.Fatalf("condition = %+v, want False/%s", c, v1alpha1.ReasonProjectGitHubUnavailable)
+	}
+}
+
 // heldFor is a task that waits before its first run, for reason.
 func heldFor(reason string) func(*v1alpha1.Task) {
 	return func(t *v1alpha1.Task) { t.Status.Reason = reason }

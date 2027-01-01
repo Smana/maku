@@ -91,6 +91,35 @@ func TestARetryTakesTheEditedText(t *testing.T) {
 	}
 }
 
+// Reverting an unprivileged edit clears EditedText on retry: re-applying that same edit before a run starts must ask
+// again rather than reusing the stale hash.
+func TestRevertedEditClearsEditedText(t *testing.T) {
+	g := projectRig(t, started(member(13)))
+	h2 := edit("Use the other queue."+accepted, "someone", time.Minute)
+	g.f.SetIssue(h2)
+	got := g.reconcile(t, projectTask(13), 3)
+	if stands(got) != "Escalated issue_edited" || len(g.runs.specs) != 0 || got.Status.EditedText == "" {
+		t.Fatalf("initial edit: %s, %d runs, edited %q", stands(got), len(g.runs.specs), got.Status.EditedText)
+	}
+
+	// Revert to the original H1 and retry, held before the first run so len(Runs) stays 0.
+	g.f.SetIssue(edit("## Acceptance check\n- tests pass", "someone", 30*time.Second))
+	g.f.SetComments(13, retryBy(77, "Smana", 0))
+	g.log.noRoom = true
+	got = g.reconcile(t, projectTask(13), 3)
+	if stands(got) != "Queued waiting_room_log" || len(g.runs.specs) != 0 || got.Status.EditedText != "" {
+		t.Fatalf("after revert and retry: %s, %d runs, edited %q", stands(got), len(g.runs.specs), got.Status.EditedText)
+	}
+
+	// Re-applying H2 while still at len(Runs) == 0 must escalate again, not accept unapproved H2.
+	g.f.SetIssue(edit("Use the other queue."+accepted, "someone", time.Second))
+	g.log.noRoom = false
+	got = g.reconcile(t, projectTask(13), 6)
+	if stands(got) != "Escalated issue_edited" || len(g.runs.specs) != 0 || strings.Contains(got.Spec.Text, "queue") {
+		t.Fatalf("re-applied edit: %s, %d runs, text %q", stands(got), len(g.runs.specs), got.Spec.Text)
+	}
+}
+
 // A task that somebody started by hand keeps the text it was labelled with, and one that ran keeps the text it began on.
 func TestWhoseTextStays(t *testing.T) {
 	g := projectRig(t, started(member(13)))

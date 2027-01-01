@@ -29,6 +29,7 @@ func (r *Reconciler) edited(ctx context.Context, cfg *config.Config, t *v1alpha1
 	}
 	_, sum, rep := intake.Snapshot(iss)
 	if sum == t.Spec.Source.ContentSHA256 {
+		t.Status.EditedText = ""
 		return false, nil
 	}
 	ok := sum == t.Status.EditedText // only a maintainer brings a task that asks back here

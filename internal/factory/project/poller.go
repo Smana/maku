@@ -318,6 +318,9 @@ func (p *Poller) sync(ctx context.Context, ps *pass, pr *v1alpha1.Project, title
 		m, k := &t.members[i], keyOf(t.members[i].Repository, int(t.members[i].Issue))
 		m.CeilingMicroUSD = ceiling(ps.cfg, m.Repository, t.subs[k].Labels)
 		for _, tk := range ps.live[k] { // one that runs may have stepped up since
+			if v1alpha1.TerminalPhase(tk.Status.Phase) {
+				continue
+			}
 			m.CeilingMicroUSD = max(m.CeilingMicroUSD, config.MicroUSD(ps.cfg.Tiers[tk.Spec.Budget.Tier].TaskUSD))
 		}
 	}
@@ -473,12 +476,10 @@ func (p *Poller) retire(ctx context.Context, ps *pass, pr *v1alpha1.Project, unr
 
 // mark records that pr was not refreshed and why, keeping its last mirror.
 func (p *Poller) mark(ctx context.Context, pr *v1alpha1.Project, reason string, now time.Time) {
-	next, write := unsynced(pr.Status, reason, now)
-	if !write {
-		return
-	}
-	pr.Status = next
-	if err := p.Projects.Status().Update(ctx, pr); err != nil {
+	if err := Change(ctx, p.Projects, pr, func(pr *v1alpha1.Project) error {
+		pr.Status, _ = unsynced(pr.Status, reason, now)
+		return nil
+	}); err != nil {
 		p.log().Warn("project status write failed", "project", pr.Name, "err", err)
 	}
 }
