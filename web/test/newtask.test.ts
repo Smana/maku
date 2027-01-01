@@ -458,6 +458,21 @@ describe("a plan, before it starts", () => {
     await vi.waitFor(() => expect(workflow.isConnected).toBe(false));
     expect(texts(root).map((d) => d.open)).toEqual([false, true, false, false]);
   });
+
+  it("keys draft folds by slice index so identical titles do not collide", async () => {
+    const issues = [
+      { index: 1, title: "api: shared title", body: "## Goal\nFirst." },
+      { index: 2, title: "api: shared title", body: "## Goal\nSecond.", dependsOn: [1] },
+    ];
+    const root = await planned(2, { issues, defaultChoice: standard, activeChoice: standard, workflowChoices: [standard, careful] });
+    expect(texts(root).map((d) => d.dataset.keep)).toEqual(["draft:1", "draft:2"]);
+    texts(root)[1].open = true;
+    const workflow = root.querySelector<HTMLSelectElement>('select[name="workflow"]')!;
+    workflow.value = "careful";
+    workflow.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(workflow.isConnected).toBe(false));
+    expect(texts(root).map((d) => d.open)).toEqual([false, true]);
+  });
 });
 
 describe("a plan is filed once", () => {

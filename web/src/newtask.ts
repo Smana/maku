@@ -649,9 +649,9 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
   const repoLine = (repo?: string): HTMLElement[] => repo ? [el("p", { className: "hint new-task-repo", textContent: repo })] : [];
 
   // renderDraft is one issue: its title and its place in the plan, and its text on a click.
-  const renderDraft = (title = "", body = "", place = ""): HTMLDetailsElement => {
+  const renderDraft = (title = "", body = "", place = "", index = 0): HTMLDetailsElement => {
     const draft = el("details", { className: "new-task-draft" });
-    draft.dataset.keep = `draft:${title}`;
+    draft.dataset.keep = `draft:${index}`;
     const row = el("summary");
     row.append(el("h3", { className: "new-task-title", textContent: title }));
     if (place) row.append(el("span", { className: "new-task-slice-meta", textContent: place }));
@@ -700,7 +700,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
         textContent: `Maku files ${total} issues. Each one starts when the ones it waits for have merged.` }));
     }
     const drafts = multiSlices
-      ? multiSlices.filter((s) => !filed.some((f) => f.index === s.index)).map((s) => renderDraft(s.title, s.body, orderWords(s, total, filed)))
+      ? multiSlices.filter((s) => !filed.some((f) => f.index === s.index)).map((s, i) => renderDraft(s.title, s.body, orderWords(s, total, filed), s.index ?? i))
       : [renderDraft(checked.title || issue?.title, checked.body || issue?.body)];
     const list = el("div", { className: "new-task-issues" });
     list.append(...drafts);
