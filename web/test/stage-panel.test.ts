@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stagePanel } from "../src/stage-panel";
 import { estimateWords, type Estimate } from "../src/stage-settings";
 import { mountWorkflows, type Stage, type Workflow } from "../src/workflows-page";
 
@@ -57,7 +58,7 @@ const rows = (panel: HTMLElement) => [...panel.querySelectorAll<HTMLElement>(".s
     ...[...r.querySelectorAll<HTMLElement>("dd ~ dd:not([hidden])")].map((d) => d.textContent)]);
 const options = (s: HTMLSelectElement) => [...s.options].map((o) => o.text);
 
-afterEach(() => { history.replaceState(null, "", "/"); vi.unstubAllGlobals(); });
+afterEach(() => { history.replaceState(null, "", "/"); vi.unstubAllGlobals(); document.querySelector(".signed-out")?.remove(); });
 
 describe("a stage's controls", () => {
   it.each<[string, Workflow, [string, string[]][]]>([
@@ -83,6 +84,14 @@ describe("a stage's controls", () => {
   ])("says where to change an implementer's model that comes from %s", async (_, s, want) => {
     const { panel } = await open("implementer", careful(s, judge, reviewer));
     expect(panel.querySelector(".stage-note")?.textContent).toBe(want);
+  });
+
+  it("does not emit duplicate -from ids on read-only stage panels without tries", () => {
+    const host = document.createElement("div");
+    host.append(...stagePanel(careful(), "reviewer"));
+    const withId = [...host.querySelectorAll("[id]")].map((e) => e.id);
+    expect(withId).toEqual([]);
+    expect(host.querySelectorAll(".stage-from").length).toBeGreaterThan(1);
   });
 
   it("offers the rounds, the parts and the efforts that the factory takes", async () => {
@@ -206,6 +215,15 @@ describe("trying a change", () => {
     await vi.waitFor(() => expect(t.says()).toBe("Your platform's config would refuse this."));
     expect(rows(t.panel).filter((r) => r.at(-1) === line).map((r) => r[0])).toEqual(want ? [want] : []);
     expect([...t.panel.querySelectorAll(".stage-refusals li")].map((li) => li.textContent)).toEqual(["workflows.careful.budget: another problem", ...want ? [] : [line]]);
+  });
+
+  it("does not render a redundant Retry error on 401 SignInRequired", async () => {
+    const t = await open("reviewer", careful(), () => new Response("", { status: 401 }));
+    t.choose("Model", "tier-light");
+    await vi.waitFor(() => expect(document.querySelector(".signed-out")).not.toBeNull());
+    expect(t.panel.querySelector(".fetch-error")).toBeNull();
+    expect(t.button("Retry")).toBeUndefined();
+    expect(t.panel.querySelector(".stage-result")?.getAttribute("aria-busy")).toBe("false");
   });
 
   it("says when it could not ask, and asks again", async () => {

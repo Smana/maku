@@ -165,6 +165,13 @@ describe("the Workflows page", () => {
     expect(scroll.mock.contexts).toEqual([card(app, "careful")]);
   });
 
+  it("shows an empty state when there are no workflows", async () => {
+    const { app } = await page({ workflows: [] });
+    expect(app.querySelector(".empty-state h2")?.textContent).toBe("No workflows to show.");
+    expect(app.querySelector(".empty-state p")?.textContent).toBe("No configured workflows are visible for your repositories.");
+    expect(app.querySelector(".workflow")).toBeNull();
+  });
+
   it("says why it could not be read, and reads it again", async () => {
     const { app, get } = await page({ error: "stages_unavailable" }, 503);
     expect(app.querySelector(".fetch-error p")?.textContent).toBe("The workflows cannot be read right now.");

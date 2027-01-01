@@ -15,7 +15,7 @@ import { failed, settingsFrame, type CatalogueProfile } from "./settings";
 import { read } from "./settings-api";
 import { mark, marked, stagePanel, type Tries } from "./stage-panel";
 import { modelWords, type Choices } from "./stage-settings";
-import { loadingSkeleton } from "./states";
+import { emptyState, loadingSkeleton } from "./states";
 import type { ThemeController } from "./theme";
 import { workflowResults, type Results } from "./workflow-results";
 import { nextWorkflow, stageDoes, stageName, type WorkflowStage } from "./workflow-words";
@@ -178,6 +178,7 @@ function workflowCard(w: Workflow, elsewhere: boolean, tries?: Tries): HTMLEleme
 
 // page is every workflow in one column, with an arrow down to the next one where a failed task goes there.
 function page(workflows: Workflow[], tries?: Tries): Node[] {
+  if (!workflows.length) return [emptyState({ title: "No workflows to show.", body: "No configured workflows are visible for your repositories." })];
   const out: HTMLElement[] = [];
   for (const [i, w] of workflows.entries()) {
     const why = arrow(w, workflows[i + 1]?.name);

@@ -4,6 +4,7 @@
 // tries changes, a setting that a workflow may set has a control, and beside them is what the changes do to the cost of
 // a task, and the entry to copy. Nothing is saved: a change lasts as long as the page.
 
+import { SignInRequired } from "./api";
 import { button, el, select } from "./controls";
 import { copyButton } from "./copy";
 import { outLink } from "./links";
@@ -39,20 +40,24 @@ function trialOf(workflow: string, { get, trials }: Tries): Trial {
     if (t.asking) return t.draw();
     t.asking = true;
     let asked: string;
-    do {
-      asked = JSON.stringify(t.changes);
+    try {
+      do {
+        asked = JSON.stringify(t.changes);
+        t.draw();
+        let tried = t.tried, refused: string[] | undefined, failed: string | undefined;
+        try {
+          tried = asked === "{}" ? undefined : await post("/api/workflows/dry-run", { workflow, changes: t.changes }, get) as Trial["tried"];
+        } catch (e) {
+          if (e instanceof SignInRequired) return;
+          if (e instanceof Refusal && e.message === "invalid_definition") refused = e.detail.split("\n").filter(Boolean);
+          else failed = explain(e instanceof Error ? e.message : String(e));
+        }
+        Object.assign(t, { tried, refused, failed });
+      } while (asked !== JSON.stringify(t.changes));
+    } finally {
+      t.asking = false;
       t.draw();
-      let tried = t.tried, refused: string[] | undefined, failed: string | undefined;
-      try {
-        tried = asked === "{}" ? undefined : await post("/api/workflows/dry-run", { workflow, changes: t.changes }, get) as Trial["tried"];
-      } catch (e) {
-        if (e instanceof Refusal && e.message === "invalid_definition") refused = e.detail.split("\n").filter(Boolean);
-        else failed = explain(e instanceof Error ? e.message : String(e));
-      }
-      Object.assign(t, { tried, refused, failed });
-    } while (asked !== JSON.stringify(t.changes));
-    t.asking = false;
-    t.draw();
+    }
   };
   const t: Trial = trials.get(workflow) ?? {
     changes: {}, draw: () => {}, ask: () => void ask(),
@@ -71,8 +76,8 @@ const ORIGINS: Record<string, string> = { budget: "follows the budget", agent: "
 // settingRow is a setting of today's stage on the page: its name, its value or, with onTry, a control for another, and
 // where it comes from. draw shows it as x, at the value chosen, and why that one is refused.
 function settingRow(today: Setting, id: string, title: string, onTry?: (value: unknown) => void) {
-  const row = el("div"), name = el("dt"), value = el("dd"), from = el("dd", { className: "stage-from", id: `${id}-from` });
-  const why = el("dd", { className: "stage-refused", id: `${id}-why` }), now = JSON.stringify(today.at);
+  const row = el("div"), name = el("dt"), value = el("dd"), from = el("dd", { className: "stage-from", ...(id ? { id: `${id}-from` } : {}) });
+  const why = el("dd", { className: "stage-refused", ...(id ? { id: `${id}-why` } : {}) }), now = JSON.stringify(today.at);
   const may = onTry && today.from ? (today.may ?? []).map(([v, words]): [string, string] => [JSON.stringify(v), words]) : [];
   const control = may.length > 1 ? select(id, `${today.name}, ${title}`, may) : undefined;
   row.append(name, value, from);

@@ -2912,6 +2912,7 @@ a.workflow-default { display: inline-flex; align-items: center; min-height: var(
 .stage-result { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-3); }
 .stage-result > :is(ul, div):empty { display: none; }
 .stage-result[aria-busy="true"] { opacity: .6; transition: opacity 150ms 300ms; } /* a quick answer shows no wait */
+@media (prefers-reduced-motion: reduce) { .stage-result[aria-busy="true"] { transition: none; } }
 .stage-result[aria-busy="true"] button:disabled { opacity: 1; cursor: progress; }
 .settings .stage-says { margin: 0; font-variant-numeric: tabular-nums; }
 .stage-says:focus { outline: none; }
