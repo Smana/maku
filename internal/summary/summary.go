@@ -241,7 +241,8 @@ type Need struct {
 	// F-4, or a reason no retry answers): no view offers Retry on it; Deeper, when set, is still offered.
 	RetryHeld bool `json:"retryHeld,omitempty"`
 	// WaitsFor marks a recovery need that asks what becomes of a task whose dependency was dropped or is
-	// missing: a retry starts it anyway, a stop with discard drops it. Absent for every other need.
+	// missing, or of a split that lost a part: a retry goes on without that issue, a stop with discard drops
+	// the task. Absent for every other need.
 	WaitsFor *envelope.WaitsForFact `json:"waitsFor,omitempty"`
 	// Source is where the item was derived from: for the tests, never in the object a surface renders.
 	Source NeedSource `json:"-"`
@@ -312,7 +313,7 @@ type Summary struct {
 		// status line reads on every surface, beside Reason's prose. Kept in a sealed room.
 		ReasonCode string `json:"reasonCode,omitempty"`
 		Next       string `json:"next,omitempty"` // what happens or who acts next
-		// WaitsFor is the issue the task waits for before it starts, absent when none holds it back.
+		// WaitsFor is the issue the task waits for before it starts, or the lost part its split asks about.
 		WaitsFor *WaitsFor `json:"waitsFor,omitempty"`
 		// Approvals is the live approvals the caller may decide and those only others may, as the
 		// status line counts them: set by the caller, which holds the room's four-eyes rule.

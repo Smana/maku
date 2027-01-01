@@ -456,9 +456,10 @@ func endedAt(t *v1alpha1.Task) *metav1.Time {
 
 // familyOutcome is an approved split's outcome, read on the parent over every part of the split,
 // opened or not (R32): accepted when every part merged with no human commit; merged_human when any
-// did with one; otherwise the first other outcome by part index. A part reads as the parent's own
-// outcome when it was never opened or the family ended before its own end; as reverted when the
-// parent recorded it so, whatever its task first ended as; else as its task's first end.
+// did with one, or a person finished a part; otherwise the first other outcome by part index. A part
+// reads as the parent's own outcome when it was never opened, the family ended before its own end, or
+// went on without it; as reverted when the parent recorded it so, whatever its task first ended as;
+// else as its task's first end.
 func familyOutcome(p *v1alpha1.Task, newest map[int32]*v1alpha1.Task) string {
 	own := taskOutcome(p)
 	sp := p.Status.Split
@@ -474,10 +475,14 @@ func familyOutcome(p *v1alpha1.Task, newest map[int32]*v1alpha1.Task) string {
 		case i < 0:
 		case sp.Children[i].Outcome == ChildReverted:
 			o = "reverted"
+		case sp.Children[i].Without:
 		case n != nil && n.Status.Outcome != "":
 			o = n.Status.Outcome
 		case n != nil && v1alpha1.TerminalPhase(n.Status.Phase):
 			o = taskOutcome(n)
+		}
+		if o != "accepted" && i >= 0 && newest[k] != nil && sp.Children[i].Outcome == ChildLanded { // a person finished it
+			o = "merged_human"
 		}
 		switch {
 		case o == "merged_human":

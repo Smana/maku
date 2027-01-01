@@ -38,10 +38,10 @@ const STOPS: Record<string, string> = { cancelled: "cancelled", discarded: "disc
 
 const ROLE = /^[a-z][a-z0-9-]{0,23}$/;
 
-// lostWords is what became of an issue no wait brings back, "" for one a task still waits for:
-// internal/summary/waiting.go's LostWords.
+// lostWords is what became of the issue a task asks about, "" for one that is open: internal/summary/waiting.go's LostWords.
 export function lostWords(w?: { issue: number; why: string }): string {
-  return w?.why === "dropped" ? `#${w.issue} was dropped` : w?.why === "missing" ? `Maku can't find #${w.issue} any more` : "";
+  if (w?.why === "missing") return `Maku can't find #${w.issue} any more`;
+  return w?.why === "dropped" || w?.why === "reverted" ? `#${w.issue} was ${w.why}` : "";
 }
 
 export function statusLine(i: StatusIn): RunStatus {

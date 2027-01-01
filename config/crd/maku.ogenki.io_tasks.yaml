@@ -3353,6 +3353,10 @@ spec:
                           maxLength: 8
                           pattern: ^[a-z2-7]{8}$
                           type: string
+                        without:
+                          description: A maintainer let the split go on without this
+                            part, which was dropped or reverted.
+                          type: boolean
                       required:
                       - index
                       - issue
@@ -3528,8 +3532,8 @@ spec:
                 type: string
               waitsFor:
                 description: |-
-                  The issue the task waits for before it starts (spec.dependsOn), the most pressing of them. Unset
-                  once nothing holds the task back.
+                  The issue the task waits for before it starts (spec.dependsOn), the most pressing of them, or the
+                  lost part its split asks about. Unset once nothing holds the task back.
                 properties:
                   behind:
                     description: |-

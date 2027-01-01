@@ -524,6 +524,23 @@ func TestADroppedDependencyIsAQuestionOfItsOwn(t *testing.T) {
 	}
 }
 
+// A split asks the same of a part that was dropped or reverted: a retry goes on without it.
+func TestALostPartIsTheSameQuestion(t *testing.T) {
+	in := summary.NeedsIn{Room: "3buqdlot", URL: "https://rooms.example/r/3buqdlot", Repository: "Smana/maku", FactsRead: true,
+		GitHub: summary.GitHubStanding{Login: "bob", MayWrite: true},
+		Facts: &envelope.TaskFacts{Phase: "Escalated", Reason: "child_dropped", WaitsFor: &envelope.WaitsForFact{Issue: 501, Why: envelope.WaitReverted},
+			Issue: &envelope.IssueFact{Number: 7, URL: "https://github.com/Smana/maku/issues/7"}}}
+	n := summary.Items(in)[0]
+	if n.Act != "retry" || n.What != "#501 was reverted: a maintainer comments `/factory retry` on issue #7 to go on without it, or drops the task from its room" ||
+		n.Why != "it was a part of this task" || n.Action.Label != "go on without it or drop the task" {
+		t.Fatalf("%+v", n)
+	}
+	why, next := summary.Waiting(in.Facts)
+	if why != "#501 was reverted; it was a part of this task" || next != "a maintainer comments `/factory retry` to go on without it, or drops the task from its room" {
+		t.Fatalf("%q, %q", why, next)
+	}
+}
+
 // F-4, gcp-0 drill (#519): at a held task cap the recovery offers no plain retry, and its next step
 // says so; an offered deeper run stays the card's act.
 func TestARecoveryAtAHeldCapOffersNoRetry(t *testing.T) {

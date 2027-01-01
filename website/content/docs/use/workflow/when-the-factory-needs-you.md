@@ -19,7 +19,7 @@ By the end of this chapter you will know what to do each time a task stops and w
 | [Plan](#split): a plan-first task's plan | `/factory plan approve\|revise\|split`, `maku plan …`, Slack's plan card, or the room | Yes, where room acts are on |
 | [Split](#split): a proposed split | `/factory split` or `/factory retry`, `maku split accept\|decline`, Slack's split card | No |
 | [Merge](#hand-off) or [review](#review) | GitHub: review or approve the current head, or `maku approve` | Link to GitHub |
-| [Dropped issue](#dropped-issue): the issue a task waits for will not be done | `/factory retry`, `maku retry`, `maku cancel --discard`, Slack, or the room | **Start anyway**, **Drop this task** |
+| [Dropped issue](#dropped-issue): the issue a task waits for, or a part of its split, will not be done | `/factory retry`, `maku retry`, `maku cancel --discard`, Slack, or the room | **Start anyway**, **Drop this task** |
 | [Failed check](#failed-check) or [recovery](#recovery) | GitHub re-run, `/factory retry [deeper]`, `maku retry`, Slack, or the room | **Retry**, **Run again deeper** |
 | [Hold](#hold) or [coordination](#coordination) | The room's **Session › Driver**, or its coordination panel | Yes |
 
@@ -86,6 +86,8 @@ assumption and pauses the task (`factory/needs-author`):
   without any other issue it waits for; **Drop this task** stops it and closes its issue as not planned. When others wait behind it, directly
   or through one another, the button counts them: **Drop all 3** drops each one that never ran. Reopen
   that other issue, or close it as completed, and the question goes away by itself.
+  A split asks the same about a part that was dropped or reverted (`child_dropped`): **Start anyway** goes
+  on without that part, and **Drop this task** also drops the parts that are open. What merged stays merged.
 - **Failed check or recovery** (`budget-task`, `stalled`, `not_met`, a reverted merge): re-run a
   flaky check on GitHub, or retry. `/factory retry deeper` (or **Run again deeper**) retries one
   workflow up ([chapter 8]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}})).

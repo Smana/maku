@@ -419,21 +419,26 @@ func NeedsAuthor(t *v1alpha1.Task, question, assumption string, maintainers []st
 }
 
 // DependencyLost asks the maintainers what becomes of a task whose dependency (status.waitsFor) was dropped
-// or cannot be found: start it anyway, or drop it. A second question about the same issue is posted again.
+// or cannot be found, or of a split that lost a part (reason child_dropped): go on without that issue, or drop
+// the task. A second question about the same issue is posted again.
 func DependencyLost(t *v1alpha1.Task, maintainers []string, roomsURL string) Event {
 	w := t.Status.WaitsFor
 	var at int64
 	if t.Status.PhaseSince != nil {
 		at = t.Status.PhaseSince.Unix()
 	}
-	closed := "this issue is"
+	lost, closed := fmt.Sprintf("Agent factory task `%s` was waiting for it", t.Name), "this issue is"
 	if w.Behind > 0 {
 		closed = "their issues are"
 	}
-	body := fmt.Sprintf("%s. Agent factory task `%s` was waiting for it%s.\n\n**To start it anyway**, a maintainer comments `/factory retry`. "+
-		"**To drop %s**, open [its room](%s/r/%s): %s then closed as not planned.", summ.LostWords(w.Fact()), t.Name, summ.BehindWords(w.Fact()),
-		summ.DropWords(w.Fact()), strings.TrimSuffix(roomsURL, "/"), t.Name, closed)
-	if w.Why == v1alpha1.WaitDropped {
+	if t.Status.Reason == "child_dropped" {
+		lost, closed = fmt.Sprintf("It was a part of agent factory task `%s`", t.Name), "its open parts stop too, and their issues and this one are"
+	}
+	_, retry := summ.AskWords(t.Status.Reason, w.Fact())
+	body := fmt.Sprintf("%s. %s%s.\n\n**To %s**, a maintainer comments `/factory retry`. "+
+		"**To drop %s**, open [its room](%s/r/%s): %s then closed as not planned.", summ.LostWords(w.Fact()), lost, summ.BehindWords(w.Fact()),
+		retry, summ.DropWords(w.Fact()), strings.TrimSuffix(roomsURL, "/"), t.Name, closed)
+	if w.Why != v1alpha1.WaitMissing {
 		body += fmt.Sprintf(" If #%d is reopened, or closed as completed after all, the question goes away by itself.", w.Issue)
 	}
 	body += " Without an answer, the task stops when its escalation expires."
@@ -779,15 +784,20 @@ func RemindedSince(t *v1alpha1.Task) (time.Time, bool) {
 // Retrying says a maintainer's /factory retry sent an escalated task back for a fresh run, once
 // per retry. after is the reason it had escalated: a retry never gives review rounds back (T5),
 // so after the rounds ran out it says what the retry buys. A task that waited for an issue,
-// or asked about one (status.waitsFor), starts without it.
+// or asked about one (status.waitsFor), starts without it and every other issue it names, and a split goes on
+// without a lost part.
 func Retrying(t *v1alpha1.Task, by, after string) Event {
 	body := fmt.Sprintf("Agent factory task `%s` is retrying, as @%s asked.", t.Name, by)
 	if after == "review_rounds_exhausted" || after == "no_verdict" {
 		body += " Its review rounds stay spent: the retry buys one more revision and one more review, and a further " +
 			"`changes` verdict, or a review without a verdict, escalates it again."
 	}
-	if w := t.Status.WaitsFor; w != nil && (after == "waiting_dependency" || after == "dependency_dropped") {
+	switch w := t.Status.WaitsFor; {
+	case w == nil:
+	case after == "waiting_dependency", after == "dependency_dropped":
 		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for #%d or any other issue, as @%s asked.", t.Name, w.Issue, by)
+	case after == "child_dropped":
+		body = fmt.Sprintf("Agent factory task `%s` goes on without #%d, as @%s asked.", t.Name, w.Issue, by)
 	}
 	return Event{Key: fmt.Sprintf("retry-%d", t.Status.Retries), Class: ClassChanged, Body: body}
 }

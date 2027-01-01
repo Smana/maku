@@ -494,10 +494,21 @@ func DropWords(w *envelope.WaitsForFact) string {
 	return fmt.Sprintf("all %d", 1+w.Behind)
 }
 
-// LostWords is what became of an issue no wait brings back, "" for one a task still waits for.
+// AskWords are what the task that asks about w lost with it, and what a maintainer's retry does then: a
+// split asks about a part of its own (reason child_dropped), any other task about an issue it waited for.
+func AskWords(reason string, w *envelope.WaitsForFact) (lost, retry string) {
+	if reason == "child_dropped" {
+		return "it was a part of this task" + BehindWords(w), "go on without it"
+	}
+	return "this task was waiting for it" + BehindWords(w), "start it anyway"
+}
+
+// LostWords is what became of the issue a task asks about, "" for one that is open.
 func LostWords(w *envelope.WaitsForFact) string {
 	switch {
 	case w == nil:
+	case w.Why == envelope.WaitReverted:
+		return fmt.Sprintf("#%d was reverted", w.Issue)
 	case w.Why == envelope.WaitDropped:
 		return fmt.Sprintf("#%d was dropped", w.Issue)
 	case w.Why == envelope.WaitMissing:
@@ -565,8 +576,8 @@ func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 		}
 	case "Escalated":
 		if w := LostWords(f.WaitsFor); w != "" {
-			return w + "; this task was waiting for it" + BehindWords(f.WaitsFor),
-				"a maintainer comments `/factory retry` to start it anyway, or drops " + DropWords(f.WaitsFor) + " from its room"
+			lost, retry := AskWords(f.Reason, f.WaitsFor)
+			return w + "; " + lost, "a maintainer comments `/factory retry` to " + retry + ", or drops " + DropWords(f.WaitsFor) + " from its room"
 		}
 		if why == "" {
 			why = "the factory could not finish the task"

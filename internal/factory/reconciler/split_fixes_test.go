@@ -106,8 +106,7 @@ func TestAStoppedFamilyLetsAMergedPartFinish(t *testing.T) {
 		_ = g.c.Status().Update(t.Context(), &c)
 		var p v1alpha1.Task
 		_ = g.c.Get(t.Context(), taskKey("3buqdlot"), &p)
-		newest, _, _ := g.r.family(t.Context(), &p)
-		if err := g.r.stopOpenParts(t.Context(), p.Status.Split, newest); err != nil {
+		if err := g.r.stopOpenParts(t.Context(), &p, StopFamilyDropped); err != nil {
 			t.Fatal(err)
 		}
 		if c := childTask(t, g, 1); c.Annotations[v1alpha1.AnnotationStop] != "" || p.Status.Split.Children[0].Outcome != "" {

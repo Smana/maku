@@ -893,6 +893,11 @@ func TestCardNamesTheAnswersToADroppedDependency(t *testing.T) {
 	if !strings.Contains(txt, "drop all 3 with maku cancel --discard 3buqdlot") {
 		t.Fatalf("%s", txt)
 	}
+	txt = card1(t, summary.Summary{Room: "3buqdlot", URL: rooms + "/r/3buqdlot",
+		NeedsYou: []summary.Need{{Kind: summary.NeedRecovery, ID: "child_dropped", WaitsFor: &envelope.WaitsForFact{Issue: 501, Why: envelope.WaitReverted}}}}, textOpts(now))
+	if !strings.Contains(txt, "go on without it with maku retry 3buqdlot · drop the task with maku cancel --discard 3buqdlot") {
+		t.Fatalf("%s", txt)
+	}
 }
 
 func TestCardRendersParentSplitParts(t *testing.T) {

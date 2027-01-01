@@ -661,7 +661,8 @@ type TaskFacts struct {
 	Source string `json:"source,omitempty"`
 	// Routine is the upkeep routine name when Source is "routine".
 	Routine string `json:"routine,omitempty"`
-	// WaitsFor is the issue whose work comes before the task's, absent once nothing holds the task back.
+	// WaitsFor is the issue whose work comes before the task's, or the lost part its split asks about;
+	// absent once nothing holds the task back.
 	WaitsFor *WaitsForFact `json:"waitsFor,omitempty"`
 }
 

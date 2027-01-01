@@ -88,6 +88,25 @@ func TestADroppedDependencyOffersStartAnyway(t *testing.T) {
 	}
 }
 
+// A split asks about a part in the same way: the button is the same retry, and the Confirm says what it does.
+func TestALostPartOffersToGoOnWithoutIt(t *testing.T) {
+	rig, ab := actsRig(t, "retry")
+	ab.sum.Status.Phase, ab.sum.Status.ReasonCode = "Escalated", "child_dropped"
+	ab.sum.Status.WaitsFor = &summary.WaitsFor{WaitsForFact: envelope.WaitsForFact{Issue: 501, Why: envelope.WaitReverted}}
+	rig.webhook(`{"type":"room.waiting_for_human","room":"` + answerRoom + `","reason":"child_dropped"}`)
+	p := rig.lastPost()
+	if want := "<@U02DEF> Needs you: #501 was reverted; it was a part of this task. Go on without it (`/factory retry` on the issue), or drop the task on the room page"; !strings.HasPrefix(p.text, want) {
+		t.Fatalf("%q, want %q", p.text, want)
+	}
+	if btns := blocksOf(t, p.blocks)[1].buttons(t); len(btns) != 1 || btns[0].Text.Text != "Start anyway" {
+		t.Fatalf("%+v", btns)
+	}
+	pressAct(t, rig, "U07GHI", p.ts, actionActRetry, "v1|act|retry|"+answerRoom, "1729.0601")
+	if c := rig.lastPost(); c.text != "<@U07GHI>: go on with task #42 without #501?" {
+		t.Fatalf("%q %s", c.text, c.blocks)
+	}
+}
+
 func TestAnswerConfirmShowsExactWords(t *testing.T) {
 	rig, ab := questionRig(t, "answer")
 	rig.threadMention("U02DEF", "1729.9001", "task check passes &amp; covers <@U07GHI>")

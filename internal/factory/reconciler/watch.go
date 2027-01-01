@@ -653,6 +653,9 @@ func (r *Reconciler) expireEscalation(ctx context.Context, cfg *config.Config, t
 	}
 	r.leaveBounce(ctx, t, "expired")
 	r.leaveSplit(ctx, t, SplitExpired)
+	if err := r.stopOpenParts(ctx, t, StopFamilyDropped); err != nil {
+		return err
+	}
 	return r.end(ctx, cfg, t, v1alpha1.PhaseStopped, "escalation_expired")
 }
 

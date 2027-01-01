@@ -5,7 +5,7 @@ import { nav, type NeedItem, type NeedsPage } from "../src/api";
 import type { Snapshot } from "../src/conn";
 import { RULES } from "../src/approval-help";
 import { approvalCard, rejection } from "../src/controls";
-import { mountNeeds, needCard, notSentText, settledFor, stallAfter, stalledText, taskLeft, unansweredText, type NeedHands } from "../src/needs";
+import { ackText, mountNeeds, needCard, notSentText, settledFor, stallAfter, stalledText, taskLeft, unansweredText, type NeedHands } from "../src/needs";
 import { NEED_FIXTURES } from "../preview/needs-fixtures";
 import { RoomState } from "../src/room-state";
 import type { Summary } from "../src/summary";
@@ -619,6 +619,17 @@ describe("a need's one action", () => {
     // Someone who may start it but not stop it sees one button.
     const one = needCard({ kind: "recovery", id: "dependency_dropped", what: "w", why: "this task was waiting for it", waitsFor: { issue: 12, why: "dropped" } }, { hands: { retry() {} } });
     expect([...one.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Start anyway"]);
+  });
+  // A split asks the same of a part that was dropped or reverted.
+  it("asks whether a split goes on without a part it lost", () => {
+    const card = needCard({ kind: "recovery", type: "blocked", id: "child_dropped", what: "w", why: "it was a part of this task", waitsFor: { issue: 501, why: "reverted" } },
+      { hands: { retry() {}, drop() {} } });
+    expect(card.querySelector(".need-title")?.textContent).toBe("#501 was reverted");
+    expect(card.querySelector(".need-why")?.textContent).toBe("It was a part of this task.");
+    expect([...card.querySelectorAll(".need-act button")].map((b) => b.textContent)).toEqual(["Start anyway", "Drop this task"]);
+    expect([...card.querySelectorAll(".need-starts")].map((b) => b.textContent)).toEqual(
+      ["The other parts go on without #501.", "It stops with its open parts, and their issues close as not planned. What merged stays merged."]);
+    expect(ackText({ kind: "retry" }, { kind: "recovery", id: "child_dropped", what: "w", waitsFor: { issue: 501, why: "reverted" } })).toBe("✓ Requested — the other parts go on.");
   });
   it("a recovery card offers only what the factory takes: no Retry at a held task cap, and no deeper promise without one", () => {
     const retries: boolean[] = [];

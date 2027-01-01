@@ -79,9 +79,15 @@ to 5 parts instead of one change. The task waits with `factory/split-proposed` (
 | Accept | `/factory split`, `maku split accept <task>` or **Accept split** | Each part opens as a sub-issue, `Part k of N of #p`, labelled `factory/child-of:#p`, charged to you |
 | Run it whole | `/factory retry`, `maku split decline <task>` or **Keep as one** | The task runs as one, on the scope already written |
 
-Parts open one at a time, each after the previous one is `Done`. The whole family shares one budget;
-merging the last part completes the parent, and closing a part unmerged ends it. The parts show as
-lanes on the room's rail, a table in the issue's status comment, a Slack line and `maku status`.
+Parts open one at a time, each once the work of the previous one is done: its pull request merged, or
+somebody closed its issue as completed. The whole family shares one budget, and the last part completes
+the parent. The parts show as lanes on the room's rail, a table in the issue's status comment, a Slack
+line and `maku status`.
+
+When a part is closed as not planned or as a duplicate, deleted or moved, or its change is reverted, the
+parent asks what to do, as [a task that waits](#whole-plans) does: go on without that part, or drop the
+task with its open parts. Until you answer nothing is closed, the parts that are open go on, and no other
+part opens.
 
 **Two parts at once.** Where the factory sets `split.parallel: 2` on the workflow's
 [`loops` row]({{< relref "/docs/reference/config.md#split" >}}), two parts run

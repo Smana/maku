@@ -868,7 +868,8 @@ func (c *card) actions(s summary.Summary) {
 					"split with "+c.command("maku plan split "+s.Room))
 			case summary.NeedRecovery:
 				if n.WaitsFor != nil {
-					can = append(can, "start it anyway with "+c.command("maku retry "+s.Room),
+					_, retry := summary.AskWords(n.ID, n.WaitsFor)
+					can = append(can, retry+" with "+c.command("maku retry "+s.Room),
 						"drop "+summary.DropWords(n.WaitsFor)+" with "+c.command("maku cancel --discard "+s.Room))
 					break
 				}

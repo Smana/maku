@@ -81,7 +81,7 @@ func needsYouDefault(e webhook.Event, sum summary.Summary, stop string) string {
 	switch {
 	case e.Type == "room.ended" && isEscalatedEnd(e.State):
 		return stop
-	case reason == "needs_author" || reason == "split_proposed" || reason == reasonDependencyDropped || hasOpenQuestion(sum):
+	case reason == "needs_author" || reason == "split_proposed" || asksAboutLost(reason) || hasOpenQuestion(sum):
 		return stop
 	case reason == "approval" || e.ApprovalID != "":
 		return "If nothing is done, it stays parked until the deadline."

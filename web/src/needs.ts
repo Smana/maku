@@ -47,7 +47,7 @@ export function ackText(action: Record<string, unknown>, n?: NeedItem): string {
     case "split": return action.decision === "accept" ? "✓ Split accepted — the parts open one at a time." : "✓ Running it whole — the implementer starts next.";
     case "stop":
     case "cancel": return "✓ Drop requested.";
-    case "retry": return n?.waitsFor ? "✓ Start requested — a run starts next." : action.deeper ? "↻ Deeper run requested — it starts next." : "↻ Retry requested — a new run starts next.";
+    case "retry": return n?.waitsFor ? (lostPart(n) ? "✓ Requested — the other parts go on." : "✓ Start requested — a run starts next.") : action.deeper ? "↻ Deeper run requested — it starts next." : "↻ Retry requested — a new run starts next.";
     default: return "✓ Sent.";
   }
 }
@@ -145,6 +145,9 @@ const NEED_TITLE: Record<string, string> = {
   capability_approval: "Run this cloud check?",
   hold: "Let the task go on?",
 };
+
+// lostPart: a split asks about a part of its own, where any other task asks about an issue it waited for.
+const lostPart = (n: NeedItem) => n.id === "child_dropped";
 
 // recoveryTitle names only what the card offers: Retry unless the task cap holds (F-4), and Run
 // again deeper only when a deeper workflow is offered. A dropped dependency's says what happened.
@@ -325,14 +328,15 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
       choice(button("Split", "need-plan-split", () => ctx.hands.plan!("split")), `The scoper splits the plan into parts. ${costNotKnown}`),
     );
   } else if (n.kind === "recovery" && n.waitsFor) {
-    // Today's retry and today's stop with discard, named for what they do to a task that never ran.
+    // Today's retry and today's stop with discard, named for what they do without the lost issue.
     const start = actEnabled("retry") && ctx.hands.retry, drop = ctx.hands.drop;
     performed = !!(start || drop);
     if (start) bar.append(choice(confirmButton("Start anyway", "need-retry", () => start(false), undefined, { tone: "primary" }),
-      `It starts now, without waiting for #${n.waitsFor.issue} or any other issue. ${leftWords(ctx.left)}`));
+      lostPart(n) ? `The other parts go on without #${n.waitsFor.issue}.` : `It starts now, without waiting for #${n.waitsFor.issue} or any other issue. ${leftWords(ctx.left)}`));
     const all = 1 + (n.waitsFor.behind ?? 0); // with what waits behind it
     if (drop) bar.append(choice(confirmButton(all > 1 ? `Drop all ${all}` : "Drop this task", "need-drop", drop, undefined, { tone: "destructive" }),
-      all > 1 ? "They stop, and their issues close as not planned." : "It stops, and its issue closes as not planned."));
+      lostPart(n) ? "It stops with its open parts, and their issues close as not planned. What merged stays merged."
+        : all > 1 ? "They stop, and their issues close as not planned." : "It stops, and its issue closes as not planned."));
     if (!performed) bar.append(isGitHubUrl(n.url) ? goLink("Open the issue", n.url!) : where("Only a maintainer starts or drops this task."));
   } else if (n.kind === "recovery") {
     if (n.retryHeld && !n.deeper?.workflow) {

@@ -23,8 +23,14 @@ const (
 	actNoQuestionLine        = "This task has no open question."
 )
 
-// reasonDependencyDropped is the wait of a task whose dependency was dropped: start it anyway, or drop it.
-const reasonDependencyDropped = "dependency_dropped"
+// reasonChildDropped is the wait of a split about a part it lost.
+const reasonChildDropped = "child_dropped"
+
+// asksAboutLost reports a wait about a lost issue, one the task waited for or a part of its split: a retry goes
+// on without it, or the task is dropped.
+func asksAboutLost(reason string) bool {
+	return reason == "dependency_dropped" || reason == reasonChildDropped
+}
 
 // waitingLine renders a room.waiting_for_human thread line under the needs_you class (G6):
 // mentions the one actor who can act (when recorded), states what is asked and the recommended
@@ -38,9 +44,10 @@ func waitingLine(e webhook.Event, sum summary.Summary, th Thread, roomsURL, stop
 		return mentionPrefix(th.actorFor("needs_author")) + "The scoper asks: " + q + ". Reply to answer. " + needsYouDefault(e, sum, stop)
 	}
 	url := strings.TrimSuffix(roomsURL, "/") + "/r/" + e.Room
-	if w := sum.Status.WaitsFor; w != nil && reason == reasonDependencyDropped {
-		return mentionPrefix(th.actorFor(reason)) + "Needs you: " + summary.LostWords(&w.WaitsForFact) + "; this task was waiting for it" + summary.BehindWords(&w.WaitsForFact) + ". " +
-			"Start it anyway (`/factory retry` on the issue), or drop " + summary.DropWords(&w.WaitsForFact) + " on the room page, " + url + ". " + needsYouDefault(e, sum, stop)
+	if w := sum.Status.WaitsFor; w != nil && asksAboutLost(reason) {
+		lost, retry := summary.AskWords(reason, &w.WaitsForFact)
+		return mentionPrefix(th.actorFor(reason)) + "Needs you: " + summary.LostWords(&w.WaitsForFact) + "; " + lost + ". " + strings.ToUpper(retry[:1]) + retry[1:] +
+			" (`/factory retry` on the issue), or drop " + summary.DropWords(&w.WaitsForFact) + " on the room page, " + url + ". " + needsYouDefault(e, sum, stop)
 	}
 	head := "Needs you (" + webhook.Clip("reason", e.Reason) + ")"
 	if gp := gatePart(sum); gp != "" {

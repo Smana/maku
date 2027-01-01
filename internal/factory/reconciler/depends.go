@@ -39,6 +39,7 @@ type dependency struct {
 	reverted time.Time // when one of them was last reverted, zero for never
 	pulls    []int     // its pull requests, as far as they are known
 	closed   string    // who closed it as completed, in words, when no merge Maku knows of did the work
+	open     bool      // its issue is open, as this pass read it
 }
 
 // awaitDependencies reports whether t still waits for an issue it depends on, and records which: it holds
@@ -87,8 +88,8 @@ func (r *Reconciler) dependencyReturn(ctx context.Context, t *v1alpha1.Task) boo
 	return t.Status.Phase == v1alpha1.PhaseTriaged
 }
 
-// startedAnyway applies a maintainer's plain retry of a task that waits. It is read before the issues the
-// task waits for, so one that GitHub cannot read never holds the task for good.
+// startedAnyway applies a maintainer's plain retry of a task that waits, or of a split that asks about a
+// part. It is read before the issues it waits for, so one that GitHub cannot read never holds it for good.
 func (r *Reconciler) startedAnyway(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) (bool, error) {
 	c, deeper, ok, err := r.retryAnnotation(ctx, cfg, t)
 	if err == nil && (!ok || deeper) {
@@ -102,10 +103,16 @@ func (r *Reconciler) startedAnyway(ctx context.Context, cfg *config.Config, t *v
 }
 
 // startAnyway is what a retry means to a task that waited for an issue or asked about one, its reason until
-// then: it waits for none of them any more.
+// then: it waits for none of them any more. A split goes on without the part it asked about.
 func startAnyway(t *v1alpha1.Task, reason string) {
-	if reason == ReasonWaitingDependency || reason == ReasonDependencyDropped {
+	switch reason {
+	case ReasonWaitingDependency, ReasonDependencyDropped:
 		t.Status.StartAnyway, t.Status.WaitsFor = true, nil
+	case ReasonChildDropped:
+		if c := askedPart(t); c != nil {
+			c.Without = true
+		}
+		t.Status.WaitsFor = nil
 	}
 }
 
@@ -120,15 +127,25 @@ func (r *Reconciler) sayWhoDidTheWork(ctx context.Context, t *v1alpha1.Task) err
 		return err
 	}
 	for _, d := range deps {
-		if d.closed == "" {
-			continue
-		}
-		if err := narrate.Room(ctx, r.Rooms, t, "dependency-"+strconv.Itoa(d.issue), d.closed+".",
-			func(ctx context.Context) error { return r.Client.Status().Update(ctx, t) }); err != nil {
+		if err := r.sayClosed(ctx, t, d); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// sayClosed posts in t's room, once, who closed d's issue as completed, when nobody's merge says it. It
+// writes a copy of t, since an update replaces what its caller still points into.
+func (r *Reconciler) sayClosed(ctx context.Context, t *v1alpha1.Task, d dependency) error {
+	if d.closed == "" {
+		return nil
+	}
+	return narrate.Room(ctx, r.Rooms, t, "dependency-"+strconv.Itoa(d.issue), d.closed+".", func(ctx context.Context) error {
+		written := t.DeepCopy()
+		err := r.Client.Status().Update(ctx, written)
+		t.ResourceVersion = written.ResourceVersion
+		return err
+	})
 }
 
 // waitsFor is the dependency that holds t back (spec.dependsOn), nil when none does. A dropped or a
@@ -173,10 +190,10 @@ func (r *Reconciler) behind(ctx context.Context, t *v1alpha1.Task) ([]*v1alpha1.
 	return out, nil
 }
 
-// dropBehind discards what waits behind t with it, while t asks about a dropped dependency (WS6): each is
-// told before t's own issue closes as not planned, or it would ask about that one in its turn.
+// dropBehind discards what waits behind t with it, while t asks about a dropped dependency or a lost part
+// (WS6): each is told before t's own issue closes as not planned, or it would ask about that one in its turn.
 func (r *Reconciler) dropBehind(ctx context.Context, t *v1alpha1.Task) error {
-	if t.Status.Phase != v1alpha1.PhaseEscalated || t.Status.Reason != ReasonDependencyDropped {
+	if t.Status.Phase != v1alpha1.PhaseEscalated || t.Status.Reason != ReasonDependencyDropped && !asksAboutPart(t) {
 		return nil
 	}
 	behind, err := r.behind(ctx, t)
@@ -277,7 +294,7 @@ func (r *Reconciler) readTask(ctx context.Context, dt *v1alpha1.Task, d *depende
 // settleDependency says from what d holds, and from its issue unless a merge already settles it, whether
 // its work is done. A revert comes first: Maku's own leaves the issue closed as completed.
 func (r *Reconciler) settleDependency(ctx context.Context, d *dependency) error {
-	d.why, d.closed, d.done = "", "", d.merged
+	d.why, d.closed, d.open, d.done = "", "", false, d.merged
 	if d.merged.After(d.reverted) {
 		return nil
 	}
@@ -285,6 +302,7 @@ func (r *Reconciler) settleDependency(ctx context.Context, d *dependency) error 
 	if err != nil {
 		return fmt.Errorf("read the issue a task waits for: %w", err)
 	}
+	d.open = !st.Closed && !st.Gone && !st.Moved
 	closed := st.Closed && (d.reverted.IsZero() || st.ClosedAt.After(d.reverted))
 	switch {
 	case st.Gone, st.Moved:

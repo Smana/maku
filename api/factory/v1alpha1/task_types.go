@@ -675,8 +675,8 @@ type TaskStatus struct {
 	Reason string `json:"reason,omitempty"`
 	// +optional
 	PhaseSince *metav1.Time `json:"phaseSince,omitempty"`
-	// The issue the task waits for before it starts (spec.dependsOn), the most pressing of them. Unset
-	// once nothing holds the task back.
+	// The issue the task waits for before it starts (spec.dependsOn), the most pressing of them, or the
+	// lost part its split asks about. Unset once nothing holds the task back.
 	// +optional
 	WaitsFor *WaitsFor `json:"waitsFor,omitempty"`
 	// A maintainer started the task anyway: spec.dependsOn holds it back no longer.
@@ -1064,6 +1064,9 @@ type SplitChild struct {
 	// +kubebuilder:validation:Enum=landed;dropped;reverted
 	// +optional
 	Outcome string `json:"outcome,omitempty"`
+	// A maintainer let the split go on without this part, which was dropped or reverted.
+	// +optional
+	Without bool `json:"without,omitempty"`
 }
 
 // FactsLedger is which facts a room seq carries, and whether the broker has them.

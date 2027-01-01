@@ -941,14 +941,12 @@ func (r *Reconciler) stop(ctx context.Context, cfg *config.Config, t *v1alpha1.T
 		splitExit = SplitSuperseded // SL4 (c): the author edited, a maintainer re-labelled
 	}
 	r.leaveSplit(ctx, t, splitExit)
-	if sp := t.Status.Split; t.Status.Phase == v1alpha1.PhaseSplit && sp != nil { // its open parts stop with it (SL12)
-		newest, _, err := r.family(ctx, t)
-		if err != nil {
-			return err
-		}
-		if err := r.stopOpenParts(ctx, sp, newest); err != nil {
-			return err
-		}
+	parts := StopFamilyDropped
+	if why == StopDiscarded && asksAboutPart(t) { // the drop its question offers takes them too
+		parts = "discard"
+	}
+	if err := r.stopOpenParts(ctx, t, parts); err != nil {
+		return err
 	}
 	return r.end(ctx, cfg, t, v1alpha1.PhaseStopped, why)
 }

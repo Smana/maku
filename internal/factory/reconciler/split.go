@@ -65,7 +65,7 @@ const (
 	SplitSuperseded = "superseded"
 	SplitExpired    = "expired"
 	SplitIgnored    = "ignored"
-	// StopFamilyDropped is the stop annotation of a part stopped because its family ended Closed.
+	// StopFamilyDropped is the stop annotation of a part stopped because its family ended.
 	StopFamilyDropped = "family_dropped"
 	ChildLanded       = "landed"
 	ChildDropped      = "dropped"
@@ -129,13 +129,16 @@ type SplitDecisionAnnotation struct {
 
 // escalatedSplit is the escalated wait of a task with a split (SL4, SR8, SR9, phase G1). A
 // proposed split waits for POST /v1/tasks/{task}/splits or /factory split, read before
-// /factory retry. An approved parent, escalated on its family's budget, never runs an implementer:
-// only its expiry ends it. done is false when escalated goes on as for any task.
+// /factory retry. An approved parent never runs an implementer: one that asks about a lost part waits
+// for its answer (partAnswer), and only the expiry ends one escalated on its family's budget. done is
+// false when escalated goes on as for any task.
 func (r *Reconciler) escalatedSplit(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) (bool, error) {
 	sp := t.Status.Split
 	switch {
 	case sp == nil:
 		return false, nil
+	case asksAboutPart(t):
+		return true, r.partAnswer(ctx, cfg, t)
 	case sp.State == SplitApproved:
 		return true, r.expireEscalation(ctx, cfg, t)
 	case sp.State != SplitProposed || t.Status.Reason != ReasonSplitProposed:
@@ -155,6 +158,97 @@ func (r *Reconciler) escalatedSplit(ctx context.Context, cfg *config.Config, t *
 		return false, err
 	}
 	return true, r.approveSplit(ctx, cfg, t, c)
+}
+
+// asksAboutPart reports the parent of an approved split that waits for a person's word on a part it lost.
+func asksAboutPart(t *v1alpha1.Task) bool {
+	return splitApproved(t) && t.Status.Phase == v1alpha1.PhaseEscalated && t.Status.Reason == ReasonChildDropped
+}
+
+// askAboutPart asks the maintainers what becomes of t's split once part c is dropped, missing or reverted (WS4
+// to WS6): go on without it, or drop the task. Until then nothing is closed, no other part opens, and the
+// open ones go on.
+func (r *Reconciler) askAboutPart(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, c *v1alpha1.SplitChild, why string) error {
+	if err := r.losePart(ctx, t, c, why); err != nil {
+		return err
+	}
+	r.to(t, v1alpha1.PhaseEscalated, ReasonChildDropped)
+	narrateLater(t, narrate.DependencyLost(t, r.repo(cfg, t).Maintainers, cfg.RoomsURL))
+	r.outcome(ctx, cfg, t)
+	return nil
+}
+
+// losePart records why part c is lost, on it and as what t asks about.
+func (r *Reconciler) losePart(ctx context.Context, t *v1alpha1.Task, c *v1alpha1.SplitChild, why string) error {
+	behind, err := r.behind(ctx, t)
+	if err != nil {
+		return err
+	}
+	c.Outcome = ChildDropped
+	if why == v1alpha1.WaitReverted {
+		c.Outcome = ChildReverted
+	}
+	t.Status.WaitsFor = &v1alpha1.WaitsFor{Issue: int32(c.Issue), Why: why, Behind: int32(len(behind))} //nolint:gosec // an issue number, and tasks of one namespace
+	return nil
+}
+
+// partAnswer is the wait of a parent that asks about a part. A maintainer's retry goes on without it, read
+// before GitHub is; the question goes away once the part runs again, is open again or is done after all; else
+// the expiry ends the task.
+func (r *Reconciler) partAnswer(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
+	on, err := r.startedAnyway(ctx, cfg, t)
+	if err != nil {
+		return err
+	}
+	if !on {
+		if on, err = r.partReturn(ctx, t); err != nil { // no answer: the question stays, and its clock runs
+			r.log().Warn("lost part unreadable", "task.id", t.Name, "err", err)
+		}
+	}
+	if !on {
+		return r.expireEscalation(ctx, cfg, t)
+	}
+	t.Status.NextTrigger = "" // the parent runs nothing itself
+	r.to(t, v1alpha1.PhaseSplit, "")
+	return nil
+}
+
+// partReturn reads again the part t asks about, and reports whether the question went away by itself.
+func (r *Reconciler) partReturn(ctx context.Context, t *v1alpha1.Task) (bool, error) {
+	c := askedPart(t)
+	if c == nil {
+		return true, nil
+	}
+	newest, _, err := r.family(ctx, t)
+	if err != nil {
+		return false, err
+	}
+	if n := newest[c.Index]; n == nil || over(n) {
+		deps, err := r.dependencies(ctx, t.Spec.Repository, []int{c.Issue})
+		if err != nil {
+			return false, err
+		}
+		if d := deps[0]; d.why != "" && !d.open {
+			return false, r.losePart(ctx, t, c, d.why)
+		}
+	}
+	c.Outcome, t.Status.WaitsFor = "", nil
+	return true, nil
+}
+
+// askedPart is the part t asks about, nil for none.
+func askedPart(t *v1alpha1.Task) *v1alpha1.SplitChild {
+	for i := range t.Status.Split.Children {
+		if c := &t.Status.Split.Children[i]; t.Status.WaitsFor != nil && c.Issue == int(t.Status.WaitsFor.Issue) {
+			return c
+		}
+	}
+	return nil
+}
+
+// over reports a part's task that runs nothing more unless a person asks it to.
+func over(n *v1alpha1.Task) bool {
+	return v1alpha1.TerminalPhase(n.Status.Phase) || n.Status.Phase == v1alpha1.PhaseEscalated
 }
 
 func (r *Reconciler) splitDecisionAnnotation(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) (string, forge.Comment, bool, error) {
@@ -511,7 +605,7 @@ func (r *Reconciler) inherit(ctx context.Context, cfg *config.Config, t *v1alpha
 	case err != nil:
 		return "", err
 	}
-	if p.Status.Phase != v1alpha1.PhaseSplit || p.Spec.Split == nil || p.Status.Split == nil {
+	if p.Status.Phase != v1alpha1.PhaseSplit && !asksAboutPart(&p) || p.Spec.Split == nil || p.Status.Split == nil {
 		return "parent_not_split", nil
 	}
 	left, err := r.familyLeft(ctx, &p)
@@ -545,10 +639,10 @@ func (r *Reconciler) inherit(ctx context.Context, cfg *config.Config, t *v1alpha
 }
 
 // splitting is the parent's wait in Split (SL7, SL12, SR13, phase H3): it records each part's
-// outcome from its newest generation, ends the family on a revert or a drop, opens the next
-// eligible part(s) (at most 2 when parallel == 2, disjoint files, valid checks, and no dependency
-// between them; 1 otherwise or after outside_declared_files serialises the family), and closes the
-// parent when every part lands.
+// outcome from its newest generation and its issue, asks about one that was dropped or reverted,
+// opens the next eligible part(s) (at most 2 when parallel == 2, disjoint files, valid checks, and
+// no dependency between them; 1 otherwise or after outside_declared_files serialises the family),
+// and closes the parent when every part landed, or was left out.
 func (r *Reconciler) splitting(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
 	if _, _, err := r.observe(ctx, t); err != nil { // the scoper's late readings land (R49)
 		return err
@@ -568,12 +662,8 @@ func (r *Reconciler) splitting(ctx context.Context, cfg *config.Config, t *v1alp
 		n := newest[c.Index]
 		if n != nil {
 			c.Task = n.Name
-			if n.Status.Phase == v1alpha1.PhaseReverted {
-				c.Outcome = ChildReverted
-				return r.endFamily(ctx, cfg, t, newest, v1alpha1.PhaseClosed, ReasonChildDropped)
-			}
 		}
-		if c.Outcome == ChildLanded {
+		if c.Without || c.Outcome == ChildLanded && (n == nil || n.Status.Phase != v1alpha1.PhaseReverted) {
 			landedByIdx[int(c.Index)] = true
 			continue
 		}
@@ -585,17 +675,20 @@ func (r *Reconciler) splitting(ctx context.Context, cfg *config.Config, t *v1alp
 			landedByIdx[int(c.Index)] = true
 		case n.Status.Phase == v1alpha1.PhaseRejected && n.Status.Reason == ReasonBudgetFamily:
 			return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, ReasonBudgetFamily)
-		case v1alpha1.TerminalPhase(n.Status.Phase) || n.Status.Phase == v1alpha1.PhaseEscalated:
+		case over(n):
 			if n.Status.Phase == v1alpha1.PhaseEscalated && n.Status.Reason == ReasonOutsideDeclaredFiles {
 				sp.Serialised = true
 			}
-			iss, err := r.gh(ctx).Issue(ctx, c.Issue)
+			deps, err := r.readDependencies(ctx, t.Spec.Repository, []int{c.Issue})
 			if err != nil {
 				return err
 			}
-			if iss.State == "CLOSED" {
-				c.Outcome = ChildDropped
-				return r.endFamily(ctx, cfg, t, newest, v1alpha1.PhaseClosed, ReasonChildDropped)
+			if err := r.settlePart(ctx, cfg, t, c, deps[0]); err != nil || asksAboutPart(t) {
+				return err
+			}
+			if c.Outcome == ChildLanded { // a person finished it
+				landedByIdx[int(c.Index)] = true
+				continue
 			}
 			if n.Status.Phase == v1alpha1.PhaseEscalated {
 				anyEscalated = true
@@ -606,6 +699,12 @@ func (r *Reconciler) splitting(ctx context.Context, cfg *config.Config, t *v1alp
 		}
 	}
 	if len(landedByIdx) == int(sp.Of) {
+		if back, err := r.takenBack(ctx, cfg, t); back || err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(sp.Children, func(c v1alpha1.SplitChild) bool { return c.Outcome == ChildLanded }) {
+			return r.endFamily(ctx, cfg, t, newest, v1alpha1.PhaseClosed, ReasonChildDropped) // it went on without every part
+		}
 		if err := r.gh(ctx).CloseIssue(ctx, t.Spec.Issue); err != nil {
 			return err // closing a closed issue is no error, so a replay closes again harmlessly
 		}
@@ -637,7 +736,7 @@ func (r *Reconciler) splitting(ctx context.Context, cfg *config.Config, t *v1alp
 	}
 	rc := r.repo(cfg, t)
 	runReserve := runMicroUSD(triage.BudgetFor(cfg, t.Spec.Split.ChildTier))
-	for len(openChildren) < limit {
+	for looked := false; len(openChildren) < limit; looked = true {
 		var nextIdx int32
 		for k := int32(1); k <= sp.Of; k++ {
 			if openedByIdx[k] {
@@ -681,6 +780,11 @@ func (r *Reconciler) splitting(ctx context.Context, cfg *config.Config, t *v1alp
 			}
 			break
 		}
+		if !looked {
+			if back, err := r.takenBack(ctx, cfg, t); back || err != nil {
+				return err
+			}
+		}
 		if err := r.openChild(ctx, cfg, t, nextIdx); err != nil {
 			return err
 		}
@@ -690,18 +794,60 @@ func (r *Reconciler) splitting(ctx context.Context, cfg *config.Config, t *v1alp
 	return nil
 }
 
+// settlePart records what became of part c from its issue's work d: landed once that is done, whoever did it;
+// open again while its issue is; else t asks about it.
+func (r *Reconciler) settlePart(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, c *v1alpha1.SplitChild, d dependency) error {
+	switch {
+	case d.why == "":
+		if err := r.sayClosed(ctx, t, d); err != nil {
+			return err
+		}
+		c.Outcome = ChildLanded
+	case d.open:
+		c.Outcome = ""
+	default:
+		return r.askAboutPart(ctx, cfg, t, c, d.why)
+	}
+	return nil
+}
+
+// takenBack reports whether a landed part was reverted, so that t waits for it or asks about it. It is read
+// before the split takes its next step: no task records a revert that a person made with GitHub's button.
+func (r *Reconciler) takenBack(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) (bool, error) {
+	var landed []*v1alpha1.SplitChild
+	var issues []int
+	for i := range t.Status.Split.Children {
+		if c := &t.Status.Split.Children[i]; c.Outcome == ChildLanded {
+			landed, issues = append(landed, c), append(issues, c.Issue)
+		}
+	}
+	if len(issues) == 0 {
+		return false, nil
+	}
+	deps, err := r.readDependencies(ctx, t.Spec.Repository, issues)
+	if err == nil {
+		err = r.readReverts(ctx, t.Spec.Repository, deps)
+	}
+	if err != nil {
+		return false, err
+	}
+	for i, d := range deps {
+		if d.why == v1alpha1.WaitReverted {
+			return true, r.settlePart(ctx, cfg, t, landed[i], d)
+		}
+	}
+	return false, nil
+}
+
 // endFamily ends the parent (SL12, SR14): one comment listing the parts and their pull requests,
 // each part counted once, the tier unscored.
 func (r *Reconciler) endFamily(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, newest map[int32]*v1alpha1.Task, phase, reason string) error {
-	sp := t.Status.Split
-	if phase == v1alpha1.PhaseClosed { // a part still running must not outlive its family (SL12)
-		if err := r.stopOpenParts(ctx, sp, newest); err != nil {
-			return err
-		}
-	}
 	var parts []narrate.Part
-	for _, c := range sp.Children {
+	for _, c := range t.Status.Split.Children {
 		p := narrate.Part{Index: c.Index, Issue: c.Issue, Outcome: c.Outcome}
+		if c.Without {
+			p.Outcome += ", the split went on without it"
+		}
 		if n := newest[c.Index]; n != nil && n.Status.PullRequest != nil {
 			p.PR = n.Status.PullRequest.URL
 		}
@@ -719,16 +865,24 @@ func merged(n *v1alpha1.Task) bool {
 	return n.Status.PullRequest != nil && n.Status.PullRequest.MergedAt != nil
 }
 
-// stopOpenParts annotates the stop on every part whose newest generation has not ended, so a
-// running part never merges on a tree without the part before it; each is recorded dropped.
-func (r *Reconciler) stopOpenParts(ctx context.Context, sp *v1alpha1.SplitStatus, newest map[int32]*v1alpha1.Task) error {
-	for i := range sp.Children {
-		c := &sp.Children[i]
+// stopOpenParts annotates the stop value on every part of t's split whose newest generation has not
+// ended, so none outlives its family (SL12); each is recorded dropped. It does so while t waits for
+// its parts, or asks about one.
+func (r *Reconciler) stopOpenParts(ctx context.Context, t *v1alpha1.Task, value string) error {
+	if t.Status.Split == nil || t.Status.Phase != v1alpha1.PhaseSplit && !asksAboutPart(t) {
+		return nil
+	}
+	newest, _, err := r.family(ctx, t)
+	if err != nil {
+		return err
+	}
+	for i := range t.Status.Split.Children {
+		c := &t.Status.Split.Children[i]
 		n := newest[c.Index]
 		if n == nil || v1alpha1.TerminalPhase(n.Status.Phase) || c.Outcome != "" || merged(n) {
 			continue
 		}
-		if err := r.askStop(ctx, n, StopFamilyDropped); err != nil {
+		if err := r.askStop(ctx, n, value); err != nil {
 			return err
 		}
 		c.Outcome = ChildDropped
@@ -752,8 +906,8 @@ func (r *Reconciler) countFamily(ctx context.Context, t *v1alpha1.Task) {
 }
 
 // tellParent is SP6: a part reverted after its parent closed, or while it waits Escalated on its
-// family's budget, comments on the parent issue, once. While the parent is in Split, its own pass
-// ends the family on the revert (SL12). It is best effort: GitHub's revert is not idempotent, so a
+// family's budget or on another part, comments on the parent issue, once. While the parent is in
+// Split, its own pass asks about the revert. It is best effort: GitHub's revert is not idempotent, so a
 // failure here must never fail the revert that already opened its pull request.
 func (r *Reconciler) tellParent(ctx context.Context, t *v1alpha1.Task, revert int) {
 	if t.Spec.Parent == nil {
@@ -769,7 +923,7 @@ func (r *Reconciler) tellParent(ctx context.Context, t *v1alpha1.Task, revert in
 		case p.Status.Phase == v1alpha1.PhaseDone:
 			closed, tell = true, true
 		case p.Status.Phase == v1alpha1.PhaseEscalated && p.Status.Split != nil && p.Status.Split.State == SplitApproved:
-			// Waiting on budget-family: the part no longer stands, so the parent's expiry must not count it landed.
+			// The part no longer stands, so the parent's expiry must not count it landed.
 			for i := range p.Status.Split.Children {
 				if c := &p.Status.Split.Children[i]; c.Index == t.Spec.Parent.Index {
 					c.Outcome = ChildReverted
