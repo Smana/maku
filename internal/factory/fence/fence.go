@@ -32,8 +32,8 @@ var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // ValidName reports whether name can be a factory's name in the fence file.
 func ValidName(name string) bool { return nameRE.MatchString(name) }
 
-// Parse reads a fence file's ownership: factory, and the classes and hardening keys it does not
-// read. Any other key is an error, and the caller treats the repository as not owned.
+// Parse reads a fence file's ownership: factory, and the names of the other keys the file may hold,
+// which it does not read. Any other key is an error, and the caller treats the repository as not owned.
 func Parse(raw []byte) (string, error) {
 	j, err := yaml.YAMLToJSON(raw)
 	if err != nil {
@@ -55,6 +55,9 @@ func Parse(raw []byte) (string, error) {
 		// Capabilities is the repository's opted-in capability binding IDs (fence.CapabilityIDs),
 		// validated independently so malformed entries never change ownership.
 		Capabilities json.RawMessage `json:"capabilities"`
+		// Workflow is the repository's choice among the platform's workflows (config.WorkflowChoice): a
+		// block that does not parse leaves the last valid one in place, and the owner with it.
+		Workflow json.RawMessage `json:"workflow"`
 	}
 	if err := dec.Decode(&f); err != nil {
 		return "", errors.New("fence: not {factory: <name>}")

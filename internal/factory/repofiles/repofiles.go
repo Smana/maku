@@ -23,6 +23,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/fence"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 	"github.com/Smana/maku/internal/factory/repopath"
@@ -42,6 +43,7 @@ const (
 	CodeMergePolicyInvalid  Code = "merge_policy_invalid"
 	CodeHardeningInvalid    Code = "hardening_invalid"
 	CodeCapabilitiesInvalid Code = "capabilities_invalid"
+	CodeWorkflowInvalid     Code = "workflow_invalid"
 	CodeChecksInvalid       Code = "checks_invalid"
 	CodeTestsInvalid        Code = "tests_invalid"
 	CodeSteeringInvalid     Code = "steering_invalid"
@@ -213,6 +215,12 @@ func lintFence(path string, raw []byte) []Finding {
 				Code:    CodeCapabilitiesInvalid,
 				Message: err.Error(),
 			})
+		}
+	}
+
+	if block, has := root["workflow"]; has {
+		if _, err := config.ParseWorkflowChoice(block); err != nil {
+			out = append(out, Finding{Path: path, Code: CodeWorkflowInvalid, Message: err.Error()})
 		}
 	}
 

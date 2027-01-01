@@ -34,6 +34,8 @@ func TestParse(t *testing.T) {
 		// B15: the binding shape never decides ownership either (found by PR H: it read as not owned).
 		"bindings beside factory":    {"factory: aws-0\nmergePolicies: [{name: docs-links, mode: live}]\n", "aws-0", true},
 		"invalid bindings still own": {"factory: aws-0\nmergePolicies: {not: a list}\n", "aws-0", true},
+		"a workflow beside factory":  {"factory: aws-0\nworkflow: {default: careful}\n", "aws-0", true},
+		"an invalid one still owns":  {"factory: aws-0\nworkflow: [careful]\n", "aws-0", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := Parse([]byte(tc.in))
