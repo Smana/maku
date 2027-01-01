@@ -23,7 +23,7 @@ import (
 const factoryAuthor = "maku-demo[bot]"
 
 // issueSnapshotQuery is the serialization of the Issue query struct in internal/factory/forge/github.go.
-const issueSnapshotQuery = `query($name:String!$number:Int!$owner:String!){repository(owner: $owner, name: $name){issue(number: $number){number,url,title,body,state,stateReason,author{__typename,login},authorAssociation,createdAt,closedAt,lastEditedAt,labels(first: 50){nodes{name}},timelineItems(itemTypes: [RENAMED_TITLE_EVENT], last: 1){nodes{... on RenamedTitleEvent{createdAt}}}}}}`
+const issueSnapshotQuery = `query($name:String!$number:Int!$owner:String!){repository(owner: $owner, name: $name){issue(number: $number){number,url,title,body,state,stateReason,author{__typename,login},authorAssociation,createdAt,closedAt,lastEditedAt,editor{__typename,login},labels(first: 50){nodes{name}},timelineItems(itemTypes: [RENAMED_TITLE_EVENT], last: 1){nodes{... on RenamedTitleEvent{createdAt,actor{__typename,login}}}}}}}`
 
 type restIssue struct {
 	ID        int64     `json:"id"`
