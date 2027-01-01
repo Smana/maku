@@ -898,6 +898,13 @@ spec:
                 - ids
                 - runId
                 type: object
+              editedText:
+                description: |-
+                  The sha256 of the issue's text as it was edited after the project's Start, for a task that has not run yet:
+                  the text it reads next, or the one it asks about (issue_edited).
+                maxLength: 64
+                pattern: ^[0-9a-f]{64}$
+                type: string
               endedAt:
                 description: |-
                   The task's first end (R34): the settle window counts from it, and Outcome is what it ended

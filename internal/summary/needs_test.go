@@ -659,6 +659,22 @@ func TestAnEscalationWhosePullRequestClosedAsksNothing(t *testing.T) {
 	}
 }
 
+// An issue that someone edited since its project was started asks a maintainer to read it: no run failed.
+func TestAnEditedIssueAsksToBeRead(t *testing.T) {
+	got := summary.Items(summary.NeedsIn{Room: "chld2222", URL: "https://rooms.example/r/chld2222", Repository: "Smana/maku", FactsRead: true,
+		GitHub: summary.GitHubStanding{Login: "bob", MayWrite: true},
+		Facts: &envelope.TaskFacts{Phase: "Escalated", Reason: "issue_edited",
+			Issue: &envelope.IssueFact{Number: 13, URL: "https://github.com/Smana/maku/issues/13"}}})
+	if len(got) != 1 || got[0].Type != summary.TypeBlocked || got[0].Act != "retry" || got[0].URL != "https://github.com/Smana/maku/issues/13" ||
+		got[0].What != "a maintainer reads issue #13 as it is now, then comments `/factory retry` on it to run it, or closes the room" ||
+		got[0].Action.Label != "run it with its new text or close the room" {
+		t.Fatalf("items %+v", got)
+	}
+	if label, text := got[0].Ask(); label != "Review" || text != "Read the new text of issue #13" {
+		t.Errorf("asks %q %q", label, text)
+	}
+}
+
 // Every kind asks in its own few words, under the word the room list has for it (web/test/rooms-list.test.ts).
 // They hold the item's numbers and never its prose: an approval's What is an agent's.
 func TestNeedAsk(t *testing.T) {

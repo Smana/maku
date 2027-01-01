@@ -19,6 +19,10 @@ import (
 // sub-issues and never becomes a task (projects design).
 const reasonProjectUmbrella = "project_umbrella"
 
+// reasonEditedAfterStart is an issue of a project that someone who may not start tasks here edited between its Start and
+// its task (PJ15): nobody who may start it has approved the text it has now.
+const reasonEditedAfterStart = "edited_after_start"
+
 // projectUmbrella reports whether iss carries projects.label. GitHub compares label names
 // without case. With projects off, no issue is an umbrella.
 func projectUmbrella(cfg *config.Config, iss forge.Issue) bool {
@@ -48,16 +52,30 @@ func (p *IssuePoller) startedBy(ctx context.Context, cfg *config.Config, n int, 
 	}
 	for i := range l.Items {
 		s := projectstart.Covering(l.Items[i].Status.Record, rc.Name, int32(n)) //nolint:gosec // an issue number, GitHub's int32
-		if s == nil || !rc.MayStart(s.By, cfg.Budgets) {
+		if s == nil {
 			continue
 		}
-		if w, err := p.writer(ctx, s.By); err != nil {
+		if ok, err := p.mayStart(ctx, cfg, s.By); err != nil {
 			return nil, "", err
-		} else if w {
+		} else if ok {
 			return &v1alpha1.TaskProject{Name: l.Items[i].Name, Start: s.At}, s.By, nil
 		}
 	}
 	return nil, "", nil
+}
+
+// mayStart is whether every one of logins may start tasks here: a maintainer or, with access.start: write, anyone,
+// each able to write on GitHub.
+func (p *IssuePoller) mayStart(ctx context.Context, cfg *config.Config, logins ...string) (bool, error) {
+	for _, login := range logins {
+		if !p.repo(cfg).MayStart(login, cfg.Budgets) {
+			return false, nil
+		}
+		if ok, err := p.writer(ctx, login); err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // startedWorkflow is the workflow a label names on a project's issue, "" for none. The page showed it, with its

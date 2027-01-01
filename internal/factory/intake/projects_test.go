@@ -95,9 +95,25 @@ func TestAProjectsStartBeginsATask(t *testing.T) {
 		"edited before the Start": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
 			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", LastEditedAt: t0.Add(-time.Minute)})
 		}, "github:Smana in zrhrt6hq"},
-		"edited since the Start": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
+		"edited since by someone who may start tasks": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
+			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", LastEditedAt: t0.Add(time.Minute), EditedBy: "Smana"})
+		}, "github:Smana in zrhrt6hq"},
+		"edited since by someone who may not": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
+			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", LastEditedAt: t0.Add(time.Minute), EditedBy: "someone"})
+		}, "edited_after_start"},
+		"renamed since by someone who may not, then edited by someone who may": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
+			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", TitleEditedAt: t0.Add(time.Minute), TitleEditedBy: "someone",
+				LastEditedAt: t0.Add(2 * time.Minute), EditedBy: "Smana"})
+		}, "edited_after_start"},
+		"made a skill request since by someone who may start tasks and maintains nothing": {func(p *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
+			cfg := p.Cfg.(*config.Config)
+			cfg.Repositories[0].Access = config.RepositoryAccess{Start: config.AccessWrite}
+			cfg.Budgets = config.Budgets{EnforcePrincipal: true, PerPerson: config.PerPerson{Enabled: true, DailyUSD: 20}}
+			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", Body: "skill: generate Release notes", LastEditedAt: t0.Add(time.Minute), EditedBy: "dev1"})
+		}, "skill_request_not_maintainer"},
+		"edited since by an account that is gone": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
 			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", LastEditedAt: t0.Add(time.Minute)})
-		}, "edited_after_label"},
+		}, "edited_after_start"},
 		"an issue the Start does not name": {func(_ *IssuePoller, _ *forgetest.Fake, pr *v1alpha1.Project) {
 			pr.Status.Record.Starts[0].Issues[0].Issue = 414
 		}, "unauthorised_labeller"},

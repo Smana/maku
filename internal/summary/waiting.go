@@ -279,6 +279,7 @@ var summaryReasonCodes = []string{
 	"children_merged",
 	"child_dropped",
 	"dependency_dropped",
+	"issue_edited",
 	"family_dropped",
 	"parent_not_split",
 	"parent_missing",

@@ -35,6 +35,7 @@ const FAILURES: Record<string, string> = {
   not_met: "the acceptance checks are unmet", judge_impossible: "cannot be done as asked", pod_lost: "the sandbox was lost",
   run_unschedulable: "no capacity for the run", secret_scan_red: "the secret scan failed",
   review_rounds_exhausted: "the review did not settle", no_verdict: "no review verdict",
+  issue_edited: "its issue was edited",
 };
 
 // The stops the status line names (#644), as internal/summary/runstatus.go's stopWords.

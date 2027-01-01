@@ -664,6 +664,12 @@ type TaskStatus struct {
 	// A maintainer started the task anyway: spec.dependsOn holds it back no longer.
 	// +optional
 	StartAnyway bool `json:"startAnyway,omitempty"`
+	// The sha256 of the issue's text as it was edited after the project's Start, for a task that has not run yet:
+	// the text it reads next, or the one it asks about (issue_edited).
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{64}$`
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	EditedText string `json:"editedText,omitempty"`
 	// The scoper's outcome (scoper design SC8): set when the scoper ends, cleared on a plan revision.
 	// +optional
 	Plan *PlanGateStatus `json:"plan,omitempty"`

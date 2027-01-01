@@ -446,8 +446,19 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	if projectUmbrella(cfg, iss) {
 		return p.refuse(ctx, cfg, n, last, reasonProjectUmbrella)
 	}
-	if iss.LastEditedAt.After(approved) || iss.TitleEditedAt.After(approved) {
-		return p.refuse(ctx, cfg, n, last, "edited_after_label") // R5: the body and the title are the snapshot
+	author := requester                               // who stands for the text: a maintainer, for a skill request
+	if by := iss.EditedSince(approved); len(by) > 0 { // R5: the body and the title are the snapshot
+		if project == nil {
+			return p.refuse(ctx, cfg, n, last, "edited_after_label")
+		}
+		if ok, err := p.mayStart(ctx, cfg, by...); err != nil {
+			return err
+		} else if !ok {
+			return p.refuse(ctx, cfg, n, last, reasonEditedAfterStart)
+		}
+		if i := slices.IndexFunc(by, func(login string) bool { return !rc.IsMaintainer(login) }); i >= 0 {
+			author = by[i]
+		}
 	}
 	if _, elsewhere := ParseDependsOn(iss.Body, rc.Name, n); elsewhere != "" {
 		return p.answer(ctx, cfg, n, narrate.WaitsElsewhere(elsewhere, last.At))
@@ -457,7 +468,7 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 		clean = sanitize.Text
 	}
 	// Skills design D15, R14: a request is read from the issue as labelled, by a maintainer only.
-	skillReq, skillKind, skillRefusal := skillRequestOf(p.repo(cfg), cfg.Skills.TrustedSources, requester, iss.Body, clean)
+	skillReq, skillKind, skillRefusal := skillRequestOf(p.repo(cfg), cfg.Skills.TrustedSources, author, iss.Body, clean)
 	if skillRefusal != "" {
 		p.countSkillRequest(ctx, skillKind, "refused")
 		if skillRefusal == ReasonSkillSourceUntrusted {

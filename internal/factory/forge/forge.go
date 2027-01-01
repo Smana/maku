@@ -176,9 +176,24 @@ type Issue struct {
 	ClosedAt     time.Time // zero while open or unknown
 	Labels       []string
 	LastEditedAt time.Time // the body's last edit; zero when never edited
+	EditedBy     string    // who made it, a bot's with "[bot]"; "" for an account that is gone
 	// The last title rename (a RenamedTitleEvent): lastEditedAt does not cover the title,
 	// which is part of the snapshot (R5).
 	TitleEditedAt time.Time
+	TitleEditedBy string // as EditedBy
+}
+
+// EditedSince is who last changed the body, then the title, of those that changed after at; "" for someone
+// GitHub no longer names. It is empty when neither changed.
+func (i Issue) EditedSince(at time.Time) []string {
+	var by []string
+	if i.LastEditedAt.After(at) {
+		by = append(by, i.EditedBy)
+	}
+	if i.TitleEditedAt.After(at) {
+		by = append(by, i.TitleEditedBy)
+	}
+	return by
 }
 
 // ReviewComment is a review's comment on one line of the diff.

@@ -633,6 +633,11 @@ describe("a need's one action", () => {
       ["The other parts go on without #501.", "It stops with its open parts, and their issues close as not planned. What merged stays merged."]);
     expect(ackText({ kind: "retry" }, { kind: "recovery", id: "child_dropped", what: "w", waitsFor: { issue: 501, why: "reverted" } })).toBe("✓ Requested — the other parts go on.");
   });
+  it("asks to run an issue that was edited since its project's Start with its new text", () => {
+    const edited = needCard({ kind: "recovery", type: "blocked", act: "retry", id: "issue_edited", what: "w", issue: 13 }, { hands: { retry() {} } });
+    expect(edited.querySelector(".need-title")?.textContent).toBe("Run it with its new text?");
+    expect([...edited.querySelectorAll("button")].map((b) => b.textContent)).toContain("Retry");
+  });
   it("a recovery card offers only what the factory takes: no Retry at a held task cap, and no deeper promise without one", () => {
     const retries: boolean[] = [];
     const hands = { retry: (deeper: boolean) => retries.push(deeper), openSession: () => {} };

@@ -4,8 +4,13 @@ package api_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/api"
@@ -282,5 +287,30 @@ func TestAnswerAcceptanceQuestionDoesNotAskAgain(t *testing.T) {
 	}
 	if restarted.Status.Phase != factoryv1.PhaseImplementing || len(env.runs.specs) != 1 {
 		t.Fatalf("restarted task = %s, runs = %d, want Implementing with 1 scoper run", restarted.Status.Phase, len(env.runs.specs))
+	}
+}
+
+// A maintainer's answer starts the issue again in a new task: it is still the work that the project's Start approved,
+// after the same issues and under the same workflow.
+func TestAnAnswerKeepsTheTasksProject(t *testing.T) {
+	tk := makeActTask("3buqdlot", factoryv1.PhaseEscalated, "needs_author")
+	tk.Labels = map[string]string{factoryv1.LabelProject: "zrhrt6hq"}
+	tk.Spec.Project = &factoryv1.TaskProject{Name: "zrhrt6hq", Start: metav1.NewTime(actNow.Add(-time.Hour).Truncate(time.Second))}
+	tk.Spec.DependsOn = []int32{6}
+	tk.Spec.Intake = &factoryv1.TaskIntake{Profile: "careful", Login: "Smana"}
+	env := newActEnv(t, tk)
+	env.forge.SetIssue(makeQuestionIssue("contributor"))
+	if got := actResult(t, postAct(t, env.srv, "slack", "/v1/tasks/3buqdlot/answers", `{"onBehalfOf":"slack:T01ABC/UMAINT","text":"use task check"}`)); got != api.AnswerRestarted {
+		t.Fatalf("result = %q, want %q", got, api.AnswerRestarted)
+	}
+	var list factoryv1.TaskList
+	if err := env.client.List(t.Context(), &list, client.MatchingLabels{factoryv1.LabelProject: "zrhrt6hq"}); err != nil || len(list.Items) != 2 {
+		t.Fatalf("%d tasks carry the project's label, err %v", len(list.Items), err)
+	}
+	for _, got := range list.Items {
+		if p, in := got.Spec.Project, got.Spec.Intake; p == nil || p.Name != "zrhrt6hq" || !p.Start.Equal(&tk.Spec.Project.Start) ||
+			!slices.Equal(got.Spec.DependsOn, []int32{6}) || in == nil || in.Profile != "careful" {
+			t.Errorf("task %s: project %+v, after %v, intake %+v", got.Name, p, got.Spec.DependsOn, in)
+		}
 	}
 }

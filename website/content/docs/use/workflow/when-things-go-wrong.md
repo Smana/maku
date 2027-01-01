@@ -54,7 +54,7 @@ The factory answers a `factory/ready` it will not act on with a comment, and rem
 | Reason | Fix |
 |---|---|
 | `unauthorised_labeller` | The label was not a maintainer's: ask one to apply it |
-| `edited_after_label` | The issue changed after the label: re-apply it |
+| `edited_after_label`, `edited_after_start` | The issue changed after the label, or its project's Start: read it, then label or start it again |
 | `task_active` | A task for this issue is still running: wait, or stop it first |
 | `project_umbrella` | The issue is a project's umbrella, which never becomes a task: label a sub-issue instead |
 | Can't wait for `acme/lib#12` | [Another repository's issue]({{< relref "/docs/use/workflow/plans-and-splits.md#whole-plans" >}}) |

@@ -33,7 +33,7 @@ stop) can follow almost any phase.
 | `spec.source.onBehalfOf` | `api` tasks only: the chat identity (`chat:slack:<team>/<user>`, or the older `slack:<team>/<user>`) when a chat link chose the sponsor |
 | `spec.maxMicroUSD` | `api` tasks only: the request's `max_cost` ceiling in micro-USD, immutable; 0 for every other task. See [sponsored principals]({{< relref "/docs/reference/sponsored-principals.md" >}}) |
 | `spec.source.trust` | `untrusted` text is fenced as data for the agent; `trusted` (a routine's configured prompt) is not |
-| `spec.source.contentSHA256` | sha256 of the text as labelled |
+| `spec.source.contentSHA256` | sha256 of the text as labelled, or as the task read it again (`status.editedText`) |
 | `spec.repository` | `owner/name` |
 | `spec.issue` | The issue the factory narrates on; 0 for none |
 | `spec.dependsOn` | Up to 4 issue numbers in the same repository whose work must be done before this task starts: a pull request merged, or the issue closed as completed. It waits in `Triaged` with reason `waiting_dependency` (its room says `Waits for #N`), and escalates with `dependency_dropped` when one is closed as not planned or as a duplicate, deleted or moved: a maintainer starts it anyway, or drops it. Written when a whole plan is filed |
@@ -56,6 +56,7 @@ stop) can follow almost any phase.
 | `status.phase`, `status.reason`, `status.phaseSince` | The phase above, why, and since when |
 | `status.waitsFor` | The issue the task waits for, or the lost part its split asks about: `issue`, its `repository` when that is not the task's own, and `why`: `open`, `reverted` (its change was reverted after it merged), `dropped` (closed as not planned or as a duplicate), `missing` (deleted, or moved to another repository), `circle` (it waits for this task's issue too) or `hidden` (GitHub counts it and does not show it, so there is no `issue`). While the task asks about it, `behind` counts the tasks that wait behind this one and never ran: a discard drops them too. Unset once nothing holds the task back |
 | `status.startAnyway` | A maintainer started the task without waiting for `spec.dependsOn`: it is never held back by it again |
+| `status.editedText` | A project's task that has not run yet: the sha256 of its issue as edited since the Start. The task reads that text next, or asks about it (`issue_edited`) |
 | `status.classification` | The classifier's `tier`, `confidence`, `classifier`, `fallback` (`none`, `default`, `static`), `shadow` verdicts, `control` (forced to `frontier`) and `fit` (scored at the end) |
 | `spec.split` | `maxChildren` (2–5), `familyMicroUSD`, `childTier`, `parallel` (1 or 2: how many parts may be open at once): set at triage on a task rated `frontier` (any task, with `split.anyTier`) whose workflow's row has a `split`. The family's cap lives here; the parent's `spec.budget` stays its tier's |
 | `spec.parent` | On a part: `task`, `issue`, `index`, `of`. Fixed at creation. A part is requested by the approver and carries its parent's snapshot whole (`text`, `contentSHA256`) |

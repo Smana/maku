@@ -152,6 +152,7 @@ const lostPart = (n: NeedItem) => n.id === "child_dropped";
 // again deeper only when a deeper workflow is offered. A dropped dependency's says what happened.
 export function recoveryTitle(n: NeedItem): string {
   if (n.waitsFor) return cap(lostWords(n.waitsFor));
+  if (n.id === "issue_edited") return "Run it with its new text?";
   if (n.retryHeld) return n.deeper?.workflow ? "Run this task again, deeper?" : n.id === "budget-task" ? "Close this room?" : "The task cannot run again";
   return "Run this task again?";
 }

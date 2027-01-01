@@ -441,10 +441,15 @@ func (s *Server) restartAnsweredIssue(ctx context.Context, cfg *config.Config, r
 			Text:           text,
 			DataClass:      dataClass,
 			MaxMicroUSD:    prev.Spec.MaxMicroUSD,
+			DependsOn:      slices.Clone(prev.Spec.DependsOn),
 			Parent:         parent,
 			Origin:         prev.Spec.Origin,
 			PredictedClass: prev.Spec.PredictedClass,
 		},
+	}
+	if prev.Spec.Project != nil { // still what the project's Start approved, under the workflow it showed
+		next.Spec.Project, next.Spec.Intake = prev.Spec.Project.DeepCopy(), prev.Spec.Intake.DeepCopy()
+		labels[factoryv1.LabelProject] = prev.Spec.Project.Name
 	}
 	if err := s.Rooms.Create(ctx, next); err != nil && !apierrors.IsAlreadyExists(err) {
 		return err

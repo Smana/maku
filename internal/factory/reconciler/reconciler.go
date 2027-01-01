@@ -1314,6 +1314,9 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 		// R14: verbatim import from a trusted source, pinned to commit: no model, no run, no daily task budget.
 		return r.receivedSkillImport(ctx, cfg, t)
 	}
+	if err := r.takeEdited(ctx, t); err != nil {
+		return err
+	}
 	reason, err := r.admit(ctx, cfg, t)
 	if err != nil {
 		return err
@@ -1869,6 +1872,9 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 	// closing the window where the source issue closed while the task waited in Queued.
 	if stopWhy := r.probeIssue(ctx, t, true); stopWhy != "" {
 		return r.stop(ctx, cfg, t, stopWhy)
+	}
+	if edited, err := r.edited(ctx, cfg, t); edited || err != nil {
+		return err
 	}
 	// A pull request merged or closed meanwhile ends the wait with no run, so it is read before
 	// the caps that guard a run's start: a landed task never escalates for a budget it no longer
