@@ -101,26 +101,10 @@ func DryRun(cfg *config.Config, workflowName string, p config.HarnessProfile, re
 		last = MaxLast
 	}
 
-	var ended []v1alpha1.Task
-	for _, t := range tasks {
-		if !v1alpha1.TerminalPhase(t.Status.Phase) {
-			continue
-		}
-		if repository != "" && !strings.EqualFold(t.Spec.Repository, repository) {
-			continue
-		}
-		ended = append(ended, t)
+	ended := newestEnded(tasks)
+	if repository != "" {
+		ended = slices.DeleteFunc(ended, func(t v1alpha1.Task) bool { return !strings.EqualFold(t.Spec.Repository, repository) })
 	}
-	slices.SortFunc(ended, func(a, b v1alpha1.Task) int {
-		ta, tb := taskTime(&a), taskTime(&b)
-		if !ta.Equal(tb) {
-			if ta.After(tb) {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(b.Name, a.Name)
-	})
 
 	// Build per-(class, stage) dollar sample distributions across all ended tasks in scope.
 	samples := map[string]map[string][]float64{}
@@ -249,6 +233,20 @@ func DryRun(cfg *config.Config, workflowName string, p config.HarnessProfile, re
 	res.ActualUSD = roundCents(actualTotal)
 	res.EstimatedUSD = roundCents(estTotal)
 	return res
+}
+
+// newestEnded are the tasks that have ended, the newest first.
+func newestEnded(tasks []v1alpha1.Task) []v1alpha1.Task {
+	var ended []v1alpha1.Task
+	for _, t := range tasks {
+		if v1alpha1.TerminalPhase(t.Status.Phase) {
+			ended = append(ended, t)
+		}
+	}
+	slices.SortFunc(ended, func(a, b v1alpha1.Task) int {
+		return cmp.Or(taskTime(&b).Compare(taskTime(&a)), cmp.Compare(b.Name, a.Name))
+	})
+	return ended
 }
 
 // actualTaskStages extracts the ordered canonical stage keys that ran on t and each stage's
