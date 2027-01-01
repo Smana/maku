@@ -1208,7 +1208,7 @@
           "id": 45,
           "type": "timeseries",
           "title": "GitHub and repository ownership",
-          "description": "1 = reachable, and 1 = the repository names this factory (FactoryGitHubUnreachable, AgentFactoryRepositoryNotOwned).",
+          "description": "1 = reachable, and 1 = the repository names this factory (FactoryGitHubUnreachable, AgentFactoryRepositoryNotOwned). The other lines are the share left of GitHub's hourly allowance (AgentFactoryGitHubAllowanceLow).",
           "gridPos": {
             "x": 8,
             "y": 122,
@@ -1231,6 +1231,11 @@
               "refId": "A",
               "legendFormat": "github up",
               "expr": "min(maku_factory_github_up)"
+            },
+            {
+              "refId": "B",
+              "legendFormat": "allowance left, {{owner}} {{resource}}",
+              "expr": "min by (owner, resource) (maku_factory_github_rate_remaining{resource=~\"core|graphql\"} / maku_factory_github_rate_limit)"
             }
           ]
         },

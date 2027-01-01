@@ -339,12 +339,13 @@ func hasNextPage(link string) bool {
 }
 
 // auth puts the installation token on requests to the API host, and only there: anything else,
-// a redirect's target included, goes out without it.
+// a redirect's target included, goes out without it. It says what each answer leaves of the allowance.
 type auth struct {
-	base   http.RoundTripper
-	host   string
-	agent  string
-	tokens TokenSource
+	base      http.RoundTripper
+	host      string
+	agent     string
+	tokens    TokenSource
+	allowance func(Allowance) // nil: nobody listens
 }
 
 // RoundTrip implements http.RoundTripper.
@@ -362,6 +363,13 @@ func (a *auth) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := a.base.RoundTrip(r)
 	if inv, ok := a.tokens.(invalidator); ok && err == nil && resp.StatusCode == http.StatusUnauthorized {
 		inv.Invalidate() // GitHub refused the token: the next call mints another
+	}
+	if err == nil && a.allowance != nil {
+		left, lerr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Remaining"), 10, 64)
+		limit, merr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Limit"), 10, 64)
+		if lerr == nil && merr == nil && limit > 0 {
+			a.allowance(Allowance{Resource: resp.Header.Get("X-RateLimit-Resource"), Remaining: left, Limit: limit})
+		}
 	}
 	return resp, err
 }

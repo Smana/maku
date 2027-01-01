@@ -5,9 +5,11 @@ package app
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -167,5 +169,20 @@ func TestAConnectionErrorNamesItsApp(t *testing.T) {
 	}
 	if _, err := c.connectMerger(t.Context(), cfg, "acme/x"); err == nil || !strings.HasPrefix(err.Error(), "the merger App (id 4242): ") {
 		t.Errorf("connectMerger: %v", err)
+	}
+}
+
+// The metric was documented and never set: what a connection hears reaches it, by the repository's owner.
+func TestAConnectionsAllowanceIsMeasured(t *testing.T) {
+	c := newRepoConns(slog.New(slog.DiscardHandler))
+	hear := c.options(&config.Config{}, "acme/api").Allowance
+	hear(forge.Allowance{Resource: "core", Remaining: 1, Limit: 2}) // before the metrics exist
+	var got []string
+	c.allowance = func(owner, resource string, remaining, limit int64) {
+		got = append(got, fmt.Sprintf("%s %s %d/%d", owner, resource, remaining, limit))
+	}
+	hear(forge.Allowance{Resource: "core", Remaining: 900, Limit: 5000})
+	if !slices.Equal(got, []string{"acme core 900/5000"}) {
+		t.Fatalf("measured %q", got)
 	}
 }

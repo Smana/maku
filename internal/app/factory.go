@@ -483,6 +483,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	configFiles.OnFallback = m.ConfigFallback
 	conns.failed = m.ConfigWireError
 	m.ListRepositories(conns.names()...)
+	conns.allowance = m.GitHubAllowance
 	m.SetRoutines(routinesByRepo(cfg))
 	m.BudgetDay(ctx, config.PrincipalUpkeep, 0, cfg.Budgets.DailyMicroUSD(config.PrincipalUpkeep))
 	warnConfig(log, cfg, m)

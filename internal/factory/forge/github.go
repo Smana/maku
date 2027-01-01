@@ -45,6 +45,14 @@ type Options struct {
 	// ever asks for checks:read the factory App does not hold — a mint beyond the App's
 	// scope fails, which would break the factory with it.
 	Permissions map[string]string
+	// Allowance hears what each of GitHub's answers says is left; nil hears nothing.
+	Allowance func(Allowance)
+}
+
+// Allowance is what is left of an App installation's allowance, as one answer states it.
+type Allowance struct {
+	Resource         string // GitHub's name for what it limits: core is REST, by the hour
+	Remaining, Limit int64
 }
 
 // GitHub is the forge on one repository, as one App installation.
@@ -52,6 +60,7 @@ type GitHub struct {
 	rest        *github.Client
 	v4          *githubv4.Client
 	tokens      TokenSource
+	allowance   func(Allowance)
 	api         *url.URL
 	plain       *http.Client // o.HTTP, never carrying the token: artifact downloads off the API host
 	agent       string
@@ -111,7 +120,7 @@ func checkOptions(o Options) (*url.URL, error) {
 
 func connect(ctx context.Context, o Options, api *url.URL, src TokenSource) (*GitHub, error) {
 	owner, name, _ := strings.Cut(o.Repository, "/")
-	g := &GitHub{api: api, plain: o.HTTP, agent: o.UserAgent, owner: owner, name: name, now: o.Now, tokens: src}
+	g := &GitHub{api: api, plain: o.HTTP, agent: o.UserAgent, owner: owner, name: name, now: o.Now, tokens: src, allowance: o.Allowance}
 	hc := g.authed(o.HTTP)
 	base := api.String()
 	var err error
@@ -137,7 +146,7 @@ func (g *GitHub) authed(base *http.Client) *http.Client {
 		rt = http.DefaultTransport // never in the binary: Connect requires httpx's transport
 	}
 	return &http.Client{Timeout: base.Timeout, CheckRedirect: base.CheckRedirect, Jar: base.Jar,
-		Transport: &conditional{host: g.api.Host, base: &auth{base: rt, host: g.api.Host, agent: g.agent, tokens: g.tokens}}}
+		Transport: &conditional{host: g.api.Host, base: &auth{base: rt, host: g.api.Host, agent: g.agent, tokens: g.tokens, allowance: g.allowance}}}
 }
 
 func (g *GitHub) mark(err error) {
@@ -2062,7 +2071,7 @@ func (g *GitHub) Other(repo string) (*GitHub, error) {
 	if !repoRE.MatchString(repo) || name == "." || name == ".." {
 		return nil, fmt.Errorf("forge: repository %q is not owner/name", repo)
 	}
-	o := &GitHub{api: g.api, plain: g.plain, agent: g.agent, owner: owner, name: name, now: g.now, tokens: g.tokens}
+	o := &GitHub{api: g.api, plain: g.plain, agent: g.agent, owner: owner, name: name, now: g.now, tokens: g.tokens, allowance: g.allowance}
 	hc := o.authed(g.plain)
 	hc.Transport = readOnly{base: hc.Transport}
 	base := o.api.String()

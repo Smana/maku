@@ -43,6 +43,7 @@ Alert rules shipped in the umbrella chart's `PrometheusRule` `maku` ([Alerts]({{
 | `AgentFactoryTaskStuck` | A task has been in a working phase over 2 h | 5 min | `kubectl get task <task> -o yaml`; the logs carry `task.id` |
 | `AgentFactoryKillSwitchEngaged` | The stop is engaged (info) | — | [The kill switch]({{< relref "/docs/operate/failures.md#escalated-tasks-and-the-kill-switch" >}}) |
 | `FactoryGitHubUnreachable` | `maku_factory_github_up == 0` | 10 min | GitHub's status and the App key (`agent-factory-github`): [below]({{< relref "/docs/operate/failures.md#factory-failures" >}}) |
+| `AgentFactoryGitHubAllowanceLow` | Under 20 % of GitHub's hourly allowance is left for an owner, REST or GraphQL | 5 min | [Factory failures]({{< relref "/docs/operate/failures.md#factory-failures" >}}) |
 | `AgentFactoryMeterBlind` | The meter has not read usage for 5 min, or never | 1 min | [Budget signals]({{< relref "/docs/operate/failures.md#budget-signals" >}}) |
 | `AgentFactoryRepositoryNotOwned` | `max by (repository) (maku_factory_repository_owned) == 0` | 20 min | The repository's `.github/maku.yaml` on its default branch: absent, unparsable, or naming another factory. A read that fails turns the gauge 0 after 15 min |
 | `AgentFactoryCoordinationRecoveryRequired` | A family has waited on its recovery over 15 min | — | [Coordination]({{< relref "/docs/operate/factory.md#coordination" >}}): act on the parent's one proposed action |

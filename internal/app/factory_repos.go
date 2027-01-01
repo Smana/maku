@@ -65,6 +65,9 @@ type repoConns struct {
 	connectMerger func(ctx context.Context, cfg *config.Config, repository string) (forge.Merger, error)
 	// failed hears each repository a sync could not wire; nil hears nothing.
 	failed func(ctx context.Context, repository string)
+	// allowance hears what GitHub says is left to the factory App on an owner's installation. It is set
+	// once, when the metrics exist and before anything polls; nil hears nothing.
+	allowance func(owner, resource string, remaining, limit int64)
 
 	syncMu sync.Mutex // serializes sync and retry
 
@@ -83,9 +86,7 @@ type repoConns struct {
 func newRepoConns(log *slog.Logger) *repoConns {
 	c := &repoConns{log: log, by: map[string]repoConn{}}
 	c.connectGH = func(ctx context.Context, cfg *config.Config, repository string) (*forge.GitHub, error) {
-		gh, err := forge.Connect(ctx, forge.Options{Repository: repository, AppIDFile: cfg.GitHub.AppIDFile,
-			PrivateKeyFile: cfg.GitHub.PrivateKeyFile, APIURL: githubAPIURL(), UserAgent: "agent-factory/" + version.Version,
-			HTTP: httpx.New(githubTimeout, nil), Now: time.Now})
+		gh, err := forge.Connect(ctx, c.options(cfg, repository))
 		if err != nil {
 			return gh, appErr("factory", cfg.GitHub.AppIDFile, err)
 		}
@@ -104,6 +105,18 @@ func newRepoConns(log *slog.Logger) *repoConns {
 		return connectMerger(ctx, log, cfg, repository)
 	}
 	return c
+}
+
+// options connects the factory App to repository.
+func (c *repoConns) options(cfg *config.Config, repository string) forge.Options {
+	owner, _, _ := strings.Cut(repository, "/")
+	return forge.Options{Repository: repository, AppIDFile: cfg.GitHub.AppIDFile, PrivateKeyFile: cfg.GitHub.PrivateKeyFile,
+		APIURL: githubAPIURL(), UserAgent: "agent-factory/" + version.Version, HTTP: httpx.New(githubTimeout, nil), Now: time.Now,
+		Allowance: func(a forge.Allowance) {
+			if c.allowance != nil {
+				c.allowance(owner, a.Resource, a.Remaining, a.Limit)
+			}
+		}}
 }
 
 // appErr is err naming the App it came from, by role and by the id in idFile when that file holds one

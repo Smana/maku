@@ -123,6 +123,18 @@ rules:
       description: "No task advances while GitHub is unreachable, and the replicas stay Ready. Check githubstatus.com, then the App key: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=agent-factory --prefix | grep -i github. The loops recover by themselves when GitHub returns."
       runbook_url: "__DOCS__/operate/failures/#factory-failures"
       dashboard: "/d/agent-factory?viewPanel=45"
+  # Each owner's installation of the App has its own allowance, REST and GraphQL apart. Search's is a
+  # few requests a minute and empties by design.
+  - alert: AgentFactoryGitHubAllowanceLow
+    expr: min by (owner, resource) (maku_factory_github_rate_remaining{resource=~"core|graphql"} / maku_factory_github_rate_limit) < 0.2
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Under 20% of GitHub's hourly allowance is left for {{ $labels.owner }} ({{ $labels.resource }})"
+      description: "At zero, GitHub refuses the factory until the hour turns, and nothing advances on {{ $labels.owner }}'s repositories. Look for what reads more than usual: a new repository, many open pull requests, or another tool that uses the same App."
+      runbook_url: "__DOCS__/operate/failures/#factory-failures"
+      dashboard: "/d/agent-factory?viewPanel=45"
   # Leader-only gauge, hence max() and absent(). for: 1m because enforced admission already refuses
   # (503 meter_blind) once the heartbeat is 5 minutes old.
   - alert: AgentFactoryMeterBlind

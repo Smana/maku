@@ -134,6 +134,20 @@ tests:
     alert_rule_test:
       - {eval_time: 14m, alertname: FactoryGitHubUnreachable, exp_alerts: []}
       - {eval_time: 17m, alertname: FactoryGitHubUnreachable, exp_alerts: [{exp_labels: {severity: warning, pod: agent-factory-0}}]}
+  # AgentFactoryGitHubAllowanceLow: by owner and resource, the lowest replica; search is left out.
+  - interval: 1m
+    input_series:
+      - {series: 'maku_factory_github_rate_remaining{pod="agent-factory-0", owner="acme", resource="core"}', values: '3000x5 900x20'}
+      - {series: 'maku_factory_github_rate_limit{pod="agent-factory-0", owner="acme", resource="core"}', values: '5000x25'}
+      - {series: 'maku_factory_github_rate_remaining{pod="agent-factory-1", owner="acme", resource="core"}', values: '4000x25'}
+      - {series: 'maku_factory_github_rate_limit{pod="agent-factory-1", owner="acme", resource="core"}', values: '5000x25'}
+      - {series: 'maku_factory_github_rate_remaining{pod="agent-factory-0", owner="globex", resource="core"}', values: '1000x25'}
+      - {series: 'maku_factory_github_rate_limit{pod="agent-factory-0", owner="globex", resource="core"}', values: '5000x25'}
+      - {series: 'maku_factory_github_rate_remaining{pod="agent-factory-0", owner="acme", resource="search"}', values: '1x25'}
+      - {series: 'maku_factory_github_rate_limit{pod="agent-factory-0", owner="acme", resource="search"}', values: '30x25'}
+    alert_rule_test:
+      - {eval_time: 9m, alertname: AgentFactoryGitHubAllowanceLow, exp_alerts: []}
+      - {eval_time: 12m, alertname: AgentFactoryGitHubAllowanceLow, exp_alerts: [{exp_labels: {severity: warning, owner: acme, resource: core}}]}
   # AgentFactoryMeterBlind: a fresh heartbeat is silent; a stale one fires a minute past 5 minutes;
   # no heartbeat at all fires too.
   - interval: 1m

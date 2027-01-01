@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -254,5 +255,55 @@ func TestWhatIsKeptIsBounded(t *testing.T) {
 		if ask(); sent["/39"] != "" {
 			t.Errorf("%s was asked with tag %q", name, sent["/39"])
 		}
+	}
+}
+
+// Every answer states what is left of the hourly allowance, a 304 and a GraphQL one included.
+func TestWhatIsLeftOfTheAllowanceIsHeard(t *testing.T) {
+	mux := http.NewServeMux()
+	answer := func(w http.ResponseWriter, resource, left string) {
+		w.Header().Set("X-RateLimit-Resource", resource)
+		w.Header().Set("X-RateLimit-Remaining", left)
+		w.Header().Set("X-RateLimit-Limit", "5000")
+	}
+	reads := 0
+	mux.HandleFunc("GET /repos/owner/repo/issues", func(w http.ResponseWriter, r *http.Request) {
+		if reads++; reads == 1 {
+			answer(w, "core", "4999")
+		} else {
+			answer(w, "core", "4998")
+		}
+		w.Header().Set("ETag", `"v1"`)
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = io.WriteString(w, `[]`)
+	})
+	mux.HandleFunc("GET /repos/owner/repo/issues/9/sub_issues", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[]`) // an Enterprise server with no limit says nothing
+	})
+	mux.HandleFunc("POST /graphql", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, "graphql", "4321")
+		_, _ = io.WriteString(w, `{"data":{"repository":{"issueOrPullRequest":{"closedByPullRequestsReferences":{"nodes":[]}}}}}`)
+	})
+	var heard []Allowance
+	g := connectToMuxWith(t, mux, func(o *Options) {
+		o.Allowance = func(a Allowance) { heard = append(heard, a) }
+	})
+	for range 2 {
+		if _, err := g.Labeled(t.Context(), "factory/ready"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := g.SubIssues(t.Context(), 9); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.LinkedPullRequests(t.Context(), 9); err != nil {
+		t.Fatal(err)
+	}
+	want := []Allowance{{"core", 4999, 5000}, {"core", 4998, 5000}, {"graphql", 4321, 5000}}
+	if !slices.Equal(heard, want) {
+		t.Fatalf("heard %+v, want %+v", heard, want)
 	}
 }
