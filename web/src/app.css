@@ -247,7 +247,7 @@ summary { padding-block: max(0px, (var(--hit) - 1lh) / 2); }
    kicker. The rules below keep each one's colour. The settings dt keeps the body's leading, so it
    sits on its value's line. */
 .rooms th, .page-header .fact-label, .policy-header dt, .workflow-label, .brief-kind, .t-sec,
-.controls h2, .controls .group-room > summary, .controls .group-label, .shots-head, .settings .stage-title {
+.project-step-name, .controls h2, .controls .group-room > summary, .controls .group-label, .shots-head, .settings .stage-title {
   font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em;
 }
 .waiting, .closed, .mark-text, .sys, .hint, .approval-meta, .run-status-words { text-wrap: pretty; }
@@ -1337,14 +1337,13 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rooms a.chip-project { display: inline-block; max-width: 24ch; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--link); text-decoration: none; }
 .rooms a.chip-project:hover { text-decoration: underline; }
 .rooms a.chip-project:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-/* Task author attribution on room rows and project member rows. */
+/* Task author attribution on room rows and a project's cards. */
 .rooms .chip-author {
   display: inline-block; max-width: 24ch; margin-left: 6px; overflow: hidden;
   text-overflow: ellipsis; vertical-align: bottom;
   color: var(--muted-foreground); background: transparent; border-color: var(--border);
 }
-/* Follow / Following toggle button on project and room headers. On the project page, Following
-   uses a bordered primary tint so it stays distinct from the solid-primary New task CTA beside it. */
+/* Follow / Following toggle button on project and room headers. */
 .follow-sub {
   display: inline-flex; align-items: center; gap: 6px; min-height: var(--hit); padding: 0 12px;
   border: 1px solid var(--border); border-radius: var(--radius-control);
@@ -1386,8 +1385,8 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 /* An ordinary owner/name reads on one or two lines; one as long as GitHub allows breaks anywhere, so it
    never pushes the columns after it out of the window. */
 .rooms td.repo { min-width: 14ch; overflow-wrap: anywhere; }
-/* Projects (projects.ts). The index and a project's member tables are rooms tables: the same
-   card, the same stretched row link, the same status line. Their first column is the name. */
+/* Projects (projects.ts). The index is a rooms table: the same card, the same stretched row link.
+   Its first column is the name. */
 .rooms.project-table th:first-child, .rooms.project-table .room-row td:first-child { width: auto; white-space: normal; }
 .project-index .project-issue { color: var(--muted-foreground); font-size: var(--text-small); overflow-wrap: anywhere; }
 .project { padding-bottom: var(--space-8); }
@@ -1401,12 +1400,71 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .projects-make p { margin: 0; }
 .projects-make button { min-height: var(--hit); }
 .project-stale { margin: 0; padding: 0 16px 8px; color: var(--warning-foreground); font-size: var(--text-small); }
-.project-group h2 { margin: var(--space-6) 16px var(--space-2); font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; }
-.project-members .needs-pill { margin-left: 8px; }
-.project-members .pr-links { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
-.project-members .pr-state { color: var(--muted-foreground); font-size: var(--text-small); }
+/* A project's page by step: what needs the viewer, then one mark per step on a line, each with its cards.
+   The steps are .rooms for the status line, the author's chip and the stretched link. */
+:is(.project-needs, .project-steps, .project-cards) { list-style: none; margin: 0; padding: 0; }
+.project .project-needs { display: grid; gap: 12px; margin: 12px 16px 0; }
+.project-need {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 8px; align-items: center; padding: 16px;
+  border: 1px solid var(--warning-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--warning) 12%, var(--card));
+}
+.project-need > .icon { color: var(--warning-border); }
+.project-need p { margin: 0; }
+.project-need-ask { color: var(--warning-foreground); font-weight: 700; }
+.project-need .project-need-why { grid-column: 2; grid-row: 2; color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); }
+.project-need > a { grid-column: 3; grid-row: 1 / span 2; margin-left: 8px; }
+.project .project-steps { margin: 24px 16px 0; }
+.project-step { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 6px 16px; padding-bottom: 24px; }
+.project-step:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 32px; bottom: 4px; width: 2px; background: var(--border); }
+.project-step > :not(.project-mark) { grid-column: 2; min-width: 0; margin-block: 0; }
+.project-mark {
+  display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; border: 1px solid var(--muted-foreground); border-radius: var(--radius-pill);
+  background: var(--card); color: var(--muted-foreground); font: 500 var(--text-small)/var(--leading-small) var(--font-mono);
+}
+[data-state="done"] > .project-mark { border-color: var(--success); color: var(--success); }
+[data-state="now"] > .project-mark { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+.project-step-name { align-self: center; color: var(--muted-foreground); }
+.project-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 12px; }
+.project-card {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-content: start; padding: 16px;
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card);
+}
+.project-card > :not(.project-ref, .project-card-cost) { grid-column: 1 / -1; }
+.project-card[data-reason="needs_you"] { border-color: var(--warning-border); }
+.project-card[data-reason="running"] { border-color: var(--primary); }
+.project-card:is([data-reason="circle"], [data-reason="hidden"], [data-reason="blocked"]) { background: transparent; }
+.project-card:has(.task-link):is(:hover, :focus-within) { background: color-mix(in srgb, var(--primary) 6%, var(--card)); }
+.project-card .row-status { align-items: start; font-size: var(--text-small); line-height: var(--leading-small); }
+.project-card .row-status-icon { padding-top: 3px; }
+.project-card[data-reason="needs_you"] .row-status { color: var(--warning-foreground); }
+.project-card:is([data-reason="circle"], [data-reason="hidden"], [data-reason="blocked"]) :is(.row-status, .row-status .row-status-icon) { color: var(--muted-foreground); }
+.project-card-cost { color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); font-variant-numeric: tabular-nums; }
+.project-card-more { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 6px 0 0; font-size: var(--text-small); line-height: var(--leading-small); }
+.project-card-more .chip-author { margin-left: 0; }
+.project-card-more .pr-state { color: var(--muted-foreground); }
+.project-ref { justify-self: start; font: 500 var(--text-small)/var(--leading-small) var(--font-mono); text-decoration: none; }
+.project-ref:hover { text-decoration: underline; }
+.project-title { color: inherit; font-weight: 700; }
+.project-how { color: var(--muted-foreground); }
+.project :is(.project-need p, .project-ref, .project-title, .row-status-words, .project-how) { overflow-wrap: anywhere; }
+/* The title's link covers its card or its line; any other link sits above it, and reaches the target height
+   over the card's own padding. */
+:is(.project-card, .project-finished) { position: relative; }
+:is(.project-card, .project-finished) a:not(.task-link) { position: relative; z-index: 1; }
+.project-card .project-ref::after { content: ""; position: absolute; inset: calc(24px - var(--hit)) -8px -4px -16px; }
+.project-card-more a::after { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) -4px; }
+/* A finished step is one line beside its mark: the issue, or the fold that counts them. */
+.project-step[data-state="done"] > .project-finished { padding-top: 1px; }
+.project-step[data-state="done"] > .project-fold { margin-top: -6px; }
+.project-fold > .project-finished { margin: 0 0 6px 17px; }
+.project-unread { color: var(--muted-foreground); font-size: var(--text-small); line-height: 28px; }
 .project-footer, .project-empty { margin: 0; padding: 12px 16px 0; color: var(--muted-foreground); font-size: var(--text-small); }
 .project-empty a { color: var(--link); }
+@media (max-width: 640px) {
+  .project-need { grid-template-columns: auto minmax(0, 1fr); }
+  .project-need .project-need-why { grid-column: 1 / -1; margin-top: 2px; }
+  .project-need > a { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin: 12px 0 0; }
+}
 @media (max-width: 600px) {
   /* A phone stacks a project's cells under its name, each with its column's word. */
   .project-table, .project-table tbody { display: block; }
@@ -2268,8 +2326,8 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
 .new-task-project { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: var(--text-small); }
 .new-task-project-name { font-weight: 700; }
 .new-task-filed-project { margin: 0; font-size: var(--text-small); }
-/* New task on a project's page: a link drawn as the Rooms page's New task button. */
-.project-new-task { display: inline-flex; align-items: center; min-height: var(--hit); box-sizing: border-box; border: 1px solid var(--primary); border-radius: var(--radius-control); padding: 0 12px; background: var(--primary); color: var(--primary-foreground); text-decoration: none; font-weight: 700; }
+/* New task on a project's page: a link drawn as a plain button. The page's blue answer is what needs you. */
+.project-new-task { display: inline-flex; align-items: center; min-height: var(--hit); box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-control); padding: 0 12px; background: var(--card); color: var(--card-foreground); text-decoration: none; font-size: var(--text-small); font-weight: 500; }
 .project-new-task:hover { box-shadow: var(--shadow-border-hover); }
 .project-new-task:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .new-task-preview { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One row of GET /api/rooms as data: its order, its search and its words. The Rooms list
-// (rooms-list.ts) and the project pages' tables (projects.ts) draw it.
+// (rooms-list.ts) and the project pages (projects.ts) draw it.
 
 import { statusIcon } from "./icons";
 import { needType, needTypeRank } from "./needs";
@@ -200,16 +200,6 @@ export function statusLineOf(st: RowStatus | undefined, phase: string): HTMLElem
   line.append(icon, " ", words);
   line.title = phase;
   return line;
-}
-
-// statusCell is that line in a table's cell.
-export function statusCell(st: RowStatus | undefined, phase: string): HTMLElement {
-  const line = statusLineOf(st, phase);
-  const td = cell("td", line);
-  td.className = "status";
-  td.title = line.title;
-  line.removeAttribute("title");
-  return td;
 }
 
 // authorChip renders a task author's GitHub login as untrusted text ("by @login"), or undefined when empty.

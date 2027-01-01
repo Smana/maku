@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mountProject, mountProjects, progressWords, projectRoute, staleWords, type ProjectRow, type ProjectView } from "../src/projects";
+import { mountProject, mountProjects, progressWords, projectRoute, staleWords, type ProjectMember, type ProjectRow, type ProjectView } from "../src/projects";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -27,26 +27,39 @@ const row = (over: Partial<ProjectRow> = {}): ProjectRow => ({
   issue: 412, state: "open", repositories: 2, progress: { done: 4, total: 6 }, needsYou: 1, open: 2, ...over,
 });
 
+const member = (issue: number, title: string, over: Partial<ProjectMember> = {}): ProjectMember => {
+  const repository = over.repository ?? "acme/platform";
+  return { repository, issue, title, url: `https://github.com/${repository}/issues/${issue}`, state: "open", needsYou: false, costMicroUSD: 0,
+    status: { kind: "not-started", icon: "○", text: "Not started" }, reason: "not_started", ...over };
+};
+const merged = (issue: number, pr: number, costMicroUSD = 0) => member(issue, `Part ${issue}`,
+  { state: "closed", reason: "done", status: { kind: "done", icon: "✓", text: `Merged in #${pr}` }, costMicroUSD, room: `h2k9x4m${issue % 7 + 2}` });
+
 const view = (over: Partial<ProjectView> = {}): ProjectView => ({
   schema: "project/v1", id: "k3f7a2qz", title: "SSO for tenants", url: "https://github.com/acme/platform/issues/412",
   repository: "acme/platform", issue: 412, state: "open", observedAt: "2026-12-16T10:02:11Z",
-  progress: { done: 1, total: 3 }, needsYou: 1, costMicroUSD: 8420000, restricted: 0, unserved: 0, truncated: 0,
-  groups: [
-    { repository: "acme/platform", members: [
-      { issue: 413, title: "OIDC client", url: "https://github.com/acme/platform/issues/413", state: "open", room: "h2k9x4mb",
-        status: { kind: "running", icon: "●", text: "Implementing" }, needsYou: true, costMicroUSD: 2310000,
+  progress: { done: 1, total: 5 }, needsYou: 1, costMicroUSD: 8420000, restricted: 0, unserved: 0, truncated: 0,
+  steps: [
+    { number: 1, state: "done", members: [merged(413, 420, 3_100_000)] },
+    { number: 2, state: "now", members: [
+      member(414, "<b>Docs</b>", { room: "c3k9x4md", author: "alice", needsYou: true, waitedBy: 2, reason: "needs_you", costMicroUSD: 2_310_000,
+        status: { kind: "waiting-pr", icon: "⏳", text: "Waiting — review and approve PR #421" },
+        need: { room: "c3k9x4md", kind: "merge", id: "421", label: "Review", text: "Approve pull request #421" },
         pullRequests: [
-          { repository: "acme/platform", number: 420, state: "open", url: "https://github.com/acme/platform/pull/420" },
+          { repository: "acme/platform", number: 421, state: "open", url: "https://github.com/acme/platform/pull/421" },
           { repository: "acme/web", number: 77, state: "merged", url: "https://github.com/acme/web/pull/77" },
-        ] },
-      { issue: 414, title: "<b>Docs</b>", url: "https://github.com/acme/platform/issues/414", state: "closed", needsYou: false, costMicroUSD: 0 },
+        ] }),
+      member(9, "Tenant picker", { repository: "acme/web", room: "d4k7x4me", reason: "running", status: { kind: "running", icon: "●", text: "Running — implementer, 12 min" } }),
     ] },
-    { repository: "acme/web", members: [
-      { issue: 9, title: "Tenant picker", url: "https://github.com/acme/web/issues/9", state: "open", needsYou: false, costMicroUSD: 0, project: "n5h7c4sb" },
+    { number: 3, state: "later", members: [
+      member(415, "Audit events", { reason: "blocked", status: { kind: "waiting", icon: "⏳", text: "Waits for #414 and web#9" } }),
+      member(10, "Billing export", { repository: "octo/billing", project: "n5h7c4sb", reason: "nested", status: { kind: "not-started", icon: "○", text: "A project of its own" } }),
     ] },
   ],
   ...over,
 });
+const text = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, " ").trim();
+const cardOf = (app: HTMLElement, name: string) => app.querySelector<HTMLElement>(`.project-card[data-keep="${name}"]`)!;
 
 const NOW = Date.parse("2026-12-16T10:03:00Z"); // 49 s after the fixture's observedAt
 
@@ -207,7 +220,7 @@ describe("mountProject", () => {
   it("heads the page with progress, what needs you, the cost and the umbrella issue", async () => {
     const app = await page(view());
     const line = app.querySelector(".project-summary")!;
-    expect(line.querySelector(".project-progress")?.textContent).toBe("1 of 3 done");
+    expect(line.querySelector(".project-progress")?.textContent).toBe("1 of 5 done");
     expect(line.querySelector(".needs-pill")?.textContent).toBe("1 needs you");
     expect(line.querySelector(".project-cost")?.textContent).toBe("Cost $8.42");
     const umbrella = line.querySelector<HTMLAnchorElement>(".project-umbrella a")!;
@@ -219,53 +232,80 @@ describe("mountProject", () => {
     expect(two.querySelector(".project-summary .chip")?.textContent).toBe("Closed");
   });
 
-  it("groups the members by repository, one table each", async () => {
+  it("reads by step: what is finished on one line, what runs now, then what comes later", async () => {
     const app = await page(view());
-    expect([...app.querySelectorAll(".project-group h2")].map((h) => h.textContent)).toEqual(["acme/platform", "acme/web"]);
-    const tables = [...app.querySelectorAll("table.project-members")];
-    expect(tables.map((t) => t.getAttribute("aria-label"))).toEqual(["Members in acme/platform", "Members in acme/web"]);
-    expect([...tables[0].querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Issue", "Status", "Pull requests", "Cost"]);
-    expect(tables[0].querySelectorAll("tbody tr")).toHaveLength(2);
+    const steps = [...app.querySelectorAll<HTMLElement>("ol.project-steps > li")];
+    expect(steps.map((s) => [s.dataset.state, text(s.querySelector("h2")), s.getAttribute("aria-current")])).toEqual([
+      ["done", "Step 1 · done", null], ["now", "Step 2 · now", "step"], ["later", "Step 3", null]]);
+    // The mark repeats the heading for the eye: a check, then the numbers.
+    expect(steps.map((s) => [s.querySelector(".project-mark")?.getAttribute("aria-hidden"), text(s.querySelector(".project-mark"))])).toEqual([["true", ""], ["true", "2"], ["true", "3"]]);
+    expect(text(steps[0].querySelector(".project-finished"))).toBe("platform#413 ↗ Part 413 Merged in #420 · $3.10");
+    expect(steps[0].querySelector(".project-card")).toBeNull();
+    expect(steps[1].querySelectorAll(".project-card")).toHaveLength(2);
   });
 
-  it("links a member with a task to its room, with the room's status, pull requests and cost", async () => {
+  it("puts what needs you on top, with the act and the card it leads to", async () => {
     const app = await page(view());
-    const tr = app.querySelector("table.project-members tbody tr")!;
-    expect(tr.className).toBe("room-row");
-    const link = tr.querySelector<HTMLAnchorElement>("a.task-link")!;
-    expect([link.getAttribute("href"), link.textContent]).toEqual(["/r/h2k9x4mb", "#413 OIDC client"]);
-    expect(tr.querySelector(".needs-pill")?.textContent).toBe("Needs you");
-    expect(tr.querySelector(".row-status")?.getAttribute("data-kind")).toBe("running");
-    expect(tr.querySelector(".row-status-words")?.textContent).toBe("Implementing");
-    const prs = [...tr.querySelectorAll(".pr-link")];
-    expect(prs.map((p) => [p.querySelector("a")?.textContent, p.querySelector("a")?.getAttribute("href"), p.querySelector(".pr-state")?.textContent])).toEqual([
-      ["#420 ↗", "https://github.com/acme/platform/pull/420", "open"],
-      ["acme/web#77 ↗", "https://github.com/acme/web/pull/77", "merged"],
-    ]);
-    // A pull request link is not the row's stretched link: it stays clickable above it.
-    expect(prs[0].querySelector("a")?.classList.contains("task-link")).toBe(false);
-    expect(tr.lastElementChild?.textContent).toBe("$2.31");
+    const list = app.querySelector(".project-needs")!;
+    expect(list.getAttribute("aria-label")).toBe("Needs you");
+    expect(list.compareDocumentPosition(app.querySelector(".project-steps")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(text(list.querySelector(".project-need-ask"))).toBe("Approve pull request #421");
+    expect(text(list.querySelector(".project-need-why"))).toBe("platform#414 <b>Docs</b> · 2 issues wait for it"); // GitHub's text, never markup
+    const act = list.querySelector<HTMLAnchorElement>("a")!;
+    expect([act.textContent, act.getAttribute("href"), act.getAttribute("aria-label")]).toEqual(["Review", "/r/c3k9x4md#needs-title", "Review: <b>Docs</b>"]);
+    const none = await page(view({ needsYou: 0, steps: view().steps.slice(2) }));
+    expect(none.querySelector(".project-needs")).toBeNull();
   });
 
-  it("links a member without a task to GitHub, with the issue's state", async () => {
-    const app = await page(view());
-    const tr = app.querySelectorAll("table.project-members tbody tr")[1];
-    expect(tr.className).toBe("");
-    const link = tr.querySelector<HTMLAnchorElement>("a")!;
-    expect([link.getAttribute("href"), link.textContent, link.target]).toEqual(["https://github.com/acme/platform/issues/414", "#414 <b>Docs</b> ↗", "_blank"]);
-    expect(app.querySelector("b")).toBeNull();
-    expect(tr.querySelector(".chip-phase")?.textContent).toBe("Closed");
-    expect(tr.lastElementChild?.textContent).toBe("—");
+  it("gives a card its issue, its title to the task, where it stands, who asked and its pull requests", async () => {
+    const card = cardOf(await page(view()), "acme/platform#414");
+    expect(card.dataset.reason).toBe("needs_you");
+    const issue = card.querySelector<HTMLAnchorElement>("a.project-ref")!;
+    expect([issue.textContent, issue.getAttribute("href"), issue.target]).toEqual(["platform#414 ↗", "https://github.com/acme/platform/issues/414", "_blank"]);
+    const task = card.querySelector<HTMLAnchorElement>("a.task-link")!;
+    expect([task.textContent, task.getAttribute("href")]).toEqual(["<b>Docs</b>", "/r/c3k9x4md"]);
+    expect(text(card.querySelector(".project-card-cost"))).toBe("$2.31");
+    expect(text(card.querySelector(".row-status-words"))).toBe("Waiting — review and approve PR #421");
+    expect(text(card.querySelector(".chip-author"))).toBe("by @alice");
+    expect([...card.querySelectorAll(".pr-link")].map((p) => [text(p.querySelector("a")), p.querySelector("a")?.getAttribute("href"), text(p.querySelector(".pr-state"))])).toEqual([
+      ["#421 ↗", "https://github.com/acme/platform/pull/421", "open"], ["web#77 ↗", "https://github.com/acme/web/pull/77", "merged"]]);
   });
 
-  it("links a member that is itself a project to that project", async () => {
-    const app = await page(view());
-    const tr = app.querySelectorAll("table.project-members")[1].querySelector("tbody tr")!;
-    expect(tr.querySelector("a.task-link")?.getAttribute("href")).toBe("/projects/n5h7c4sb");
-    expect(tr.querySelector(".chip-phase")?.textContent).toBe("Open");
+  it("says why an issue waits, and links one without a task to GitHub alone", async () => {
+    const card = cardOf(await page(view()), "acme/platform#415");
+    expect([card.dataset.reason, text(card.querySelector(".row-status-words"))]).toEqual(["blocked", "Waits for #414 and web#9"]);
+    expect(card.querySelector(".icon-hourglass")).not.toBeNull();
+    expect(text(card.querySelector(".project-title"))).toBe("Audit events");
+    expect([...card.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["https://github.com/acme/platform/issues/415"]);
+    expect(card.querySelector(".project-card-cost, .project-card-more")).toBeNull();
   });
 
-  it("counts below the groups what the viewer cannot see, in singular and plural", async () => {
+  it("links a member that is itself a project to that project, and names another owner's in full", async () => {
+    const card = cardOf(await page(view()), "octo/billing#10");
+    expect(card.querySelector("a.task-link")?.getAttribute("href")).toBe("/projects/n5h7c4sb");
+    expect(text(card.querySelector(".project-ref"))).toBe("octo/billing#10 ↗");
+  });
+
+  it("folds several finished issues, in a finished step and below the cards of one with work left", async () => {
+    const app = await page(view({ steps: [
+      { number: 1, state: "done", members: [merged(413, 420, 3_100_000), merged(414, 421, 1_000_000), merged(416, 422)] },
+      { number: 2, state: "now", members: [member(415, "Audit events"), merged(417, 423), merged(418, 424)] },
+      { number: 3, state: "done", members: [merged(425, 426), member(427, "Old docs",
+        { state: "closed", reason: "dropped", status: { kind: "stopped", icon: "■", text: "Closed as not planned" } })] }] }));
+    const folds = [...app.querySelectorAll<HTMLDetailsElement>("details.project-fold")];
+    expect(folds.map((d) => [d.open, text(d.querySelector("summary")), d.querySelectorAll(".project-finished").length])).toEqual([
+      [false, "3 issues done · $4.10", 3], [false, "2 issues done", 2], [false, "2 issues closed", 2]]);
+    const last = app.querySelectorAll(".project-step")[1];
+    expect(last.querySelector(".project-cards")!.compareDocumentPosition(folds[1])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("counts in each step the issues the viewer cannot see", async () => {
+    const app = await page(view({ steps: [{ number: 1, state: "now", members: [], restricted: 1 }, { number: 2, state: "later", members: [member(415, "Audit events")], restricted: 2 }] }));
+    expect([...app.querySelectorAll(".project-step")].map((s) => text(s.querySelector(".project-unread")))).toEqual(["1 issue you can't see", "2 issues you can't see"]);
+    expect(app.querySelectorAll(".project-cards")).toHaveLength(1);
+  });
+
+  it("counts below the steps what is not listed, in singular and plural", async () => {
     for (const [counts, want] of [
       [{ restricted: 0, unserved: 0, truncated: 0 }, null],
       [{ restricted: 1, unserved: 0, truncated: 0 }, "1 member you cannot see (the cost total is withheld)"],
@@ -283,9 +323,9 @@ describe("mountProject", () => {
     expect(old.querySelector(".project-stale")?.textContent).toBe("The factory has stopped refreshing this project: what follows may be out of date.");
     expect(old.querySelector(".project-synced")?.textContent).toBe("Last synced 5 min ago");
     expect(old.querySelector(".project-stale")?.getAttribute("role")).toBe("status");
-    const empty = await page(view({ groups: [], progress: { done: 0, total: 0 }, needsYou: 0 }));
+    const empty = await page(view({ steps: [], progress: { done: 0, total: 0 }, needsYou: 0 }));
     expect(empty.querySelector(".project-empty")?.textContent).toMatch(/^No members you can see yet/);
-    expect(empty.querySelector("table")).toBeNull();
+    expect(empty.querySelector(".project-steps")).toBeNull();
   });
 
   it("draws the page's shell before the project is read", async () => {
@@ -328,15 +368,15 @@ describe("mountProject", () => {
     const m = manual();
     let answer: () => Response = () => json(view());
     const app = await page(() => answer(), NOW, m.refresh);
-    answer = () => json(view({ title: "SSO for every tenant", progress: { done: 2, total: 3 } }));
+    answer = () => json(view({ title: "SSO for every tenant", progress: { done: 2, total: 5 } }));
     m.fires.at(-1)!();
     await vi.waitFor(() => expect(app.querySelector("h1")?.textContent).toBe("SSO for every tenant"));
-    expect(app.querySelector(".project-progress")?.textContent).toBe("2 of 3 done");
+    expect(app.querySelector(".project-progress")?.textContent).toBe("2 of 5 done");
     expect(app.querySelector('.breadcrumb [aria-current="page"]')?.textContent).toBe("SSO for every tenant");
     answer = () => new Response("", { status: 503 });
     m.fires.at(-1)!();
     await vi.waitFor(() => expect(app.querySelector(".list-tools .notice")?.textContent).toBe("This project is unavailable (503)."));
-    expect(app.querySelector(".project-progress")?.textContent).toBe("2 of 3 done"); // the last view stays
+    expect(app.querySelector(".project-progress")?.textContent).toBe("2 of 5 done"); // the last view stays
   });
 
   it("changes only the age when a refresh brings nothing new, and keeps the focus when it does", async () => {
@@ -349,18 +389,17 @@ describe("mountProject", () => {
     const synced = app.querySelector(".project-synced")!;
     expect(synced.textContent).toBe("Last synced just now");
     expect(synced.closest("[role=status], [aria-live]")).toBeNull();
-    const link = app.querySelector<HTMLElement>("table.project-members a")!;
+    const link = app.querySelector<HTMLElement>('.project-card[data-keep="acme/web#9"] a.task-link')!;
     link.focus();
     now += 120_000;
     v = view({ observedAt: "2026-12-16T10:03:11Z" });
     m.fires.at(-1)!();
     await vi.waitFor(() => expect(synced.textContent).toBe("Last synced 1 min ago"));
     expect(link.isConnected).toBe(true);
-    const [first, ...rest] = v.groups[0].members;
-    v = view({ groups: [{ repository: "acme/platform", members: [{ ...rest[0], issue: 400 }, first, ...rest] }] });
+    v = view({ steps: [{ number: 1, state: "now", members: [member(400, "First"), ...view().steps[1].members] }] });
     m.fires.at(-1)!();
     await vi.waitFor(() => expect(link.isConnected).toBe(false));
-    expect(document.activeElement?.textContent).toBe("#413 OIDC client");
+    expect(document.activeElement?.textContent).toBe("Tenant picker");
     app.remove();
   });
 
@@ -378,24 +417,10 @@ describe("mountProject", () => {
     expect((root.querySelector("a.project-new-task") as HTMLAnchorElement).hidden).toBe(true);
   });
 
-  it("renders a by @login author chip on project member rows via textContent", async () => {
-    const v = view({
-      groups: [
-        { repository: "acme/platform", members: [
-          { issue: 413, title: "OIDC client", url: "https://github.com/acme/platform/issues/413", state: "open", room: "h2k9x4mb",
-            author: "alice", status: { kind: "running", icon: "●", text: "Implementing" }, needsYou: false, costMicroUSD: 0 },
-          { issue: 414, title: "Untrusted", url: "https://github.com/acme/platform/issues/414", state: "open", room: "j3k9x4mc",
-            author: "<img src=x onerror=alert(1)>", needsYou: false, costMicroUSD: 0 },
-          { issue: 415, title: "No task yet", url: "https://github.com/acme/platform/issues/415", state: "open", needsYou: false, costMicroUSD: 0 },
-        ] },
-      ],
-    });
-    const app = await page(v);
-    const trs = [...app.querySelectorAll("table.project-members tbody tr")];
-    expect(trs[0].querySelector(".chip-author")?.textContent).toBe("by @alice");
-    expect(trs[1].querySelector(".chip-author")?.textContent).toBe("by @<img src=x onerror=alert(1)>");
-    expect(app.querySelector("table.project-members img")).toBeNull();
-    expect(trs[2].querySelector(".chip-author")).toBeNull();
+  it("sets an author's login as text", async () => {
+    const app = await page(view({ steps: [{ number: 1, state: "now", members: [member(413, "OIDC client", { author: "<img src=x onerror=alert(1)>" }), member(415, "No task yet")] }] }));
+    expect([...app.querySelectorAll(".project-card")].map((c) => text(c.querySelector(".chip-author")))).toEqual(["by @<img src=x onerror=alert(1)>", undefined]);
+    expect(app.querySelector(".project-steps img")).toBeNull();
   });
 
   it("toggles Notify me / Notifying you in the project header via PUT and DELETE /api/subscriptions/project/{id}", async () => {

@@ -33,6 +33,7 @@ const paths = {
   dot: ["M8 4.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z"],
   circle: ["M8 3.25a4.75 4.75 0 1 0 0 9.5a4.75 4.75 0 1 0 0-9.5z"],
   square: ["M4.25 4.25h7.5v7.5h-7.5z"],
+  hourglass: ["M4.5 2.5h7M4.5 13.5h7", "M5.3 2.7c0 3 5.4 3.4 5.4 5.3s-5.4 2.3-5.4 5.3", "M10.7 2.7c0 3-5.4 3.4-5.4 5.3s5.4 2.3 5.4 5.3"],
 } as const;
 
 export type IconName = keyof typeof paths;
@@ -63,7 +64,7 @@ export function icon(name: IconName, label?: string): SVGSVGElement {
 // internal/summary mirrors it); the page draws this instead, so the line matches the icon set.
 const STATUS: Record<string, IconName> = {
   running: "dot", queued: "circle", "waiting-you": "clock", "waiting-other": "clock", "waiting-pr": "clock",
-  waiting: "clock", finished: "check", done: "check", failed: "x", stopped: "square",
+  waiting: "clock", finished: "check", done: "check", failed: "x", stopped: "square", "not-started": "circle",
 };
 
 // statusIcon is the decorative glyph for a run-status kind, null for a kind it does not know.
