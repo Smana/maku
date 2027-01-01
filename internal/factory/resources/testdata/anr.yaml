@@ -15,7 +15,7 @@ workflows:
   plain: {}
   checked: {checks: true}
   adopted-none: {template: none}
-# One entry per repository (at most 8); api.repositories is derived from the names.
+# One entry per repository (at most 20); api.repositories is derived from the names.
 repositories:
   - name: Smana/cloud-native-ref
     maintainers: [Smana]

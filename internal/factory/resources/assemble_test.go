@@ -4,9 +4,11 @@ package resources
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/yaml"
 
@@ -571,4 +573,33 @@ spec:
 			}
 		})
 	})
+}
+
+// A factory serves config.MaxRepositories. Past them the ones added last are refused, whatever their
+// names: a repository already served never pays for a new one.
+func TestAssemblePastTheLimitRefusesTheNewestRepositories(t *testing.T) {
+	var objs []Object
+	add := func(name string, day int) {
+		o := served(t, name, "Smana/"+name)
+		o.Created = time.Date(2026, 12, day, 0, 0, 0, 0, time.UTC)
+		objs = append(objs, o)
+	}
+	add("a-latest", 21)
+	add("z-late", 20)
+	for i := range config.MaxRepositories - 1 { // the file holds one
+		add(fmt.Sprintf("m%02d", i), 1)
+	}
+	r, err := Assemble(file(t), with(t, objs...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Refused) != 2 || len(r.Config.Repos()) != config.MaxRepositories {
+		t.Fatalf("%d repositories are served, and refused are %+v", len(r.Config.Repos()), r.Refused)
+	}
+	for _, name := range []string{"a-latest", "z-late"} {
+		x := refusal(r, KindRepository, name)
+		if want := fmt.Sprintf("this factory serves %d repositories, its limit", config.MaxRepositories); x == nil || x.Reason != v1alpha1.ReasonInvalid || !strings.Contains(x.Message, want) {
+			t.Fatalf("%s is refused with %+v, want %q", name, x, want)
+		}
+	}
 }

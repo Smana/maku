@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"sigs.k8s.io/yaml"
 
@@ -44,7 +45,9 @@ type Object struct {
 	// the factory's namespace (plan 2), so every object it passes is in that namespace.
 	Namespace  string
 	Generation int64
-	Spec       map[string]any
+	// Created is when the cluster got the object; zero for one read from a manifest.
+	Created time.Time
+	Spec    map[string]any
 	// Catalog is a MergePolicy or Routine labelled v1alpha1.LabelCatalog "true": an unbound
 	// catalog MergePolicy evaluates in shadow (MR2); an unbound catalog Routine stays inert (UP2).
 	Catalog bool
@@ -97,8 +100,8 @@ func (c candidate) object() Object {
 // Assemble builds the factory's config from the file and the objects (factory resources D5, D8, D15).
 //
 // When the file and the candidate set do not parse together, culprits are removed greedily: the
-// first candidate (Repositories by name, then the Factory) whose removal makes the rest parse is
-// refused Invalid with the current error; when none does, the first whose removal changes Parse's
+// first candidate (Repositories from the one added last, then the Factory) whose removal makes the rest
+// parse is refused Invalid with the current error; when none does, the first whose removal changes Parse's
 // error is (two culprits). The search starts again on what is left, at most once per candidate.
 // When no removal changes anything, the whole set is refused. An error whose every line names, as
 // not listed, a repository whose Repository was refused before Parse blames no candidate: it
@@ -177,7 +180,7 @@ func Assemble(file []byte, objs []Object, opts ...Options) (Result, error) {
 		// every old one, so it is never blamed for a bad Factory (#448).
 		culprit, dropped, changed := -1, -1, -1
 		curLines := errLines(cur)
-		for i := range set {
+		for _, i := range newestFirst(set) {
 			_, _, _, e := tryParse(slices.Concat(set[:i:i], set[i+1:]))
 			if e == nil {
 				culprit = i
@@ -251,6 +254,24 @@ func Assemble(file []byte, objs []Object, opts ...Options) (Result, error) {
 	}
 	res.Config, res.Warnings = cfg, append(res.Warnings, warnings...)
 	return res, err
+}
+
+// newestFirst is the order set's candidates are blamed in: the Repositories from the one added last, so
+// that one already served never pays for one just added, then the Factory. Those with no creation time,
+// read from manifests, go by name.
+func newestFirst(set []candidate) []int {
+	order := make([]int, len(set))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		x, y := set[a].repo, set[b].repo
+		if x == nil || y == nil {
+			return boolInt(x == nil) - boolInt(y == nil)
+		}
+		return y.Created.Compare(x.Created)
+	})
+	return order
 }
 
 // errLines are the lines of Parse's joined error, the "config: " prefix of the first one removed:

@@ -1411,6 +1411,7 @@ after a restart no refused binding serves a last resolved policy. A repository's
 | `Unbounded` | a binding | Bound `live` or `shadow`, the policy resolved with it has neither `allowedFiles` nor a `diffShape` (`docs-links` has its shape built in) | Set `allowedFiles` on the policy or the binding, or a `diffShape` |
 | `AmbiguousAdoption` | a binding | Two adopted bindings of one shape share a login and an overlapping branch prefix; the later in the list is refused and keeps no last policy | Narrow or unbind one |
 | `Invalid` | a binding, a policy | The resolved policy, or the policy alone, fails the class rules. One of them: a `live` policy's name has at most 30 characters | The message names the rule |
+| `Invalid` | a `Repository` | The message says "this factory serves 20 repositories, its limit". The one whose object is the newest is refused, and the others stay. When a cluster is rebuilt from Git, every object is new, so it can be a repository you added long ago | Remove a repository, or give this one to a second factory |
 | `DefinedTwice` | a `Repository` | The config file also defines the repository | Remove it from one of the two |
 
 The per-repository shape (`spec.repositoryRef`, `classes` and `merge` on one `MergePolicy` per
