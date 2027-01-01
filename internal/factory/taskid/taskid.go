@@ -95,16 +95,3 @@ func DefaultBranchRedRoutineKey(repo, name, firstRedSHA string) string {
 func RunloreRoutineKey(repo, name, alert, resourceRef string) string {
 	return fmt.Sprintf("routine:%s:%s:runlore:%s:%s", repo, name, alert, resourceRef)
 }
-
-// CoordinationChildKey keys one generation of a coordination child (v4 MR2): one Task per parent,
-// child, plan version and generation, whatever replays. Generation 1 is a child's first.
-func CoordinationChildKey(parent, childID string, version, generation int) string {
-	return fmt.Sprintf("coordination:%s/%s:v%d:gen%d", parent, childID, version, generation)
-}
-
-// CoordinationIntegrationKey keys one integration attempt of a coordination parent (v4 MR10): its
-// purpose, the hash of its immutable manifest and its attempt number, so another subject byte is
-// another Task and a replay of the same attempt creates nothing twice.
-func CoordinationIntegrationKey(parent, purpose, manifestHash string, attempt int) string {
-	return fmt.Sprintf("coordination:%s/integration:%s:%s:a%d", parent, purpose, manifestHash, attempt)
-}

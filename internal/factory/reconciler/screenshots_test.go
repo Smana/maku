@@ -52,23 +52,19 @@ func TestNoScreenshotsWithoutTheOptIn(t *testing.T) {
 }
 
 func TestStampScreenshotsRoles(t *testing.T) {
-	task := func(kind string) *v1alpha1.Task {
-		return &v1alpha1.Task{Spec: v1alpha1.TaskSpec{Kind: kind},
-			Status: v1alpha1.TaskStatus{Profile: &v1alpha1.ProfileStatus{Screenshots: &config.Screenshots{Enabled: true}}}}
-	}
+	task := &v1alpha1.Task{Status: v1alpha1.TaskStatus{Profile: &v1alpha1.ProfileStatus{Screenshots: &config.Screenshots{Enabled: true}}}}
 	for name, tc := range map[string]struct {
-		kind, role string
-		want       int32
+		role string
+		want int32
 	}{
 		"an implementer gets the default cap": {role: "implementer", want: config.DefaultMaxScreenshots},
 		"a tester gets the default cap":       {role: "tester", want: config.DefaultMaxScreenshots},
 		"a reviewer never gets the browser":   {role: "reviewer"},
 		"a triager never gets the browser":    {role: "triager"},
-		"an integration task never does":      {kind: "integration", role: "implementer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := runs.Spec{Role: tc.role, Screenshots: 99}
-			stampScreenshots(task(tc.kind), &s)
+			stampScreenshots(task, &s)
 			if s.Screenshots != tc.want {
 				t.Errorf("got %d, want %d", s.Screenshots, tc.want)
 			}

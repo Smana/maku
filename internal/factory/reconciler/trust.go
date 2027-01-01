@@ -144,14 +144,14 @@ var revisionTriggers = []string{"review", "ci", "human"}
 // inputTrust is what a run started with trigger read (UH7, HR8), by source kind and level:
 //   - the default branch always, merged; steering, merged;
 //   - the task's source: an issue at its author's level, vouched by the trigger label or an api
-//     sponsor; a RunLore finding at none; a schedule's or coordination's text, factory-written; a
+//     sponsor; a RunLore finding at none; a schedule's text, factory-written; a
 //     routine's text, factory-written, with its own CI findings approved, or, untrusted (the
 //     issues probe's), its issue at its author's level, or at none as a RunLore gap;
 //   - a revision's own CI evidence, approved;
 //   - every comment on the issue and the pull request but the factory's and the agents' own, at
 //     its author's level: one below the repository's minimum is counted withheld, and, under audit,
 //     still lowers the minimum, since the run can read it;
-//   - a split child's or coordination child's parent, at the parent's recorded minimum.
+//   - a split child's parent, at the parent's recorded minimum.
 func (r *Reconciler) inputTrust(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, trigger string) (hardening.InputTrust, error) {
 	pol := cfg.TrustPolicy(t.Spec.Repository, r.repositoryPolicy(cfg, t).MinTrust)
 	it := hardening.NewInputTrust()
@@ -163,7 +163,7 @@ func (r *Reconciler) inputTrust(ctx context.Context, cfg *config.Config, t *v1al
 	switch t.Spec.Source.Kind {
 	case "runlore":
 		it.Record(hardening.SourceRunLore, hardening.SourceRunLore.Level())
-	case "schedule", "coordination":
+	case "schedule":
 		it.Record(hardening.SourceFactory, hardening.Merged)
 	case v1alpha1.SourceKindRoutine:
 		it.Record(hardening.SourceFactory, hardening.Merged)
@@ -327,20 +327,14 @@ func threads(t *v1alpha1.Task) []int {
 	return ns
 }
 
-// parentTrust is a split child's or a coordination child's parent's recorded input trust; ok is
-// false when the task has no parent or the parent recorded none.
+// parentTrust is a split child's parent's recorded input trust; ok is false when the task has no
+// parent or the parent recorded none.
 func (r *Reconciler) parentTrust(ctx context.Context, t *v1alpha1.Task) (hardening.InputTrust, bool, error) {
-	name := ""
-	switch {
-	case t.Spec.Parent != nil:
-		name = t.Spec.Parent.Task
-	case t.Spec.CoordinationParent != nil:
-		name = t.Spec.CoordinationParent.Task
-	default:
+	if t.Spec.Parent == nil {
 		return hardening.InputTrust{}, false, nil
 	}
 	var p v1alpha1.Task
-	if err := r.Client.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: name}, &p); err != nil {
+	if err := r.Client.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: t.Spec.Parent.Task}, &p); err != nil {
 		return hardening.InputTrust{}, false, client.IgnoreNotFound(err)
 	}
 	if p.Status.InputTrust == nil {

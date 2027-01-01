@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -37,7 +36,7 @@ func enforcingConfig(repos map[string]config.HardeningRepository) *config.Config
 
 // Task 21: with no enforceOutputs anywhere the factory starts no applier and builds no publisher;
 // with a repository's list it starts one that serves that repository with its own publisher, and
-// coordination's prerequisites stay unproven: readiness still answers false.
+// readiness still answers false.
 func TestFactoryStartsApplier(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	off := enforcingConfig(nil)
@@ -85,12 +84,6 @@ func TestFactoryStartsApplier(t *testing.T) {
 	e := hardening.Evaluator{Settings: func(r string) hardening.Settings { return cfg.HardeningSettings(r, "v9.9.9") }}
 	if r, err := e.Hardened(t.Context(), "Smana/ai-native-ref"); err != nil || r.Hardened || !slices.Contains(r.Missing, hardening.MissingEnforce) {
 		t.Fatalf("readiness %+v %v", r, err)
-	}
-	// H5 (Task 55) wires coordination's prerequisites: execute asks class authority and readiness
-	// (v4 MR16); TestPrerequisitesWired proves each fact refuses.
-	src, err := os.ReadFile("factory.go")
-	if err != nil || !strings.Contains(string(src), "Prerequisites: coordinationPrerequisites(live, readiness)") {
-		t.Fatalf("coordination's prerequisites are not wired: %v", err)
 	}
 }
 

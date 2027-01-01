@@ -87,7 +87,7 @@ func (w lockedWriter) Write(p []byte) (int, error) {
 // A switch block written twice is refused through the resources path too: Assemble re-marshals
 // the file, where YAML's last key would win silently.
 func TestADuplicatedSwitchBlockIsRefused(t *testing.T) {
-	for _, block := range []string{"coordination: {mode: off}\n", "hardening: {}\n"} {
+	for _, block := range []string{"hardening: {}\n", "routines: {}\n"} {
 		s, _ := source(t)
 		s.File = append(append(append([]byte{}, file(t)...), block...), block...)
 		if err := s.Sync(t.Context()); err == nil || !strings.Contains(err.Error(), "written twice") {

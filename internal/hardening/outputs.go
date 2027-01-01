@@ -29,7 +29,7 @@ const (
 func Types() []OutputType { return []OutputType{Push, PR, Comment, Labels, Issue} }
 
 // Roles are the run roles that may request t: the reviewer and the triager have no output but the
-// room tools, and a coordination integration run's only output is its verdict.
+// room tools.
 func Roles(OutputType) []string { return []string{"implementer", "tester"} }
 
 // Refusal is an output's one bounded reason (threat check table). Empty is no refusal.

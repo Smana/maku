@@ -5,7 +5,6 @@ package triage
 import (
 	"testing"
 
-	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/intake"
 )
@@ -15,39 +14,32 @@ func TestHarnessSelectionPrecedence(t *testing.T) {
 		Defaults:   config.Defaults{Harness: config.HarnessOpenHands},
 		Evaluation: config.Evaluation{TreatmentHarness: config.HarnessOpenCode},
 	}
-	tk := &v1alpha1.Task{Spec: v1alpha1.TaskSpec{Repository: "o/r"}}
 
 	// 1. Maintainer pin beats treatmentHarness and defaults.harness.
-	h, src := HarnessFor(cfg, tk, Pin{Name: config.HarnessOpenHands}, CohortTreatment)
+	h, src := HarnessFor(cfg, Pin{Name: config.HarnessOpenHands}, CohortTreatment)
 	if h != config.HarnessOpenHands || src != HarnessSourceLabeled {
 		t.Fatalf("pin: got (%q, %q), want (openhands, labeled)", h, src)
 	}
 	// 2. Treatment cohort uses treatmentHarness when unpinned.
-	h, src = HarnessFor(cfg, tk, Pin{}, CohortTreatment)
+	h, src = HarnessFor(cfg, Pin{}, CohortTreatment)
 	if h != config.HarnessOpenCode || src != HarnessSourceTreatment {
 		t.Fatalf("treatment: got (%q, %q), want (opencode, treatment)", h, src)
 	}
 	// 3. Control cohort ignores treatmentHarness and uses defaults.harness.
-	h, src = HarnessFor(cfg, tk, Pin{}, CohortControl)
+	h, src = HarnessFor(cfg, Pin{}, CohortControl)
 	if h != config.HarnessOpenHands || src != HarnessSourceDefault {
 		t.Fatalf("control: got (%q, %q), want (openhands, default)", h, src)
 	}
 	// 4. defaults.harness=opencode applies when treatmentHarness is unset.
 	cfgDef := &config.Config{Defaults: config.Defaults{Harness: config.HarnessOpenCode}}
-	h, src = HarnessFor(cfgDef, tk, Pin{}, CohortControl)
+	h, src = HarnessFor(cfgDef, Pin{}, CohortControl)
 	if h != config.HarnessOpenCode || src != HarnessSourceDefault {
 		t.Fatalf("default opencode: got (%q, %q), want (opencode, default)", h, src)
 	}
 	// 5. Unset defaults fall back to openhands.
-	h, src = HarnessFor(&config.Config{}, tk, Pin{}, CohortTreatment)
+	h, src = HarnessFor(&config.Config{}, Pin{}, CohortTreatment)
 	if h != config.HarnessOpenHands || src != HarnessSourceDefault {
 		t.Fatalf("fallback: got (%q, %q), want (openhands, default)", h, src)
-	}
-	// 6. Integration-only (no-model) tasks are forced to OpenHands even if pinned/defaulted to opencode.
-	integ := &v1alpha1.Task{Spec: v1alpha1.TaskSpec{Kind: "integration", Repository: "o/r"}}
-	h, src = HarnessFor(cfgDef, integ, Pin{Name: config.HarnessOpenCode}, CohortTreatment)
-	if h != config.HarnessOpenHands || src != HarnessSourceDefault {
-		t.Fatalf("integration: got (%q, %q), want (openhands, default)", h, src)
 	}
 }
 

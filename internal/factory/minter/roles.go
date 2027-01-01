@@ -29,7 +29,7 @@ type Rule struct {
 }
 
 // Table is a role's Rule by role name: implementer, tester, reviewer, triager and publisher. The
-// scoper and integration runs mint as the triager.
+// scoper mints as the triager.
 type Table map[string]Rule
 
 // Role names, in the order the docs table lists them.

@@ -31,9 +31,9 @@ const (
 	resultRefused   = "refused"
 )
 
-// maxReadsPerPass bounds the GraphQL reads of one pass (linked pull requests, coordination
-// children): a restart, or many members without a task, spreads over the next passes instead of
-// spending the hour's budget at once.
+// maxReadsPerPass bounds the GraphQL reads of one pass (linked pull requests): a restart, or many
+// members without a task, spreads over the next passes instead of spending the hour's budget at
+// once.
 const maxReadsPerPass = 60
 
 // errNoForge is a read on a repository this factory has no connection to.
@@ -45,7 +45,6 @@ type Forge interface {
 	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
 	SubIssues(ctx context.Context, number int) ([]forge.SubIssue, error)
 	LinkedPullRequests(ctx context.Context, number int) ([]forge.LinkedPR, error)
-	Issue(ctx context.Context, number int) (forge.Issue, error)
 }
 
 // counter is the part of fmetrics.Set the poller counts on.
@@ -86,7 +85,6 @@ type Poller struct {
 	// The last GraphQL reads, replaced each pass by the entries that pass used: at most
 	// MaxOpenProjects x MaxMembers. Poll runs on one goroutine, so they need no lock.
 	linked map[key]linkedRead
-	extra  map[key]issueRead
 }
 
 // linkedRead is one member's linked pull requests as last read.
@@ -94,12 +92,6 @@ type linkedRead struct {
 	at      time.Time // when they were read
 	updated time.Time // the member's updated_at then
 	prs     []v1alpha1.ProjectPullRequest
-}
-
-// issueRead is one coordination child's issue as last read.
-type issueRead struct {
-	at     time.Time
-	member v1alpha1.ProjectMember
 }
 
 // pass is what one Poll shares between its projects.
@@ -111,7 +103,6 @@ type pass struct {
 	tasks  []v1alpha1.Task
 	live   map[key][]*v1alpha1.Task
 	linked map[key]linkedRead
-	extra  map[key]issueRead
 	reads  int // GraphQL reads so far
 	failed int // GraphQL reads that failed
 }
@@ -191,7 +182,7 @@ func (p *Poller) Poll(ctx context.Context) error {
 		return fmt.Errorf("list tasks: %w", err)
 	}
 	ps := &pass{label: cfg.Projects.Label, now: now(), period: cfg.Poll.ProjectsInterval(), served: map[string]string{},
-		tasks: tasks.Items, live: byIssue(tasks.Items), linked: map[key]linkedRead{}, extra: map[key]issueRead{}}
+		tasks: tasks.Items, live: byIssue(tasks.Items), linked: map[key]linkedRead{}}
 
 	var found []umbrella
 	unread, full := map[string]bool{}, map[string]bool{}
@@ -271,7 +262,7 @@ func (p *Poller) Poll(ctx context.Context) error {
 	if ps.failed > 0 {
 		p.log().Warn("project detail reads failed: the last known values are kept", "failed", ps.failed)
 	}
-	p.linked, p.extra = ps.linked, ps.extra
+	p.linked = ps.linked
 
 	if p.Metrics != nil {
 		open, closed := 0, 0
@@ -334,8 +325,7 @@ func (p *Poller) sync(ctx context.Context, ps *pass, pr *v1alpha1.Project, title
 	return resultOK
 }
 
-// members reads pr's members: the sub-issue tree, then the coordination children of the tasks
-// working on it, then each member's tasks and pull requests.
+// members reads pr's members: the sub-issue tree, then each member's tasks and pull requests.
 func (p *Poller) members(ctx context.Context, ps *pass, pr *v1alpha1.Project) (tree, error) {
 	w := walker{label: ps.label, served: ps.servedName, list: func(ctx context.Context, repo string, issue int) ([]forge.SubIssue, error) {
 		f, ok := p.Forges(repo)
@@ -348,19 +338,6 @@ func (p *Poller) members(ctx context.Context, ps *pass, pr *v1alpha1.Project) (t
 	if err != nil {
 		return tree{}, err
 	}
-	for _, r := range coordinationChildren(t.members, ps.tasks) {
-		repo, ok := ps.servedName(r.repo)
-		switch {
-		case !ok:
-			t.unserved++
-		case len(t.members) >= MaxMembers:
-			t.truncated++
-		default:
-			if m, ok := p.child(ctx, ps, repo, r.issue, pr.Status.Members); ok {
-				t.members = append(t.members, m)
-			}
-		}
-	}
 	linked := map[key][]v1alpha1.ProjectPullRequest{}
 	for _, m := range t.members {
 		k := keyOf(m.Repository, int(m.Issue))
@@ -370,41 +347,6 @@ func (p *Poller) members(ctx context.Context, ps *pass, pr *v1alpha1.Project) (t
 	}
 	t.members = join(t.members, ps.tasks, pr.Status.Members, linked)
 	return t, nil
-}
-
-// child is a coordination child's issue as a member row. GitHub does not list it under the
-// umbrella, so it costs one read, made again at most every LinkedPRFloor; a read that fails or
-// is over the pass's bound keeps the last known row.
-func (p *Poller) child(ctx context.Context, ps *pass, repo string, issue int, previous []v1alpha1.ProjectMember) (v1alpha1.ProjectMember, bool) {
-	k := keyOf(repo, issue)
-	if r, ok := ps.extra[k]; ok {
-		return r.member, true
-	}
-	last, known := p.extra[k]
-	if known && ps.now.Sub(last.at) < LinkedPRFloor {
-		ps.extra[k] = last
-		return last.member, true
-	}
-	if !known {
-		last.member, known = find(previous, k)
-	}
-	f, ok := p.Forges(repo)
-	if !ok || ps.reads >= maxReadsPerPass {
-		return last.member, known
-	}
-	ps.reads++
-	iss, err := f.Issue(ctx, issue)
-	if err != nil {
-		ps.failed++
-		if known {
-			ps.extra[k] = issueRead{at: ps.now, member: last.member}
-		}
-		return last.member, known
-	}
-	m := v1alpha1.ProjectMember{Repository: repo, Issue: int32(issue), //nolint:gosec // a Task's issue number, GitHub's int32
-		Title: clip(iss.Title, maxTitle), URL: link(iss.URL), State: state(iss.State), StateReason: clip(iss.StateReason, maxStateReason)}
-	ps.extra[k] = issueRead{at: ps.now, member: m}
-	return m, true
 }
 
 // linkedFor is the linked pull requests of a member no task works on. They are read again when

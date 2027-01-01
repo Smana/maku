@@ -94,9 +94,9 @@ func (r *Reconciler) overlapDue(ctx context.Context, cfg *config.Config, t *v1al
 }
 
 // ordinaryOverlapTask limits both evaluation and candidates to issue and API work.
-// Routine, schedule, split parts/parents, coordination, adoption, and RunLore keep their existing lifecycles.
+// Routine, schedule, split parts/parents, adoption, and RunLore keep their existing lifecycles.
 func ordinaryOverlapTask(t *v1alpha1.Task) bool {
-	if t.Spec.Kind != "" || t.Spec.Parent != nil || t.Spec.CoordinationParent != nil || t.Status.Phase == v1alpha1.PhaseSplit {
+	if t.Spec.Parent != nil || t.Status.Phase == v1alpha1.PhaseSplit {
 		return false
 	}
 	switch t.Spec.Source.Kind {

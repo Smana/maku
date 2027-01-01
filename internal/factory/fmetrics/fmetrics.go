@@ -349,7 +349,6 @@ type Set struct {
 	configFallbacks    metric.Int64Counter
 	routineConfigWrite metric.Int64Counter
 	routineUSD         metric.Float64Counter
-	coord              coordination
 	timings            timingsInstruments
 	sizeLane           sizeLaneInstruments
 
@@ -886,8 +885,6 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 		return nil
 	}, sponsorInfo)
 	check(err)
-	s.coord, err = newCoordination(meter)
-	check(err)
 	check(s.registerTimings(meter))
 	check(s.registerSizeLane(meter))
 	check(s.registerSpend(meter))
@@ -921,16 +918,6 @@ func registerCollected(meter metric.Meter, r client.Reader, ns string, leader fu
 	if err != nil {
 		return err
 	}
-	alloc, err := meter.Int64ObservableGauge("agent_factory_coordination_allocated_micro_usd",
-		metric.WithDescription("Micro-USD the live, confirmed coordination families allocate, by primary and kind: planning, child, integration (v4 MR8)."))
-	if err != nil {
-		return err
-	}
-	recovery, err := meter.Float64ObservableGauge("agent_factory_coordination_recovery_age_seconds",
-		metric.WithDescription("Seconds the oldest recovery proposal standing on a live coordination parent has stood, by primary (v4 RecoveryRequired)."))
-	if err != nil {
-		return err
-	}
 	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		if !leader() {
 			return nil
@@ -950,30 +937,6 @@ func registerCollected(meter metric.Meter, r client.Reader, ns string, leader fu
 					attribute.String("predicted_class", k[2]), attribute.String("tier", k[3]), attribute.String("repository", k[4]),
 					attribute.String("principal", k[5])))
 			}
-			allocated := map[[2]string]int64{}
-			for i := range l.Items {
-				if pl, ch, in, ok := coordinationAllocations(&l.Items[i]); ok {
-					r := repo(l.Items[i].Spec.Repository)
-					allocated[[2]string{r, "planning"}] += pl
-					allocated[[2]string{r, "child"}] += ch
-					allocated[[2]string{r, "integration"}] += in
-				}
-			}
-			for k, v := range allocated {
-				o.ObserveInt64(alloc, v, metric.WithAttributes(attribute.String("repository", k[0]), attribute.String("kind", k[1])))
-			}
-			oldest := map[string]time.Time{}
-			for i := range l.Items {
-				if at, ok := standingRecovery(&l.Items[i]); ok {
-					r := repo(l.Items[i].Spec.Repository)
-					if o, seen := oldest[r]; !seen || at.Before(o) {
-						oldest[r] = at
-					}
-				}
-			}
-			for r, at := range oldest {
-				o.ObserveFloat64(recovery, max(time.Since(at), 0).Seconds(), metric.WithAttributes(attribute.String("repository", r)))
-			}
 			for _, t := range l.Items {
 				if !v1alpha1.TerminalPhase(t.Status.Phase) && t.Status.PhaseSince != nil {
 					o.ObserveFloat64(phase, time.Since(t.Status.PhaseSince.Time).Seconds(),
@@ -989,7 +952,7 @@ func registerCollected(meter metric.Meter, r client.Reader, ns string, leader fu
 			o.ObserveInt64(stop, v)
 		}
 		return nil
-	}, tasks, stop, phase, alloc, recovery)
+	}, tasks, stop, phase)
 	return err
 }
 

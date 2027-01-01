@@ -112,10 +112,10 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	if d, done := front(in, cfg, rc, config.Class{}, ""); done {
 		rows.Reuse = d.Rows.Reuse
 		d.Rows = rows
-		return withIntegrationHold(in.Integration, d)
+		return d
 	}
 	human := func(reason string) ArmDecision {
-		return withIntegrationHold(in.Integration, ArmDecision{Verdict: "human", Reason: reason, Rows: rows})
+		return ArmDecision{Verdict: "human", Reason: reason, Rows: rows}
 	}
 	if rows.Evidence = runEvidence(in, cfg); rows.Evidence != "" {
 		return human(rows.Evidence)
@@ -166,7 +166,7 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	if len(liveGuards) > 0 {
 		d := liveGuards[0].D
 		d.Rows.Considered = strings.Join(considered, ",")
-		return withIntegrationHold(in.Integration, d)
+		return d
 	}
 	// A pending check waits only where it could decide: the strictest pending policy of the tier
 	// that decides, stricter than every policy of that tier that holds. A looser pending policy, or
@@ -176,9 +176,9 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	}
 	switch {
 	case pending(liveWait, live):
-		return withIntegrationHold(in.Integration, liveWait[0].D)
+		return liveWait[0].D
 	case len(live) == 0 && pending(shadowWait, shadow):
-		return withIntegrationHold(in.Integration, shadowWait[0].D)
+		return shadowWait[0].D
 	}
 	for _, h := range append(liveWait, shadowWait...) {
 		considered = append(considered, h.Name+":"+h.Reason)
@@ -196,7 +196,7 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	for _, h := range shadow {
 		d.Shadows = append(d.Shadows, ShadowHold{Name: h.Name, Reason: h.Reason, Rows: h.Rows})
 	}
-	return withIntegrationHold(in.Integration, d)
+	return d
 }
 
 // classOf is the class t's pull request is reported under: the policy the gate last decided it under

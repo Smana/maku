@@ -73,8 +73,7 @@ func (a GitHubAccess) CanRead(ctx context.Context, p authn.Principal, repository
 }
 
 // CanWriteLogin is write or higher for an already-resolved login: a sponsored principal's
-// onBehalfOf maintainer, who drafts a coordination plan on the primary (v4 MR4) as the planner
-// requires of the effective requester.
+// onBehalfOf maintainer, whose act on a task needs it.
 func (a GitHubAccess) CanWriteLogin(ctx context.Context, repository, login string) (bool, error) {
 	if login == "" {
 		return false, nil

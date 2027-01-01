@@ -210,7 +210,7 @@ func TestTheSwitchDayStartsAtZero(t *testing.T) {
 	}
 }
 
-// unreadable is a client over objs whose lists fail while *down: SettledByRun cannot read.
+// unreadable is a client over objs whose lists fail while *down: SettledByRunDay cannot read.
 func unreadable(down *bool, objs ...client.Object) client.Client {
 	return fake.NewClientBuilder().WithScheme(cmScheme()).WithObjects(objs...).WithInterceptorFuncs(interceptor.Funcs{
 		List: func(ctx context.Context, cl client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {

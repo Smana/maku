@@ -80,9 +80,8 @@ func TestOverlapExactActiveRefusal(t *testing.T) {
 			if len(g.runs.specs) != 0 || len(got.Status.Runs) != 0 || got.Status.RoomRef != "" || got.Spec.Template != "" {
 				t.Fatalf("refusal had success effects: runs %+v status %+v template %q", g.runs.specs, got.Status, got.Spec.Template)
 			}
-			reserved, err := ledger.ReservedByRun(t.Context(), g.c, "agent-system")
-			if err != nil || len(reserved) != 0 {
-				t.Fatalf("implementation budget reserved: %v %v", reserved, err)
+			if used, err := ledger.DayUsed(t.Context(), g.c, "agent-system", runs.PrincipalFactory, now); err != nil || used != 0 {
+				t.Fatalf("implementation budget reserved: %d %v", used, err)
 			}
 			if comments := eventCommentBodies(g.f, 42); len(comments) != 1 || !strings.Contains(comments[0], "same outcome") {
 				t.Fatalf("refusal narration %q", comments)
@@ -373,10 +372,7 @@ func TestOverlapRetrievalExcludesSpecialTasksAndCurrentRuns(t *testing.T) {
 	split := overlapTask("ddddddd5", "issue", "Smana/cloud-native-ref", "Fix THE link.")
 	split.Spec.Parent = &v1alpha1.Parent{Issue: 1, Index: 1, Of: 2}
 	split.Status.Phase = v1alpha1.PhaseImplementing
-	coordination := overlapTask("eeeeeee6", "issue", "Smana/cloud-native-ref", "Fix THE link.")
-	coordination.Spec.CoordinationParent = &v1alpha1.CoordinationParent{Task: "aaaaaaa2", PlanVersion: 1, ChildID: "docs"}
-	coordination.Status.Phase = v1alpha1.PhaseCoordinating
-	objects = append(objects, split, coordination)
+	objects = append(objects, split)
 	g := newRig(t, objects...)
 	g.r.Cfg.Current().Intake.Overlap.Mode = config.OverlapEnforce
 	g.runs.runs["zzzzzzz7"] = runs.Run{ID: "zzzzzzz7", TaskID: current.Name, Phase: "Running", TaskText: "rendered brief"}

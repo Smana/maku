@@ -30,7 +30,6 @@ import urllib.request
 import uuid
 
 import browser_tools
-import coordination_integration
 from harness_driver import HarnessDriver
 from harness_types import ConversationRequest, EventPage
 import loop_policy
@@ -922,11 +921,6 @@ class ProgressNotes:
         except Exception as exc:  # noqa: BLE001 -- checks publication must never fail the run
             print("agent-run: room_checks not posted: %s" % exc, file=sys.stderr, flush=True)
             return False
-
-    def integration(self, state: str, reason: str, manifest_hash: str) -> None:
-        """Posts an integration run's one typed result (v4 MR10). Never best effort: it raises, and the
-        run then exits non-zero, which the factory escalates."""
-        self.harness_call("room_integration", {"state": state, "reason": reason, "manifestHash": manifest_hash})
 
     def timings(self, payload: dict) -> None:
         """Posts the run's numeric-only timings summary through room_timings. Best effort: an older
@@ -2979,23 +2973,6 @@ def server_env(env: dict) -> dict:
     return openhands_driver.server_env(env, site_dir=SITE_DIR, retry_log=RETRY_LOG, key_fn=lambda: run_key(KEY_FILE))
 
 
-def integration(env: dict) -> int:
-    """A triager run carrying a coordination manifest (v4 MR10): the integration runtime instead of a
-    conversation. No model is called, nothing is cloned for the agent, pushed or opened."""
-    notes = ProgressNotes(env["MCP_URL"], "triager", token_file=env.get("MCP_TOKEN_FILE")) if env.get("MCP_URL") else None
-
-    def post(state: str, reason: str, manifest_hash: str) -> None:
-        if notes is None:
-            raise RuntimeError("the run has no room tools")
-        notes.integration(state, reason, manifest_hash)
-
-    try:
-        return coordination_integration.run(env, post, redact=redact)
-    finally:
-        if notes:
-            notes.close()
-
-
 def main() -> int:
     global _ACTIVE_DRIVER
     signal.signal(signal.SIGTERM, _on_sigterm)
@@ -3043,9 +3020,6 @@ def main() -> int:
         # harness server still runs: the pod's probes are its. Exit 0 latches Succeeded at once.
         with timer.phase("boot"):
             boot(child_spans(provider, span), wait=driver.wait_ready)
-        if coordination_integration.requested(env):
-            code = integration(env)
-            return code
         # A resumed suspendable run finds its clone and its conversation on its PVC. The same start
         # request reattaches the stored conversation and starts nothing. agent-run sends it nothing
         # either: it waits on a call's approval, a new message would reject that call, and a bare

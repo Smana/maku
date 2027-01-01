@@ -16,9 +16,7 @@ const SENT: [string, () => string[]][] = [
     .flatMap((f) => all(go(`humanapi/${f}`), /refuseJSON\(\w+, [^,]+, "(\w+)"/g))],
   ["a refused room act", () => all(go("humanapi/acts.go"), /reject\w+\s*=\s*"(\w+)"/g)],
   ["a refused workflow", () => all(block(go("envelope/policy.go"), "var ProfileRefusalCodes"), quoted)],
-  ["a refused coordination", () => all(block(go("factory/fmetrics/coordination.go"), "func CoordinationReasons"), quoted)],
   ["a stopped output", () => [...all(go("hardening/outputs.go"), /Refusal\s*=\s*"(\w+)"/g), ...all(go("hardening/shadow.go"), /WouldWait\s+ShadowVerdict = "(\w+)"/g)]],
-  ["a coordination's next step", () => all(go("factory/coordination/recovery.go"), /Recovery\w+\s*=\s*"(\w+)"/g)],
 ];
 
 describe("a code always has words", () => {

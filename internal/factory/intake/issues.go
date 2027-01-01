@@ -438,10 +438,6 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	if projectUmbrella(cfg, iss) {
 		return p.refuse(ctx, cfg, n, last, reasonProjectUmbrella)
 	}
-	// v4 MR2: a coordination issue never becomes a work Task from its own text.
-	if handled, err := p.coordinationIssue(ctx, cfg, n, iss, last); handled || err != nil {
-		return err
-	}
 	if iss.LastEditedAt.After(last.At) || iss.TitleEditedAt.After(last.At) {
 		return p.refuse(ctx, cfg, n, last, "edited_after_label") // R5: the body and the title are the snapshot
 	}

@@ -737,7 +737,7 @@ func TestAChatCarriesNoVerdict(t *testing.T) {
 	}
 }
 
-// SEC-H9: a bridge chat is reconstructed from clean fields, stripping output, input, integration,
+// SEC-H9: a bridge chat is reconstructed from clean fields, stripping output, input,
 // evidence and foreign to entries while preserving only the run's own brief addressing.
 func TestAChatStripsForeignFields(t *testing.T) {
 	s, log, w := newServer(t)
@@ -748,7 +748,6 @@ func TestAChatStripsForeignFields(t *testing.T) {
 		Payload: json.RawMessage(`{"kind":"chat","text":"hello","delivery":"none",` +
 			`"to":["human:admin","agent:other"],` +
 			`"evidence":["ev-1"],` +
-			`"integration":{"state":"passed","manifestHash":"` + strings.Repeat("a", 64) + `"},` +
 			`"output":{"id":"0123456789abcdef","type":"push","digest":"` + strings.Repeat("b", 64) + `"},` +
 			`"input":{"target":"issue","min":"merged"}}`)}
 	selfAddressed := wire.Item{Stream: wire.StreamEvents, Seq: 2, Type: envelope.Message,

@@ -149,8 +149,6 @@ type Config struct {
 	// EgressProfiles are extra platform-defined egress profiles beyond the built-in run and install
 	// profiles (toolchain egress design D1), mapping profile name -> "run" or "install".
 	EgressProfiles map[string]string `json:"egressProfiles,omitempty"`
-	// Coordination is the multi-repository coordination switch (v4 MR16): off unless set.
-	Coordination Coordination `json:"coordination,omitzero"`
 	// Hardening is the untrusted-input hardening track (hardening design): off unless set.
 	Hardening Hardening `json:"hardening,omitzero"`
 	// CapabilityTargets registers isolated cloud diagnostic provider targets (v1).
@@ -227,54 +225,7 @@ type Config struct {
 	roleBriefs map[string]string
 }
 
-// The coordination modes (v4 MR16): off serves nothing, plan drafts and confirms only, and
-// execute alone may file issues or start runs, each admission still gated on the prerequisites.
-const (
-	CoordinationOff     = "off"
-	CoordinationPlan    = "plan"
-	CoordinationExecute = "execute"
-)
-
-// coordinationMaxChildren is the only family size this release accepts (MR1).
-const coordinationMaxChildren = 2
-
-// Coordination is the one logical switch for multi-repository coordination (MR16). Parse defaults
-// it to off, public only and two children. execute loads: whether it may act is the capability
-// gate's answer at every admission (coordination.ReadyForExecute), not a startup fact.
-type Coordination struct {
-	Mode string `json:"mode,omitempty"`
-	// PublicOnly refuses private and mixed families; false is refused in this release.
-	PublicOnly  *bool `json:"publicOnly,omitempty"`
-	MaxChildren int32 `json:"maxChildren,omitempty"`
-}
-
-// UnmarshalJSON decodes the block strictly. YAML 1.1 reads an unquoted mode: off as the boolean
-// false, so false reads as off; any other non-string mode is refused.
-func (c *Coordination) UnmarshalJSON(b []byte) error {
-	var raw struct {
-		Mode        json.RawMessage `json:"mode,omitempty"`
-		PublicOnly  *bool           `json:"publicOnly,omitempty"`
-		MaxChildren int32           `json:"maxChildren,omitempty"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&raw); err != nil {
-		return fmt.Errorf("coordination: %w", err)
-	}
-	*c = Coordination{PublicOnly: raw.PublicOnly, MaxChildren: raw.MaxChildren}
-	switch m := string(raw.Mode); m {
-	case "", "null":
-	case "false":
-		c.Mode = CoordinationOff
-	default:
-		if err := json.Unmarshal(raw.Mode, &c.Mode); err != nil {
-			return fmt.Errorf("coordination.mode %s is none of off, plan, execute (MR16)", m)
-		}
-	}
-	return nil
-}
-
-// blockOnce refuses a switch block (coordination, hardening), or a key inside it, written twice:
+// blockOnce refuses a switch block (hardening, routines), or a key inside it, written twice:
 // YAMLToJSON keeps the last silently, and a switch must never read differently from what its author
 // sees. The rest of the file keeps its last-key-wins reading.
 func blockOnce(raw []byte, name string) error {
@@ -305,35 +256,6 @@ func blockOnce(raw []byte, name string) error {
 		seen[k] = true
 	}
 	return nil
-}
-
-// EffectivePublicOnly is PublicOnly with its default, true.
-func (c Coordination) EffectivePublicOnly() bool { return c.PublicOnly == nil || *c.PublicOnly }
-
-// ApplyDefaults fills what a file may leave out: off and two children. The broker's config applies
-// the same, so both strict decoders read one switch (MR16).
-func (c *Coordination) ApplyDefaults() {
-	if c.Mode == "" {
-		c.Mode = CoordinationOff
-	}
-	if c.MaxChildren == 0 {
-		c.MaxChildren = coordinationMaxChildren
-	}
-}
-
-// Validate reports the block's problems through bad, the same rules for the factory and the broker.
-func (c Coordination) Validate(bad func(string, ...any)) {
-	switch c.Mode {
-	case CoordinationOff, CoordinationPlan, CoordinationExecute:
-	default:
-		bad("coordination.mode %q is none of off, plan, execute (MR16)", c.Mode)
-	}
-	if c.MaxChildren != coordinationMaxChildren {
-		bad("coordination.maxChildren is %d: this release coordinates exactly %d (MR1)", c.MaxChildren, coordinationMaxChildren)
-	}
-	if !c.EffectivePublicOnly() {
-		bad("coordination.publicOnly: false is refused: this release coordinates public repositories only (MR16)")
-	}
 }
 
 // Broker is SP2's room-broker system API. Its :8443 is TLS (GP-18): the URL is https and the
@@ -1976,11 +1898,11 @@ func Load(path string) (*Config, error) {
 	return parse(raw, false, filepath.Dir(clean))
 }
 
-// CheckBlocks refuses a switch block (coordination, hardening, intake overlap), or a key inside
+// CheckBlocks refuses a switch block (hardening, routines, intake overlap), or a key inside
 // it, written twice in raw. A caller that decodes raw into a map before Parse runs it first: the
 // map has kept the last block silently by then (factory resources: Assemble).
 func CheckBlocks(raw []byte) error {
-	for _, block := range []string{"coordination", "hardening", "routines"} {
+	for _, block := range []string{"hardening", "routines"} {
 		if err := blockOnce(raw, block); err != nil {
 			return fmt.Errorf("config: %w", err)
 		}
@@ -2116,7 +2038,6 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 		c.Unserved.MaxRepositories = defaultUnservedMaxRepositories
 	}
 	c.Scoper = c.Scoper.WithDefaults()
-	c.Coordination.ApplyDefaults()
 	c.Intake.Overlap.ApplyDefaults()
 	c.CredProvider.ApplyDefaults()
 	if c.Hardening.Mode == "" { // the block is absent: its UnmarshalJSON applied them otherwise
@@ -2338,7 +2259,6 @@ func (c *Config) serveUnchecked() {
 func (c *Config) Validate() error {
 	var errs []error
 	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) }
-	c.Coordination.Validate(bad)
 	c.validateHardening(bad)
 	c.validateSkillScan(bad)
 	c.validateSkills(bad)

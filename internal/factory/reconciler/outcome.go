@@ -525,10 +525,7 @@ func splitApproved(t *v1alpha1.Task) bool {
 func taskOutcome(t *v1alpha1.Task) string {
 	switch t.Status.Phase {
 	case v1alpha1.PhaseDone:
-		switch {
-		case t.Status.Reason == reasonIntegrationFailed:
-			return "failed"
-		case t.Status.PullRequest != nil && t.Status.PullRequest.HumanCommits:
+		if t.Status.PullRequest != nil && t.Status.PullRequest.HumanCommits {
 			return "merged_human"
 		}
 		return "accepted"

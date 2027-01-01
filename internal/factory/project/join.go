@@ -19,12 +19,6 @@ var repositoryName = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 // sourceReview is the source kind of a review task: it has no issue, its ref is "<repo>#<pr>".
 const sourceReview = "review"
 
-// ref names an issue to add as a member.
-type ref struct {
-	repo  string
-	issue int
-}
-
 // byIssue groups the Tasks that work on an issue: the first task, its retries and its fix tasks
 // all carry the issue's repository and number.
 func byIssue(tasks []v1alpha1.Task) map[key][]*v1alpha1.Task {
@@ -37,41 +31,6 @@ func byIssue(tasks []v1alpha1.Task) map[key][]*v1alpha1.Task {
 		k := keyOf(t.Spec.Repository, t.Spec.Issue)
 		out[k] = append(out[k], t)
 	}
-	return out
-}
-
-// coordinationChildren are the issues of the child tasks whose coordination parent works on a
-// member: they belong to the project though GitHub does not list them as sub-issues. Those
-// already members are left out; the order is by repository, then issue.
-func coordinationChildren(members []v1alpha1.ProjectMember, tasks []v1alpha1.Task) []ref {
-	member := map[key]bool{}
-	for _, m := range members {
-		member[keyOf(m.Repository, int(m.Issue))] = true
-	}
-	parents := map[string]bool{} // the names of the tasks working on a member
-	for i := range tasks {
-		t := &tasks[i]
-		if t.Spec.Issue > 0 && member[keyOf(t.Spec.Repository, t.Spec.Issue)] {
-			parents[t.Name] = true
-		}
-	}
-	var out []ref
-	for i := range tasks {
-		t := &tasks[i]
-		p := t.Spec.CoordinationParent
-		if p == nil || t.Spec.Kind != "" || t.Spec.Issue < 1 || !parents[p.Task] {
-			continue
-		}
-		k := keyOf(t.Spec.Repository, t.Spec.Issue)
-		if member[k] {
-			continue
-		}
-		member[k] = true
-		out = append(out, ref{repo: t.Spec.Repository, issue: t.Spec.Issue})
-	}
-	slices.SortFunc(out, func(a, b ref) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a.repo), strings.ToLower(b.repo)), cmp.Compare(a.issue, b.issue))
-	})
 	return out
 }
 

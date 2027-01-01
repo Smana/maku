@@ -2,8 +2,8 @@
 
 // Package hardening is the untrusted-input hardening core (hardening design UH1–UH14): author trust
 // and provenance, the safe-output vocabulary and its threat check, the protected-path floor, the
-// readiness port coordination's execute gate asks, and the injection drill scorer. Stage H0 ships
-// the contracts only: nothing here is wired into a run, and Readiness answers false.
+// readiness port, and the injection drill scorer. Stage H0 ships the contracts only: nothing here
+// is wired into a run, and Readiness answers false.
 package hardening
 
 import (
@@ -178,5 +178,5 @@ func (t *InputTrust) Withhold(kind SourceKind) {
 	t.Withheld[kind]++
 }
 
-// Inherit records a parent's minimum: a split child and an integration task read what it read.
+// Inherit records a parent's minimum: a split child reads what it read.
 func (t *InputTrust) Inherit(parent InputTrust) { t.Record(SourceParent, parent.Min) }

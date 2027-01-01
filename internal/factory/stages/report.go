@@ -373,7 +373,7 @@ func isMerged(t *v1alpha1.Task) bool {
 	if t.Status.Outcome != "" {
 		return t.Status.Outcome == "accepted" || t.Status.Outcome == "merged_human"
 	}
-	return t.Status.Phase == v1alpha1.PhaseDone && t.Status.Reason != "integration_failed"
+	return t.Status.Phase == v1alpha1.PhaseDone
 }
 
 // mergePathOf is a merged task's recorded merge path, "unrecorded" before it was recorded.

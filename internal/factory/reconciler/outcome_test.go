@@ -130,7 +130,6 @@ func TestTaskOutcomeTable(t *testing.T) {
 	}{
 		"merged by the factory":  {v1alpha1.PhaseDone, "merged", false, "accepted"},
 		"merged, a human commit": {v1alpha1.PhaseDone, "merged", true, "merged_human"},
-		"integration failed":     {v1alpha1.PhaseDone, "integration_failed", false, "failed"},
 		"escalation expired":     {v1alpha1.PhaseStopped, "escalation_expired", false, "stopped"},
 		"stopped":                {v1alpha1.PhaseStopped, "kill_switch", false, "stopped"},
 		"no-op":                  {v1alpha1.PhaseNoOp, "no_change", false, "no_op"},

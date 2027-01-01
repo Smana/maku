@@ -83,7 +83,6 @@ COPY --chmod=0755 \
     images/maku-harness/git_credential_agent.py \
     images/maku-harness/loop_policy.py \
     images/maku-harness/pr_footer.py \
-    images/maku-harness/coordination_integration.py \
     images/maku-harness/browser_tools.py \
     images/maku-harness/skills_boot.py \
     images/maku-harness/guidance.py \

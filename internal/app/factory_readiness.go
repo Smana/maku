@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/factory/config"
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/factory/hardeningreport"
 	"github.com/Smana/maku/internal/hardening"
 	"github.com/Smana/maku/internal/version"
@@ -34,10 +33,4 @@ func readinessReporter(live func() *config.Config, r hardening.Readiness, m hard
 		}
 		return out
 	}}
-}
-
-// coordinationPrerequisites is execute's capability gate (v4 MR16, HR41): the live config's class
-// authority composed with hardening readiness, both asked afresh at every admission.
-func coordinationPrerequisites(live config.Source, r hardening.Readiness) coordination.Prerequisites {
-	return coordination.Prerequisites{Classes: coordination.ConfigAuthority{Cfg: live}, Hardening: r}
 }

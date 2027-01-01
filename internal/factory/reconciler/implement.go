@@ -237,8 +237,7 @@ func (r *Reconciler) implementerSpec(cfg *config.Config, t *v1alpha1.Task, text 
 	s := runs.Spec{TaskID: t.Name, Role: "implementer", Persona: "implementer", Repository: t.Spec.Repository, BaseRef: "main",
 		Branch: "agent/" + t.Name, TaskText: text, Principal: runs.PrincipalFactory, DataClass: t.Spec.DataClass,
 		Model: t.Spec.Budget.Model, RoomRef: t.Status.RoomRef, SourceURL: sourceURL(t),
-		MaxTokens: t.Spec.Budget.RunTokens, MaxMinutes: t.Spec.Budget.RunMinutes, Traceparent: traceparent(t), Tier: t.Spec.Budget.Tier,
-		CoordinationArtifacts: t.Spec.CoordinationArtifacts}
+		MaxTokens: t.Spec.Budget.RunTokens, MaxMinutes: t.Spec.Budget.RunMinutes, Traceparent: traceparent(t), Tier: t.Spec.Budget.Tier}
 	if t.Spec.Source.Kind == v1alpha1.SourceKindRoutine && t.Spec.Routine != nil {
 		s.PRDraft = t.Spec.Routine.Mode == config.RoutineModeDraft
 		s.Routine = t.Spec.Routine.Name
@@ -442,12 +441,9 @@ func traceparent(t *v1alpha1.Task) string {
 	return tracing.Traceparent(t.Status.Trace.TraceID, t.Status.Trace.SpanID)
 }
 
-// harnessFor returns the frozen harness for t's runs. Integration-only (no-model) runs are forced
-// to OpenHands; otherwise the task's frozen ProfileStatus.Harness applies (empty for legacy tasks).
-func harnessFor(t *v1alpha1.Task, s runs.Spec) string {
-	if t.Spec.Kind == "integration" || s.CoordinationManifest != "" {
-		return config.HarnessOpenHands
-	}
+// harnessFor returns the frozen harness for t's runs: the task's ProfileStatus.Harness (empty for
+// legacy tasks).
+func harnessFor(t *v1alpha1.Task) string {
 	if p := t.Status.Profile; p != nil && p.Harness != "" {
 		return p.Harness
 	}
@@ -455,11 +451,10 @@ func harnessFor(t *v1alpha1.Task, s runs.Spec) string {
 }
 
 // stampScreenshots gives an implementer or tester run the task's browser opt-in, frozen at triage
-// (v5 Q16); an integration task's runs, every other role and a task triaged before the field get
-// none.
+// (v5 Q16); every other role and a task triaged before the field get none.
 func stampScreenshots(t *v1alpha1.Task, s *runs.Spec) {
 	s.Screenshots = 0
-	if p := t.Status.Profile; p != nil && t.Spec.Kind != "integration" {
+	if p := t.Status.Profile; p != nil {
 		if n, ok := p.Screenshots.For(s.Role); ok {
 			s.Screenshots = n
 		}
@@ -508,7 +503,7 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 	} else if s.Effort == "" {
 		s.Effort = cfg.EffortFor(wf, s.Role)
 	}
-	s.Harness = harnessFor(t, s)
+	s.Harness = harnessFor(t)
 	if chosen := s.Harness; cfg.HarnessCannot(chosen, s.DataClass, s.Model) {
 		// Whichever choice made it that harness, the whole task moves, recorded and said once.
 		s.Harness = cfg.HarnessInstead(s.DataClass, s.Model)

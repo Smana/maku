@@ -116,5 +116,5 @@ func noAuthority(in ArmInputs, p gatePolicy) ArmDecision {
 		}
 	}
 	d.Rows = rows
-	return withIntegrationHold(in.Integration, d)
+	return d
 }
