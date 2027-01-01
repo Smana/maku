@@ -2125,6 +2125,10 @@ of the repositories gets `404 not_found`, or `503 link_unverified` when GitHub c
   workflow's `budget` gives its ceiling.
 - **`defaultIn`:** the repositories that run the workflow by default, of those the caller can read.
 
+The broker proxies this route at `GET /api/workflows` for the page at `/workflows`, with its own token under
+`human.mode: local`. It answers `503 stages_unavailable` when the factory does not answer. Without `factoryURL` the page
+and the route are a `404`.
+
 ### `POST /v1/workflows/dry-run`
 
 Simulates a workflow definition over recent ended `Task` objects readable by the caller without

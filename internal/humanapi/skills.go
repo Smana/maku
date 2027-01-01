@@ -156,8 +156,8 @@ const localSkillsMessage = "Skills under human.mode local need the broker's fact
 	"broker.hardening.forgeRead.audience to agent-factory, and the factory's `api.systemIssuerMode: tokenreview` " +
 	"(or `api.systemIssuer` and `api.systemJWKS`) with the broker's ServiceAccount mapped to system:broker in api.systemPrincipals."
 
-// LocalSkillReads is how a local-mode broker reads the skills catalogue and the served repository
-// list (D33): with its own system
+// LocalSkillReads is how a local-mode broker reads the skills catalogue, the served repository list
+// and the workflows (D33): with its own system
 // token for the factory's audience, the file forge_read posts with (roomTools.forgeReadTokenFile),
 // re-read at each call so the kubelet's rotation reaches it. An empty TokenFile is none configured.
 type LocalSkillReads struct {
