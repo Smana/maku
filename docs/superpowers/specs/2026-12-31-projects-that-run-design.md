@@ -163,7 +163,7 @@ labels on. If GitHub fails halfway, pressing it again creates only what is missi
 
 ## Phases
 
-One plan each, and two for phase 2: the factory first, then the page. Each phase is useful alone.
+One plan each, and two for phases 2 and 4: the second one makes the page. Each phase is useful alone.
 
 | Phase | What you get | Done when |
 |---|---|---|
