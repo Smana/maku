@@ -64,25 +64,11 @@ func AddSettled(cm *corev1.ConfigMap, inc map[string]int64) error {
 	return nil
 }
 
-// SettledByRun sums settled.<runId> over every day ledger in ns: what the meters have charged each
-// run so far, the floor a meter that first sees a run starts it from (TC6). The pruner bounds the
-// sum to the retained days. c must list ConfigMaps live: the factory's cache sees the stop object
-// only. One entry that does not parse fails the whole read: a meter must not guess what was charged.
-func SettledByRun(ctx context.Context, c client.Reader, ns string) (map[string]int64, error) {
-	days, err := SettledByRunDay(ctx, c, ns)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]int64{}
-	for id, by := range days {
-		for _, n := range by {
-			out[id] += n
-		}
-	}
-	return out, nil
-}
-
-// SettledByRunDay is SettledByRun's read by UTC day: each run's settled entries, day by day.
+// SettledByRunDay reads settled.<runId> over every day ledger in ns, by UTC day: what the meters
+// have charged each run so far, the floor a meter that first sees a run starts it from (TC6). The
+// pruner bounds it to the retained days. c must list ConfigMaps live: the factory's cache sees the
+// stop object only. One entry that does not parse fails the whole read: a meter must not guess what
+// was charged.
 func SettledByRunDay(ctx context.Context, c client.Reader, ns string) (map[string]map[string]int64, error) {
 	var cms corev1.ConfigMapList
 	if err := c.List(ctx, &cms, client.InNamespace(ns)); err != nil {
@@ -103,30 +89,6 @@ func SettledByRunDay(ctx context.Context, c client.Reader, ns string) (map[strin
 				out[id] = map[string]int64{}
 			}
 			out[id][day] = n
-		}
-	}
-	return out, nil
-}
-
-// ReservedByRun sums each run's outstanding reserved.<runId>.maxMicroUSD over every retained day
-// ledger in ns: what admission still holds for it. Read-only; c must list ConfigMaps live. One entry
-// that does not decode fails the whole read, as SettledByRun does.
-func ReservedByRun(ctx context.Context, c client.Reader, ns string) (map[string]int64, error) {
-	var cms corev1.ConfigMapList
-	if err := c.List(ctx, &cms, client.InNamespace(ns)); err != nil {
-		return nil, fmt.Errorf("ledger: list the day ledgers: %w", err)
-	}
-	out := map[string]int64{}
-	for i := range cms.Items {
-		if _, ok := Day(cms.Items[i].Name, Prefix); !ok {
-			continue
-		}
-		rs, err := ledgerReservations(&cms.Items[i])
-		if err != nil {
-			return nil, err
-		}
-		for id, r := range rs {
-			out[id] += r.MaxMicroUSD
 		}
 	}
 	return out, nil

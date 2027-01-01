@@ -71,7 +71,7 @@ func Coarse(task, room string, nextRun bool) string {
 // human status vocabulary (WR3 / WR-O4).
 func StatusWord(phase, reason string) string {
 	switch phase {
-	case "Received", "Triaged", "Split", "Coordinating":
+	case "Received", "Triaged", "Split":
 		return "planning"
 	case "Implementing":
 		if reason == "scoper" {

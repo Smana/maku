@@ -652,10 +652,6 @@
    "minConfidence": 0,
    "dailyCap": 0
   },
-  "coordination": {
-   "mode": "off",
-   "maxChildren": 2
-  },
   "hardening": {},
   "runs": {
    "group": "maku.ogenki.io",

@@ -24,7 +24,7 @@ task check      # exit 0, or it is not done
 | `quickstart:check` | `hack/quickstart/check.sh`, offline: `bash -n`, shellcheck, `lib_test.sh` | the quickstart scripts, their manifests and the maku chart disagreeing on a name they share |
 | `migrations` | `atlas migrate validate --dir file://internal/store/migrations`, offline | an `atlas.sum` that no longer matches the migrations: re-hash with `atlas migrate hash` |
 | `docs` | `hack/docs_test.sh`, `hack/docs.sh`, `hack/vocabulary_test.sh`, `hack/vocabulary.sh`, `hack/claims_test.sh`, `hack/claims.sh` | a reader page with a per-row status tag, a dead relative link or anchor, or "harness profile", "capability profile", "egress profile" or "trio" in prose, or a claim `hack/claims.sh` lists as false or uncheckable |
-| `names` | `hack/names_test.sh`, `hack/names.sh` | an artifact, API group or metric name from before the maku rebrand outside the historical docs |
+| `names` | `hack/names_test.sh`, `hack/names.sh` | an artifact, API group or metric name from before the maku rebrand, or a removed feature's name, outside the historical docs |
 | `scripts` | `scripts/*_test.sh` | an operator script, such as `public-record.py`, no longer reading GitHub's shapes as its test fakes them; the harness image's lock behind `upstream-constraints.txt`: recompile it with `task lock` |
 | `ui:test` | `npm ci`, `tsc --noEmit`, `vitest run` in `web/` | a type error or a failing UI test |
 | `ui:check` | `web/`'s build into `internal/humanapi/ui/dist/` | a committed bundle that differs from what `web/` builds, or a built file not committed |
@@ -199,7 +199,6 @@ flowchart LR
 | Viewers | `internal/advice` | recommendations: pure rules judging ended tasks and choosing one tip from the embedded YAML catalogue; the fixes for a problem that repeats, the counts around one, a repository's setup checks; no model, no Kubernetes, no storage |
 | Viewers | `internal/skillrec` | skill recommendations: the rules, each task's outcome as the outcome line reads it, the drafted issue and copy prompt, and Find more's one bounded model call; Kubernetes-free, pure but for the call |
 | Viewers | `internal/roomview` | the factory's four room views as `maku` renders them; the one place that makes untrusted text inert |
-| Viewers | `internal/coordinationwire` | a coordination parent's filtered view as its JSON reads, free of the Task CRD's types: the one `FlowOf`, the read model `roomview` and the Slack adapter render (`coordinationview.Wire` converts) |
 | Viewers | `internal/projectwire` | a maku project's filtered view as its JSON reads: `project/v1`, an index row and the reference a room row and `summary/v1` carry; standard library only, so the CLI and the MCP relay share it; `ParseSelector`, the three spellings of a project a caller may use, and `SameOwner`, the limit on a project's members |
 | Viewers | `internal/projectview` | the factory's `Project` objects read live (uncached, get and list) and the pure per-viewer `Filter`: the umbrella's repository gates the project, each member gates on its own, and the unfiltered object never leaves the broker |
 | Viewers | `internal/ghidentity`, `internal/repoaccess` | a member's GitHub login from their GitHub account link; whether it may read a room's repository, cached, failing closed |

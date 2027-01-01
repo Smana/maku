@@ -659,10 +659,7 @@ func (s *Server) planDeeperRetry(cfg *config.Config, t *factoryv1.Task) (target 
 }
 
 func stoppableTask(t *factoryv1.Task) bool {
-	if factoryv1.TerminalPhase(t.Status.Phase) || t.Status.Phase == factoryv1.PhaseMerged {
-		return false
-	}
-	return t.Spec.Kind != factoryv1.TaskKindCoordination && t.Spec.Kind != factoryv1.TaskKindIntegration
+	return !factoryv1.TerminalPhase(t.Status.Phase) && t.Status.Phase != factoryv1.PhaseMerged
 }
 
 func (s *Server) actLoginWrites(ctx context.Context, repository, login string) (bool, error) {

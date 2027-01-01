@@ -126,8 +126,6 @@ type Fake struct {
 	nextID           int64
 	repoInfo         *forge.RepositoryInfo // RepositoryInfo's answer; nil answers a public "owner/repo"
 	repoInfoErr      error
-	perms            map[string]string // Permission's answer by lower-case login; absent is "none"
-	permErr          error
 	edits            map[string][]forge.ContentEdit    // ContentEdits' answer by node id; absent is never edited
 	versions         map[string][]evidence.BodyVersion // a comment's texts by node id, newest first
 	versionsGone     map[string]bool
@@ -2115,36 +2113,6 @@ func (f *Fake) RepositoryInfo(context.Context) (forge.RepositoryInfo, error) {
 		vis = "private"
 	}
 	return forge.RepositoryInfo{FullName: "owner/repo", DefaultBranch: "main", Private: f.private, Visibility: vis}, nil
-}
-
-// SetPermission sets login's permission on the repository.
-func (f *Fake) SetPermission(login, permission string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.perms == nil {
-		f.perms = map[string]string{}
-	}
-	f.perms[strings.ToLower(login)] = permission
-}
-
-// FailPermission makes Permission fail with err; nil restores the answer.
-func (f *Fake) FailPermission(err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.permErr = err
-}
-
-// Permission implements the forge's Permission: "none" for a login never set.
-func (f *Fake) Permission(_ context.Context, login string) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.permErr != nil {
-		return "", f.permErr
-	}
-	if p, ok := f.perms[strings.ToLower(login)]; ok {
-		return p, nil
-	}
-	return "none", nil
 }
 
 // ClosedBy implements evidence.AuditSource.

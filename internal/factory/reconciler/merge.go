@@ -157,9 +157,6 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			return err
 		}
 	}
-	if in.Integration, err = r.integrationGate(ctx, t, pr.HeadSHA); err != nil {
-		return err
-	}
 	cl := gateOf(r.repo(cfg, t), t.Spec.PredictedClass)
 	adopted := cl.Adopted()
 	if adopted && CIState(checks, requiredFor(r.repo(cfg, t), t)) == "SUCCESS" {
@@ -373,7 +370,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		// MS6: a task decided on its one shadow policy has no other to go to. A release age is a
 		// stability window, not a check that never reported: it keeps its own bound.
 		shadowOver := in.ShadowWaitOver && (d.Reason == "holdout_pending" || d.Reason == reasonProofPending) && !judged.Live
-		if t.Status.PhaseSince != nil && (shadowOver || b > 0 && d.Reason != reasonIntegrationPending && d.Reason != reasonApprovalSettling && r.Now().Sub(t.Status.PhaseSince.Time) >= b) {
+		if t.Status.PhaseSince != nil && (shadowOver || b > 0 && d.Reason != reasonApprovalSettling && r.Now().Sub(t.Status.PhaseSince.Time) >= b) {
 			// #182: a check that never reports (a typo in a holdout, a workflow not set up) must not
 			// hold the task silently. Nothing merged: the hand-off says what is missing (MS7).
 			t.Status.PullRequest.HeadSHA = pr.HeadSHA
@@ -453,12 +450,6 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		}
 		narrateOn(t, pr.Number, r.withRecord(cfg, ev, t, d, pr.HeadSHA))
 		return nil
-	}
-	if held, err := r.integrationRecheck(ctx, t, pr.HeadSHA, &d); held || err != nil { // MR9: the decision-to-call race
-		if gateStatus && err == nil {
-			_ = r.postGateStatus(ctx, t, pr.HeadSHA, checks, d)
-		}
-		return err
 	}
 	if !r.grantHolds(ctx, cfg, t, d) { // merge policy stage 5: the grant read again before the call (MP12, MP13)
 		d = ArmDecision{Verdict: "human", Reason: reasonApprovalRequired, Matched: d.Matched, Rows: d.Rows}
@@ -1777,7 +1768,6 @@ func (r *Reconciler) revert(ctx context.Context, cfg *config.Config, t *v1alpha1
 		}
 	}
 	r.tellParent(ctx, t, ref.RevertNumber)
-	r.tellCoordinationParent(ctx, t, ref.RevertNumber)
 	return r.end(ctx, cfg, t, v1alpha1.PhaseReverted, why)
 }
 

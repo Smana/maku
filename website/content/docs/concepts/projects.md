@@ -1,7 +1,7 @@
 ---
 title: "Projects"
 weight: 65
-description: "A maku project groups the tasks of one feature under a GitHub umbrella issue: what it mirrors, who may see what, its limits, and how it differs from multi-repository coordination."
+description: "A maku project groups the tasks of one feature under a GitHub umbrella issue: what it mirrors, who may see what, its limits, and what it is not."
 diataxis: explanation
 ---
 
@@ -60,10 +60,6 @@ listed. When GitHub cannot be read, the page keeps the last answer and says how 
 
 ## What a project is not
 
-- **Not coordination.** [Multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md" >}})
-  plans one change across two repositories, with a versioned plan and confirmations. A project
-  holds any number of issues and plans nothing. A coordination family whose issue sits under an
-  umbrella shows inside that project.
 - **Not a GitHub Project.** GitHub's Projects are boards and tables over issues. A maku project is
   a sub-issue tree with the factory's view of it; the two do not read each other.
 - **Not a way in.** The trigger label on an umbrella is refused with a comment that points at its

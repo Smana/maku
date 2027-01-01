@@ -25,7 +25,6 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
-	"github.com/Smana/maku/internal/coordinationview"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/projectwire"
@@ -265,9 +264,6 @@ type roomRow struct {
 	// closed it. Absent when the state is unknown.
 	Status *rowStatus `json:"status,omitempty"`
 	You    wire.You   `json:"you"`
-	// Coordination is a coordination parent's family as this caller may read it (v4): each visible
-	// child's state, the restricted count and the one recovery. Absent for any other room.
-	Coordination *summary.CoordinationOverview `json:"coordination,omitempty"`
 	// Project is the maku project the room's issue belongs to, as this caller may see it
 	// (human.projects.enabled). Absent for a room in no project, or in one the caller may not see.
 	Project *projectwire.Ref `json:"project,omitempty"`
@@ -396,13 +392,6 @@ func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 	if !r.hasLive {
 		r.live, _ = s.liveApprovals(ctx, room, web)
 	}
-	if r.coord == nil {
-		if mayBeCoordinationParent(room) {
-			r.coord = s.coordinationOnce(ctx, room.Name, p)
-		} else {
-			r.coord = noCoordination
-		}
-	}
 	var standing summary.GitHubStanding
 	if r.standing != nil {
 		standing = *r.standing
@@ -424,9 +413,6 @@ func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 		Caller: summary.Caller{WebUI: web.WebUI, CanDecide: policy.Allowed(web, policy.Decide),
 			CanClose: policy.Allowed(sub, policy.Close), CanRelease: policy.Allowed(sub, policy.StartRun),
 			RoomScoped: roomScoped}}
-	if !in.Sealed {
-		in.Coordination, in.CoordinationStanding = s.coordinationNeedsIn(ctx, r.coord, p)
-	}
 	items = summary.Items(in)
 	if !in.Sealed && (in.Facts == nil || !summary.IsTerminalPhase(in.Facts.Phase)) && !roomScoped && len(r.mentions) > 0 {
 		if mn, ok := mentionNeed(room, in.URL, r.mentions); ok {
@@ -437,13 +423,11 @@ func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 }
 
 // needsRead is the room data a caller of needsFor already holds: the room list reads a room's facts and its
-// approvals once, for the reason, the count, the first need and the status line alike. A nil coord is read
-// by needsFor.
+// approvals once, for the reason, the count, the first need and the status line alike.
 type needsRead struct {
 	facts    factsFn
 	live     []store.Approval
 	hasLive  bool
-	coord    coordFn
 	standing *summary.GitHubStanding
 	mentions []store.TeamMention
 }
@@ -592,32 +576,6 @@ const closedHeader = "X-Rooms-Closed"
 
 const roomRepoCheckLimit = 8
 
-func noCoordination() (coordinationview.View, bool) { return coordinationview.View{}, false }
-
-// mayBeCoordinationParent reports whether room could be a coordination parent Task's room, so
-// roomRows and needsFor skip the uncached CoordinationViews.View read for ordinary rooms. A
-// coordination parent is always public (MR16), never opens a pull request (MR2), and only holds
-// Coordinating or a coordination terminal phase (Done, Rejected, Stopped, Closed), or an unset
-// Task status before its first projection.
-func mayBeCoordinationParent(room *v1alpha1.Room) bool {
-	if room.Spec.DataClass != "" && room.Spec.DataClass != "public" {
-		return false
-	}
-	t := room.Status.Task
-	if t == nil {
-		return true
-	}
-	if t.PR > 0 {
-		return false
-	}
-	switch t.Phase {
-	case "", "Coordinating", "Done", "Rejected", "Stopped", "Closed":
-		return true
-	default:
-		return false
-	}
-}
-
 // roomRows is the room list p reads under f, and the X-Rooms-Access value that says why it may be
 // short. Its one error is errRoomsUnavailable.
 func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter) ([]roomRow, string, error) {
@@ -755,17 +713,13 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		facts := s.taskFacts(ctx, room) // one read serves the reason and the needs (CD21)
 		live, expired := s.liveApprovals(ctx, room, web)
 		// false: a login's door (needsFor's roomScoped), so a sponsored caller's row keeps no action need.
-		var coord coordFn = noCoordination
-		if mayBeCoordinationParent(room) {
-			coord = s.coordinationOnce(ctx, room.Name, p) // one read serves the family and the needs
-		}
 		st, seenSt := standings[repo]
 		if !seenSt {
 			st = s.standing(ctx, room, p)
 			standings[repo] = st
 		}
 		items, read := s.needsFor(ctx, room, p, sub, false, needsRead{
-			facts: facts, live: live, hasLive: true, coord: coord, standing: &st,
+			facts: facts, live: live, hasLive: true, standing: &st,
 			mentions: mentions.forRoom(ctx, room),
 		})
 		if !read && room.Status.Task != nil { // one line for a room whose state could not be read, as PR 3's list says it
@@ -795,10 +749,6 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		row.Step = rowStep(row, repo, first)
 		if ref, ok := refs[room.Name]; ok {
 			row.Project = &ref
-		}
-		if v, ok := coord(); ok {
-			o := coordinationview.OverviewOf(v)
-			row.Coordination = &o
 		}
 		in := s.statusIn(room, row, web, live, expired)
 		in.WaitsFor = waitsFor(row.Task, facts)

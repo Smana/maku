@@ -1013,7 +1013,6 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"ProfileEscalated":         {ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2, 0, false, true), ClassChanged},
 		"StepUpCapped":             {StepUpCapped("standard", "careful", "stalled", 1_000_000, 100_000, true), ClassChanged},
 		"StepUpOffered":            {StepUpOffered(tk, "standard", "careful", "budget-run", 13_600_000, "pinned"), ClassNeedsYou},
-		"CoordinationIncident":     {CoordinationIncident("parent01", "child-a", 19), ClassChanged},
 		"RoleFindings":             {RoleFindings(tk, "security-reviewer", "r2", "comment", "no findings"), ClassChanged},
 		"RuleProposed":             {RuleProposed(99, rulebook.Result{Status: rulebook.Proposed, File: "AGENTS.md", Text: "Run checks", Number: 57}), ClassChanged},
 		"RuleForget":               {RuleForget(100, "o/r"), ClassChanged},

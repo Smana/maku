@@ -1075,7 +1075,7 @@
     {
       "id": 40,
       "type": "row",
-      "title": "Health: intake, coordination, meter, merge gate, Slack",
+      "title": "Health: intake, meter, merge gate, Slack",
       "collapsed": true,
       "gridPos": {
         "x": 0,
@@ -1111,66 +1111,6 @@
               "refId": "A",
               "legendFormat": "{{reason}}",
               "expr": "sum by (reason) (increase(maku_factory_intake_errors_total[$__rate_interval]))"
-            }
-          ]
-        },
-        {
-          "id": 42,
-          "type": "timeseries",
-          "title": "Coordination: recovery age",
-          "description": "How long a coordination family has needed recovery (AgentFactoryCoordinationRecoveryRequired).",
-          "gridPos": {
-            "x": 8,
-            "y": 115,
-            "w": 8,
-            "h": 7
-          },
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "s",
-              "noValue": "0"
-            },
-            "overrides": []
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "legendFormat": "{{repository}}",
-              "expr": "max by (repository) (maku_factory_coordination_recovery_age_seconds)"
-            }
-          ]
-        },
-        {
-          "id": 43,
-          "type": "timeseries",
-          "title": "Coordination: integration runs and refusals",
-          "description": "Integration runs by outcome and admission refusals (AgentFactoryCoordinationIntegrationFailed, AuthorizationLost, Stalled).",
-          "gridPos": {
-            "x": 16,
-            "y": 115,
-            "w": 8,
-            "h": 7
-          },
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "noValue": "0"
-            },
-            "overrides": []
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "legendFormat": "{{outcome}}",
-              "expr": "sum by (outcome) (increase(maku_factory_coordination_integration_runs_total[$__rate_interval]))"
             }
           ]
         },
@@ -1486,7 +1426,7 @@
           "description": "Native Slack modal submissions (answer, plan_revise, queue), by action and outcome (ok, refused, error).",
           "gridPos": {
             "x": 8,
-            "y": 143,
+            "y": 115,
             "w": 8,
             "h": 7
           },
@@ -1516,7 +1456,7 @@
           "description": "Live Project cards posted or updated in umbrella Slack channels, by outcome (opened, updated, restricted, error).",
           "gridPos": {
             "x": 16,
-            "y": 143,
+            "y": 115,
             "w": 8,
             "h": 7
           },

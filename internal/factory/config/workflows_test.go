@@ -116,9 +116,16 @@ func removedIn(err error, want string) bool {
 	return err != nil && strings.Contains(err.Error(), want) && strings.Contains(err.Error(), "https://maku.build/docs/operate/upgrading/")
 }
 
-// WF9, WF13: each setting release N warned about is refused, naming what to write instead.
+// WF9, WF13: each setting release N warned about is refused, naming what to write instead. So is a
+// leftover coordination block, mode: off and an empty block included.
 func TestRemovedSettingsRefused(t *testing.T) {
+	const coordination = "coordination was removed: a project groups the issues of one feature across repositories. " +
+		"Remove the block (https://maku.build/docs/operate/upgrading/#coordination-removed)"
 	for y, want := range map[string]string{
+		"coordination: {mode: off}\n":                         coordination,
+		"coordination: {mode: plan}\n":                        coordination,
+		"coordination: {}\n":                                  coordination,
+		"coordination:\n":                                     coordination,
 		"templates: {trio: {roles: [implementer]}}\n":         "templates.trio: removed",
 		"triage: {classifierURL: \"http://c7\"}\n":            "triage.classifierURL: removed",
 		"defaults: {template: solo}\n":                        "defaults.template: removed",

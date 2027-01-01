@@ -96,6 +96,9 @@ type draftShape struct {
 // repoRE checks the issue's repository before it becomes a gh argument.
 var repoRE = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 
+// ValidRepository is whether s is an owner/name.
+func ValidRepository(s string) bool { return repoRE.MatchString(s) }
+
 func withDependsOn(body string, deps []int) string {
 	if len(deps) == 0 {
 		return body

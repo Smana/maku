@@ -56,9 +56,8 @@ ykind Service 'select(.metadata.name=="room-broker") | (.spec.ports | map(.port)
 ykind ClusterRoleBinding 'select(.roleRef.name=="system:auth-delegator") | .subjects[0].name == "room-broker"' 'tokenreview RBAC'
 ykind Role 'select(.metadata.namespace=="agents" and .metadata.name=="room-broker") | .rules[] | select(.resources[]=="agentruns") | (.apiGroups[0] == "maku.ogenki.io" and ((.verbs|sort|join(",")) == "delete,get,list,patch,watch"))' 'AgentRun verbs in the runs namespace'
 ykind Role 'select(.metadata.namespace==null) | .rules[] | select(.resources[]=="rooms") | ((.verbs|sort|join(",")) == "create,get,list,update,watch")' 'Room verbs (create: new room and fork)'
-ykind Role 'select(.metadata.namespace==null and .metadata.name=="room-broker") | .rules[] | select(.resources[]=="tasks") | (.apiGroups[0] == "maku.ogenki.io" and (.resources|join(",")) == "tasks" and (.verbs|sort|join(",")) == "get,list")' 'coordination reads Tasks: get and list only (v4 MR13)'
+ynone 'select(.kind=="Role" and .metadata.namespace==null and .metadata.name=="room-broker") | .rules[] | select(.resources[]=="tasks" or .resources[]=="configmaps")' 'the broker reads no Task and no ConfigMap'
 ykind Role 'select(.metadata.namespace==null and .metadata.name=="room-broker") | .rules[] | select(.resources[]=="projects") | (.apiGroups[0] == "maku.ogenki.io" and (.resources|join(",")) == "projects" and (.verbs|sort|join(",")) == "get,list,watch")' 'the Projects view reads Project objects: get, list and watch, never a write'
-ykind Role 'select(.metadata.namespace==null and .metadata.name=="room-broker") | .rules[] | select(.resources[]=="configmaps") | ((.resources|join(",")) == "configmaps" and (.verbs|sort|join(",")) == "get,list")' 'coordination reads the day ledgers: get and list only'
 ykind CiliumNetworkPolicy 'select(.metadata.name=="room-broker") | .spec.egress[] | select(.toEntities[0]=="kube-apiserver") | (.toPorts[0].ports | map(.port) | join(",")) == "443,6443"' 'the apiserver on 443 and kind'
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.metadata.annotations."checksum/config" | length == 64' 'a config change rolls the broker'
 ykind Certificate '.spec.issuerRef.name == "quickstart-ca"' 'the Certificate issuer'
@@ -943,7 +942,7 @@ out="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set broker
 jkind CiliumNetworkPolicy 'select(.metadata.name == "room-broker") | [.spec.ingress[] | select((.toPorts // []) | map(.ports[].port) | any(. == "8080"))] == [{"fromEndpoints": [{"matchLabels": {"io.kubernetes.pod.namespace": "agent-system", "app.kubernetes.io/name": "rooms-web-proxy"}}], "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}]' 'mode cilium: broker.webProxy admits :8080 from the rooms-web-proxy pods alone'
 # v4 step 6 Task 13 (EX9): the broker's parity keys, rendered verbatim. Unset (every render above),
 # none appears; tests/parity-values.yaml is cloud-native-ref gcp-0's three blocks.
-ynone 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.webhooks // .suspend // .policyManagement // .coordination) // ""' 'no parity key set, yet one is in the config'
+ynone 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.webhooks // .suspend // .policyManagement) // ""' 'no parity key set, yet one is in the config'
 pv=("${imgs[@]}" "${prod[@]}" -f tests/parity-values.yaml)
 for m in cilium kubernetes; do
   out="$(helm template ap . -n agent-system "${pv[@]}" --set networkPolicies.mode=$m)" || { echo "FAIL: the parity values do not render in mode $m" >&2; fail=1; out=''; }
@@ -955,8 +954,8 @@ cfg="$(yq 'select(.metadata.name=="room-broker-config") | .data."config.yaml"' -
   { echo "FAIL: each webhook's secretFile: the mount's path, or the set one ($(yq -o=json -I0 '.webhooks' <<<"$cfg"))" >&2; fail=1; }
 [[ $(yq -o=json -I0 '[.webhooks[] | keys | .[]] | unique' <<<"$cfg") == '["events","generation","name","network","repositories","secretFile","url"]' ]] ||
   { echo "FAIL: a chart-only webhook key (existingSecret, key, networkPolicy) reached the config: $(yq -o=json -I0 '[.webhooks[] | keys | .[]] | unique' <<<"$cfg")" >&2; fail=1; }
-yq -o=json -I0 '[.suspend, .policyManagement, .coordination]' <<<"$cfg" | jq -e '. == [{"enabled":true,"after":"5m"},{"stage":"manage","operators":["Smana"]},{"mode":"off","maxChildren":2}]' >/dev/null ||
-  { echo "FAIL: suspend, policyManagement and coordination are not verbatim" >&2; fail=1; }
+yq -o=json -I0 '[.suspend, .policyManagement]' <<<"$cfg" | jq -e '. == [{"enabled":true,"after":"5m"},{"stage":"manage","operators":["Smana"]}]' >/dev/null ||
+  { echo "FAIL: suspend and policyManagement are not verbatim" >&2; fail=1; }
 # defaultMode 0440: yq's JSON spells the YAML octal as 440.
 jkind Deployment 'select(.metadata.name=="room-broker") | ([.spec.template.spec.volumes[] | select(.name | startswith("webhook-")) | {(.name): .secret}] | add) == {"webhook-slack-app": {"secretName": "room-broker-webhook-slack-app", "defaultMode": 440}, "webhook-pager": {"secretName": "pager-key", "defaultMode": 440}}' 'one whole-Secret volume (0440) per webhook with existingSecret'
 jkind Deployment 'select(.metadata.name=="room-broker") | [.spec.template.spec.containers[0].volumeMounts[] | select(.name | startswith("webhook-")) | .name + ":" + .mountPath + ":" + (.readOnly | tostring)] == ["webhook-slack-app:/etc/room-broker/webhooks/slack-app:true", "webhook-pager:/etc/room-broker/webhooks/pager:true"]' 'mounted read-only at /etc/room-broker/webhooks/<name>'
@@ -1030,6 +1029,12 @@ out="$q"
 ynone 'select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | select(has("learning"))' 'broker-config has no learning'
 bad 'learning was removed' --set learning.enabled=true
 bad 'learning was removed' --set learning.enabled=false
+# So is coordination: a leftover block fails the render, mode: off, an empty block and null included.
+gone='coordination was removed: a project groups the issues of one feature across repositories. Remove the block (https://maku.build/docs/operate/upgrading/#coordination-removed)'
+bad "broker.$gone" --set broker.coordination.mode=plan
+bad "broker.$gone" --set-json 'broker.coordination={"mode":"off"}'
+bad "broker.$gone" --set-json 'broker.coordination={}'
+bad "broker.$gone" --set-json 'broker.coordination=null'
 # The Projects view: human.projects is absent by default in both modes; broker.human.projects.enabled
 # turns it on in either; under the umbrella chart global.projects.label does, and an explicit false wins.
 pjhas='select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human | select(has("projects"))'

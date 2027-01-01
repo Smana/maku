@@ -71,15 +71,11 @@ const (
 )
 
 // HarnessFor resolves a task's harness and why:
-// 1. Integration-only (no-model) tasks are forced to OpenHands.
-// 2. An honoured maintainer pin (harness:<name> label or intake.harness) -> labeled.
-// 3. Treatment cohort with evaluation.treatmentHarness set -> treatment.
-// 4. Configured defaults.harness -> default.
-// 5. Fallback -> openhands / default.
-func HarnessFor(cfg *config.Config, t *v1alpha1.Task, pin Pin, cohort string) (harness, source string) {
-	if t != nil && t.Spec.Kind == "integration" {
-		return config.HarnessOpenHands, HarnessSourceDefault
-	}
+// 1. An honoured maintainer pin (harness:<name> label or intake.harness) -> labeled.
+// 2. Treatment cohort with evaluation.treatmentHarness set -> treatment.
+// 3. Configured defaults.harness -> default.
+// 4. Fallback -> openhands / default.
+func HarnessFor(cfg *config.Config, pin Pin, cohort string) (harness, source string) {
 	if pin.Honoured() {
 		return pin.Name, HarnessSourceLabeled
 	}

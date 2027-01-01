@@ -1,7 +1,7 @@
 ---
 title: "Operating the factory"
 weight: 20
-description: "What an operator watches and rolls out on the factory: its metrics, overlap detection, coordination, the hardening stages, spend per identity, sponsored principals, webhooks and Slack intents."
+description: "What an operator watches and rolls out on the factory: its metrics, overlap detection, the hardening stages, spend per identity, sponsored principals, webhooks and Slack intents."
 diataxis: operations
 aliases:
   - /docs/operations/factory/
@@ -111,16 +111,6 @@ Never delete Task history as part of rollback. Final records continue to replay,
 already pending finishes or adopts its deterministic run even under `shadow` or `off`; its outcome
 is advisory after rollback. Existing room recovery, tester contracts, independent reviews and
 fresh-run revisions are unchanged.
-
-## Coordination
-
-[Multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md" >}})'s eight series. With
-`coordination.mode: off` none is recorded, so none is served; under `plan` only what drafts and
-confirmations do: plan versions, dropped children, authorization waits and allocations. The Go instruments keep the `agent_factory_` prefix like every factory instrument; the
-exporter serves them as below.
-
-
-The eight series and trace attributes are in [Coordination metrics]({{< relref "/docs/reference/metrics.md#coordination-metrics" >}}).
 
 ## Hardening, non-code outputs
 

@@ -35,8 +35,8 @@ const (
 
 // Relay is maku mcp: an MCP server on stdio for a coding agent that cannot connect to the broker
 // itself. It forwards every message to the broker's /mcp with the developer's token, as it is, and
-// adds only the tools that work on the developer's disk (room_checkout, coordination_checkout) and
-// coordination_open. It sends the client no request of its own that waits for a reply.
+// adds only the tools that work on the developer's disk (room_checkout, room_resume). It sends the
+// client no request of its own that waits for a reply.
 type Relay struct {
 	URL   string                                // https://rooms.<private domain>
 	Token func(context.Context) (string, error) // a valid access token, asked for on every request

@@ -87,9 +87,6 @@ Fixed at creation: another issue is another `Project`.
 | `tasks` | The tasks working on the member, newest first, at most 8: `name` (the task's id, and its room's), `costMicroUSD` and `ended`. A fix task counts under the issue it fixes, a review task under the member whose pull request it reviews. A deleted task stays, ended, with its last cost; a cost never drops |
 | `pullRequests` | At most 5, each `repository`, `number`, `state` (`open`, `closed`, `merged`) and `url`. For a member with a task: its tasks' pull requests. For a member without one: the pull requests GitHub links to the issue as closing it |
 
-A coordination parent's children are members too, though GitHub does not list them as
-sub-issues: they join through their parent task, in their own repository.
-
 ## Lifecycle
 
 | On GitHub | The `Project` |

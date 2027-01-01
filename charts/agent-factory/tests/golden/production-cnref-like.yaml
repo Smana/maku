@@ -874,19 +874,11 @@ rules:
   - apiGroups: [maku.ogenki.io]
     resources: [rooms/finalizers]
     verbs: [update]
-  # Coordination parents (v4 MR13): the human API reads a parent, its lineage and the day ledgers
-  # live, to filter them per viewer. Read-only: never watch, never write.
-  - apiGroups: [maku.ogenki.io]
-    resources: [tasks]
-    verbs: [get, list]
   # Projects (human.projects.enabled): the human API reads the factory's Project objects live, to
   # filter them per viewer. Never written: the factory owns them.
   - apiGroups: [maku.ogenki.io]
     resources: [projects]
     verbs: [get, list, watch]
-  - apiGroups: [""]
-    resources: [configmaps]
-    verbs: [get, list]
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
     verbs: [get, create, update]
@@ -4493,50 +4485,6 @@ spec:
             summary: The agent factory does not own {{ $labels.repository }}
           expr: max by (repository) (maku_factory_repository_owned) == 0
           for: 20m
-          labels:
-            severity: warning
-        - alert: AgentFactoryCoordinationRecoveryRequired
-          annotations:
-            dashboard: /d/agent-factory?viewPanel=42
-            description: The parent proposes exactly one next action and never takes it itself. Open the parent's room page and act on it, or revise the plan. kubectl get task -n agent-system -o wide | grep Coordinating
-            runbook_url: https://maku.build/docs/operate/factory/#coordination
-            summary: A coordination family on {{ $labels.repository }} has waited on its recovery for over 15 minutes
-          expr: max by (repository) (maku_factory_coordination_recovery_age_seconds) > 900
-          labels:
-            severity: warning
-        - alert: AgentFactoryCoordinationIntegrationFailed
-          annotations:
-            dashboard: /d/agent-factory?viewPanel=43
-            description: 'The dependent merge stays held (beforeDependentMerge) or the parent stays incomplete (final); the parent proposes one recovery. checks_failed: the exact heads do not work together. infrastructure_failed: the integration Task escalated, resume it within the plan''s maxRuns. kubectl get task -n agent-system -o wide | grep Coordinating'
-            runbook_url: https://maku.build/docs/operate/factory/#coordination
-            summary: A {{ $labels.purpose }} integration run on {{ $labels.repository }} ended {{ $labels.result }}
-          expr: sum by (repository, purpose, result) (clamp_min(maku_factory_coordination_integration_runs_total{result=~"checks_failed|infrastructure_failed"} - (maku_factory_coordination_integration_runs_total offset 15m or maku_factory_coordination_integration_runs_total * 0), 0)) > 0
-          labels:
-            severity: warning
-        - alert: AgentFactoryCoordinationAuthorizationLost
-          annotations:
-            dashboard: /d/agent-factory?viewPanel=43
-            description: New admission there and in its dependents stops; existing per-repository gates still decide current work. Restore the fence, the App installation, the maintainer's write or the class, then a maintainer of {{ $labels.repository }} authorizes the child again (authorize_child), or revise the plan. A refusal at filing (no child Task yet) is a plan that never had the authority. kubectl get task -n agent-system -o wide | grep Coordinating
-            runbook_url: https://maku.build/docs/operate/factory/#coordination
-            summary: 'Coordination on {{ $labels.repository }} was refused: {{ $labels.reason }}'
-          expr: sum by (repository, reason) (clamp_min(maku_factory_coordination_admission_refusals_total{reason=~"repository_permission|repository_not_owned|app_unavailable|class_not_allowed|policy_changed"} - (maku_factory_coordination_admission_refusals_total offset 15m or maku_factory_coordination_admission_refusals_total * 0), 0)) > 0
-          labels:
-            severity: warning
-        - alert: AgentFactoryCoordinationStalled
-          annotations:
-            dashboard: /d/agent-factory?viewPanel=43
-            description: 'A parent is Coordinating with no family filed or done, plan version, integration run or ended wait on that primary in 24 hours. It usually waits on a person: a confirmation, a child authorization or the one recovery the parent page shows. kubectl get task -n agent-system -o wide | grep Coordinating, then the parent''s room page.'
-            runbook_url: https://maku.build/docs/operate/factory/#coordination
-            summary: No coordination family on {{ $labels.repository }} has changed state for 24 hours
-          expr: |
-            (sum by (repository) (maku_factory_tasks{phase="Coordinating"}) > 0)
-            unless on (repository) (
-                 sum by (repository) (clamp_min(maku_factory_coordination_families_total - (maku_factory_coordination_families_total offset 24h or maku_factory_coordination_families_total * 0), 0)) > 0
-              or sum by (repository) (clamp_min(maku_factory_coordination_plan_versions_total - (maku_factory_coordination_plan_versions_total offset 24h or maku_factory_coordination_plan_versions_total * 0), 0)) > 0
-              or sum by (repository) (clamp_min(maku_factory_coordination_integration_runs_total - (maku_factory_coordination_integration_runs_total offset 24h or maku_factory_coordination_integration_runs_total * 0), 0)) > 0
-              or sum by (repository) (clamp_min(maku_factory_coordination_wait_seconds_count - (maku_factory_coordination_wait_seconds_count offset 24h or maku_factory_coordination_wait_seconds_count * 0), 0)) > 0
-            )
-          for: 15m
           labels:
             severity: warning
         - alert: AgentModelUnpriced

@@ -594,10 +594,9 @@ func TestDraftSerializesVerifiedCandidateSeparately(t *testing.T) {
 	}
 }
 
-// MR4, CD18: the coordination planner is a second typed output of the one governed call, not a second
-// route. Generate sends the caller's system prompt through the same alias, key, bounds and deadline,
+// CD18: Generate is the one governed call, for any typed output. It sends the caller's system prompt through the same alias, key, bounds and deadline,
 // decodes the answer strictly into the caller's own type, and makes exactly one attempt.
-func TestCoordinationModelRouteIsTheGovernedCall(t *testing.T) {
+func TestGenerateIsTheGovernedCall(t *testing.T) {
 	type answer struct {
 		Title string `json:"title"`
 	}
@@ -605,7 +604,7 @@ func TestCoordinationModelRouteIsTheGovernedCall(t *testing.T) {
 	m := modelFor(f)
 	var out answer
 	usage, err := m.Generate(t.Context(), intake.GovernedRequest{Text: "add and consume the v1 schema",
-		Candidates: []string{"smana/public-contracts", "smana/public-consumer"}, SystemPrompt: "COORDINATION PROMPT"}, &out)
+		Candidates: []string{"smana/public-contracts", "smana/public-consumer"}, SystemPrompt: "SYSTEM PROMPT"}, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -620,7 +619,7 @@ func TestCoordinationModelRouteIsTheGovernedCall(t *testing.T) {
 		t.Fatalf("%v", body)
 	}
 	msgs, _ := body["messages"].([]any)
-	if len(msgs) != 2 || msgs[0].(map[string]any)["content"] != "COORDINATION PROMPT" {
+	if len(msgs) != 2 || msgs[0].(map[string]any)["content"] != "SYSTEM PROMPT" {
 		t.Fatalf("the caller's system prompt is the one sent: %v", msgs)
 	}
 	if f.n() != 1 {

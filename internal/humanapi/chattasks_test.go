@@ -185,9 +185,9 @@ func TestChatTasks_FilesStoredPlanFromSignedConfirm(t *testing.T) {
 	}
 
 	t.Run("a thread already hosting a task files another room into it", func(t *testing.T) {
-		// R-B2: one thread hosts several rooms (a wholePlans plan's secondary rooms, a coordination
-		// family), so a thread bound to another room is no conflict; only a room bound to another
-		// thread is, and that cannot be known before the factory names the room.
+		// R-B2: one thread hosts several rooms (a wholePlans plan's secondary rooms), so a thread
+		// bound to another room is no conflict; only a room bound to another thread is, and that
+		// cannot be known before the factory names the room.
 		f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID, Issue: 42}}
 		threads := &memThreads{}
 		if err := threads.UpsertChatThread(t.Context(), store.ChatThread{Provider: "slack", Workspace: slackTeam, Channel: "D0CHAT",

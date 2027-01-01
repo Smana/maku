@@ -140,7 +140,6 @@ func Card(w io.Writer, s summary.Summary, o Options) error {
 	c.step(s)
 	c.facts(s)
 	c.parts(s)
-	c.coordination(s)
 	c.needs(s)
 	c.runs(s)
 	c.capabilities(s)

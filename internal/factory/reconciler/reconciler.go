@@ -27,7 +27,6 @@ import (
 	roomv1 "github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/fluxwatch"
@@ -93,7 +92,7 @@ type TaskForge interface {
 	ClosePR(ctx context.Context, number int) error
 	RemoveLabel(ctx context.Context, number int, label string) error
 	DefaultBranchFile(ctx context.Context, path string) (text, sha string, found bool, err error)
-	// FileAtCommit reads a producer's landed artifact at its exact merge commit (v4 MR7).
+	// FileAtCommit reads a file at one exact commit: a skill at a pull request's head.
 	FileAtCommit(ctx context.Context, sha, path string) (forge.FileContent, bool, error)
 	Issue(ctx context.Context, number int) (forge.Issue, error)
 	// IssueState says who closed a pull request a maintainer was asked about (CS4), and what became of an
@@ -199,15 +198,9 @@ type metrics interface {
 	TaskSpendFinal(ctx context.Context, d time.Duration)
 	// PREvidenceSync counts one pull request Evidence comment sync by closed outcome.
 	PREvidenceSync(ctx context.Context, outcome string)
-	// The coordination series (v4 observability), each on the repository it is about.
-	CoordinationFamily(ctx context.Context, repository, outcome string)
-	CoordinationAdmissionRefused(ctx context.Context, repository, reason string)
 	OverlapEvaluation(ctx context.Context, classification, source string)
 	OverlapScoperRun(ctx context.Context, outcome string)
 	OverlapEvaluationDuration(ctx context.Context, duration time.Duration)
-	CoordinationChild(ctx context.Context, repository, class, outcome string)
-	CoordinationIntegrationRun(ctx context.Context, repository, purpose, result string)
-	CoordinationWait(ctx context.Context, repository, reason string, d time.Duration)
 }
 
 // A task's span unexported at its end is retried every spanRetry, and given up spanGiveUp after
@@ -326,9 +319,6 @@ type Reconciler struct {
 	// CanWrite is v2 D4's GitHub check, as the label intake's: a /factory retry needs its
 	// maintainer to hold write or higher on the task's repository. nil: nobody writes.
 	CanWrite func(ctx context.Context, repository, login string) (bool, error)
-	// Coordination is the multi-repository coordination service (v4 MR2): a parent files through
-	// it and a child's authority is re-read through it. nil files nothing and holds every child.
-	Coordination coordinationPort
 	// Hardening is the untrusted-input hardening track's ports (H1): with a repository in audit,
 	// a writer run's brief gets a canary and the task records its input trust. nil is off.
 	Hardening *HardeningPorts
@@ -431,7 +421,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{RequeueAfter: left}, nil // closeWait: the revert window still open (#56)
 	}
 	before := t.Status.DeepCopy()
-	if t.Status.Phase == "" && t.Spec.Kind == "" { // a parent's and an integration Task's path never starts at Received
+	if t.Status.Phase == "" {
 		r.to(&t, v1alpha1.PhaseReceived, "")
 	}
 	fx := &effects{}
@@ -595,17 +585,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 const conflictRequeue = 100 * time.Millisecond
 
 func (r *Reconciler) step(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
-	// MR2: a coordination parent and an integration Task take their own path before anything an
-	// ordinary task does, the stop machinery included: neither has a run to stop.
-	switch t.Spec.Kind {
-	case v1alpha1.TaskKindCoordination:
-		if v1alpha1.TerminalPhase(t.Status.Phase) {
-			return nil
-		}
-		return r.coordinating(ctx, cfg, t)
-	case v1alpha1.TaskKindIntegration:
-		return r.integrating(ctx, cfg, t)
-	}
 	// A terminal task reaches step only for its revert (§6.4); the stop machinery must not
 	// rewrite an ended task into Stopped, and its runs are already over.
 	if !v1alpha1.TerminalPhase(t.Status.Phase) {
@@ -1265,7 +1244,7 @@ func (r *Reconciler) endTrace(ctx context.Context, t *v1alpha1.Task) {
 	}
 	tr := t.Status.Trace
 	err := r.Trace.Export(ctx, tracing.Task{TraceID: tr.TraceID, SpanID: tr.SpanID, TaskID: t.Name, Tier: t.Spec.Budget.Tier,
-		Phase: t.Status.Phase, Reason: t.Status.Reason, Trigger: routineTrigger(t), Start: t.CreationTimestamp.Time, End: end, Coordination: r.coordinationSpan(ctx, t),
+		Phase: t.Status.Phase, Reason: t.Status.Reason, Trigger: routineTrigger(t), Start: t.CreationTimestamp.Time, End: end,
 		SteeringFallback: t.Spec.Steering != nil && t.Spec.Steering.Fallback})
 	if err != nil {
 		if r.Now().Sub(end) >= spanGiveUp {
@@ -1324,11 +1303,6 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 	waitsForIssue := t.Spec.Source.Kind == "runlore" || (t.Spec.Source.Kind == "api" && strings.HasPrefix(t.Spec.Text, "# "))
 	if waitsForIssue && t.Spec.Issue == 0 && r.Now().Sub(t.CreationTimestamp.Time) < 2*time.Minute {
 		return nil
-	}
-	if t.Spec.CoordinationParent != nil {
-		// MR2: a child's admission is its confirmed plan's, not the label intake's daily cap, and
-		// it comes before the splitter's Parent: the two lineages never mix.
-		return r.receivedCoordinationChild(ctx, cfg, t)
 	}
 	if sr := t.Spec.SkillRequest; sr != nil && sr.Kind == v1alpha1.SkillRequestRemove {
 		// D44: the factory's own commit, no model: no daily task budget, and never overlap's
@@ -1525,7 +1499,7 @@ func (r *Reconciler) floorProfile(cfg *config.Config, t *v1alpha1.Task, d triage
 	if cohort == "" {
 		cohort = triage.CohortTreatment
 	}
-	harness, harnessSource := triage.HarnessFor(cfg, t, d.HarnessPin, cohort)
+	harness, harnessSource := triage.HarnessFor(cfg, d.HarnessPin, cohort)
 	model, modelRoles, modelSource := "", []string(nil), ""
 	switch e := cfg.Evaluation; {
 	case d.ModelPin.Honoured():
@@ -1593,15 +1567,6 @@ func (r *Reconciler) notePin(ctx context.Context, cfg *config.Config, t *v1alpha
 // triaged gives the task its room (R2). A room of that name the factory did not make escalates:
 // its runs would inherit another owner's data class (C3).
 func (r *Reconciler) triaged(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
-	if t.Spec.CoordinationParent != nil { // MR2: a Room for another repository is never adopted
-		_, err := r.checkCoordinationLineage(ctx, t)
-		if reason := lineageReason(err); reason != "" {
-			return r.end(ctx, cfg, t, v1alpha1.PhaseRejected, reason)
-		}
-		if err != nil {
-			return err
-		}
-	}
 	members, err := r.ensureRoom(ctx, cfg, t)
 	if errors.Is(err, rooms.ErrForeignRoom) {
 		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, "foreign_room")
@@ -1871,13 +1836,6 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 	if r.modelHeld(t) {
 		return nil
 	}
-	// MR6: a coordination child's lineage, authority and the capability gate, re-read before every
-	// new run or resume and after an existing claim is adopted, before any slot or ledger admission.
-	if t.Spec.CoordinationParent != nil {
-		if held, err := r.coordinationHold(ctx, cfg, t); held || err != nil {
-			return err
-		}
-	}
 	ok, why, err := r.slotFree(ctx, cfg, t)
 	if err != nil {
 		return err
@@ -1910,12 +1868,6 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 		if handed, err := r.humanCommit(ctx, cfg, t, pr.HeadSHA); err != nil || handed {
 			return err
 		}
-	}
-	// MR8: a coordination child's confirmed allocation is a bound, never a shadow: its next run's
-	// whole reservation fits over its own settled spend or it does not start. The daily ledger
-	// below still reserves the run; neither widens the other.
-	if t.Spec.CoordinationParent != nil && coordination.AllocationLeft(t) < 0 {
-		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, reasonAllocationExhausted)
 	}
 	nextRunRole := t.Status.NextRole
 	if rr, ok := cfg.RoleRunRole(nextRunRole); ok {
@@ -2021,9 +1973,6 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 	}
 	if overlapPending(t) {
 		return r.startOverlapScoper(ctx, cfg, t)
-	}
-	if t.Spec.Kind == v1alpha1.TaskKindIntegration { // MR10: its own spec, never a verifier's or implementerSpec
-		return r.startIntegration(ctx, cfg, t)
 	}
 	if isReviewOnly(cfg, t) {
 		if len(t.Status.Runs) > 0 {

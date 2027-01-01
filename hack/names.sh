@@ -35,6 +35,17 @@ slack_metrics='factory_slack_[a-z_]+'
 # refused outside the history. maku.ogenki.io as the CRD group never carries a scheme, so it passes.
 old_site='https?://maku\.ogenki\.io'
 slack_allow=(':!docs/upgrading.md' ':!website/content/docs/operate/upgrading.md' ':!internal/metrics/metrics_test.go' ':!internal/app/slackapp/slackapp_test.go')
+# Coordination is gone: a project groups the issues of one feature. Only the history, the upgrade note, the
+# refusals of a leftover block with their tests, and the chat-threads column kept for one release still
+# name it. Kubernetes' own API group, coordination.k8s.io, passes.
+coordination='coordination|coordinating'
+coordination_allow=(':!website/content/docs/operate/upgrading.md'
+  ':!internal/config/config.go' ':!internal/config/config_test.go'
+  ':!internal/factory/config/workflows.go' ':!internal/factory/config/workflows_test.go'
+  ':!charts/maku-core/templates/_helpers.tpl' ':!charts/maku-core/templates/broker-config.yaml' ':!charts/maku-core/tests/render.sh'
+  ':!charts/maku-factory/templates/configmap.yaml' ':!charts/maku-factory/tests/render.sh'
+  ':!internal/store/chatthreads.go' ':!internal/store/chat_test.go' ':!internal/store/migrations'
+  ':!charts/agent-factory/vendor' ':!config/agentgateway')
 # The instruments keep their old strings in Go; the exporter serves maku_ names only (v0.31.0). The
 # list is read from the source, so a new instrument joins the gate; a histogram's series are refused too.
 metric_args=()
@@ -52,7 +63,8 @@ hits="$( { git grep --untracked -nIE "$artifacts" -- . "${allow[@]}" | grep -vF 
           git grep --untracked -nIE "$group" -- . "${allow[@]}" || true
           git grep --untracked -nIwF "${metric_args[@]}" -- . ':!*.go' "${allow[@]}" || true
           git grep --untracked -nIE "$slack_metrics" -- . "${allow[@]}" "${slack_allow[@]}" || true
-          git grep --untracked -nIE "$old_site" -- . "${allow[@]}" || true; } )"
+          git grep --untracked -nIE "$old_site" -- . "${allow[@]}" || true
+          git grep --untracked -niIE "$coordination" -- . "${allow[@]}" "${coordination_allow[@]}" | grep -vF coordination.k8s.io || true; } )"
 if [ -n "$hits" ]; then
   printf '%s\n' "$hits" >&2
   echo "FAIL: an old name (above): rename it, or, for an identity that keeps its name, add it to hack/names.sh's legacy set with its reason" >&2

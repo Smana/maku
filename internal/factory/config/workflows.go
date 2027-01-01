@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -626,11 +627,19 @@ func (c *Config) validateWorkflowTuning(bad func(string, ...any), name string, p
 // upgradeNotes is where every refusal of a removed setting points (WF13).
 const upgradeNotes = "https://maku.build/docs/operate/upgrading/#workflows-name-what-runs"
 
+// ErrCoordinationRemoved is returned when the factory's or the broker's file carries a coordination
+// block, mode: off included.
+var ErrCoordinationRemoved = errors.New("coordination was removed: a project groups the issues of one feature across repositories. " +
+	"Remove the block (https://maku.build/docs/operate/upgrading/#coordination-removed)")
+
 // refuseRemoved names each setting of the workflows design that release N warned about and release
-// N+1 refuses (WF9, WF13), with what to write instead, so the file fails on what it means rather
-// than on an unknown field.
+// N+1 refuses (WF9, WF13), with what to write instead, and a leftover coordination block, so the file
+// fails on what it means rather than on an unknown field.
 func refuseRemoved(top map[string]json.RawMessage) []error {
 	var errs []error
+	if _, ok := top["coordination"]; ok {
+		errs = append(errs, ErrCoordinationRemoved)
+	}
 	removed := func(path, instead string) {
 		errs = append(errs, fmt.Errorf("%s: %s (%s)", path, instead, upgradeNotes))
 	}

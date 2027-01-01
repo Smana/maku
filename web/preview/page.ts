@@ -188,7 +188,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   follow.loaded(o.count); // the fixture's log is the page's loaded history
   const needs = mountNeeds(needsPanel, sender, state, () => snap.you, views, () => undefined, {
     needs: o.needs,
-    hands: { openSession: () => { session.open = true; }, focusCoordination: () => say("Offline preview: no coordination panel.") } });
+    hands: { openSession: () => { session.open = true; } } });
   const you = { ...snap.you };
   const controls = mountControls(section, sender, state, you, say);
   const composer = mountComposer(composerEl, sender, state, you);

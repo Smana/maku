@@ -18,7 +18,6 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/summary"
@@ -729,37 +728,5 @@ func TestNeedsLock3StubOnlyWhenFilteredItemsSurvive(t *testing.T) {
 	}
 	if len(resBobTeam.items) != 0 || len(resBobTeam.teamItems) != 0 || len(resBobTeam.restricted) != 1 || resBobTeam.restricted[0].Room != privSplit {
 		t.Fatalf("bob team want 1 restricted stub for %s, got %+v", privSplit, resBobTeam)
-	}
-}
-
-func TestNeedsTeamScopeKeepsCrossRepoCoordinationChildAuth(t *testing.T) {
-	v := coordFamily()
-	v.ParentConfirmation = &coordination.ParentConfirmation{PlanHash: v.PlanHash}
-	v.ChildAuthorizations = []coordination.ChildAuthorization{{ChildID: "contract", PlanVersion: 1}}
-	f := &fakeCoordinations{views: map[string]coordination.CoordinationView{roomID: v}}
-	// bob reads Smana/maku (NOT write!) and writes child repo coordRepoB; carol reads both only.
-	w := world(map[string][]string{"Smana/maku": {"alice", "bob", "carol"}, coordRepoB: {"alice", "bob", "carol"}})
-	w.set(func() { w.writes = map[string][]string{coordRepoB: {"bob"}} })
-
-	parent := repoRoom(roomID, "Smana/maku")
-	parent.Spec.Owner = "system:factory"
-	parent.Status.Task = &v1alpha1.TaskStatus{Phase: "Coordinating", Issue: 10, LabelledBy: "alice"}
-
-	e := setup(t, needsOn, coordOn(f, w), func(s *Server, _ *fanout.Hub, _ *hubView) {
-		s.Rooms = roomClient(t, parent)
-	})
-
-	wantKey := roomID + "/plan_confirmation/" + roomID + "/consumer/v1"
-	bobMine := mustNeeds(t, e, "?scope=mine", header("bob"))
-	if len(bobMine.Items) != 0 || len(bobMine.TeamItems) != 0 {
-		t.Fatalf("bob mine = (%v, %v), want empty", needKeys(bobMine.Items), needKeys(bobMine.TeamItems))
-	}
-	bobTeam := mustNeeds(t, e, "?scope=team", header("bob"))
-	if len(bobTeam.Items) != 0 || !slices.Equal(needKeys(bobTeam.TeamItems), []string{wantKey}) {
-		t.Fatalf("bob team = (items=%v, team=%v), want [%s] in teamItems", needKeys(bobTeam.Items), needKeys(bobTeam.TeamItems), wantKey)
-	}
-	carolTeam := mustNeeds(t, e, "?scope=team", header("carol"))
-	if len(carolTeam.Items) != 0 || len(carolTeam.TeamItems) != 0 {
-		t.Fatalf("carol team = (%v, %v), want empty", needKeys(carolTeam.Items), needKeys(carolTeam.TeamItems))
 	}
 }

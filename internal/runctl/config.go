@@ -894,9 +894,6 @@ func (c Config) Invalid(r *v1alpha1.AgentRun) string {
 	if scoperRun(r) && r.Spec.RoomRef == "" { // the harness gets MCP only for a run with a room (Pod)
 		return "a scoper hands off with room_handoff: it needs a room (spec.roomRef)"
 	}
-	if why := invalidManifest(r); why != "" {
-		return why
-	}
 	runProfiles := 0
 	for _, p := range r.Spec.Egress.Profiles {
 		ep, ok := c.EgressProfiles[string(p)]

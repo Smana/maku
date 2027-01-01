@@ -425,7 +425,7 @@ function usedNotes(refs: unknown, by: string): string {
   return ` · queued ${seqs.map((r) => "#" + r).join(", ")} used${by ? " by " + by : ""}`;
 }
 
-// sysline renders membership and coordination as a subtle single line.
+// sysline renders membership and run changes as a subtle single line.
 function sysline(ev: RoomEvent, name: (principal: string) => string): HTMLElement {
   const p = ev.payload ?? {};
   const named = (v: unknown) => (typeof v === "string" && v ? name(v) : "?");

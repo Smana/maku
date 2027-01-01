@@ -341,6 +341,15 @@ strict config loader would only crash-loop on an unknown field. */}}
 {{- end -}}
 {{- end -}}
 
+{{/* Coordination is gone: a leftover broker.coordination, mode: off included, is refused here, by name:
+the chart's schema takes unknown keys, so it would drop the block without a word. */}}
+{{- define "ap.refuseCoordination" -}}
+{{- $b := .Values.broker | default dict -}}
+{{- if hasKey $b "coordination" -}}
+{{- fail "broker.coordination was removed: a project groups the issues of one feature across repositories. Remove the block (https://maku.build/docs/operate/upgrading/#coordination-removed)" -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The human.slack* blocks human.chat replaced (#847): refused here, by name, since the broker's strict
 config loader would only crash-loop on an unknown field. */}}
 {{- define "ap.refuseSlackBlocks" -}}

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package hardeningreport reports each repository's hardening readiness (H5, HR41): a gauge every
-// five minutes and one log line per change. It reports; it never decides: the coordination gate
-// and every other reader compute their own answer afresh, so the gauge is never read as one.
+// five minutes and one log line per change. It reports; it never decides: every other reader
+// computes its own answer afresh, so the gauge is never read as one.
 package hardeningreport
 
 import (

@@ -14,8 +14,10 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	roomv1 "github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
@@ -597,4 +599,12 @@ func TestADiscardedDependencyIsADroppedOne(t *testing.T) {
 	if w := got.Status.WaitsFor; got.Status.Phase != v1alpha1.PhaseEscalated || got.Status.Reason != ReasonDependencyDropped || w == nil || w.Issue != 13 {
 		t.Fatalf("%s %s, %+v: want it to ask about #13", got.Status.Phase, got.Status.Reason, w)
 	}
+}
+
+// room reads Room name.
+func (g *rig) room(t *testing.T, name string) (*roomv1.Room, bool) {
+	t.Helper()
+	var r roomv1.Room
+	err := g.c.Get(t.Context(), client.ObjectKey{Namespace: "agent-system", Name: name}, &r)
+	return &r, err == nil
 }

@@ -3,11 +3,15 @@
 package humanapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"slices"
 	"testing"
 
+	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/summary"
@@ -83,4 +87,45 @@ func (f *fakeFactoryCatalogue) Catalogue(_ context.Context, _, repository, onBeh
 		return catalogue.Catalogue{}, err
 	}
 	return aiNativeRef(onBehalfOf == "slack:T01ABC/U02DEF" || onBehalfOf == ""), nil
+}
+
+// tokenAuth is headerAuth with the caller's access token, tok-<user>, as the verifier keeps it.
+type tokenAuth struct{ headerAuth }
+
+func (a tokenAuth) Authenticate(r *http.Request) (authn.Principal, error) {
+	p, err := a.headerAuth.Authenticate(r)
+	if err == nil {
+		p.AccessToken = "tok-" + p.Sub
+	}
+	return p, err
+}
+
+// as is the header headerAuth reads: user, and whether they are an admin.
+func as(user string, admin bool) http.Header {
+	h := http.Header{"X-Test-User": {user}}
+	if admin {
+		h.Set("X-Test-Admin", "1")
+	}
+	return h
+}
+
+// sendJSON sends body, marshalled unless it is a string, and returns the status and the answer.
+func sendJSON(t *testing.T, e env, method, path string, h http.Header, body any) (int, string) {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	if s, ok := body.(string); ok {
+		raw = []byte(s)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, e.ts.URL+path, bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header = h.Clone()
+	resp, err := e.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	out, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(out)
 }

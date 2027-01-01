@@ -127,8 +127,7 @@ func t5Result(r Refusal) string {
 	return T5Unavailable
 }
 
-// Checker is the layered threat check (UH8), the port other writers reuse (RunLore RK16,
-// coordination's plans).
+// Checker is the layered threat check (UH8), the port other writers reuse (RunLore RK16).
 type Checker struct {
 	Layers         Layers
 	Paths          ProtectedPaths

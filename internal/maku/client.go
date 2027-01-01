@@ -22,10 +22,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
-	"github.com/Smana/maku/internal/coordinationview"
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/factory/stages"
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/mcpwire"
@@ -121,10 +118,10 @@ func refusal(op string, resp *http.Response) *Refusal {
 			Blockers []string `json:"blockers"`
 			Refusal  string   `json:"refusal"`
 		}
-		if json.Unmarshal(body, &j) == nil && coordCodeRE.MatchString(j.Error) {
+		if json.Unmarshal(body, &j) == nil && refusalCodeRE.MatchString(j.Error) {
 			r.Refused, r.Refusal = j.Error, j.Refusal
 			for _, b := range j.Blockers {
-				if coordCodeRE.MatchString(b) {
+				if refusalCodeRE.MatchString(b) {
 					r.Blockers = append(r.Blockers, b)
 				}
 			}
@@ -826,94 +823,8 @@ func (c Client) Comment(ctx context.Context, roomID, text string) (wire.ServerFr
 	return c.Act(ctx, roomID, map[string]any{"kind": "team_comment", "text": text})
 }
 
-// CoordinationCheckout is GET /api/coordinations/{parent}/checkout (MR14): the family's whole
-// checkout document, or an error; never a partial one.
-func (c Client) CoordinationCheckout(ctx context.Context, parent string) (coordinationview.CheckoutDocument, error) {
-	var d coordinationview.CheckoutDocument
-	h, err := c.header(ctx)
-	if err != nil {
-		return d, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/api/coordinations/"+url.PathEscape(parent)+"/checkout", nil)
-	if err != nil {
-		return d, err
-	}
-	req.Header = h
-	resp, err := c.HC.Do(req)
-	if err != nil {
-		return d, fmt.Errorf("coordination checkout: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return d, errors.New("coordination checkout: no such coordination parent, or you cannot read every child")
-	case http.StatusConflict:
-		return d, errors.New("coordination checkout: not every child is at one commit yet (checkout_not_ready)")
-	default:
-		return d, c.refused("coordination checkout", resp)
-	}
-	body, err := httpx.ReadBody(resp.Body, maxRoomsBody)
-	if err != nil {
-		return d, fmt.Errorf("coordination checkout: %w", err)
-	}
-	if err := json.Unmarshal(body, &d); err != nil {
-		return d, fmt.Errorf("coordination checkout: %w", err)
-	}
-	if d.APIVersion != coordinationview.CheckoutAPIVersion || d.Kind != coordinationview.CheckoutKind {
-		return coordinationview.CheckoutDocument{}, fmt.Errorf("coordination checkout: unknown document %q", OneLine(d.APIVersion))
-	}
-	return d, nil
-}
-
-// CoordinationDraft is PUT /api/coordinations/{parent}/draft (v4 MR4): a plan version stored on its
-// parent as the developer, never a confirmation. The broker forwards it to the factory with the
-// developer's own token.
-func (c Client) CoordinationDraft(ctx context.Context, parent string, in coordination.CoordinationConfirmation) (coordination.CoordinationConfirmation, error) {
-	var out coordination.CoordinationConfirmation
-	h, err := c.header(ctx)
-	if err != nil {
-		return out, err
-	}
-	body, err := json.Marshal(struct {
-		Plan     v1alpha1.CoordinationPlan           `json:"plan"`
-		PlanHash string                              `json:"planHash"`
-		Planning coordination.PlanningReconciliation `json:"planning"`
-	}{in.Plan, in.PlanHash, in.Planning})
-	if err != nil {
-		return out, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.URL+"/api/coordinations/"+url.PathEscape(parent)+"/draft", bytes.NewReader(body))
-	if err != nil {
-		return out, err
-	}
-	req.Header = h
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HC.Do(req)
-	if err != nil {
-		return out, fmt.Errorf("coordination draft: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := httpx.ReadBody(resp.Body, maxRoomsBody)
-	if err != nil {
-		return out, fmt.Errorf("coordination draft: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		var r struct {
-			Error string `json:"error"`
-		}
-		_ = json.Unmarshal(raw, &r)
-		code := "refused"
-		if coordCodeRE.MatchString(r.Error) {
-			code = r.Error
-		}
-		return out, fmt.Errorf("coordination draft: %s (%d)", code, resp.StatusCode)
-	}
-	return out, json.Unmarshal(raw, &out)
-}
-
-// coordCodeRE is a coordination/routine refusal's bounded code; anything else is "refused".
-var coordCodeRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
+// refusalCodeRE is a refusal's bounded code; anything else is "refused".
+var refusalCodeRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
 
 // Stages reads GET /api/stages?repository=<owner/name>[&class=<c>][&last=<n>] from the broker (WR5).
 func (c Client) Stages(ctx context.Context, repository, class string, last int) (stages.Report, error) {

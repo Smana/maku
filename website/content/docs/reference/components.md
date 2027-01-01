@@ -176,7 +176,6 @@ Broker, bridge and CLI, by pipeline stage:
 | `internal/skills` | The Agent Skills rules shared by the factory and the broker: the `maku-roles` marker, limits, refusal codes and pin validation; Kubernetes-free |
 | `internal/skillrec` | Skill recommendations: deterministic rules, task outcomes for the 30-day/60-day lines, drafted issues and copy prompts, and **Find more**'s bounded model call; Kubernetes-free |
 | `internal/roomview` | The factory's four room views as `maku` renders them; the one place that makes untrusted text inert |
-| `internal/coordinationwire` | A coordination parent's filtered view as its JSON reads, shared by `roomview` and the Slack adapter |
 | `internal/projectwire`, `internal/projectview` | A project's filtered view as its JSON reads (`project/v1`), and the broker's live read of `Project` objects with the per-viewer filter |
 | `internal/ghidentity`, `internal/repoaccess` | A member's GitHub login from their IdP link; whether it may read a room's repository, cached, failing closed |
 | `internal/humanapi` + `ui/dist/` | `:8080` WebSocket, room list, the Projects view, actions, embedded UI; `POST /mcp`, the humans' MCP server, which also serves the maku-handoff skill |
@@ -203,7 +202,6 @@ The factory, by the same stages. Its wiring is `internal/app/factory.go`.
 | Tasks | `internal/factory/steering` | A task class's steering note, read on the default branch at triage; an agent pull request that changes one is refused |
 | Tasks | `internal/factory/ledger` | The budget ledger: one ConfigMap per UTC day, its resourceVersion the transaction; admission reserves a run's ceiling, the run's end releases it, the meter owns the spent and settled columns; `api`, `intake`, `meter` and `reconciler` import it |
 | Tasks | `internal/factory/project` | The project poller: each open issue carrying `projects.label` in an owned repository mirrored, with its sub-issue tree, into a `Project`, its members joined to the tasks that work on them; groups and reports only, leader-only, bounded |
-| Tasks | `internal/factory/coordination` | Multi-repository coordination: the versioned plan, confirmations, child and integration admission behind the execution prerequisites |
 | Tasks | `internal/factory/stages` | Ended tasks' per-stage costs and effects folded into the report `maku stages` prints, and a workflow's dry-run |
 | Gate | `internal/factory/filefence`, `internal/factory/mdlinks`, `internal/factory/semverdiff` | A class's file conditions on a diff, one implementation for the gate and the adopt poller; Markdown link targets as the links-only shape reads them; whether a diff is a dependency bump of one kind |
 | Gate | `internal/factory/skillpin` | Default-branch run skills offered to a role: head commit, each skill validated once per git tree, at most 20 by name |

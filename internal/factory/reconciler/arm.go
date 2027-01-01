@@ -79,9 +79,6 @@ type ArmInputs struct {
 	// Proof is the rendered proof of the class the task is decided on, read with the diff. A class
 	// that declares one and finds another's, or none, refuses.
 	Proof ProofRead `json:",omitzero"`
-	// Integration is a coordination dependent's integration hold (v4 MR9), applied to every
-	// decision DecideArm returns.
-	Integration IntegrationGate
 	// Grants are the saved approval grants of the task's repository and class, read immediately
 	// before the decision (merge policy stage 5): judge consults them in a live class only.
 	// Never part of a fixture: a replay reads the subset as a human's, as the gate did without them.
@@ -276,10 +273,10 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 	if d, done := front(in, cfg, rc, cl, class); done {
 		rows.Reuse = d.Rows.Reuse
 		d.Rows = rows
-		return withIntegrationHold(in.Integration, d)
+		return d
 	}
 	human := func(reason, matched string) ArmDecision {
-		return withIntegrationHold(in.Integration, ArmDecision{Verdict: "human", Reason: reason, Matched: matched, Rows: rows})
+		return ArmDecision{Verdict: "human", Reason: reason, Matched: matched, Rows: rows}
 	}
 	if in.DiffRead && touchesPolicyFile(in.Stats) {
 		return human(reasonGatePath, class) // no agent pull request changes who owns a repository or its policy
@@ -311,7 +308,7 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 	}
 	d, _ := judge(in, cfg, rc, class, cl, approval, rows)
 	d.Judged = true
-	return withIntegrationHold(in.Integration, d)
+	return d
 }
 
 // front is the rows read before any policy's own: the base, the author mode and a maintainer's

@@ -376,7 +376,7 @@ func (s *Server) intakePlanTool(ctx context.Context, p authn.Principal, args jso
 		revised = &next
 	}
 
-	req, candidates, hasPrivate, ref := s.requesterClassified(ctx, p, a, false)
+	req, candidates, hasPrivate, ref := s.requesterClassified(ctx, p, a)
 	run.requester = req
 	if ref != nil {
 		return s.finishPlan(ctx, run, nil, false, ref)
@@ -634,14 +634,13 @@ func draftRefusal(err error) error {
 // requester resolves steps 2 and 3 of the order — who is asking, and which repositories this plan
 // may name — allowing private repositories whenever s.Intake.InternalModel is configured.
 func (s *Server) requester(ctx context.Context, p authn.Principal, a intakeArgs) (intake.Requester, []string, *intake.Refusal) {
-	req, candidates, _, ref := s.requesterClassified(ctx, p, a, false)
+	req, candidates, _, ref := s.requesterClassified(ctx, p, a)
 	return req, candidates, ref
 }
 
 // requesterClassified resolves the effective requester and candidate repositories, and reports
-// whether any candidate is non-public (hasPrivate). When publicOnly is true (multi-repository
-// coordination), private repositories are refused even when InternalModel is configured.
-func (s *Server) requesterClassified(ctx context.Context, p authn.Principal, a intakeArgs, publicOnly bool) (intake.Requester, []string, bool, *intake.Refusal) {
+// whether any candidate is non-public (hasPrivate).
+func (s *Server) requesterClassified(ctx context.Context, p authn.Principal, a intakeArgs) (intake.Requester, []string, bool, *intake.Refusal) {
 	var req intake.Requester
 	ctx, cancel := context.WithTimeout(ctx, accessWait) // as the gate's lookup is: a hung one is unverified
 	defer cancel()
@@ -684,7 +683,7 @@ func (s *Server) requesterClassified(ctx context.Context, p authn.Principal, a i
 	}
 	req.Login = login
 
-	candidates, hasPrivate, ref := s.intakeGuard(login, allowMap(served), publicOnly).CandidatesClassified(ctx, a.asked())
+	candidates, hasPrivate, ref := s.intakeGuard(login, allowMap(served)).CandidatesClassified(ctx, a.asked())
 	if ref != nil {
 		return req, nil, false, ref
 	}
@@ -913,12 +912,12 @@ func (s *Server) planOutcomes(ctx context.Context, p authn.Principal, onBehalfOf
 // repoaccess.Checker), so an intake plan and an issue_draft cannot disagree about who may file. A
 // broker with no write check wired verifies nothing, and the guard then refuses rather than planning
 // on the assumption.
-func (s *Server) intakeGuard(login string, allow map[string]bool, publicOnly bool) intake.Guard {
+func (s *Server) intakeGuard(login string, allow map[string]bool) intake.Guard {
 	var pub intake.Publicity
 	allowPrivate := false
 	if s.Intake != nil {
 		pub = s.Intake.Public
-		allowPrivate = !publicOnly && s.Intake.InternalModel != nil
+		allowPrivate = s.Intake.InternalModel != nil
 	}
 	return intake.Guard{Allow: allow, Public: pub,
 		AllowPrivate: allowPrivate,
@@ -1043,7 +1042,7 @@ func (s *Server) withWritable(ctx context.Context, p authn.Principal, req intake
 	if rerr != nil {
 		return ref
 	}
-	served, err := s.intakeGuard(req.Login, allowMap(repos), false).Candidates(ctx, nil)
+	served, err := s.intakeGuard(req.Login, allowMap(repos)).Candidates(ctx, nil)
 	if err != nil || len(served) == 0 {
 		return ref
 	}

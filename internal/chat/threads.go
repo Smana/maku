@@ -14,8 +14,8 @@ import (
 
 // Thread is one room's binding to the thread it is narrated in (R-B2: one row per room, a thread may
 // host several): who asked and who filed it (empty for an upkeep row), its feed, pinned and end
-// messages, whether its done line already mentioned, and the coordination parent it belongs to. IsDM
-// and ExpiresAt are the broker's; Put never sends them.
+// messages, and whether its done line already mentioned. IsDM and ExpiresAt are the broker's; Put
+// never sends them.
 type Thread struct {
 	Channel       string    `json:"channel"`
 	Thread        string    `json:"thread"`
@@ -31,7 +31,6 @@ type Thread struct {
 	ProjectID     string    `json:"projectId,omitempty"`
 	EndMessage    string    `json:"endMessage,omitempty"`
 	DoneMentioned bool      `json:"doneMentioned,omitempty"`
-	Coordination  string    `json:"coordination,omitempty"`
 	IsDM          bool      `json:"isDM,omitempty"`
 	ExpiresAt     time.Time `json:"expiresAt,omitzero"`
 }
@@ -44,7 +43,6 @@ type ThreadPatch struct {
 	TaskID        *string `json:"taskID,omitempty"`
 	EndMessage    *string `json:"endMessage,omitempty"`
 	DoneMentioned *bool   `json:"doneMentioned,omitempty"`
-	Coordination  *string `json:"coordination,omitempty"`
 	RootMessageID *string `json:"rootMessageId,omitempty"`
 	ProjectID     *string `json:"projectId,omitempty"`
 }
@@ -71,7 +69,7 @@ type BrokerThreadStore struct {
 }
 
 // threadPut is PUT /api/chat/threads's body, exactly the fields the broker's strict decoder takes: a
-// row read back carries end, done and coordination state, which only Patch sets.
+// row read back carries end and done state, which only Patch sets.
 type threadPut struct {
 	Channel       string `json:"channel"`
 	Thread        string `json:"thread"`
@@ -88,8 +86,8 @@ type threadPut struct {
 }
 
 // Put binds a room to its thread at the room's first write (PUT /api/chat/threads, keyed by room);
-// the same binding again refreshes its expiry. EndMessage, DoneMentioned and Coordination are never
-// sent (the broker refuses them on PUT): they change only through Patch.
+// the same binding again refreshes its expiry. EndMessage and DoneMentioned are never sent (the broker
+// refuses them on PUT): they change only through Patch.
 func (s BrokerThreadStore) Put(ctx context.Context, t Thread) error {
 	body, err := json.Marshal(threadPut{Channel: t.Channel, Thread: t.Thread, Room: t.Room, Repository: t.Repository,
 		Author: t.Author, Filer: t.Filer, FeedChannel: t.FeedChannel, FeedMessage: t.FeedMessage,

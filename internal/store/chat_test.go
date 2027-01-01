@@ -197,7 +197,7 @@ func TestStore_ChatThreads_UpsertGetByThreadAndRoom(t *testing.T) {
 	}
 	if got := rows[0]; got.RoomID != "room-1" || !got.IsDM || got.AuthorUser != "U1" || got.FilerUser != "U2" ||
 		got.FeedChannelID != "C9" || got.FeedMessageID != "m1" || got.PinnedMessageID != "p1" || got.TaskID != "t1" ||
-		got.EndMessageID != "" || got.DoneMentioned || got.Coordination != "" ||
+		got.EndMessageID != "" || got.DoneMentioned ||
 		got.RootMessageID != "1700000000.000050" || got.ProjectID != "p234567a" ||
 		!got.ExpiresAt.Equal(now.Add(ChatThreadTTL)) {
 		t.Fatalf("by thread: %+v", got)
@@ -212,16 +212,16 @@ func TestStore_ChatThreads_UpsertGetByThreadAndRoom(t *testing.T) {
 		t.Fatalf("an unbound thread: %#v %v, want an empty list", rows, err)
 	}
 	// Patch sets only the non-nil fields and refreshes the expiry.
-	pin, end, coord, root, proj, done := "p2", "1700000000.000900", "parent", "1700000000.000099", "p234567b", true
+	pin, end, root, proj, done := "p2", "1700000000.000900", "1700000000.000099", "p234567b", true
 	later := now.Add(24 * time.Hour)
 	if ok, err := s.PatchChatThread(ctx, "slack", "T01ABC", "room-1",
-		ChatThreadPatch{PinnedMessageID: &pin, EndMessageID: &end, DoneMentioned: &done, Coordination: &coord,
+		ChatThreadPatch{PinnedMessageID: &pin, EndMessageID: &end, DoneMentioned: &done,
 			RootMessageID: &root, ProjectID: &proj}, later); err != nil || !ok {
 		t.Fatalf("patch: %v %v", ok, err)
 	}
 	got, _, _ := s.ChatThreadByRoom(ctx, "slack", "T01ABC", "room-1", later)
 	if got.PinnedMessageID != "p2" || got.FeedMessageID != "m1" || got.EndMessageID != end || !got.DoneMentioned ||
-		got.Coordination != "parent" || got.RootMessageID != root || got.ProjectID != proj ||
+		got.RootMessageID != root || got.ProjectID != proj ||
 		!got.ExpiresAt.Equal(later.Add(ChatThreadTTL)) || !got.CreatedAt.Equal(now) {
 		t.Fatalf("patched: %+v", got)
 	}
@@ -248,9 +248,8 @@ func TestStore_ChatThreads_UpsertGetByThreadAndRoom(t *testing.T) {
 	}
 }
 
-// One thread hosts several rooms (R-B2): a wholePlans plan's secondary rooms and a coordination
-// family are followed in the thread their request was made in, and an upkeep row names no author or
-// filer. Reading the thread answers every live room, oldest first.
+// One thread hosts several rooms (R-B2): a wholePlans plan's secondary rooms are followed in the
+// thread their request was made in, and an upkeep row names no author or filer. Reading the thread answers every live room, oldest first.
 func TestStore_ChatThreads_ManyRoomsPerThread(t *testing.T) {
 	ctx := t.Context()
 	s, _, _, _ := open(t)

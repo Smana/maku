@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/intake"
 )
 
@@ -158,25 +157,6 @@ func TestModelRealGovernedPlannerRequest(t *testing.T) {
 	}
 	if counters := modelCounters(t, stub); counters.PlannerCalls() != 1 || counters.ScoperCalls() != 0 || stub.ModelCalls() != 1 {
 		t.Fatalf("calls planner/scoper/total = %d/%d/%d", counters.PlannerCalls(), counters.ScoperCalls(), stub.ModelCalls())
-	}
-}
-
-func TestModelCoordinationPromptIsNotPlanner(t *testing.T) {
-	stub, ts := newStubServer(t)
-	body := fmt.Sprintf(`{"model":"tier-frontier","response_format":{"type":"json_object"},"messages":[`+
-		`{"role":"system","content":%s},{"role":"user","content":"Coordinate this change."}]}`, strconvQuote(coordination.SystemPrompt))
-	status, raw := postCompletion(t, ts, body)
-	if status != http.StatusOK {
-		t.Fatalf("coordination status = %d, body %s", status, raw)
-	}
-	envelope := decodeResponse[completionEnvelope](t, raw)
-	if len(envelope.Choices) != 1 || len(envelope.Choices[0].Message.ToolCalls) != 1 ||
-		envelope.Choices[0].Message.ToolCalls[0].Function.Name != finishTool {
-		t.Fatalf("coordination response = %+v", envelope)
-	}
-	if counters := modelCounters(t, stub); counters.PlannerCalls() != 0 || counters.ScoperCalls() != 0 || stub.ModelCalls() != 1 {
-		t.Fatalf("coordination changed planner/scoper/total calls to %d/%d/%d",
-			counters.PlannerCalls(), counters.ScoperCalls(), stub.ModelCalls())
 	}
 }
 

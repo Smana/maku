@@ -66,7 +66,7 @@ var projectRepository = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 // broker named, and share its owner with the member (projectwire.SameOwner).
 func (s *Server) linkProjectMember(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Cfg.Current()
-	p, ok := s.coordinationCaller(w, r)
+	p, ok := s.caller(w, r)
 	if !ok {
 		return
 	}

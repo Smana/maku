@@ -116,12 +116,10 @@ When `syncTeamComments` is enabled (the default whenever channel `feedMode` is n
 > ([configuration]({{< relref "/docs/reference/config.md#broker-fields" >}}),
 > [Slack reference]({{< relref "/docs/reference/slack.md" >}})).
 
-## Group work across repositories {#projects-and-coordination}
+## Group work across repositories
 
 When a feature spans several issues or repositories, keep the whole team on one view:
 
 - **[Projects]({{< relref "/docs/use/repositories/projects.md" >}}):** label a GitHub umbrella
   issue to track up to 100 sub-issues across repositories of the same owner — with progress,
   authors, needs, live Slack Project cards, `maku project <project>`, and `maku watch --project`.
-- **[Work across repositories]({{< relref "/docs/use/repositories/multi-repository.md" >}}):** use
-  coordination when two repositories must change together in a planned dependency order.

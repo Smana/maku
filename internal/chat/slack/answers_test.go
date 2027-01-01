@@ -60,17 +60,16 @@ func taskFromSummary(sum summary.Summary, changes roomview.ChangeSet) TaskResult
 		q = &TaskQuestion{Text: sum.Status.Question}
 	}
 	return TaskResult{
-		Room:         sum.Room,
-		URL:          sum.URL,
-		Runs:         sum.Runs,
-		NeedsYou:     sum.NeedsYou,
-		Queued:       sum.Queued.Items,
-		Question:     q,
-		Items:        changes.Items,
-		More:         changes.More,
-		Cursor:       changes.Cursor,
-		Status:       st,
-		Coordination: sum.Coordination,
+		Room:     sum.Room,
+		URL:      sum.URL,
+		Runs:     sum.Runs,
+		NeedsYou: sum.NeedsYou,
+		Queued:   sum.Queued.Items,
+		Question: q,
+		Items:    changes.Items,
+		More:     changes.More,
+		Cursor:   changes.Cursor,
+		Status:   st,
 	}
 }
 

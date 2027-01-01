@@ -182,7 +182,7 @@ the same configuration. Only leader-only work stays leader-only.
 
 | Live: applies on the next decision | Startup: needs a rollout |
 |---|---|
-| The catalogue: `control`, `defaults`, `tiers`, `templates`, `caps`, `budgets`, `facts`, `brief`, `resume`, `scoper`, `loops`, `workflows`, `mergeGuardrails`, `meter.prices`, `triage.controlPercent` | `policyManagement`, `coordination`, `hardening`, `api` (including `api.systemIssuerMode`), `skillScan`, `skills.trustedSources`, `runs`, `sandbox`, `demo`, `broker`, `github`, `factory` |
+| The catalogue: `control`, `defaults`, `tiers`, `templates`, `caps`, `budgets`, `facts`, `brief`, `resume`, `scoper`, `loops`, `workflows`, `mergeGuardrails`, `meter.prices`, `triage.controlPercent` | `policyManagement`, `hardening`, `api` (including `api.systemIssuerMode`), `skillScan`, `skills.trustedSources`, `runs`, `sandbox`, `demo`, `broker`, `github`, `factory` |
 | `repositories`: adding or removing one, and each one's settings, classes and merge rules | `intake`, `meter.url`, `meter.query`, `meter.logsURL`, `meter.throttleQuery`, `meter.throttle`, `poll`, `tracing`, `factoryLogin`, `agentsLogin`, `roomsURL`, `runlore.listen`, `triage.classifierURL` |
 
 ### What happens when a change is refused, and at startup
@@ -190,7 +190,7 @@ the same configuration. Only leader-only work stays leader-only.
 - A refused object keeps its last accepted version in memory while the process runs; after a restart, an invalid object is not served.
 - Before starting the manager, the factory runs the first sync. If nothing is servable yet, `/healthz` and `/startupz` answer 200 on `:9090` while `/readyz` answers 503 (`waiting for a servable config:`) and retries with exponential backoff (5 s to 60 s). Once a sync serves and caches sync, `/readyz` turns 200, so GitOps rollouts never crash-loop or deadlock while CRDs and resources arrive.
 - Deleting the only `Repository` logs `config not servable, keeping the current one` and keeps the last config until restart.
-- A malformed config file (empty, not YAML, unknown key, or duplicate `coordination`/`hardening` block) or a `Forbidden` list response fails startup immediately. With no CRDs installed, the factory runs from the file alone and picks up CRDs installed later on resync.
+- A malformed config file (empty, not YAML, unknown key, or duplicate `hardening` or `routines` block) or a `Forbidden` list response fails startup immediately. With no CRDs installed, the factory runs from the file alone and picks up CRDs installed later on resync.
 - Each task records `status.configGenerations` (`factory`, `repository`, `mergePolicy`) beside `configHash` for audit while reading the current live configuration on each decision.
 
 ## Nothing is lost while the sandbox lives

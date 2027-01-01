@@ -24,10 +24,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/Smana/maku/internal/config"
-	"github.com/Smana/maku/internal/coordinationview"
 	"github.com/Smana/maku/internal/envelope"
 	fconfig "github.com/Smana/maku/internal/factory/config"
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/github"
 	"github.com/Smana/maku/internal/humanapi"
@@ -940,78 +938,19 @@ func TestIntakeRefusesToStartHalfWired(t *testing.T) {
 	}
 }
 
-// v4 MR16: coordination_plan is wired beside the planner with the config's mode, and not at all
-// without the planner, so no switch reaches a tool with no route.
-func TestCoordinationPlannerWiredBesideIntake(t *testing.T) {
-	vis := &intakeVisibility{public: map[string]bool{"smana/ai-native-ref": true}}
-	cfg := plannerConfig()
-	cfg.Coordination = fconfig.Coordination{Mode: fconfig.CoordinationPlan}
-	s, err := buildHumans(t, cfg, vis)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Coordination == nil || s.Coordination.Mode != fconfig.CoordinationPlan || s.Coordination.Resolve == nil {
-		t.Fatalf("%+v", s.Coordination)
-	}
-	// No class table (WF13): without the factory's catalog, every class is unknown.
-	if _, err := s.Coordination.Resolve(t.Context(), "smana/ai-native-ref", "docs-links", "standard"); !errors.Is(err, coordination.ErrUnknownClass) {
-		t.Fatalf("%v", err)
-	}
-	cfg.Human.Intake = config.IntakeConfig{}
-	if s, err := buildHumans(t, cfg, vis); err != nil || s.Coordination != nil {
-		t.Fatalf("%+v %v", s.Coordination, err)
-	}
-}
-
 // A sponsored principal's configured repositories reach the human API whenever sponsored
-// principals are declared, even while coordination is off (for e.g. /api/routines/digest).
+// principals are declared (for e.g. /api/routines/digest).
 func TestSponsoredRepositoriesWiredWhenDeclared(t *testing.T) {
 	vis := &intakeVisibility{public: map[string]bool{"smana/ai-native-ref": true}}
 	cfg := plannerConfig()
 	cfg.Human.MCP.Sponsored = []config.SponsoredConfig{{Name: "slack-app", ClientIDFile: "/x", Repositories: []string{"acme/api"}}}
-	cfg.Coordination = fconfig.Coordination{Mode: fconfig.CoordinationPlan}
 	s, err := buildHumans(t, cfg, vis)
 	if err != nil || !s.SponsoredRepositories["system:slack-app"]["acme/api"] {
 		t.Fatalf("%v %v", s.SponsoredRepositories, err)
 	}
-	cfg.Coordination = fconfig.Coordination{Mode: fconfig.CoordinationOff}
-	if s, err := buildHumans(t, cfg, vis); err != nil || !s.SponsoredRepositories["system:slack-app"]["acme/api"] || s.CoordinationViews != nil {
-		t.Fatalf("%v %v %v", s.SponsoredRepositories, s.CoordinationViews, err)
-	}
 	cfg.Human.MCP.Sponsored = nil
 	if s, err := buildHumans(t, cfg, vis); err != nil || s.SponsoredRepositories != nil {
 		t.Fatalf("%v %v", s.SponsoredRepositories, err)
-	}
-}
-
-// v4 MR13: the coordination reader exists only while the switch is on, reading live in the broker's
-// namespace.
-func TestCoordinationViewsOnlyWhileOn(t *testing.T) {
-	cfg := plannerConfig()
-	if coordinationViews(cfg, nil, "agents") != nil {
-		t.Fatal("a reader while off")
-	}
-	cfg.Coordination = fconfig.Coordination{Mode: fconfig.CoordinationPlan}
-	src, ok := coordinationViews(cfg, nil, "agents").(coordinationview.Source)
-	if !ok || src.Namespace != "agents" {
-		t.Fatalf("%#v", src)
-	}
-}
-
-// The coordination gateway exists only while the switch is on and a factory is configured.
-func TestCoordinationWritesOnlyWithAFactory(t *testing.T) {
-	cfg := plannerConfig()
-	cfg.FactoryURL = "https://agent-factory.agents.svc:8082"
-	if coordinationWrites(cfg) != nil {
-		t.Fatal("a gateway while off")
-	}
-	cfg.Coordination = fconfig.Coordination{Mode: fconfig.CoordinationPlan}
-	if f, ok := coordinationWrites(cfg).(runrequest.Factory); !ok || f.URL != cfg.FactoryURL {
-		t.Fatalf("%#v", f)
-	}
-	cfg.FactoryURL = ""
-	if coordinationWrites(cfg) != nil {
-		t.Fatal("a gateway without a factory")
 	}
 }
 

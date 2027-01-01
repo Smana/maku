@@ -40,9 +40,9 @@ func TestLedgerDay(t *testing.T) {
 	}
 }
 
-// TC6: settled.<runId> is what a run was charged that day; summed over every USD day ledger it is
-// all a run was charged. A token ledger, another ConfigMap and a name that is no day add nothing.
-func TestSettledByRunSumsTheUSDDayLedgers(t *testing.T) {
+// TC6: settled.<runId> is what a run was charged that day, read day by day over every USD day
+// ledger. A token ledger, another ConfigMap and a name that is no day add nothing.
+func TestSettledByRunDayReadsTheUSDDayLedgers(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme()).WithObjects(
 		configMap(Prefix+"20260926", map[string]string{Settled + "aaaaaaaa": "1200000",
 			Spent: `{"system:factory":1200000}`}),
@@ -52,16 +52,17 @@ func TestSettledByRunSumsTheUSDDayLedgers(t *testing.T) {
 		configMap(MeterHeartbeat, map[string]string{Settled + "aaaaaaaa": "999"}),
 		configMap(Prefix+"notaday", map[string]string{Settled + "aaaaaaaa": "999"}),
 	).Build()
-	got, err := SettledByRun(t.Context(), c, "agent-system")
+	got, err := SettledByRunDay(t.Context(), c, "agent-system")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]int64{"aaaaaaaa": 1_500_000, "bbbbbbbb": 7}; !maps.Equal(got, want) {
+	want := map[string]map[string]int64{"aaaaaaaa": {"20260926": 1_200_000, "20260927": 300_000}, "bbbbbbbb": {"20260927": 7}}
+	if !maps.EqualFunc(got, want, maps.Equal) {
 		t.Fatalf("%v, want %v", got, want)
 	}
 	bad := fake.NewClientBuilder().WithScheme(scheme()).WithObjects(
 		configMap(Prefix+"20260927", map[string]string{Settled + "aaaaaaaa": "1.5"})).Build()
-	if _, err := SettledByRun(t.Context(), bad, "agent-system"); err == nil || !strings.Contains(err.Error(), "not a micro-USD amount") {
+	if _, err := SettledByRunDay(t.Context(), bad, "agent-system"); err == nil || !strings.Contains(err.Error(), "not a micro-USD amount") {
 		t.Fatalf("an amount that does not parse fails the read: %v", err)
 	}
 }

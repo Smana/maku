@@ -19,19 +19,6 @@ const (
 	repoB = "Smana/ai-native-ref"
 )
 
-// listRepos lists c's legacy settings once per name, as a config serving each of them would: the
-// rig's repository first. A task is served only on a listed repository (factory resources D12).
-func listRepos(c *config.Config, names ...string) {
-	one := config.Repository{Maintainers: c.Repositories[0].Maintainers, TriggerLabel: c.Repositories[0].TriggerLabel, Classes: c.Repositories[0].Classes, Merge: c.Repositories[0].Merge, Schedules: c.Repositories[0].Schedules}
-	rs := []config.Repository{}
-	for _, n := range append([]string{c.Repositories[0].Name}, names...) {
-		r := one
-		r.Name = n
-		rs = append(rs, r)
-	}
-	c.Repositories = rs
-}
-
 // twoRepos lists A and B with the rig's settings, and gives each its own GitHub (v2 D8).
 func twoRepos(g *rig) (a, b *forgetest.Fake) {
 	c := g.r.Cfg.Current()

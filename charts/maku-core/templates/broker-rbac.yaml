@@ -21,19 +21,11 @@ rules:
   - apiGroups: [maku.ogenki.io]
     resources: [rooms/finalizers]
     verbs: [update]
-  # Coordination parents (v4 MR13): the human API reads a parent, its lineage and the day ledgers
-  # live, to filter them per viewer. Read-only: never watch, never write.
-  - apiGroups: [maku.ogenki.io]
-    resources: [tasks]
-    verbs: [get, list]
   # Projects (human.projects.enabled): the human API reads the factory's Project objects live, to
   # filter them per viewer. Never written: the factory owns them.
   - apiGroups: [maku.ogenki.io]
     resources: [projects]
     verbs: [get, list, watch]
-  - apiGroups: [""]
-    resources: [configmaps]
-    verbs: [get, list]
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
     verbs: [get, create, update]

@@ -25,7 +25,6 @@ import (
 // Task 39: a repository that enforces push gets an applier with a pusher under MAKU_GIT_CACHE,
 // the broker's push routes, the task writer for push intents, the class caps and the approval TTL;
 // without MAKU_GIT_CACHE the factory refuses to start, and without push none of it is needed.
-// Coordination's prerequisites stay nil.
 func TestFactoryPushWiring(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	cfg := enforcingConfig(map[string]config.HardeningRepository{

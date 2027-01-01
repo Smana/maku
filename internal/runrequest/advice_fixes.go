@@ -111,7 +111,7 @@ func (f Factory) adviceFix(ctx context.Context, accessToken, method, path string
 	}
 	_ = json.Unmarshal(raw, &refusal)
 	reason := ""
-	if coordinationCode.MatchString(refusal.Error) {
+	if refusalCode.MatchString(refusal.Error) {
 		reason = refusal.Error
 	}
 	return &RuleRefusedError{Status: resp.StatusCode, Reason: reason, Message: refusal.Message}

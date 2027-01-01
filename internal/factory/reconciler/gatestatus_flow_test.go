@@ -64,28 +64,6 @@ func TestTheGateNeverLeavesASuccessItDidNotMerge(t *testing.T) {
 		}
 	})
 
-	t.Run("an integration hold", func(t *testing.T) {
-		g, parent := holdRig(t, false)
-		g.r.Cfg.Current().Repositories[0].Merge.GateStatus = new(true)
-		g.pass(t, parent.Name, headH1)
-		g.r.Client = &racingClient{Client: g.c, parent: parent.Name, race: func() {
-			p, _ := g.coordTask(t, parent.Name)
-			p.Status.Coordination.Children[1].IntegrationRelease = nil
-			if err := g.c.Status().Update(t.Context(), p); err != nil {
-				t.Fatal(err)
-			}
-		}}
-		if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != reasonIntegrationPending || len(g.f.Armed()) != 0 {
-			t.Fatalf("%s/%s %v", tk.Status.Phase, tk.Status.Reason, g.f.Armed())
-		}
-		noStandingSuccess(t, g, headH1)
-		for _, s := range g.f.Statuses(headH1) {
-			if s.State == "success" {
-				t.Fatalf("success posted before the hold: %+v", g.f.Statuses(headH1))
-			}
-		}
-	})
-
 	for name, refusal := range map[string]error{
 		"a 405, not mergeable": forge.ErrNotMergeable,
 		"a 409, head moved":    forge.ErrHeadMoved,

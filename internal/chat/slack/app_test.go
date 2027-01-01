@@ -316,13 +316,8 @@ type stubBroker struct {
 	checkErr      error
 	handoffAnswer func(HandoffRequest) intake.Plan
 	handoffGate   func()
-	// coordPlans is every coordination_plan, coordDrafts every coordination_draft (parent id and
-	// on_behalf_of), coordResult the planner's answer, coordErr its failure; summary is room_summary's.
-	coordPlans  []CoordinationPlanRequest
-	coordDrafts []string
-	coordResult func(CoordinationPlanRequest) CoordinationPlanResult
-	coordErr    error
-	summary     *summary.Summary
+	// summary is room_summary's.
+	summary *summary.Summary
 	// intents is every intent_classify the App asked for, oldest first; intentResult is the answer and
 	// intentErr the failure it answers instead.
 	intents      []IntentRequest
@@ -825,8 +820,8 @@ func (b *stubBroker) all() []any {
 }
 
 // fakeThreads is the broker's thread store as the App sees it: Put writes the binding only (a row read
-// back keeps its end line, done mention and coordination marker), Patch the per-room state; put, the
-// test's own seed, writes a whole row.
+// back keeps its end line and done mention), Patch the per-room state; put, the test's own seed, writes
+// a whole row.
 type fakeThreads struct {
 	mu      sync.Mutex
 	m       map[string]Thread
@@ -850,7 +845,7 @@ func (f *fakeThreads) Put(_ context.Context, room string, t Thread) error {
 		return errors.New("conflict")
 	}
 	old := f.m[room]
-	t.EndTS, t.DoneMentioned, t.Coordination, t.IsDM = old.EndTS, old.DoneMentioned, old.Coordination, old.IsDM
+	t.EndTS, t.DoneMentioned, t.IsDM = old.EndTS, old.DoneMentioned, old.IsDM
 	f.m[room] = t
 	return nil
 }
@@ -879,9 +874,6 @@ func (f *fakeThreads) Patch(_ context.Context, room string, p chat.ThreadPatch) 
 	}
 	if p.DoneMentioned != nil {
 		t.DoneMentioned = *p.DoneMentioned
-	}
-	if p.Coordination != nil {
-		t.Coordination = *p.Coordination == coordinationParent
 	}
 	if p.RootMessageID != nil {
 		t.RootMessageID = *p.RootMessageID
@@ -925,13 +917,6 @@ func (m *fakeMetrics) count(route, outcome string) int {
 func (m *fakeMetrics) ProposalUpdate(_ context.Context, action string) {
 	m.mu.Lock()
 	m.n["proposal/"+action]++
-	m.mu.Unlock()
-}
-
-// CoordinationBindAbandoned is maku_slack_coordination_bind_abandoned_total.
-func (m *fakeMetrics) CoordinationBindAbandoned(context.Context) {
-	m.mu.Lock()
-	m.n["coordination/bind_abandoned"]++
 	m.mu.Unlock()
 }
 

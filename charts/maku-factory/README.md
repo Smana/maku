@@ -55,7 +55,7 @@ uid and nobody else.
 | `api.tls.secretName` | `""` | The run-request API's key pair (`tls.crt`, `tls.key`), mounted at `/etc/agent-factory-api-tls`; the chart writes `config.api.tls` to read it and names the Service port `https`. Empty: plaintext, and the broker needs `factoryInsecure: true` |
 | `api.tls.issuerRef` | `{kind: ClusterIssuer, name: ""}` | `name` set: a cert-manager `Certificate` `agent-factory-api-tls` for `agent-factory.<ns>.svc[.<clusterDomain>]` writes `api.tls.secretName`; empty: bring the Secret yourself |
 | `clusterDomain` | `cluster.local` | The cluster's DNS domain, for the Certificate's names |
-| `config` | `{}` | The factory config, rendered through `tpl` (`{{ .Release.Namespace }}` works). An empty config, one that is not YAML, has an unknown key or a duplicated `coordination`/`hardening` block fails the start at once. A config that serves nothing until the `Factory`, `Repository`, `MergePolicy` and `Routine` resources are applied does not fail the start: the pod stays live and unready, `/readyz` saying `waiting for a servable config`, and starts once they are |
+| `config` | `{}` | The factory config, rendered through `tpl` (`{{ .Release.Namespace }}` works). An empty config, one that is not YAML, has an unknown key or a duplicated `hardening` or `routines` block fails the start at once. A config that serves nothing until the `Factory`, `Repository`, `MergePolicy` and `Routine` resources are applied does not fail the start: the pod stays live and unready, `/readyz` saying `waiting for a servable config`, and starts once they are |
 
 ## Ports
 
@@ -115,7 +115,7 @@ rolls the pods through its `checksum/config` annotation). The factory also reads
 `Repository`, `MergePolicy` and `Routine` resources live: a change to one of them applies the
 catalogue and `repositories` without a rollout. A repository a change adds that fails to wire (its GitHub App
 installation, a merger key) is retried every minute, as is a served one whose merger reconnect
-failed. The startup keys (`policyManagement`, `coordination`, `hardening`, `intake`, `api` including
+failed. The startup keys (`policyManagement`, `hardening`, `intake`, `api` including
 `api.systemIssuerMode`, `skillScan`, `skills.trustedSources`, `runs`, `sandbox`, `demo`, `broker`,
 `github`, `meter.url`, `meter.query`, `meter.logsURL`, `meter.throttleQuery`, `meter.throttle`,
 `poll`, `tracing`, `factoryLogin`, `agentsLogin`, `roomsURL`, `runlore.listen`,

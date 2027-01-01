@@ -101,17 +101,6 @@ Room roles (`watcher`, `collaborator`, `owner`) are cumulative, the `approver` f
 - **Broker-confirmed handoffs**: web **New task** starts require `factoryLogin` to apply `factory/ready` first and match a broker append-only start record (readable only by `system:factory`, written within 10 minutes for a linked maintainer with write); unchecked starts fail closed (`handoff_unconfirmed`), and no user token is stored ([New task]({{< relref "/docs/use/interfaces/web-ui.md#new-task-and-investigate-with-an-agent" >}})).
 - **Sponsored principals**: machine clients bound to a maintainer are capped server-side by sponsor write access, `dailyUSD`, `maxCostUSD`, `maxOpenTasks`, and repository allowlists, and never steer, approve, or call `/v1/runs` ([sponsored principal bounds]({{< relref "/docs/reference/security-controls.md#a-sponsored-principals-bounds" >}})).
 
-### Coordination parents
-
-A family spans repositories, so the parent room's gate is not enough (v4 MR13). Every read of a
-parent — its view, its summary, its needs, its brief and its checkout document — filters each child
-by the caller's own GitHub read of that child's repository, at the time of the read, with nothing
-cached: `agents-admin` widens nothing, and a missing link, a lookup error or a GitHub error
-withholds the child. A sponsored principal reads only the repositories its
-`human.mcp.sponsored[].repositories` lists. A withheld child is a count, and the family-wide fields
-that could reveal it by prose or by subtraction are cleared with it. The checkout document is served
-only to a caller who reads every child. The unfiltered view never leaves the broker.
-
 ## Private code
 
 Private repositories derive `dataClass: internal` server-side and require `spec.privateCode.acknowledged: true` ([private code]({{< relref "/docs/install/_index.md#private-code" >}})). Chat intake additionally requires an internal planner route (`human.intake.plan.internal`) and per-provider `allowPrivateRepos: true` (default `false`); while unset, chat reads and the team feed return internal rooms only as restricted stubs.
@@ -172,7 +161,7 @@ the sandbox:
 | T4, paths | A push's files against the protected paths |
 | T5, classifier | agent-guard's prompt-injection verdict |
 
-Repositories progress through four stages before coordination's `execute` admits them ([hardening stages and residuals]({{< relref "/docs/reference/security-controls.md#untrusted-input-hardening-stages-and-residuals" >}})):
+Repositories progress through four stages ([hardening stages and residuals]({{< relref "/docs/reference/security-controls.md#untrusted-input-hardening-stages-and-residuals" >}})):
 
 1. **Audit** (`mode: audit`): checks `T1`–`T5` evaluate writes after the fact as `output_shadowed` records and plant a per-run canary in writer briefs, without blocking the run's own token.
 2. **Non-code outputs enforced** (`enforceOutputs: [pr, comment, labels, issue]`): writer runs submit structured `output_*` tool calls that the factory checks and publishes as the agents App, while the post-run tracer flags any direct bypass as `untraced_write` until `pull_requests: write` leaves the sandbox role.

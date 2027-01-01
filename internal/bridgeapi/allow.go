@@ -78,7 +78,7 @@ func bridgePayload(t envelope.Type, redacted json.RawMessage, runID string) (jso
 			return nil, wire.ReasonBadItem
 		}
 		// Reconstruct a clean chat payload so a bridge can never inject verdict, output, input,
-		// integration, evidence or arbitrary addressing fields. Only the run's own self-addressed
+		// evidence or arbitrary addressing fields. Only the run's own self-addressed
 		// brief (bridge.Map for source=="user") keeps To.
 		var to []string
 		if runID != "" && len(m.To) == 1 && m.To[0] == "agent:"+runID {

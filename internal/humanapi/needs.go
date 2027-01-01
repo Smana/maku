@@ -356,9 +356,9 @@ func (s *Server) roomTeammate(room *v1alpha1.Room, facts *envelope.TaskFacts, li
 }
 
 // canUnblockTeammate reports whether caller has standing to act on teammate need n. Most kinds are
-// already standing-gated by summary.Items (four-eyes approvals by Decidable; coordination child
-// authorizations by child-repo write standing); split_proposed additionally requires parent-repo
-// write, close, or decide standing so read-only watchers are not asked to accept a split.
+// already standing-gated by summary.Items (four-eyes approvals by Decidable); split_proposed
+// additionally requires parent-repo write, close, or decide standing so read-only watchers are not
+// asked to accept a split.
 func canUnblockTeammate(n summary.Need, sub, web policy.Subject, st summary.GitHubStanding) bool {
 	if n.Kind == summary.NeedPlanConfirmation && n.Source.Reason == "split_proposed" {
 		return st.MayWrite || policy.Allowed(sub, policy.Close) || policy.Allowed(web, policy.Decide)

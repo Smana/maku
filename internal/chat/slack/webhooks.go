@@ -76,18 +76,9 @@ func (a *App) FeedFacts(ctx context.Context, th chat.Thread) (chat.FeedFacts, er
 }
 
 // countedInPlace is the outcome a path returns when it counted its own word instead of handing one
-// back: the approval-close path does (closeCard, counted in deliver, D10), so one request keeps one
+// back: the approval-close path does (closeCard, counted in deliverEvent, D10), so one request keeps one
 // outcome and its word never becomes the 502 the broker retries.
 const countedInPlace = chat.OutcomeCounted
-
-// deliver is one delivery's body as the thread hears it.
-func (a *App) deliver(ctx context.Context, body []byte) string {
-	var e webhook.Event
-	if json.Unmarshal(body, &e) != nil || !slices.Contains(webhook.Types(), e.Type) {
-		return "ignored"
-	}
-	return a.deliverEvent(ctx, e)
-}
 
 // deliverEvent is one decoded event as the thread hears it; its answer is the request's outcome.
 func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
@@ -141,14 +132,6 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	// D9: mirror non-Slack Team comments into the bound non-DM thread (Lock 3 enforced by broker).
 	if e.Type == "room.team_comment" {
 		return a.deliverTeamComment(ctx, th, e)
-	}
-	// v4: a coordination parent's thread is told only what its channel may see of the family now.
-	if th.Coordination {
-		ch, served := a.Channels[th.Channel]
-		if !served || !coordinationNotifies(ch, e.Type) {
-			return "ignored"
-		}
-		return a.deliverCoordination(ctx, th, ch, e.Room)
 	}
 	ch, served := a.channelOf(th.Channel)
 	if !served {
@@ -417,11 +400,4 @@ func (a *App) line(e webhook.Event, th Thread) (string, bool) {
 		return fmt.Sprintf("The approval closed: %s. Room: %s", webhook.Clip("decision", e.Decision), url), true
 	}
 	return "", false
-}
-
-func coordinationNotifies(ch Channel, event string) bool {
-	if ch.notifies(event) {
-		return true
-	}
-	return ch.Notify == nil && (event == "room.merged" || event == "room.reverted")
 }

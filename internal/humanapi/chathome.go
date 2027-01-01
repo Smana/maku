@@ -119,9 +119,6 @@ func (s *Server) chatHome(w http.ResponseWriter, r *http.Request) {
 	out := chatHomeAnswer{Linked: true, Needs: []chatHomeNeed{}, Rooms: []chatHomeRoom{}}
 	threads := map[string][2]string{}
 	for _, n := range items {
-		if !chatHomeShows(cfg, n) {
-			continue
-		}
 		if len(out.Needs) == chatHomeMaxNeeds {
 			out.NeedsMore++
 			continue
@@ -180,13 +177,6 @@ func (s *Server) chatHome(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Login = s.chatLinkedLogin(ctx, sub, through)
 	writeJSON(w, out)
-}
-
-// chatHomeShows is whether the Home lists n for cfg's provider. A coordination child's authorization
-// names the child's repository, which may be private while its parent is public: under Lock 3 it is
-// left out, as a restricted room's need is.
-func chatHomeShows(cfg ProviderConfig, n summary.Need) bool {
-	return cfg.AllowPrivateRepos || n.Source.Reason != summary.ReasonCoordinationChild
 }
 
 // chatThreadOfRoom is room's thread binding for cfg's provider and workspace, read once per room

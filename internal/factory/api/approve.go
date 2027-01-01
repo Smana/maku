@@ -30,7 +30,7 @@ const ActApproveNoted = "approve_noted"
 // task's repository with write there now.
 func (s *Server) approveTask(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Cfg.Current()
-	p, ok := s.coordinationCaller(w, r)
+	p, ok := s.caller(w, r)
 	if !ok {
 		return
 	}

@@ -93,7 +93,7 @@
               "additionalProperties": true,
               "properties": {
                 "sponsored": {
-                  "description": "Service accounts admitted on /mcp; repositories bounds chat project reads and coordination children (empty fails closed).",
+                  "description": "Service accounts admitted on /mcp; repositories bounds chat project reads (empty fails closed).",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -103,7 +103,7 @@
                       "name": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
                       "clientIDFile": {"type": "string", "minLength": 1},
                       "repositories": {
-                        "description": "Repositories (owner/name) this sponsored principal may read through chat project routes and coordination families; empty fails closed.",
+                        "description": "Repositories (owner/name) this sponsored principal may read through chat project routes; empty fails closed.",
                         "type": "array",
                         "uniqueItems": true,
                         "items": {"type": "string", "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"}
@@ -202,7 +202,6 @@
         },
         "suspend": {"description": "The broker's suspend block, verbatim (EX9).", "type": "object"},
         "policyManagement": {"description": "The factory's merge-policy switches, verbatim (EX9).", "type": "object"},
-        "coordination": {"description": "The factory's coordination switch, verbatim (EX9).", "type": "object"},
         "capabilityAuditExport": {"description": "Optional outbound HTTPS exporter for capability_audit_outbox batches.", "type": "object"},
         "webhooks": {
           "description": "Room-event subscribers (EX9): the broker's entries plus existingSecret, key and networkPolicy.",

@@ -31,7 +31,7 @@ maku setup claude      # or codex, opencode (also gemini, cursor, copilot)
 | Codex | `maku mcp`, the local relay, with a 900 s tool timeout so forms have time to answer | Keeps `XDG_CONFIG_HOME` when you set it. Ask with plain language or `$maku-handoff` |
 | OpenCode | `maku mcp` in your global OpenCode config | Offers to restart OpenCode's background service so it sees the new server (`--restart-service` does it without asking) |
 
-`--advanced` registers the relay with the extra tools that work on your disk (`room_checkout`, `room_fork`, `coordination_*`). `--project` writes the entry into the repository instead of your user config, for a team to share.
+`--advanced` registers the relay with the extra tools that work on your disk (`room_checkout`, `room_resume`). `--project` writes the entry into the repository instead of your user config, for a team to share.
 
 **Signing in later.** When your login expires, you do not have to leave the agent: the next Maku tool call opens a sign-in link through your client's URL prompt, waits for you to finish, and carries on. On the direct connection, Claude Code runs its own OAuth sign-in.
 

@@ -529,40 +529,6 @@ func TestPollReadsLinkedPullRequestsOnChangeAndAtTheFloor(t *testing.T) {
 	}
 }
 
-// A coordination parent's children are not sub-issues on GitHub: they join the project through
-// their parent task, each read once and then every ten minutes at most.
-func TestPollAddsCoordinationChildren(t *testing.T) {
-	parent := task("ppppppp2", "acme/platform", 413, 0, func(t *v1alpha1.Task) { t.Spec.Kind = v1alpha1.TaskKindCoordination })
-	child := task("ccccccc2", "acme/web", 21, 5, cost(700), func(t *v1alpha1.Task) {
-		t.Spec.CoordinationParent = &v1alpha1.CoordinationParent{Task: "ppppppp2"}
-	})
-	elsewhere := task("ccccccc3", "acme/secret", 4, 5, func(t *v1alpha1.Task) {
-		t.Spec.CoordinationParent = &v1alpha1.CoordinationParent{Task: "ppppppp2"}
-	})
-	r := sso(t, &parent, &child, &elsewhere)
-	r.gh["acme/web"].SetIssue(forge.Issue{Number: 21, Title: "Tenant login page", URL: "https://github.com/acme/web/issues/21", State: "OPEN"})
-	r.poll()
-
-	st := r.must("acme/platform", 412).Status
-	if fmt.Sprint(issues(st.Members)) != "[acme/platform#413 acme/web#7 acme/web#21]" || st.Unserved != 2 {
-		t.Fatalf("members = %v, unserved %d", issues(st.Members), st.Unserved)
-	}
-	got := st.Members[2]
-	if got.Title != "Tenant login page" || got.State != v1alpha1.ProjectOpen || len(got.Tasks) != 1 || got.Tasks[0] != (v1alpha1.ProjectTask{Name: "ccccccc2", CostMicroUSD: 700}) {
-		t.Fatalf("child = %+v", got)
-	}
-
-	r.gh["acme/web"].SetIssue(forge.Issue{Number: 21, Title: "Renamed", URL: "https://github.com/acme/web/issues/21", State: "CLOSED"})
-	r.after(time.Minute)
-	if got := r.must("acme/platform", 412).Status.Members[2]; got.Title != "Tenant login page" {
-		t.Fatalf("a child is not read every pass: %+v", got)
-	}
-	r.after(LinkedPRFloor)
-	if got := r.must("acme/platform", 412).Status.Members[2]; got.Title != "Renamed" || got.State != v1alpha1.ProjectClosed {
-		t.Fatalf("a child is read again after ten minutes: %+v", got)
-	}
-}
-
 func TestStartPollsAtOnceThenOnEveryTick(t *testing.T) {
 	r := sso(t)
 	ticks := make(chan time.Time)

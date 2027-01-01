@@ -238,9 +238,6 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 		}
 		return "error"
 	}
-	if m, cp, ok := a.coordinationThread(msgs); ok {
-		return a.replanCoordination(ctx, ev, ev.ThreadTS, msgs, m, cp)
-	}
 	prop, closed := a.threadProposal(msgs)
 	if closed {
 		// Once a thread is closed (filed or cancelled), its proposal is never edited again; release

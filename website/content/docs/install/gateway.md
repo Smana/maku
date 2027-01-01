@@ -428,8 +428,8 @@ plus VictoriaMetrics' offset late) gets the fallback verdict, unpriced, never $0
 - the meter names its model once (`maku_factory_meter_unpriced_model_runs_total`, the
   `AgentModelUnpriced` signal);
 - the task's spend is not final, so no `spendFinal` is posted;
-- a split family's `familyUSD` and a coordination child's allocation charge the run its whole
-  reservation (its USD run cap, else its token cap at the reference rate), so those caps stay bounded.
+- a split family's `familyUSD` charges the run its whole reservation (its USD run cap, else its
+  token cap at the reference rate), so that cap stays bounded.
 
 What the backstop does not cover:
 

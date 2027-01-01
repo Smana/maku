@@ -108,6 +108,20 @@ func bounded(t *testing.T, path string, s *apiextensionsv1.JSONSchemaProps) {
 	}
 }
 
+// messages is every CEL rule message anywhere under s.
+func messages(s *apiextensionsv1.JSONSchemaProps, into map[string]bool) map[string]bool {
+	for _, v := range s.XValidations {
+		into[v.Message] = true
+	}
+	for _, p := range s.Properties {
+		messages(&p, into)
+	}
+	if s.Items != nil && s.Items.Schema != nil {
+		messages(s.Items.Schema, into)
+	}
+	return into
+}
+
 // Stage 3: a pin's fields carry the spec's bounds: the intake's profile is a profile's name, the
 // status's requested at most 63 and refused at most 32.
 func TestTaskCRDPinFields(t *testing.T) {
@@ -254,31 +268,6 @@ func TestTaskCRDOrigin(t *testing.T) {
 	}
 	if ev := pub.Properties["evidence"]; ev.MaxLength == nil || *ev.MaxLength != 16384 {
 		t.Errorf("status.published.evidence = %+v", ev)
-	}
-}
-
-// MR2: a coordination parent waits on its family in Coordinating, neither active nor terminal, and
-// spends no daily task slot; its integration Tasks run, so they do.
-func TestCoordinationPhaseSets(t *testing.T) {
-	if ActivePhase(PhaseCoordinating) || TerminalPhase(PhaseCoordinating) {
-		t.Error("Coordinating is neither active nor terminal")
-	}
-	day := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
-	task := func(kind string) *Task {
-		return &Task{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(day)},
-			Spec:   TaskSpec{Kind: kind, Source: Source{Kind: SourceKindCoordination}},
-			Status: TaskStatus{Phase: PhaseCoordinating}}
-	}
-	if SpendsDailyCap(task(TaskKindCoordination), day) {
-		t.Error("a coordination parent spends a daily task slot")
-	}
-	in := task(TaskKindIntegration)
-	in.Status.Phase = PhaseImplementing
-	if !SpendsDailyCap(in, day) {
-		t.Error("an integration task spends no daily task slot")
-	}
-	if LabelCoordinationParent == LabelParent || LabelCoordinationParent != "agents.ogenki.io/coordination-parent" {
-		t.Errorf("label %q", LabelCoordinationParent)
 	}
 }
 

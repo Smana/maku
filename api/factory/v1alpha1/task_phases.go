@@ -29,8 +29,6 @@ const (
 	PhaseStopped       = "Stopped"
 	// a parent waiting on its children: neither active nor terminal (splitter design SL12)
 	PhaseSplit = "Split"
-	// a coordination parent waiting on its family: neither active nor terminal (MR2)
-	PhaseCoordinating = "Coordinating"
 )
 
 // Phases is every Task phase constant defined by this API.
@@ -39,7 +37,7 @@ func Phases() []string {
 		PhaseReceived, PhaseRejected, PhaseTriaged, PhaseQueued, PhaseImplementing, PhaseNoOp,
 		PhaseReviewing, PhaseAwaitingCI, PhaseAutoMerging, PhaseAwaitingHuman, PhaseMerged,
 		PhaseVerifying, PhaseDone, PhaseReverted, PhaseEscalated, PhaseClosed, PhaseStopped,
-		PhaseSplit, PhaseCoordinating,
+		PhaseSplit,
 	}
 }
 
@@ -117,10 +115,6 @@ const AnnotationDrillScored = "agents.ogenki.io/drill-scored"
 // selector sum, and the parent finds its children by it.
 const LabelParent = "agents.ogenki.io/parent"
 
-// LabelCoordinationParent carries a coordination child's or integration Task's parent name (MR2),
-// independent of the splitter's LabelParent so the two lineages never collide.
-const LabelCoordinationParent = "agents.ogenki.io/coordination-parent"
-
 // LabelRoutine carries the name of the upkeep Routine that started this Task.
 const LabelRoutine = "agents.ogenki.io/routine"
 
@@ -165,12 +159,11 @@ func ActivePhase(p string) bool {
 
 // SpendsDailyCap reports whether t counts against the factory's daily task cap (§6.2) on now's UTC day:
 // created that day, past its first reconcile (a phase is set) and not rejected, and not an adopted pull
-// request (R39), which starts no run, and not a coordination parent (MR2), which runs nothing itself:
-// its children and integration Tasks spend their own slots, and not a skill removal (D44) or verbatim
-// skill import (R14), which open their pull requests with no model. The reconciler's admission and the
-// API's refusal both read it.
+// request (R39), which starts no run, and not a skill removal (D44) or verbatim skill import (R14),
+// which open their pull requests with no model. The reconciler's admission and the API's refusal both
+// read it.
 func SpendsDailyCap(t *Task, now time.Time) bool {
 	directSkill := t.Spec.SkillRequest != nil && (t.Spec.SkillRequest.Kind == SkillRequestRemove || t.Spec.SkillRequest.Kind == SkillRequestImport)
-	return t.Spec.Source.Kind != "adopt" && t.Spec.Kind != TaskKindCoordination && !directSkill && t.Status.Phase != "" && t.Status.Phase != PhaseRejected &&
+	return t.Spec.Source.Kind != "adopt" && !directSkill && t.Status.Phase != "" && t.Status.Phase != PhaseRejected &&
 		t.CreationTimestamp.UTC().Format(time.DateOnly) == now.UTC().Format(time.DateOnly)
 }

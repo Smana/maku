@@ -822,9 +822,8 @@ const (
 	// verifier already caps at 1 MiB. A request past it is refused before the broker is called, with
 	// its own line.
 	maxProposalRequestBytes = 16 << 10
-	// maxProposalContextBytes is intake_plan's context bound, measured in bytes on what the reply flow
-	// sends as context — the requester's replies, numbered — so a thread's whole history never has to
-	// fit and nothing is sent that the tool would refuse whole.
+	// maxProposalContextBytes is intake_plan's context bound, measured in bytes on the reply the flow
+	// sends, so nothing is sent that the tool would refuse whole.
 	maxProposalContextBytes = 4 << 10
 	// planUnsupported is the answer, to a reply or a mention, in a proposal thread whose broker no
 	// longer plans. A thread is the kind it started as, so no draft is posted beside the proposal: the
@@ -924,24 +923,10 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 		}
 	}
 	// v5 §4.5: an open proposal is its author's alone. Anyone else's mention changes nothing, and they
-	// alone are told to start their own. It runs before the coordination route, so a coordination
-	// proposal is its author's too.
+	// alone are told to start their own.
 	if author := threadAuthor(prev, msgs, a); author != "" && author != ev.User {
 		unlock()
 		return a.orient(ctx, ev.Channel, thread, ev.User, chat.NotAuthorLine, "not_author")
-	}
-	// v4: exactly two named repositories select a coordination, planned through coordination_plan
-	// and confirmed on the parent's room page; any other count keeps this single-repository flow.
-	coordLatest, _, coordThread := a.coordinationThread(msgs)
-	repos, code := a.coordinationRoute(ctx, ev, ch, thread, text, latest != nil)
-	if code != "" {
-		return code
-	}
-	if repos != nil {
-		return a.proposeCoordination(ctx, ev, thread, text, repos, coordLatest)
-	}
-	if coordThread {
-		return a.refusedLine(ctx, ev.Channel, thread, coordinationTooManyLine)
 	}
 	if prev != nil && prev.Rev >= maxProposalRevisions {
 		if !say(proposalCappedLine) {
@@ -1122,53 +1107,6 @@ func notProposed(refusal, user string, served ...string) (code, text string, pas
 }
 
 // ---- the reply: the same one message, planned again from the person's words (CD7, CD14) ----
-
-// followUps is a thread as intake_plan's context: the requester's own replies, in order, each on its
-// own line as `Reply 1: …`, so the planner reads which words came when (CD14's "a reply re-plans").
-//
-// Only the requester's words are an edit of their request, so a bystander's reply is not in it — the
-// App reads no one else's message into a plan it files for this one — and the App's own messages are
-// not words at all: the proposal, the Filed line and every refusal line it wrote stay out.
-//
-// budget is intake_plan's context bound, measured in bytes on what is sent. The most recent replies
-// are the ones the person just wrote, so those are kept and the older ones go; a reply larger than the
-// whole bound is cut to it rather than dropped, because the word that asked for the re-plan is the one
-// the plan is re-made from. Nothing longer than the bound ever leaves here.
-func followUps(msgs []Message, thread, bot, author string, budget int) string {
-	var said []string
-	for i := range msgs {
-		m := &msgs[i]
-		// The parent is the request itself, passed as the plan's text, never a reply.
-		if m.TS == "" || m.TS == thread || m.User == "" || m.User == bot || m.User != author {
-			continue
-		}
-		if text := strings.TrimSpace(m.Text); text != "" {
-			said = append(said, text)
-		}
-	}
-	if len(said) == 0 || budget <= 0 {
-		return ""
-	}
-	for {
-		out := numberReplies(said)
-		if len(out) <= budget {
-			return out
-		}
-		if len(said) == 1 {
-			return clipReply(out, budget)
-		}
-		said = said[1:]
-	}
-}
-
-// numberReplies is the replies as the planner reads them: in order, each `Reply n: ` and its text.
-func numberReplies(said []string) string {
-	lines := make([]string, len(said))
-	for i, text := range said {
-		lines[i] = "Reply " + strconv.Itoa(i+1) + ": " + text
-	}
-	return strings.Join(lines, "\n")
-}
 
 // clipReply is s cut to budget bytes without splitting a character: half a rune is noise to the
 // planner, and the bound is measured in bytes, as intake_plan measures it.
@@ -1788,17 +1726,14 @@ func proposalMeta(p ProposalPayload) (*Metadata, error) {
 	return meta, nil
 }
 
-// threadAuthor is who the thread's open proposal, its open planner question or its coordination
-// proposal belongs to: "" when the thread holds none.
+// threadAuthor is who the thread's open proposal or its open planner question belongs to: "" when
+// the thread holds neither.
 func threadAuthor(prev *ProposalPayload, msgs []Message, a *App) string {
 	if prev != nil {
 		return prev.Author
 	}
 	if _, q, ok := a.threadAsked(msgs); ok {
 		return q.Author
-	}
-	if _, cp, ok := a.coordinationThread(msgs); ok {
-		return cp.Author
 	}
 	return ""
 }

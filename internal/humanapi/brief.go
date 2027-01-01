@@ -13,7 +13,6 @@ import (
 
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
-	"github.com/Smana/maku/internal/coordinationview"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/roomctrl"
 	"github.com/Smana/maku/internal/roomview"
@@ -149,23 +148,10 @@ func (s *Server) briefOf(ctx context.Context, id string, p authn.Principal, sinc
 		// caller names it here too and the state cannot go missing between one field and the next.
 		in.Plan = roomview.PlanVersion{Source: "scope"}
 	}
-	coord := s.coordinationOnce(ctx, id, p) // one read serves the plan line and the blocker
-	if v, ok := coord(); ok {
-		hash := v.PlanHash
-		if len(hash) > 7 {
-			hash = hash[:7]
-		}
-		in.Plan = roomview.PlanVersion{Source: "coordination", Rev: int(v.Plan.Version), Hash: hash, CeilingMicroUSD: v.Budget.TotalMicroUSD}
-		if w, err := coordinationview.Wire(v); err == nil {
-			in.Coordination = &w
-		} else {
-			s.log().WarnContext(ctx, "coordination family not rendered in the brief", "room", id, "err", err)
-		}
-	}
 	web := sub
 	web.WebUI = true
 	live, _ := s.liveApprovals(ctx, room, web)
-	if items, _ := s.needsFor(ctx, room, p, sub, false, needsRead{facts: s.taskFacts(ctx, room), live: live, coord: coord}); len(items) > 0 {
+	if items, _ := s.needsFor(ctx, room, p, sub, false, needsRead{facts: s.taskFacts(ctx, room), live: live}); len(items) > 0 {
 		in.Blocker = &items[0]
 	}
 	var text strings.Builder

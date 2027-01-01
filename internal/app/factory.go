@@ -47,7 +47,6 @@ import (
 	"github.com/Smana/maku/internal/factory/applier"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/configsource"
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/fence"
@@ -779,9 +778,8 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	apiSrv.Skills = skillReader     // the Skills tab's reads, same reader and cache as the pins (run skills plan 2)
 	apiSrv.Writers = perms.CanWrite // a factory/vouch from a writer who is not a maintainer (v2 D5)
 	// Hardening H5 (HR41): readiness, computed afresh on every read, from the live settings, the
-	// minter's role table and the broker's drills. The API and the Evidence page show it, the leader
-	// reports it every five minutes, and coordination's execute admission asks it with class
-	// authority (v4 MR16).
+	// minter's role table and the broker's drills. The API and the Evidence page show it, and the
+	// leader reports it every five minutes.
 	readiness := hardeningEvaluator(live.Current, tableGrants(live.Current, minter.Roles), broker, time.Now)
 	apiSrv.Readiness = readiness
 	if err := mgr.Add(readinessReporter(live.Current, readiness, m, log)); err != nil {
@@ -793,22 +791,6 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	if err := mgr.Add(stagesRefresher(live.Current, ledgers, ns, stagesCache, log)); err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}
-	// Each repository's checks and filing go through that repository's own App connection.
-	coord := &coordination.Service{Client: ledgers, Namespace: ns, Cfg: live, Prerequisites: coordinationPrerequisites(live, readiness),
-		Now: time.Now, Metrics: m,
-		Checks: coordination.GitHubChecks{Forges: func(repo string) coordination.CheckForge {
-			if c, ok := conns.get(repo); ok && c.gh != nil {
-				return c.gh
-			}
-			return nil // a nil interface, never a typed-nil *forge.GitHub
-		}},
-		Forges: func(repo string) coordination.IssueForge {
-			if c, ok := conns.get(repo); ok && c.gh != nil {
-				return c.gh
-			}
-			return nil
-		}}
-	apiSrv.Coordination, rec.Coordination = coord, coord // the manager has not started: rec reads it from its first pass
 	// Stage 6 (merge policy): each repository's promotion evidence, through its own App connection.
 	var evidenceRefresh *evidence.Refresher
 	var recognizer *promote.Recognizer // nil unless the factory manages and reads merge policies

@@ -80,8 +80,8 @@ func main() {
 		// charts/maku-slack (v4 step 6, Task 14): the App's own loader, strict, defaulted, validated.
 		load = func(p string) error { _, err := slack.LoadConfig(p); return err }
 	case "broker-parity":
-		// v4 step 6 Task 13 (EX9): cloud-native-ref's webhooks, suspend, policyManagement and
-		// coordination, rendered from values, decode strictly and keep their meaning.
+		// v4 step 6 Task 13 (EX9): cloud-native-ref's webhooks, suspend and policyManagement,
+		// rendered from values, decode strictly and keep their meaning.
 		load = func(p string) error {
 			c, err := config.Load(p)
 			if err != nil {
@@ -90,8 +90,8 @@ func main() {
 			if len(c.Webhooks) != 3 || c.Webhooks[0].SecretFile != "/etc/room-broker/webhooks/slack-app/signing-key" || c.Webhooks[0].Generation != 1 {
 				return fmt.Errorf("webhooks %+v, want three, slack-app's key at its mount", c.Webhooks)
 			}
-			if !c.Suspend.Enabled || !c.PolicyManagement.Manages() || c.Coordination.Mode != "off" || c.Coordination.MaxChildren != 2 {
-				return fmt.Errorf("suspend %+v, policyManagement %+v, coordination %+v", c.Suspend, c.PolicyManagement, c.Coordination)
+			if !c.Suspend.Enabled || !c.PolicyManagement.Manages() {
+				return fmt.Errorf("suspend %+v, policyManagement %+v", c.Suspend, c.PolicyManagement)
 			}
 			return nil
 		}

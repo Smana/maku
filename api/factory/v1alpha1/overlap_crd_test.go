@@ -128,7 +128,6 @@ func TestOverlapPhase(t *testing.T) {
 		{phase: PhaseAwaitingCI, classification: "active_duplicate", active: true},
 		{phase: PhaseAutoMerging, classification: "active_duplicate", active: true},
 		{phase: PhaseVerifying, classification: "active_duplicate", active: true},
-		{phase: PhaseCoordinating, classification: "active_duplicate", active: true},
 		{phase: PhaseAwaitingHuman, classification: "active_duplicate", active: true},
 		{phase: PhaseMerged, classification: "active_duplicate", active: true},
 		{phase: PhaseDone, classification: "completed_duplicate"},

@@ -38,8 +38,7 @@ There are two ways the agent reaches the broker:
 | **Direct** | The agent calls the broker's `/mcp` itself and signs in through your browser (OAuth). No `maku` process in between | Claude Code, where the connection is proven |
 | **Relay**, `maku mcp` | A small stdio server that forwards every message to the broker with your token, unchanged | Every other agent, or any agent with `--relay` or `--advanced` |
 
-`--advanced` also lists three tools that work on your disk: `room_checkout`,
-`coordination_checkout` and `coordination_open`.
+`--advanced` also lists two tools that work on your disk: `room_checkout` and `room_resume`.
 
 No `maku` at all? The room list's **Use maku from your terminal** fold prints a ready-made direct
 entry for Claude Code and OpenCode: paste it, sign in, done.

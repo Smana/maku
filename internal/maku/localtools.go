@@ -16,10 +16,8 @@ import (
 // The local tools maku mcp serves beside the broker's, named once by mcpwire so the broker's
 // instructions and this relay cannot drift (L16).
 const (
-	toolRoomCheckout         = mcpwire.RoomCheckout
-	toolRoomResume           = mcpwire.RoomResume
-	toolCoordinationCheckout = mcpwire.CoordinationCheckout
-	toolCoordinationOpen     = mcpwire.CoordinationOpen
+	toolRoomCheckout = mcpwire.RoomCheckout
+	toolRoomResume   = mcpwire.RoomResume
 )
 
 // localCall is one tools/call the relay serves itself.
@@ -41,12 +39,6 @@ func buildHandlers() map[string]localTool {
 	return map[string]localTool{
 		toolRoomCheckout: func(ctx context.Context, r *Relay, c localCall) any { return r.roomCheckout(ctx, c) },
 		toolRoomResume:   func(ctx context.Context, r *Relay, c localCall) any { return r.roomResume(ctx, c) },
-		toolCoordinationCheckout: func(ctx context.Context, r *Relay, c localCall) any {
-			return r.coordinationCheckout(ctx, c)
-		},
-		toolCoordinationOpen: func(ctx context.Context, r *Relay, c localCall) any {
-			return r.coordinationOpen(ctx, c)
-		},
 	}
 }
 
@@ -54,8 +46,6 @@ func buildHandlers() map[string]localTool {
 var localEntries = []any{
 	roomCheckoutEntry,
 	roomResumeEntry,
-	coordinationCheckoutEntry,
-	coordinationOpenEntry,
 }
 
 // withLocalTools appends the local tools to the broker's tools/list result. The broker's entries

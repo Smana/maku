@@ -170,35 +170,6 @@ func taskNames(m v1alpha1.ProjectMember) []string {
 	return out
 }
 
-// A coordination parent's children are issues GitHub does not list under the umbrella: they
-// join the project through their parent task.
-func TestCoordinationChildren(t *testing.T) {
-	child := func(name, repo string, issue int, parent, kind string) v1alpha1.Task {
-		return task(name, repo, issue, 1, func(t *v1alpha1.Task) {
-			t.Spec.Kind = kind
-			t.Spec.CoordinationParent = &v1alpha1.CoordinationParent{Task: parent}
-		})
-	}
-	members := []v1alpha1.ProjectMember{member("acme/platform", 413), member("acme/platform", 414)}
-	tasks := []v1alpha1.Task{
-		task("ppppppp2", "acme/platform", 413, 0, func(t *v1alpha1.Task) { t.Spec.Kind = v1alpha1.TaskKindCoordination }),
-		child("ccccccc2", "acme/web", 7, "ppppppp2", ""),
-		child("ccccccc3", "Acme/API", 3, "ppppppp2", ""),
-		child("ccccccc4", "acme/web", 7, "ppppppp2", ""),                                // the same issue, once
-		child("ccccccc5", "acme/platform", 414, "ppppppp2", ""),                         // already a member
-		child("ccccccc6", "acme/platform", 0, "ppppppp2", v1alpha1.TaskKindIntegration), // an integration task has no issue
-		child("ccccccc7", "acme/web", 9, "zzzzzzz2", ""),                                // its parent works on no member
-		task("zzzzzzz2", "acme/platform", 999, 0),
-	}
-	got := coordinationChildren(members, tasks)
-	if want := []ref{{repo: "Acme/API", issue: 3}, {repo: "acme/web", issue: 7}}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("children = %+v, want %+v", got, want)
-	}
-	if got := coordinationChildren(members, nil); got != nil {
-		t.Fatalf("no task, no child: %+v", got)
-	}
-}
-
 func TestLinkedPRsKeepsWhatTheCRDAccepts(t *testing.T) {
 	in := []forge.LinkedPR{
 		{Repository: "acme/platform", Number: 431, State: "MERGED", URL: "https://github.com/acme/platform/pull/431"},

@@ -817,8 +817,8 @@ func (c Config) RoomToolsEnabled() bool {
 type SponsoredConfig struct {
 	Name         string `json:"name"`
 	ClientIDFile string `json:"clientIDFile"`
-	// Repositories is the principal's upper bound into a coordination family (v4 MR13): it has
-	// no GitHub login, so a child outside this list is restricted. Empty reads no child.
+	// Repositories is the principal's upper bound: it has no GitHub login, so what a project or an
+	// upkeep routine holds outside this list is restricted. Empty reads none of it.
 	Repositories []string `json:"repositories,omitempty"`
 }
 
@@ -933,9 +933,6 @@ type Config struct {
 	// Preflight bounds the broker's own preflight checks, served on the ops port at GET /preflight
 	// (v4 D24): timeout bounds each, 10 s by default, at most 30 s. The route is always on.
 	Preflight PreflightConfig `json:"preflight,omitzero"`
-	// Coordination is the factory's multi-repository switch, read here with the factory's own type
-	// and rules (v4 MR16): coordination_plan is listed only while it is not off.
-	Coordination fconfig.Coordination `json:"coordination,omitzero"`
 	// PolicyManagement is the factory's merge-policy switches, read here with the factory's own type
 	// (merge policy stage 6): promotion serves the settings pages and the promotion records, and
 	// operators approve exceptions. The broker reads nothing else of it.
@@ -1107,10 +1104,11 @@ func Load(path string) (Config, error) {
 }
 
 // refuseRemoved names a key a later release removed, with what replaced it, so the file fails on
-// what it means rather than on an unknown field: human.intake.plan.classes (WF13).
+// what it means rather than on an unknown field: coordination, and human.intake.plan.classes (WF13).
 func refuseRemoved(raw []byte) error {
 	var top struct {
-		Human struct {
+		Coordination json.RawMessage `json:"coordination"`
+		Human        struct {
 			Intake struct {
 				Plan map[string]any `json:"plan"`
 			} `json:"intake"`
@@ -1118,6 +1116,9 @@ func refuseRemoved(raw []byte) error {
 	}
 	if yaml.Unmarshal(raw, &top) != nil {
 		return nil // the strict decode reports it
+	}
+	if top.Coordination != nil {
+		return fconfig.ErrCoordinationRemoved
 	}
 	if _, ok := top.Human.Intake.Plan["classes"]; ok {
 		return errors.New("human.intake.plan.classes: removed, the factory's catalog names the workflows: set factoryURL and remove the table (https://maku.build/docs/operate/upgrading/#workflows-name-what-runs)")
@@ -1167,7 +1168,6 @@ func (c *Config) ApplyDefaults() {
 	if c.RoomTools != nil && c.RoomTools.Knowledge != nil {
 		c.RoomTools.Knowledge.applyDefaults()
 	}
-	c.Coordination.ApplyDefaults()
 	if c.Suspend.After.Duration == 0 {
 		c.Suspend.After.Duration = DefaultSuspendAfter
 	}
@@ -1307,12 +1307,6 @@ func (c *Config) Validate() error {
 	seen := map[string]bool{}
 	for i, w := range c.Webhooks {
 		errs = append(errs, w.validate(i, seen)...)
-	}
-	c.Coordination.Validate(func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) })
-	if c.Coordination.Mode != fconfig.CoordinationOff && !c.Human.Intake.Plan.Enabled {
-		// coordination_plan plans through the governed intake route: a switch on with no route is a
-		// tool that would refuse every request.
-		errs = append(errs, fmt.Errorf("coordination.mode %s needs human.intake.plan.enabled: coordination_plan plans through its route", c.Coordination.Mode))
 	}
 	c.PolicyManagement.Validate(func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) })
 	// Asked for by name, promotion needs factoryURL; the default stage, manage, without one serves

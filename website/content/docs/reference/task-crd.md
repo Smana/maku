@@ -19,14 +19,13 @@ Read it with `kubectl get tasks -n agent-system` when the room or `maku why` is 
 ![Lifecycle. Received; Rejected; Triaged; Queued; Implementing; NoOp; Reviewing; Split; AwaitingCI; AutoMerging; AwaitingHuman; Merged; Verifying; Done; Reverted; Escalated; Received to Rejected: refused at admission; Triaged to Queued: workflow, tier and budget fixed; Queued to Implementing: a run slot frees; Implementing to NoOp: nothing to change; and 8 more](/images/diagrams/docs-reference-task-crd-lifecycle.svg)
 
 `Closed` (the issue or pull request closed) and `Stopped` (a stop label, `maku cancel`, the global
-stop) can follow almost any phase. `Coordinating` is a multi-repository parent's phase.
+stop) can follow almost any phase.
 
 ## Fields
 
 | Field | Meaning |
 |---|---|
-| `spec.source.kind` | `issue`, `runlore`, `schedule`, `routine`, `api`, `adopt` (another author's pull request the gate decides), `coordination` (a multi-repository parent or integration task) or `review` (a pull request the factory did not write, reviewed read-only). It never changes |
-| `spec.kind` | `coordination` or `integration` for a [multi-repository]({{< relref "/docs/concepts/multi-repository.md" >}}) parent or its integration task; empty otherwise |
+| `spec.source.kind` | `issue`, `runlore`, `schedule`, `routine`, `api`, `adopt` (another author's pull request the gate decides) or `review` (a pull request the factory did not write, reviewed read-only). It never changes |
 | `spec.source.ref` | `owner/name#n`, `<alert>/<resource>`, the routine's name, or an `api` task's `ref` (default `api:<name>`) |
 | `spec.source.key` | The idempotency key the name derives from |
 | `spec.source.requestedBy` | `github:<login>`, `system:runlore`, `system:scheduler`, `system:upkeep`, or `system:<name>` for a sponsored principal |
@@ -52,7 +51,7 @@ stop) can follow almost any phase. `Coordinating` is a multi-repository parent's
 | `spec.scopeMode` | `off`, `steering` or `scoper`: the class's `loops` row, fixed at triage. Empty: triaged before the field existed, read as `off`. An `investigate` task is always `off` |
 | `spec.search` | `true` when the class's `loops` row sets `search`, fixed at triage; every implementer run of the task gets `spec.loop.search`. Omitted: off |
 | `spec.steering` | `path`, `sha` (the git blob), `text`: the class's steering note on the default branch, read at triage; unset for none |
-| `spec.skillRequest` | `kind` (`generate`, `import` or `remove`), `sentence` (≤ 1024 bytes, for `generate`), `name` (1–64 lowercase DNS-like skill directory name, for `remove`): set at intake when a maintainer's issue starts with `skill:`, assigning the built-in class `skill`. `skill: remove` tasks are excluded from `caps.tasksPerDay` (`SpendsDailyCap`, alongside `adopt` tasks and `coordination` parents) because they open their removal pull request with no room, no run and no model |
+| `spec.skillRequest` | `kind` (`generate`, `import` or `remove`), `sentence` (≤ 1024 bytes, for `generate`), `name` (1–64 lowercase DNS-like skill directory name, for `remove`): set at intake when a maintainer's issue starts with `skill:`, assigning the built-in class `skill`. `skill: remove` tasks are excluded from `caps.tasksPerDay` (`SpendsDailyCap`, alongside `adopt` tasks) because they open their removal pull request with no room, no run and no model |
 | `status.phase`, `status.reason`, `status.phaseSince` | The phase above, why, and since when |
 | `status.waitsFor` | The issue the task waits for, or the lost part its split asks about: `issue`, and `why`: `open`, `reverted` (its change was reverted after it merged), `dropped` (closed as not planned or as a duplicate) or `missing` (deleted, or moved to another repository). While the task asks about it, `behind` counts the tasks that wait behind this one and never ran: a discard drops them too. Unset once nothing holds the task back |
 | `status.startAnyway` | A maintainer started the task without waiting for `spec.dependsOn`: it is never held back by it again |

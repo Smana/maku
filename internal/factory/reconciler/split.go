@@ -19,7 +19,6 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/factory/fmetrics"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/ledger"
@@ -407,13 +406,27 @@ func newer(a, b *v1alpha1.Task) bool {
 
 // spend is what a task's runs cost, a run the meter could not price at the reference rate the day
 // ledger charges it (TC7), and one with no tokens at all at its whole reservation (review #518):
-// a family's cap never counts an unpriced run as $0 (coordination.RunCharge).
+// a family's cap never counts an unpriced run as $0 (runCharge).
 func spend(t *v1alpha1.Task) int64 {
 	var sum int64
 	for _, rec := range t.Status.Runs {
-		sum += coordination.RunCharge(t.Spec.Budget, rec)
+		sum += runCharge(t.Spec.Budget, rec)
 	}
 	return sum
+}
+
+// runCharge is what one run of a task with budget b holds of a USD cap: its priced cost; an
+// unpriced run's tokens at the reference rate (never $0); and an unpriced run with no tokens at all
+// its whole reservation (review #518: the meter's backstop names a run that succeeded with no
+// usage series unpriced, and it spent what nobody read).
+func runCharge(b v1alpha1.Budget, r v1alpha1.RunRecord) int64 {
+	switch {
+	case r.Unpriced != "" && r.Tokens == 0:
+		return max(r.CostMicroUSD, runMicroUSD(b))
+	case r.Unpriced != "" || (r.Tokens > 0 && r.CostMicroUSD == 0):
+		return max(r.CostMicroUSD, config.RefMicroUSD(r.Tokens))
+	}
+	return r.CostMicroUSD
 }
 
 // familyLeft is SL10: the family's cap less what the parent and every child (the Tasks whose

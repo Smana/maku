@@ -17,7 +17,6 @@ import (
 
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
-	"github.com/Smana/maku/internal/coordinationview"
 	"github.com/Smana/maku/internal/envelope"
 	reasonwords "github.com/Smana/maku/internal/factory/reasons"
 	"github.com/Smana/maku/internal/mcpwire"
@@ -40,7 +39,7 @@ const (
 
 var (
 	taskInputSchema  = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["task"],"properties":{"task":{"type":"string","minLength":1,"description":"the room's id, #<issue>, PR #<n>, a bare number or a fragment of its title"},"since":{"type":"string","pattern":"^(seq:[0-9]{1,18}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2}))$"}}}`)
-	taskOutputSchema = json.RawMessage(`{"type":"object","required":["apiVersion","room"],"anyOf":[{"type":"object","required":["text","cursor","status","canStart","untrusted"]},{"type":"object","required":["restricted","url"],"properties":{"restricted":{"type":"boolean","const":true}}}],"properties":{"apiVersion":{"type":"string"},"room":{"type":"string"},"author":{"type":"string"},"restricted":{"type":"boolean"},"url":{"type":"string"},"since":{"type":"string"},"text":{"type":"string"},"cursor":{"type":"string"},"status":{"type":"object","required":["phase"]},"runs":{"type":"array","items":{"type":"object","required":["id","role"]}},"needsYou":{"type":"array","items":{"type":"object"}},"teamComments":{"type":"array","items":{"type":"object","required":["seq","author","text"],"properties":{"seq":{"type":"integer"},"at":{"type":"string"},"author":{"type":"string"},"via":{"type":"string"},"text":{"type":"string"}}}},"coordination":{"type":"object"},"items":{"type":"array","items":{"type":"object","required":["seq","at","kind"]}},"more":{"type":"integer"},"question":{"type":"object","required":["text","recommended"],"properties":{"text":{"type":"string"},"recommended":{"type":"string"}}},"canStart":{"type":"boolean"},"canStartWhy":{"type":"string"},"untrusted":{"type":"boolean"}}}`)
+	taskOutputSchema = json.RawMessage(`{"type":"object","required":["apiVersion","room"],"anyOf":[{"type":"object","required":["text","cursor","status","canStart","untrusted"]},{"type":"object","required":["restricted","url"],"properties":{"restricted":{"type":"boolean","const":true}}}],"properties":{"apiVersion":{"type":"string"},"room":{"type":"string"},"author":{"type":"string"},"restricted":{"type":"boolean"},"url":{"type":"string"},"since":{"type":"string"},"text":{"type":"string"},"cursor":{"type":"string"},"status":{"type":"object","required":["phase"]},"runs":{"type":"array","items":{"type":"object","required":["id","role"]}},"needsYou":{"type":"array","items":{"type":"object"}},"teamComments":{"type":"array","items":{"type":"object","required":["seq","author","text"],"properties":{"seq":{"type":"integer"},"at":{"type":"string"},"author":{"type":"string"},"via":{"type":"string"},"text":{"type":"string"}}}},"items":{"type":"array","items":{"type":"object","required":["seq","at","kind"]}},"more":{"type":"integer"},"question":{"type":"object","required":["text","recommended"],"properties":{"text":{"type":"string"},"recommended":{"type":"string"}}},"canStart":{"type":"boolean"},"canStartWhy":{"type":"string"},"untrusted":{"type":"boolean"}}}`)
 	taskRoomPathRE   = regexp.MustCompile(`^/r/[a-z0-9]{1,32}(#[A-Za-z0-9_-]{1,64})?$`)
 )
 
@@ -62,7 +61,6 @@ type taskEnvelope struct {
 	NeedsYou     []summary.Need         `json:"needsYou,omitempty"`
 	Queued       []summary.QueuedNote   `json:"queued,omitempty"`
 	TeamComments []roomview.TeamComment `json:"teamComments,omitempty"`
-	Coordination json.RawMessage        `json:"coordination,omitempty"`
 	Question     *briefQuestion         `json:"question,omitempty"`
 	Items        []roomview.Milestone   `json:"items,omitempty"`
 	More         int                    `json:"more,omitempty"`
@@ -127,10 +125,9 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 		return taskEnvelope{}, err
 	}
 	now := s.now()
-	// Compute standing and coordination once per readTask call (PERF-M8).
+	// Compute standing once per readTask call (PERF-M8).
 	standing := s.standing(ctx, room, p)
-	coord := s.coordinationOnce(ctx, id, p)
-	sum := s.summaryFromFold(ctx, id, room, fold, sub, p, standing, coord, now)
+	sum := s.summaryFromFold(ctx, id, room, fold, sub, p, standing, now)
 
 	scope, err := s.lastScope(ctx, room, row)
 	if err != nil {
@@ -152,7 +149,7 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 	web := sub
 	web.WebUI = true
 	live, _ := s.liveApprovals(ctx, room, web)
-	needs, _ := s.needsFor(ctx, room, p, sub, false, needsRead{facts: s.taskFacts(ctx, room), live: live, coord: coord, standing: &standing})
+	needs, _ := s.needsFor(ctx, room, p, sub, false, needsRead{facts: s.taskFacts(ctx, room), live: live, standing: &standing})
 	if len(needs) == 0 && len(sum.NeedsYou) > 0 {
 		needs = sum.NeedsYou
 	}
@@ -208,7 +205,6 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 		NeedsYou:     sum.NeedsYou,
 		Queued:       sum.Queued.Items,
 		TeamComments: teamComments,
-		Coordination: sum.Coordination,
 		Question:     question,
 		Items:        changed.Items,
 		More:         changed.More,
@@ -294,7 +290,7 @@ func (s *Server) recentTeamComments(ctx context.Context, room *v1alpha1.Room, p 
 	return out
 }
 
-func (s *Server) summaryFromFold(ctx context.Context, id string, room *v1alpha1.Room, fold summary.State, sub policy.Subject, p authn.Principal, standing summary.GitHubStanding, coord coordFn, now time.Time) summary.Summary {
+func (s *Server) summaryFromFold(ctx context.Context, id string, room *v1alpha1.Room, fold summary.State, sub policy.Subject, p authn.Principal, standing summary.GitHubStanding, now time.Time) summary.Summary {
 	view := summary.View(fold, id, s.PublicURL+"/r/"+id, sub, standing, 0, now)
 	if view.Status.Repository == "" {
 		view.Status.Repository = room.Spec.Repository
@@ -325,17 +321,6 @@ func (s *Server) summaryFromFold(ctx context.Context, id string, room *v1alpha1.
 		web := sub
 		web.WebUI = true
 		view.Status.Approvals = fold.CountApprovals(web, room.Spec.Approvals.FourEyes, now)
-	}
-	if v, ok := coord(); ok {
-		coordinationview.Attach(&view, v)
-		if fold.Sealed == "" {
-			in := summary.NeedsIn{
-				Room: id, URL: s.PublicURL + "/r/" + id, FactsRead: true, Now: now,
-				GitHub: standing, Caller: summary.Caller{WebUI: true},
-				Coordination: coordinationview.NeedsOf(v), CoordinationStanding: s.childStanding(ctx, v, p),
-			}
-			view.NeedsYou = summary.Ordered(append(view.NeedsYou, summary.Items(in)...))
-		}
 	}
 	return view
 }

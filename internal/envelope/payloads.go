@@ -31,10 +31,6 @@ const (
 	// the one-line summary note, ChecksResult is the structured result. Tails and reasons are tool
 	// output, data, never instructions.
 	KindChecksResult MessageKind = "checks_result"
-	// KindIntegrationResult is a coordination integration run's one typed outcome (v4 MR10):
-	// Integration carries it. Only the factory reads it, and only from the broker-stamped run it
-	// started; Text is never part of the result.
-	KindIntegrationResult MessageKind = "integration_result"
 	// KindTaskAmended is a human's change to the task (chat v5 §4.4, SI9): the broker's amend route
 	// alone appends it, as the human, with DeliveryNone. It reaches no running harness; every later
 	// run's brief quotes it as data, and the factory mirrors it onto the task's issue.
@@ -103,8 +99,6 @@ type MessagePayload struct {
 	Checks string `json:"checks,omitempty"`
 	// ChecksResult is a checks_result message's structured sandbox check outcome.
 	ChecksResult *ChecksResult `json:"checksResult,omitempty"`
-	// Integration is an integration_result's outcome (v4 MR10).
-	Integration *IntegrationResult `json:"integration,omitempty"`
 	// Output is a safe-output event's record (hardening UH4).
 	Output *OutputRecord `json:"output,omitempty"`
 	// Input is an input_read record (hardening UH7, HR35): counts and levels, never text.
@@ -406,46 +400,6 @@ func isBlankLineAfter(text string, pos int) bool {
 	return pos < len(text) && text[pos] == '\n'
 }
 
-// The integration states, as the Task CRD's status.result enumerates them. A run reports only a
-// terminal one.
-const (
-	IntegrationPending = "pending"
-	IntegrationPassed  = "passed"
-	IntegrationFailed  = "failed"
-)
-
-// IntegrationStates are the values IntegrationResult.State may hold on the Task.
-func IntegrationStates() []string {
-	return []string{IntegrationPending, IntegrationPassed, IntegrationFailed}
-}
-
-// IntegrationResult mirrors the Task CRD's status.result field for field: this package imports no
-// Kubernetes types, as it mirrors TaskScope, and the reconciler asserts the two agree.
-type IntegrationResult struct {
-	State        string `json:"state"`
-	Reason       string `json:"reason,omitempty"`
-	ManifestHash string `json:"manifestHash,omitempty"`
-}
-
-var (
-	integrationReason = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
-	manifestHash      = regexp.MustCompile(`^[0-9a-f]{64}$`)
-)
-
-// Validate refuses a result that is not passed or failed with a bounded snake_case reason and the
-// exact 64-hex manifest hash: no prose ever becomes a result.
-func (r IntegrationResult) Validate() error {
-	switch {
-	case r.State != IntegrationPassed && r.State != IntegrationFailed:
-		return fmt.Errorf("integration state %q is not passed or failed", r.State)
-	case r.Reason != "" && !integrationReason.MatchString(r.Reason):
-		return errors.New("integration reason is at most 64 bytes of snake_case")
-	case !manifestHash.MatchString(r.ManifestHash):
-		return errors.New("integration manifest hash is not 64-hex")
-	}
-	return nil
-}
-
 // TurnPayload is a turn event's payload.
 type TurnPayload struct {
 	RunID  string `json:"runId"`
@@ -689,7 +643,7 @@ func (w WaitsForFact) valid() bool {
 
 var (
 	routineNameRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$`)
-	taskSources   = []string{"issue", "runlore", "schedule", "routine", "api", "adopt", "coordination", "review"}
+	taskSources   = []string{"issue", "runlore", "schedule", "routine", "api", "adopt", "review"}
 )
 
 // ValidRoutineName reports whether s is a valid upkeep routine name (1..40 lower-kebab bytes).

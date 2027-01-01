@@ -255,7 +255,6 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	if len(outputs) > 0 { // the gh wrapper turns these writes away to the output tools (HR14)
 		env = append(env, corev1.EnvVar{Name: "SAFE_OUTPUTS", Value: strings.Join(outputs, ",")})
 	}
-	env = append(env, manifestEnv(r)...)
 	// v3 feature 3: the repository's checks, and the pod's deadline for the final run's margin (RC9).
 	if s.Loop.Checks {
 		env = append(env, corev1.EnvVar{Name: "AGENT_CHECKS", Value: "1"},

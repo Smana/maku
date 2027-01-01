@@ -63,7 +63,6 @@ files, before you commit.
 | Upkeep routines (scheduled and on `on:` triggers) | `routines.catalog.enabled` ships seven starter `Routine`s; **Repository** `spec.routines[]` binds one | catalog on, every routine inert until bound | ([upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}})) |
 | Editing routine bindings from the web | `maku-factory.config.routines.uiWrite: true` | off | not for GitOps-managed repositories: the preflight warns `ui_write_gitops_managed` |
 | The merge policy catalog (`docs-links`, `deps-patch`, `docs`) | `mergePolicies.catalog.enabled` | on, each policy in shadow until promoted | ([merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}})) |
-| Multi-repository coordination | `maku-factory.config.coordination.mode` and `maku.broker.coordination.mode` | off | public repositories only ([multi-repository]({{< relref "/docs/concepts/multi-repository.md" >}})) |
 
 ## Observability
 

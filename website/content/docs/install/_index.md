@@ -133,7 +133,7 @@ spec:
 Every 5 minutes the factory reads visibility through the factory App; `private`, `internal` and a
 failed read all count as private code. Without it, running tasks finish and new work is
 refused: see the `PrivateCode` condition, the `private-code` preflight check and the install
-banner ([private code surfaces]({{< relref "/docs/reference/support.md#private-code-surfaces" >}})). Planning into a private repository also needs the planner's internal route ([private repositories]({{< relref "/docs/install/github-apps.md#private-repositories" >}})). Demo mode and [multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md" >}}) remain public-only.
+banner ([private code surfaces]({{< relref "/docs/reference/support.md#private-code-surfaces" >}})). Planning into a private repository also needs the planner's internal route ([private repositories]({{< relref "/docs/install/github-apps.md#private-repositories" >}})). Demo mode remains public-only.
 
 ## Upgrading
 

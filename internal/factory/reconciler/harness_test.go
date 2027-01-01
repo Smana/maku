@@ -96,14 +96,6 @@ func TestEveryRoleGetsTheFrozenHarnessAndRecordExistingReadsClaim(t *testing.T) 
 	if last.Provenance.Harness != config.HarnessOpenHands {
 		t.Fatalf("recordExisting harness = %q, want openhands from claim", last.Provenance.Harness)
 	}
-	// Verify integration run is forced to openhands regardless of Profile.Harness.
-	integ := &v1alpha1.Task{
-		Spec:   v1alpha1.TaskSpec{Kind: "integration"},
-		Status: v1alpha1.TaskStatus{Profile: &v1alpha1.ProfileStatus{Harness: config.HarnessOpenCode}},
-	}
-	if got := harnessFor(integ, runs.Spec{CoordinationManifest: "{}"}); got != config.HarnessOpenHands {
-		t.Fatalf("integration harness = %q, want openhands", got)
-	}
 }
 
 // A maintainer's model:<alias> label (Gemini plan A7) freezes the alias on the profile and keeps the
