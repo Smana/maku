@@ -23,21 +23,33 @@ const catalogueListRoute = "GET /v1/catalogue"
 // catalogueRoute is the catalogue's path: GET /v1/catalogue/{owner}/{name}.
 const catalogueRoute = "GET /v1/catalogue/{owner}/{name}"
 
-// catalogueRepositories is GET /v1/catalogue: the names of the repositories this factory serves
-// (public ones and private ones whose acknowledgement is set, sorted, WF12), for a caller with the
-// member role or a declared sponsored principal narrowed to its own repositories. The broker's own
-// system token (D33, for a local-mode human) reads every one this factory owns: it has no human to
-// check on GitHub, and has already checked the human's standing itself.
+// catalogueRepositories is GET /v1/catalogue: the names of the repositories this factory serves that
+// the caller reads.
 func (s *Server) catalogueRepositories(w http.ResponseWriter, r *http.Request) {
-	cfg := s.Cfg.Current()
+	out, ok, _ := s.readableRepositories(w, r, s.Cfg.Current(), true)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	reply(w, http.StatusOK, map[string][]string{"repositories": out})
+}
+
+// readableRepositories are the names of the repositories this factory serves (public ones and
+// private ones whose acknowledgement is set, sorted, WF12), for a caller with the
+// member role or, when allowSponsored is true, a declared sponsored principal narrowed to its own
+// repositories. The broker's own system token (D33, for a local-mode human) reads every one this
+// factory owns: it has no human to check on GitHub, and has already checked the human's standing
+// itself. It writes the refusal of any other caller, and ok is false. err is a check GitHub did
+// not answer: its repository is left out.
+func (s *Server) readableRepositories(w http.ResponseWriter, r *http.Request, cfg *config.Config, allowSponsored bool) (out []string, ok bool, err error) {
 	p, err := s.Auth.Authenticate(r)
 	switch {
 	case errors.Is(err, authn.ErrForbidden):
 		refuse(w, http.StatusForbidden, "not_permitted")
-		return
+		return nil, false, nil
 	case err != nil:
 		refuse(w, http.StatusUnauthorized, "unauthenticated")
-		return
+		return nil, false, nil
 	}
 	var sp *config.Sponsored
 	broker := false
@@ -46,16 +58,20 @@ func (s *Server) catalogueRepositories(w http.ResponseWriter, r *http.Request) {
 		broker = true
 	case p.Internal:
 		refuse(w, http.StatusForbidden, "human_only")
-		return
+		return nil, false, nil
 	case p.Sponsored:
+		if !allowSponsored {
+			refuse(w, http.StatusForbidden, "human_only")
+			return nil, false, nil
+		}
 		sp = cfg.SponsoredBy(p.ID)
 		if sp == nil {
 			refuse(w, http.StatusForbidden, "human_only")
-			return
+			return nil, false, nil
 		}
 	case p.Kind != envelope.ActorHuman || p.Sub == "":
 		refuse(w, http.StatusForbidden, "human_only")
-		return
+		return nil, false, nil
 	}
 	served := catalogue.Repositories(cfg)
 	keep := make([]bool, len(served))
@@ -79,21 +95,19 @@ func (s *Server) catalogueRepositories(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		g.Go(func() error {
-			if can, err := s.reads(r.Context(), p, name); err == nil && can {
-				keep[i] = true
-			}
-			return nil
+			can, err := s.reads(r.Context(), p, name)
+			keep[i] = err == nil && can
+			return err
 		})
 	}
-	_ = g.Wait()
-	out := make([]string, 0, len(served))
+	err = g.Wait()
+	out = make([]string, 0, len(served))
 	for i, name := range served {
 		if keep[i] {
 			out = append(out, name)
 		}
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	reply(w, http.StatusOK, map[string][]string{"repositories": out})
+	return out, true, err
 }
 
 // catalogue is GET /v1/catalogue/{owner}/{name}[?onBehalfOf=slack:<team>/<user>]: what the

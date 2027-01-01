@@ -2085,6 +2085,46 @@ Query parameters:
 under its implementer's model and each stage under the model of the role that ran it.
 The broker proxies this route at `GET /api/stages` for `maku stages`.
 
+### `GET /v1/workflows`
+
+Every workflow of this factory, the shipped ones first: what each stage's runs get, and where each setting comes
+from (`Cache-Control: no-store`). Requires a human token with the member role (or the broker's own system token
+for a local-mode human); sponsored and other non-human callers get `403 human_only`. One that reads none
+of the repositories gets `404 not_found`, or `503 link_unverified` when GitHub could not be asked.
+
+```json
+{
+  "workflows": [
+    {
+      "name": "standard",
+      "description": "An implementer and a reviewer. The default.",
+      "ceilingUSD": 5.1,
+      "stepUp": "careful",
+      "stepUpCeilingUSD": 13.6,
+      "stages": [
+        {"role": "implementer", "model": "agent-default", "effort": "high", "tier": "standard", "checks": true, "stallSteps": 80,
+         "from": {"model": "budget", "effort": "agent", "checks": "shipped", "search": "shipped", "stall": "shipped",
+                  "stallSteps": "shipped", "judge": "shipped"}},
+        {"role": "reviewer", "model": "gemini-standard", "effort": "medium", "rounds": 2, "tier": "frontier",
+         "privateModel": "tier-frontier", "from": {"model": "yours", "effort": "yours", "maxRounds": "shipped"}}
+      ],
+      "defaultIn": ["acme/docs", "acme/web"],
+      "from": {"description": "shipped", "budget": "shipped", "stepUp": "shipped", "stages": "shipped"}
+    }
+  ]
+}
+```
+
+- **Stages:** the fields of a [catalogue](#get-v1catalogueownername) stage, except `approval`, which is a repository's.
+  `model` and `effort` are always there: what a public task's runs get at the workflow's own budget, whose tier is `tier`.
+  `privateModel` is the model on private code, when it is another one. `checks` is whether the repository's checks run,
+  and `stallSteps` after how many steps without a commit the implementer's run ends. Its judge is a stage of its own,
+  `judge`.
+- **`from`:** where each setting comes from, by its name in the config: `yours` (the platform's config), `shipped`
+  (Maku), `budget` (the model of the run's tier, when nothing names one) or `agent` (the coding agent's own effort). A
+  workflow's `budget` gives its ceiling.
+- **`defaultIn`:** the repositories that run the workflow by default, of those the caller can read.
+
 ### `POST /v1/workflows/dry-run`
 
 Simulates a workflow definition over recent ended `Task` objects readable by the caller without

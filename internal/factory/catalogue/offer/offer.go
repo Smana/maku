@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package offer is the catalogue's shape: what a repository offers at intake, as the factory serves
-// it and every reader decodes it, and the merge outcome a class's mode gives. catalogue builds it
-// from the factory config and re-exports every name here; readers such as intake and roomview
-// import this leaf so they pull in no factory config, and with it no Kubernetes package.
+// it and every reader decodes it, the workflows as their page shows them, and the merge outcome a
+// class's mode gives. catalogue builds it from the factory config and re-exports every name here;
+// readers such as intake and roomview import this leaf so they pull in no factory config, and with
+// it no Kubernetes package.
 package offer
 
 import (

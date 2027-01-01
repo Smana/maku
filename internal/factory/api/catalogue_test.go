@@ -225,7 +225,8 @@ func TestTheCatalogueSaysWhoStarts(t *testing.T) {
 // D33, extended: the broker lists the served repositories with its own system token for a
 // local-mode human. It sees every repository this factory serves and owns, without the per-human
 // GitHub read check (the broker has none to make for a local human), and never an unacknowledged
-// private one. Only system:broker is admitted, and only on this route and the skills routes.
+// private one. Only system:broker is admitted, and only on this route, the workflows and the skills
+// routes.
 func TestCatalogueRepositoriesAdmitTheBroker(t *testing.T) {
 	s := catalogueServer(true) // promotion on: the unrelated policy route is mounted
 	s.PrivateRefused = func(repo string) bool { return strings.EqualFold(repo, "Smana/unacked") }

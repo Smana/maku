@@ -2,7 +2,8 @@
 
 // Package catalogue is what a repository offers at intake, built from the accepted config snapshot:
 // its classes and how each merges, and the workflows any task may run, with the roles each runs and
-// the repository's default. It never reads GitHub.
+// the repository's default. Workflows is every workflow with each setting's origin, whatever the
+// repository, for the Workflows page. It never reads GitHub.
 // Its shape, the types and Outcome, lives in catalogue/offer and is re-exported here.
 package catalogue
 
