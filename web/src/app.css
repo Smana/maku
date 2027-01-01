@@ -1391,6 +1391,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .project-index .project-issue { color: var(--muted-foreground); font-size: var(--text-small); overflow-wrap: anywhere; }
 .project { padding-bottom: var(--space-8); }
 .project-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin: 0; padding: 0 16px; font-variant-numeric: tabular-nums; }
+.project-summary a { display: inline-flex; align-items: center; min-height: var(--hit); }
 .project-summary .project-progress { font-weight: 700; }
 .project-summary .needs-pill { background: var(--warning); color: var(--warning-solid-foreground); border-radius: var(--radius-pill); padding: 2px 10px; font-weight: 700; font-size: var(--text-small); }
 .project-summary .fact-label { color: var(--muted-foreground); }
@@ -1454,22 +1455,25 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .project-card .project-ref::after { content: ""; position: absolute; inset: calc(24px - var(--hit)) -8px -4px -16px; }
 .project-card-more a::after { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) -4px; }
 /* A finished step is one line beside its mark: the issue, or the fold that counts them. */
-.project-step[data-state="done"] > .project-finished { padding-top: 1px; }
-.project-step[data-state="done"] > .project-fold { margin-top: -6px; }
-.project-fold > .project-finished { margin: 0 0 6px 17px; }
+.project-finished { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: var(--hit); }
+.project-finished a:not(.task-link) { display: inline-flex; align-items: center; min-height: var(--hit); }
+.project-step[data-state="done"] > :is(.project-finished, .project-fold) { margin-top: -6px; }
+.project-fold > .project-finished { margin: 0 0 0 17px; }
 .project-unread { color: var(--muted-foreground); font-size: var(--text-small); line-height: 28px; }
 .project-footer, .project-empty { margin: 0; padding: 12px 16px 0; color: var(--muted-foreground); font-size: var(--text-small); }
 .project-empty a { color: var(--link); }
 /* What a person decides (project-start.ts): the amount and its bar, one control at the end of the summary line, the
    amount used up as a need, and the issues no Start covers after the steps. */
-.project-amount { white-space: nowrap; }
-.project-amount .meter-bar { width: 120px; margin-left: 6px; background: color-mix(in srgb, var(--foreground) 14%, transparent); }
+.project-amount { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 100%; }
+.project-amount .meter-bar { width: 120px; max-width: 100%; background: color-mix(in srgb, var(--foreground) 14%, transparent); }
 .project-amount .meter-bar::after { background: var(--primary); }
+.project-amount .meter-bar[data-level="warn"]::after { background: var(--warning); }
+.project-amount .meter-bar[data-level="over"]::after { background: var(--destructive); }
 .project-control { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-left: auto; }
 .project :is(.project-control, .project-need-acts, .project-unstarted) button { min-height: var(--hit); padding: 0 14px; }
 .project button.primary { font-weight: 700; }
 .project-paused { font-weight: 500; overflow-wrap: anywhere; }
-.project-paused time { font: inherit; }
+.project-paused time { font: inherit; font-variant-numeric: tabular-nums; }
 .project :is(.project-note, .project-start-note) { max-width: 80ch; margin: 0; color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); text-wrap: pretty; overflow-wrap: anywhere; }
 .project .project-note { padding: 4px 16px 0; }
 .project-said { margin: 0; }
@@ -1487,6 +1491,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   .project-need { grid-template-columns: auto minmax(0, 1fr); }
   .project-need .project-need-why { grid-column: 1 / -1; margin-top: 2px; }
   .project-need > :is(a, .project-need-acts) { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin: 12px 0 0; }
+  .project-amount .meter-bar { width: 96px; }
   .project-control { flex-basis: 100%; margin: 4px 0 0; }
 }
 @media (max-width: 600px) {

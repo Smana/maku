@@ -67,6 +67,8 @@ export function amountPart(v: ProjectView): HTMLElement | undefined {
   bar.setAttribute("aria-hidden", "true");
   const pct = approved > 0 ? Math.round((100 * spent) / approved) : 0;
   bar.style.setProperty("--fill", `${Math.min(100, pct)}%`); // CSSOM: the CSP refuses a style attribute
+  if (usedUp(v) || pct >= 100) bar.dataset.level = "over";
+  else if (pct >= 80) bar.dataset.level = "warn";
   out.append(el("span", { className: "sr-only", textContent: "Spent " }), el("strong", { textContent: usd(spent) }),
     el("span", { className: "fact-label", textContent: ` of ${usd(approved)}` }), " ", bar);
   return out;

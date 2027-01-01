@@ -107,11 +107,24 @@ describe("a project that runs", () => {
   it("shows what is spent of the amount, and Pause project", async () => {
     await page(going());
     expect(text(app.querySelector(".project-amount"))).toBe("Spent $9.55 of $35.70");
-    expect(app.querySelector<HTMLElement>(".project-amount .meter-bar")?.style.getPropertyValue("--fill")).toBe("27%");
-    expect(app.querySelector(".project-amount .meter-bar")?.getAttribute("aria-hidden")).toBe("true");
+    const bar = app.querySelector<HTMLElement>(".project-amount .meter-bar");
+    expect(bar?.style.getPropertyValue("--fill")).toBe("27%");
+    expect(bar?.getAttribute("aria-hidden")).toBe("true");
+    expect(bar?.dataset.level).toBeUndefined();
     expect(app.querySelector(".project-cost")).toBeNull();
     expect([act("pause")?.textContent, act("pause")?.className]).toEqual(["Pause project", ""]);
     expect(note()).toBeUndefined();
+  });
+
+  it("marks the amount bar warn from 80% and over when spent or used up", async () => {
+    await page(going({ amount: { approvedMicroUSD: 10_000_000, spentMicroUSD: 8_000_000, leftMicroUSD: 2_000_000 } }));
+    expect(app.querySelector<HTMLElement>(".project-amount .meter-bar")?.dataset.level).toBe("warn");
+
+    await page(going({ amount: { approvedMicroUSD: 10_000_000, spentMicroUSD: 10_000_000, leftMicroUSD: 0 } }));
+    expect(app.querySelector<HTMLElement>(".project-amount .meter-bar")?.dataset.level).toBe("over");
+
+    await page(short());
+    expect(app.querySelector<HTMLElement>(".project-amount .meter-bar")?.dataset.level).toBe("over");
   });
 
   it("guards against zero approvedMicroUSD in the amount bar", async () => {
