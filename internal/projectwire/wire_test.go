@@ -14,7 +14,11 @@ import (
 
 // The project/v1 example, key for key and in its order.
 const specExample = `{"schema":"project/v1","id":"k3f7a2qz","title":"SSO for tenants","url":"https://github.com/acme/platform/issues/412","repository":"acme/platform","issue":412,"state":"open","observedAt":"2026-12-16T10:02:11Z","progress":{"done":4,"total":6},"needsYou":1,"costMicroUSD":8420000,"restricted":0,"unserved":1,"truncated":0,` +
-	`"steps":[{"number":1,"state":"now","members":[` + memberExample + `],"restricted":1}],"groups":[{"repository":"acme/platform","members":[` + memberExample + `]}]}`
+	`"amount":{"approvedMicroUSD":35700000,"spentMicroUSD":9550000,"leftMicroUSD":1200000,"moreMicroUSD":15300000},"paused":{"by":"sam","at":"2026-12-16T09:00:00Z"},"pending":3,` +
+	`"start":{"issues":[{"repository":"acme/web","issue":19}],"amountMicroUSD":5100000,"others":[{"repository":"acme/infra","issues":2}]},"mayControl":true,` +
+	`"steps":[{"number":1,"state":"now","members":[` + memberExample + `],"restricted":1}],"notStarted":[` + addedExample + `],"groups":[{"repository":"acme/platform","members":[` + memberExample + `]}]}`
+
+const addedExample = `{"repository":"acme/web","issue":19,"title":"Login button","url":"https://github.com/acme/web/issues/19","state":"open","status":{"kind":"not-started","icon":"○","text":"Not started"},"reason":"not_started","needsYou":false,"costMicroUSD":0}`
 
 const memberExample = `{"repository":"acme/platform","issue":413,"title":"OIDC client","url":"https://github.com/acme/platform/issues/413","state":"open","room":"h2k9x4mb","status":{"kind":"waiting-pr","icon":"⏳","text":"Waiting — review and approve PR #420"},"reason":"needs_you","needsYou":true,"need":{"room":"h2k9x4mb","kind":"merge","id":"420","label":"Review","text":"Approve pull request #420"},"waitedBy":2,"pullRequests":[{"repository":"acme/platform","number":420,"state":"open","url":"https://github.com/acme/platform/pull/420"}],"costMicroUSD":2310000}`
 
@@ -29,7 +33,13 @@ func example() View {
 	return View{Schema: Schema, ID: "k3f7a2qz", Title: "SSO for tenants", URL: "https://github.com/acme/platform/issues/412",
 		Repository: "acme/platform", Issue: 412, State: "open", ObservedAt: &at, Progress: Progress{Done: 4, Total: 6},
 		NeedsYou: 1, CostMicroUSD: &cost, Unserved: 1,
-		Steps:  []Step{{Number: 1, State: StepNow, Members: []Member{oidc}, Restricted: 1}},
+		Amount: &Amount{ApprovedMicroUSD: 35_700_000, SpentMicroUSD: 9_550_000, LeftMicroUSD: 1_200_000, MoreMicroUSD: 15_300_000},
+		Paused: &Act{By: "sam", At: time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)}, Pending: 3,
+		Start:      &Start{Issues: []StartIssue{{Repository: "acme/web", Issue: 19}}, AmountMicroUSD: 5_100_000, Others: []StartOthers{{Repository: "acme/infra", Issues: 2}}},
+		MayControl: true,
+		Steps:      []Step{{Number: 1, State: StepNow, Members: []Member{oidc}, Restricted: 1}},
+		NotStarted: []Member{{Repository: "acme/web", Issue: 19, Title: "Login button", URL: "https://github.com/acme/web/issues/19", State: "open",
+			Status: &Status{Kind: "not-started", Icon: "○", Text: "Not started"}, Reason: ReasonNotStarted}},
 		Groups: []Group{{Repository: "acme/platform", Members: []Member{oidc}}}}
 }
 

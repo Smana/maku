@@ -35,8 +35,22 @@ type View struct {
 	Truncated    int    `json:"truncated"`
 	// Following is true when the caller explicitly follows this project.
 	Following bool `json:"following,omitempty"`
+	// Amount is absent before the first Start, once the project was stopped, and for a viewer who may not read
+	// every member, unless they MayControl it.
+	Amount *Amount `json:"amount,omitempty"`
+	// Paused is who paused the project, absent while it is not.
+	Paused *Act `json:"paused,omitempty"`
+	// Pending counts the issues that a Start approved and no work has begun on: a pause holds them back.
+	Pending int `json:"pending,omitempty"`
+	// Start is absent when there is nothing to start, and while the umbrella issue is closed.
+	Start *Start `json:"start,omitempty"`
+	// MayControl: the viewer may start tasks in the project's own repository, so they may pause it, add to its
+	// amount and stop it.
+	MayControl bool `json:"mayControl,omitempty"`
 	// Steps are the members in the order of their "blocked by" links, as every surface shows them.
 	Steps []Step `json:"steps"`
+	// NotStarted are, once the project runs, the members that the next Start would cover. They are in no step.
+	NotStarted []Member `json:"notStarted,omitempty"`
 	// Groups are the same members by repository, for a reader from before the steps.
 	Groups []Group `json:"groups,omitempty"`
 }

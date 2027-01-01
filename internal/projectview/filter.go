@@ -12,6 +12,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/projectorder"
+	"github.com/Smana/maku/internal/projectstart"
 	"github.com/Smana/maku/internal/projectwire"
 )
 
@@ -24,6 +25,8 @@ type Viewer struct {
 	CanRead func(repository string) bool
 	// Hides, when set, holds back an issue of a repository the viewer reads, as if it did not.
 	Hides func(repository string, issue int32) bool
+	// MayStart is where the viewer may start tasks, asked for StartRepos' repositories alone. nil: nowhere.
+	MayStart func(repository string) bool
 }
 
 // reads fails closed: no repository, or no check, reads nothing.
@@ -65,23 +68,43 @@ func Filter(p v1alpha1.Project, v Viewer, live map[string]Live) (projectwire.Vie
 		Unserved: int(p.Status.Unserved), Truncated: int(p.Status.Truncated), Groups: []projectwire.Group{}}
 	at := map[string]int{} // a repository's index in view.Groups
 	places := projectorder.Order(p.Status.Members)
-	view.Steps = steps(p.Status.Members, places)
-	var cost int64
+	members, apart := make([]*projectwire.Member, len(places)), make([]bool, len(places)) // nil for one v may not read
 	for k, m := range p.Status.Members {
-		step := &view.Steps[places[k].Step-1]
+		apart[k] = runs(&p) && projectstart.Startable(&p, k)
 		if !v.sees(m.Repository, m.Issue) {
-			view.Restricted++
-			step.Restricted++
 			continue
 		}
 		out := memberOf(m, v, live)
-		out.Reason, out.Status = standing(m, places[k], out, v)
 		for _, j := range places[k].Holds {
 			if next := p.Status.Members[j]; v.sees(next.Repository, next.Issue) && !started(next) {
 				out.WaitedBy++
 			}
 		}
-		step.Members = append(step.Members, out)
+		members[k] = &out
+	}
+	askOnce(&p, places, v, members)
+	for k, out := range members {
+		if out != nil {
+			out.Reason, out.Status = standing(&p, k, places[k], *out, v)
+		}
+	}
+	view.Steps = steps(p.Status.Members, places, apart)
+	var cost int64
+	for k, m := range p.Status.Members {
+		step, out := &view.Steps[places[k].Step-1], members[k]
+		switch {
+		case out == nil && apart[k]:
+			view.Restricted++
+			continue
+		case out == nil:
+			view.Restricted++
+			step.Restricted++
+			continue
+		case apart[k]:
+			view.NotStarted = append(view.NotStarted, *out)
+		default:
+			step.Members = append(step.Members, *out)
+		}
 		view.Progress.Total++
 		if finished(m) {
 			view.Progress.Done++
@@ -96,8 +119,9 @@ func Filter(p v1alpha1.Project, v Viewer, live map[string]Live) (projectwire.Vie
 			at[m.Repository] = i
 			view.Groups = append(view.Groups, projectwire.Group{Repository: m.Repository})
 		}
-		view.Groups[i].Members = append(view.Groups[i].Members, out)
+		view.Groups[i].Members = append(view.Groups[i].Members, *out)
 	}
+	view.Steps = slices.DeleteFunc(view.Steps, func(s projectwire.Step) bool { return len(s.Members) == 0 && s.Restricted == 0 })
 	slices.SortStableFunc(view.Groups, func(a, b projectwire.Group) int {
 		if home := cmp.Compare(rank(a.Repository != p.Spec.Repository), rank(b.Repository != p.Spec.Repository)); home != 0 {
 			return home
@@ -110,6 +134,7 @@ func Filter(p v1alpha1.Project, v Viewer, live map[string]Live) (projectwire.Vie
 	if view.Restricted == 0 {
 		view.CostMicroUSD = &cost
 	}
+	decide(&view, &p, places, v)
 	return view, true
 }
 

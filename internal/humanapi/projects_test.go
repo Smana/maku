@@ -362,6 +362,7 @@ func TestProjectPageNamesOnlyWhatTheViewerReads(t *testing.T) {
 	done.Work = factoryv1.WorkDone
 	done.PullRequests = []factoryv1.ProjectPullRequest{{Repository: "Smana/b", Number: 91, State: "merged", URL: "https://github.com/Smana/b/pull/91"}}
 	waits.BlockedBy = []factoryv1.ProjectBlocker{{Repository: "Smana/b", Issue: 90}}
+	waits.Tasks = []factoryv1.ProjectTask{{Name: "d2k9x4mf", Waiting: true}}
 	w := world(map[string][]string{"Smana/a": {"dev1", "dev2"}, "Smana/b": {"dev2"}})
 	e := setup(t, abc(t), w.option(), projectsOn(&fakeProjects{items: []factoryv1.Project{
 		testProject(projectSSO, "Smana/a", 412, factoryv1.ProjectOpen, done, waits)}}))

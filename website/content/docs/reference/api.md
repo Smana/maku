@@ -769,6 +769,10 @@ unfiltered object never leaves the broker.
   "restricted": 0,
   "unserved": 2,
   "truncated": 0,
+  "amount": {"approvedMicroUSD": 35700000, "spentMicroUSD": 8420000, "leftMicroUSD": 22080000},
+  "pending": 2,
+  "start": {"issues": [{"repository": "acme/web", "issue": 91}], "amountMicroUSD": 5100000, "others": [{"repository": "acme/infra", "issues": 2}]},
+  "mayControl": true,
   "steps": [
     {
       "number": 1,
@@ -792,6 +796,8 @@ unfiltered object never leaves the broker.
       ]
     }
   ],
+  "notStarted": [{"repository": "acme/web", "issue": 91, "title": "Logout button", "url": "https://github.com/acme/web/issues/91", "state": "open",
+    "status": {"kind": "not-started", "icon": "○", "text": "Not started"}, "reason": "not_started", "needsYou": false, "costMicroUSD": 0}],
   "groups": [{"repository": "acme/platform", "members": ["the same members"]}]
 }
 ```
@@ -808,6 +814,12 @@ unfiltered object never leaves the broker.
 | `unserved` | Members in repositories this factory does not serve |
 | `truncated` | Members past the 100 the factory keeps |
 | `following?` | `true` when the caller explicitly follows this project |
+| `amount?` | What people approved for the project: `{approvedMicroUSD, spentMicroUSD, leftMicroUSD, moreMicroUSD?}`. A running task counts at its full cap in `leftMicroUSD`. `moreMicroUSD?` is there once the amount is used up: what the waiting issues could still cost. Absent before a Start, once the project was stopped, and to a caller who may not read every member, unless `mayControl` |
+| `paused?` | Who paused the project: `{by, at}` |
+| `pending?` | How many issues a Start covers that no work has begun on |
+| `start?` | What the next Start would cover: `issues` (`[{repository, issue}]`), those the caller may start, `amountMicroUSD`, the most these may cost together, and `others?` (`[{repository, issues}]`), how many wait for someone else, by repository. Absent when nothing is left to start, and while the umbrella is closed |
+| `mayControl?` | `true` when the caller may pause, resume and stop the project, and add to its amount: they may start tasks in the umbrella's repository |
+| `notStarted?` | While a Start is in force, the members that none covers, as in a step. They are in no step |
 | `steps` | `[{number, state, members, restricted?}]`, in order. An issue's step is one more than the highest step among the issues that block it, so a step's number is the same for every caller. `state` is `done`, `now` (the first step with work left) or `later`; `restricted?` counts its members the caller may not read. In a step the finished members come last |
 | `steps[].members[]` | `repository`, `issue`, `title`, `url`, `state` (`open` or `closed`, the issue's); `room?`, the room of the member's newest task; `author?`, the GitHub login that started it; `status`, where the issue stands (`{kind, icon, text}`): the room's status line as the room list gives it while a task works on it, else `reason` in words; `reason`, below; `needsYou`, whether a room of the member waits on the caller, and `need?`, what for (`{room, kind, id, label, text}`, `label` the word for the link to it); `waitedBy?`, how many of the members the caller sees wait for this one; `pullRequests?` (`[{repository, number, state, url}]`, `state` one of `open`, `closed`, `merged`, at most 5, those of a repository the caller may read); `costMicroUSD`, the member's tasks' cost; `project?`, the id of the member's own project when it is itself an umbrella |
 | `groups?` | `[{repository, members}]`: the same members by repository, the umbrella's first, for a `maku` older than the steps. Absent when no member is visible |
@@ -821,12 +833,17 @@ and never named.
 | `dropped` | Closed as a duplicate, or as not planned |
 | `needs_you` | Its task waits on the caller |
 | `running` | A task works on it |
+| `nested` | It is a project of its own |
+| `parent` | It has sub-issues of its own, listed beside it, which do its work |
+| `stopped` | Its last task ended, or its change was reverted, and no Start covers it since |
+| `not_started` | No Start covers it |
+| `paused` | The project is paused, or its umbrella is closed |
 | `circle` | It and other issues block each other |
 | `hidden` | An issue Maku can't see blocks it: one GitHub counts and does not list, or an unfinished one in a repository Maku does not serve |
 | `blocked` | An issue that blocks it is not done: open, dropped, or its change was reverted |
-| `nested` | It is a project of its own |
-| `stopped` | Its last task ended, or its change was reverted, and nothing blocks it |
-| `not_started` | Nothing blocks it, and no task has started |
+| `amount` | What is left of the amount is too little for its next run |
+| `tomorrow` | The day's tasks, or the day's budget, are used up |
+| `next` | It waits for a free place, or the factory is about to make its task |
 
 | Status | When |
 |---|---|
