@@ -2161,6 +2161,23 @@ spec:
                     tokens:
                       format: int64
                       type: integer
+                    tokensByKind:
+                      description: TokensByKind splits tokens by what each is priced
+                        at (WS13); absent when the gateway's series names no kind.
+                      properties:
+                        cacheRead:
+                          format: int64
+                          type: integer
+                        cacheWrite:
+                          format: int64
+                          type: integer
+                        input:
+                          format: int64
+                          type: integer
+                        output:
+                          format: int64
+                          type: integer
+                      type: object
                     trigger:
                       description: Why the run exists.
                       enum:

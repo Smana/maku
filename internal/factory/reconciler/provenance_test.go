@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -39,6 +40,37 @@ func TestARunRecordsWhatItRanOn(t *testing.T) {
 	if p.CompositionRevision != "xagentruns.cloud.ogenki.io-41b6efe" || p.HarnessImage != image ||
 		!slices.Equal(p.ServedModels, []string{"claude-opus-5-5", "glm-5.3"}) {
 		t.Fatalf("after: %+v", p)
+	}
+}
+
+// WS13: a run's record keeps its tokens by kind, each at the most the meter read, and has none until it read one.
+func TestARunRecordsItsTokensByKind(t *testing.T) {
+	g := newRig(t, issueTask("3buqdlot", 7, "x"))
+	g.reconcile(t, "3buqdlot", 3)
+	costs := fakeCosts{}
+	g.r.Costs = costs
+	for _, tick := range []struct {
+		name string
+		read meter.ModelUsage
+		want v1alpha1.TokenKinds
+	}{
+		{"an untyped reading", meter.ModelUsage{}, v1alpha1.TokenKinds{}},
+		{"a typed one", meter.ModelUsage{Input: 100, CacheRead: 80, CacheWrite: 5, Output: 7}, v1alpha1.TokenKinds{Input: 100, CacheRead: 80, CacheWrite: 5, Output: 7}},
+		{"a tick that did not see the run", meter.ModelUsage{}, v1alpha1.TokenKinds{Input: 100, CacheRead: 80, CacheWrite: 5, Output: 7}},
+		{"a new factory, after the gateway restarted", meter.ModelUsage{Input: 40, Output: 9}, v1alpha1.TokenKinds{Input: 100, CacheRead: 80, CacheWrite: 5, Output: 9}},
+	} {
+		costs[rid(0)] = meter.Cost{MicroUSD: 10, Kinds: tick.read}
+		rec := g.reconcile(t, "3buqdlot", 1).Status.Runs[0]
+		if rec.TokensByKind != tick.want {
+			t.Errorf("%s: %+v, want %+v", tick.name, rec.TokensByKind, tick.want)
+		}
+		raw, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if has := strings.Contains(string(raw), "tokensByKind"); has == (tick.want == v1alpha1.TokenKinds{}) {
+			t.Errorf("%s: %s", tick.name, raw)
+		}
 	}
 }
 

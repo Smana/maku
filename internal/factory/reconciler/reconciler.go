@@ -1792,6 +1792,7 @@ func (r *Reconciler) price(ctx context.Context, t *v1alpha1.Task) {
 		if c, ok := r.Costs.Get(rec.ID); ok {
 			served(&rec.Provenance, c.Served)
 			rec.CostMicroUSD = max(rec.CostMicroUSD, c.MicroUSD)
+			byKind(&rec.TokensByKind, c.Kinds)
 			if rec.Unpriced == "" {
 				rec.Unpriced = c.Why
 			}
@@ -1805,6 +1806,12 @@ func (r *Reconciler) price(ctx context.Context, t *v1alpha1.Task) {
 			"cap", t.Spec.Budget.TaskTokens)
 		record(ctx, func(ctx context.Context) { r.Metrics.RunBudgetFallback(ctx, "task", why) })
 	}
+}
+
+// byKind raises k, a run's recorded tokens by kind, to what the meter read: a tick with no reading lowers nothing.
+func byKind(k *v1alpha1.TokenKinds, read meter.ModelUsage) {
+	k.Input, k.CacheRead = max(k.Input, read.Input), max(k.CacheRead, read.CacheRead)
+	k.CacheWrite, k.Output = max(k.CacheWrite, read.CacheWrite), max(k.Output, read.Output)
 }
 
 func unpriced(t *v1alpha1.Task) string {
