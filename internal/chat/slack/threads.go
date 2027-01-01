@@ -9,16 +9,12 @@ import (
 	"github.com/Smana/maku/internal/chat"
 )
 
-// coordinationParent is the coordination marker a parent's row carries on the broker's wire
-// (chat.Thread.Coordination): the thread is told the family, recomputed at every event.
-const coordinationParent = "parent"
-
 // errNoBinding is a Patch for a room the thread store does not bind.
 var errNoBinding = errors.New("slack: the room has no thread binding")
 
 // Thread is where a room filed from Slack is followed (R25): the binding Put writes (channel, thread,
 // repository, who asked and who filed) and the per-room state only Patch changes (its end line, its
-// done mention, its coordination marker). IsDM is the broker's, derived from the channel.
+// done mention). IsDM is the broker's, derived from the channel.
 type Thread struct {
 	Channel    string
 	TS         string
@@ -33,9 +29,6 @@ type Thread struct {
 	// DoneMentioned records that the thread's done notification has already mentioned once (G6),
 	// so later end-line updates (room.merged after room.ended, or a revert) do not mention again.
 	DoneMentioned bool
-	// Coordination marks a coordination parent's thread (v4): its deliveries are recomputed against
-	// the channel at every event (projectCoordination), never posted as a single room's line.
-	Coordination bool
 	// RootMessageID is the ts of the universal repo channel feed's live-edited root message (D8),
 	// empty for threads without a live-edited feed root.
 	RootMessageID string
@@ -63,7 +56,7 @@ func (t Thread) actorFor(reason string) string {
 
 // Threads is the thread map, the broker's /api/chat/threads in production (BrokerThreads). Put binds
 // a room at its first write and sends only the binding (channel, thread, repository, author, filer);
-// the end line, the done mention and the coordination marker change only through Patch.
+// the end line and the done mention change only through Patch.
 type Threads interface {
 	Put(ctx context.Context, room string, t Thread) error
 	Get(ctx context.Context, room string) (Thread, bool, error)
@@ -89,7 +82,7 @@ func (b BrokerThreads) Get(ctx context.Context, room string) (Thread, bool, erro
 		return Thread{}, false, err
 	}
 	return Thread{Channel: t.Channel, TS: t.Thread, Repository: t.Repository, Author: t.Author, Filer: t.Filer,
-		EndTS: t.EndMessage, DoneMentioned: t.DoneMentioned, Coordination: t.Coordination == coordinationParent,
+		EndTS: t.EndMessage, DoneMentioned: t.DoneMentioned,
 		RootMessageID: t.RootMessageID, ProjectID: t.ProjectID, IsDM: t.IsDM}, true, nil
 }
 

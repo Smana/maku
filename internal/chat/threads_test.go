@@ -49,7 +49,7 @@ func TestBrokerThreadStore_UpsertLookupPatch(t *testing.T) {
 	expires := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 	row := `{"channel":"D0123ABC","thread":"1729.0001","room":"26zfnuxm","repository":"Smana/x","author":"U02DEF",` +
 		`"filer":"U02DEF","feedChannel":"C0FEED","feedMessage":"1729.0002","taskID":"t-26zfnuxm","rootMessageId":"1729.0001",` +
-		`"projectId":"pppppppp","endMessage":"1729.0009","doneMentioned":true,"coordination":"p-1","isDM":true,"expiresAt":"2026-12-29T12:00:00Z"}`
+		`"projectId":"pppppppp","endMessage":"1729.0009","doneMentioned":true,"isDM":true,"expiresAt":"2026-12-29T12:00:00Z"}`
 	upkeep := `{"channel":"D0123ABC","thread":"1729.0001","room":"bbbbbbbb","repository":"Smana/x"}`
 	stored := `{"thread":` + row + `}`
 	var mu sync.Mutex
@@ -101,7 +101,7 @@ func TestBrokerThreadStore_UpsertLookupPatch(t *testing.T) {
 
 	want := Thread{Channel: "D0123ABC", Thread: "1729.0001", Room: "26zfnuxm", Repository: "Smana/x", Author: "U02DEF", Filer: "U02DEF",
 		FeedChannel: "C0FEED", FeedMessage: "1729.0002", TaskID: "t-26zfnuxm", RootMessageID: "1729.0001", ProjectID: "pppppppp",
-		EndMessage: "1729.0009", DoneMentioned: true, Coordination: "p-1", IsDM: true, ExpiresAt: expires}
+		EndMessage: "1729.0009", DoneMentioned: true, IsDM: true, ExpiresAt: expires}
 	// R-B2: a thread hosts many rooms, an upkeep row with no author or filer among them.
 	rows, err := s.ByThread(ctx, "D0123ABC", "1729.0001")
 	wantRows := []Thread{want, {Channel: "D0123ABC", Thread: "1729.0001", Room: "bbbbbbbb", Repository: "Smana/x"}}

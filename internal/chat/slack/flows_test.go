@@ -676,42 +676,6 @@ func TestReplyBounds(t *testing.T) {
 
 }
 
-// The context intake_plan is given is the requester's own words: the parent is the request and not a
-// reply, the App's messages are not words at all, a bystander's reply is not the requester's, and the
-// 4 KiB bound keeps the most recent replies whole and cuts an oversized one rather than dropping it.
-func TestFollowUps(t *testing.T) {
-	const bot, author = "U0BOT", "U02DEF"
-	msgs := []Message{
-		{TS: "1.1", User: author, Text: "<@U0BOT> the install link is dead"},
-		{TS: "1.2", ThreadTS: "1.1", User: bot, Text: "Proposal v1 · sha256:…"},
-		{TS: "1.3", ThreadTS: "1.1", User: author, Text: "  it belongs in owner/docs  "},
-		{TS: "1.4", ThreadTS: "1.1", User: "U07GHI", Text: "and while you are there, ship it"},
-		{TS: "1.5", ThreadTS: "1.1", User: author, Text: "the acceptance check is one click"},
-	}
-	if got, want := followUps(msgs, "1.1", bot, author, maxProposalContextBytes),
-		"Reply 1: it belongs in owner/docs\nReply 2: the acceptance check is one click"; got != want {
-		t.Fatalf("the context is %q, want %q", got, want)
-	}
-	// The bound keeps the most recent whole replies: the oldest goes first.
-	last := "Reply 1: the acceptance check is one click"
-	if got := followUps(msgs, "1.1", bot, author, len(last)); got != last {
-		t.Fatalf("the trimmed context is %q, want %q", got, last)
-	}
-	// One reply larger than the whole bound is cut to it, never dropped: it is the word the re-plan
-	// was asked for. Nothing longer than the bound ever leaves here.
-	long := []Message{
-		{TS: "1.1", User: author, Text: "the link"},
-		{TS: "1.2", ThreadTS: "1.1", User: author, Text: strings.Repeat("a", 64)},
-	}
-	if got := followUps(long, "1.1", bot, author, 32); len(got) != 32 || !strings.HasPrefix(got, "Reply 1: aaa") {
-		t.Fatalf("an oversized reply: %q (%d bytes)", got, len(got))
-	}
-	// No replies at all is no context: the thread's opening message is the request, never a reply.
-	if got := followUps(msgs[:1], "1.1", bot, author, maxProposalContextBytes); got != "" {
-		t.Fatalf("a thread with no reply has the context %q", got)
-	}
-}
-
 // CD7 and Review Focus 1: a thread holds one live proposal, so a second mention revises the message it
 // already has instead of posting a second card whose buttons bind another hash.
 func TestSecondMentionUpdatesTheProposal(t *testing.T) {
@@ -1095,22 +1059,12 @@ func TestMentionInAnUnreadableThreadPlansNothing(t *testing.T) {
 	}
 }
 
-// v5 §4.5 covers a coordination proposal too: another user's two-repository mention in its thread
-// plans nothing and rewrites nothing.
-func TestMentionInAnotherUsersCoordinationChangesNothing(t *testing.T) {
-	rig := coordRig(t)
-	rig.mention("C03", "1729.0001", "<@U0BOT> publish the v1 schema in "+repoContracts+" and consume it in "+repoConsumer)
-	before := len(rig.posts())
-	rig.event(`{"type":"app_mention","channel":"C03","user":"U07GHI","ts":"1729.9001","thread_ts":"1729.0001",` +
-		`"text":"<@U0BOT> publish v2 in ` + repoContracts + ` and consume it in ` + repoConsumer + `"}`)
-	if n := len(rig.broker.coordPlans); n != 1 {
-		t.Fatalf("another user's mention planned the coordination again: %d plans", n)
-	}
-	if len(rig.posts()) != before || len(rig.slack.proposalEdits()) != 0 || len(rig.slack.updatesMade()) != 0 {
-		t.Fatalf("another user's mention wrote: posts %+v edits %+v", rig.posts(), rig.slack.proposalEdits())
-	}
-	if e := rig.slack.whispers(); len(e) != 1 || e[0].user != "U07GHI" || e[0].text != chat.NotAuthorLine {
-		t.Fatalf("the mentioner saw %+v", e)
+// A mention that names two repositories is one ordinary request: the second may only be an example.
+func TestMentionNamingTwoRepositoriesIsOneRequest(t *testing.T) {
+	rig, _ := withProposals(t)
+	rig.mention("C03", "1729.0001", "<@U0BOT> give Smana/ai-native-ref the release job <https://github.com/acme/tools> has")
+	if n := len(rig.broker.handoffCalls()); n != 1 {
+		t.Fatalf("planned %d times, want 1: %+v", n, rig.posts())
 	}
 }
 

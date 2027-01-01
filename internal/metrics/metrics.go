@@ -969,9 +969,7 @@ func (s *Set) IntentClassifySeconds(ctx context.Context, d time.Duration) {
 type SlackProposals struct {
 	updates          metric.Int64Counter
 	answers          metric.Int64Counter
-	projections      metric.Int64Counter
 	intents          metric.Int64Counter
-	abandoned        metric.Int64Counter
 	feedThreads      metric.Int64Counter
 	modalSubmissions metric.Int64Counter
 	projectCards     metric.Int64Counter
@@ -998,14 +996,6 @@ func NewSlackProposals(meter metric.Meter) (*SlackProposals, error) {
 		metric.WithDescription("Replies read by tier and intent, by the closed outcome (natural-language intents).")); err != nil {
 		return nil, fmt.Errorf("metrics: slack_intents_total: %w", err)
 	}
-	if p.projections, err = meter.Int64Counter("slack_coordination_projection_total",
-		metric.WithDescription("Coordination deliveries, by what the thread's channel may see: full, coarse or dropped (v4).")); err != nil {
-		return nil, fmt.Errorf("metrics: slack_coordination_projection_total: %w", err)
-	}
-	if p.abandoned, err = meter.Int64Counter("slack_coordination_bind_abandoned_total",
-		metric.WithDescription("Coordination parents whose room could not be bound to their Slack thread within the budget.")); err != nil {
-		return nil, fmt.Errorf("metrics: slack_coordination_bind_abandoned_total: %w", err)
-	}
 	if p.feedThreads, err = meter.Int64Counter("slack_feed_threads_total",
 		metric.WithDescription("Universal repository channel feed thread operations, by feedMode and closed outcome (D8).")); err != nil {
 		return nil, fmt.Errorf("metrics: slack_feed_threads_total: %w", err)
@@ -1019,20 +1009,6 @@ func NewSlackProposals(meter metric.Meter) (*SlackProposals, error) {
 		return nil, fmt.Errorf("metrics: slack_project_cards_total: %w", err)
 	}
 	return &p, nil
-}
-
-// projectionOutcome is outcome when slack_coordination_projection_total knows it, else "other".
-func projectionOutcome(outcome string) string {
-	switch outcome {
-	case "full", "coarse", "dropped":
-		return outcome
-	}
-	return "other"
-}
-
-// CoordinationProjection counts one coordination delivery by its channel's projection.
-func (p *SlackProposals) CoordinationProjection(ctx context.Context, outcome string) {
-	p.projections.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", projectionOutcome(outcome))))
 }
 
 // ProposalUpdate counts one proposal action (CD7): mention, reply, confirm, cancel, repost or
@@ -1153,10 +1129,6 @@ func (s *Set) WebhookDisabled(ctx context.Context, subscriber string, disabled b
 	}
 	s.webhookDisabled.Record(ctx, v, metric.WithAttributes(attribute.String("subscriber", subscriber)))
 }
-
-// CoordinationBindAbandoned counts one coordination parent the Slack App gave up binding to its thread
-// (slack_coordination_bind_abandoned_total).
-func (p *SlackProposals) CoordinationBindAbandoned(ctx context.Context) { p.abandoned.Add(ctx, 1) }
 
 func feedModeLabel(mode string) string {
 	switch mode {

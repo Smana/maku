@@ -362,11 +362,9 @@ type slackRecorder struct {
 
 // The App finds these families on its Recorder by assertion: a missing method would count nothing.
 var (
-	_ slack.ProjectionRecorder       = (*slackRecorder)(nil)
-	_ slack.CoordinationBindRecorder = (*slackRecorder)(nil)
-	_ slack.FeedRecorder             = (*slackRecorder)(nil)
-	_ slack.ModalRecorder            = (*slackRecorder)(nil)
-	_ slack.ProjectCardRecorder      = (*slackRecorder)(nil)
+	_ slack.FeedRecorder        = (*slackRecorder)(nil)
+	_ slack.ModalRecorder       = (*slackRecorder)(nil)
+	_ slack.ProjectCardRecorder = (*slackRecorder)(nil)
 )
 
 func newSlackRecorder(exp *metrics.Exporter) (*slackRecorder, error) {
@@ -384,12 +382,6 @@ func newSlackRecorder(exp *metrics.Exporter) (*slackRecorder, error) {
 		return nil, fmt.Errorf("metrics: slack recorder: %w", err)
 	}
 	return &slackRecorder{requests: c, proposals: proposals, socket: socket}, nil
-}
-
-// CoordinationBindAbandoned counts one coordination parent not followed in its thread under
-// maku_slack_coordination_bind_abandoned_total.
-func (r *slackRecorder) CoordinationBindAbandoned(ctx context.Context) {
-	r.proposals.CoordinationBindAbandoned(ctx)
 }
 
 // SocketState records maku_slack_socket_state: whether Socket Mode's connection is up.
@@ -413,12 +405,6 @@ func (r *slackRecorder) ThreadAnswer(ctx context.Context, question string) {
 // SlackIntent counts one reply tier 1 read under maku_slack_intents_total{tier, intent, outcome}.
 func (r *slackRecorder) SlackIntent(ctx context.Context, tier, intent, outcome string) {
 	r.proposals.SlackIntent(ctx, tier, intent, outcome)
-}
-
-// CoordinationProjection counts one coordination delivery under
-// maku_slack_coordination_projection_total{outcome}.
-func (r *slackRecorder) CoordinationProjection(ctx context.Context, outcome string) {
-	r.proposals.CoordinationProjection(ctx, outcome)
 }
 
 // FeedThread counts one universal repository channel feed operation under

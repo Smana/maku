@@ -56,8 +56,8 @@ type BrokerAPI interface {
 	// Decide records one decide:approve or decide:deny click on the broker's /api/chat/decisions:
 	// the only thing the App decides, and only for forge.push.
 	Decide(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
-	// Task and Inbox are the reads a filed thread makes (UX4): Task for status, coordination, changes
-	// and PR, Inbox for what needs a person in that room.
+	// Task and Inbox are the reads a filed thread makes (UX4): Task for status, changes and PR, Inbox
+	// for what needs a person in that room.
 	Task(ctx context.Context, room string) (TaskResult, error)
 	Inbox(ctx context.Context, room string) ([]summary.Need, error)
 	// Stop, Retry and Answer record one confirmed click on /api/chat/{stops,retries,answers}.
@@ -79,10 +79,6 @@ type BrokerAPI interface {
 	// IntentClassify is tier 1's one read-only classification of a reply tier 0 does not know
 	// (natural-language intents): a label, never an action. ErrUnknownTool is a broker without it.
 	IntentClassify(ctx context.Context, in IntentRequest) (IntentResult, error)
-	// CoordinationPlan and CoordinationDraft are a two-repository mention's planner and its parent's
-	// draft (v4): neither confirms, files nor runs anything.
-	CoordinationPlan(ctx context.Context, in CoordinationPlanRequest) (CoordinationPlanResult, error)
-	CoordinationDraft(ctx context.Context, parent string, res CoordinationPlanResult, onBehalfOf string) error
 	// RoutineDigest reads GET /api/routines/digest for an upkeep channel's weekly scorecard.
 	RoutineDigest(ctx context.Context, repos []string, window string) (RoutineDigest, error)
 	// Home is one linked user's needs and open rooms (GET /api/chat/home), what the top-level
@@ -185,7 +181,6 @@ type App struct {
 	Metrics             Recorder
 	Logger              *slog.Logger
 
-	binds        binder               // coordination parents waiting for their room to be minted (coordbind.go)
 	projectCards projectCardDebouncer // debounced project.updated card refreshes per (channel, project) (projectcard.go)
 
 	events, deliveries seen // event_id and webhook-id
@@ -419,9 +414,8 @@ func (a *App) Wait(ctx context.Context) error {
 	}
 	a.digestMu.Unlock()
 	done := make(chan struct{})
-	a.binds.stop()
 	a.projectCards.stop()
-	go func() { a.workers.Wait(); a.digestWG.Wait(); a.binds.wg.Wait(); a.projectCards.wg.Wait(); close(done) }()
+	go func() { a.workers.Wait(); a.digestWG.Wait(); a.projectCards.wg.Wait(); close(done) }()
 	select {
 	case <-done:
 		return nil

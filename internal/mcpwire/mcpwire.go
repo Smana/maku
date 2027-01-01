@@ -43,12 +43,6 @@ const (
 	// writes the fenced brief pack under .git/maku/resume/<room>/, records the takeover, and
 	// returns the pack path. Local, like RoomCheckout; it never launches an agent.
 	RoomResume = "room_resume"
-	// CoordinationCheckout is maku mcp's parent checkout (v4 MR14): every child of a family at its
-	// exact commit. Local, like RoomCheckout; it confirms, files, merges and recovers nothing.
-	CoordinationCheckout = "coordination_checkout"
-	// CoordinationOpen is maku mcp's draft opener (v4): a coordination_plan result stored as its
-	// parent's draft, as the developer. It confirms nothing.
-	CoordinationOpen = "coordination_open"
 	// IntentClassify is the Slack App's read-only classification of a thread reply (natural-language
 	// intents, SI3): a label and a span, never an action.
 	IntentClassify = "intent_classify"

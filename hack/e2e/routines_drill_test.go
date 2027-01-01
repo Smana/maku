@@ -1728,7 +1728,7 @@ func (d *drillThreads) Put(_ context.Context, room string, t slack.Thread) error
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	old := d.m[room]
-	t.EndTS, t.DoneMentioned, t.Coordination = old.EndTS, old.DoneMentioned, old.Coordination
+	t.EndTS, t.DoneMentioned = old.EndTS, old.DoneMentioned
 	d.m[room] = t
 	return nil
 }
