@@ -88,7 +88,7 @@ an image, a chart, a package. A repository that says in its `.github/maku.yaml` 
 
 The page shows each release between the issues it gathers and those that come after it. Once all of the first are
 merged and one of the others is started, it asks whoever may push a tag there: **Release web**. Maku makes no release,
-and sees the new tag by itself:
+and sees the new tag by itself. On the web page, a version's name opens its workflow runs on GitHub:
 
 | The page says | What it means, and what to do |
 |---|---|

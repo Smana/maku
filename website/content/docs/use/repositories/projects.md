@@ -28,7 +28,7 @@ project is and who may see it, read [Projects]({{< relref "/docs/concepts/projec
 
 ## 1. Label the umbrella issue
 
-Open or pick the issue that describes the feature, and put the project label on it:
+Put the project label on the issue that describes the feature:
 
 ```bash
 gh issue edit 412 --repo acme/platform --add-label maku/project
@@ -80,6 +80,8 @@ On the project's page ([web UI]({{< relref "/docs/use/interfaces/web-ui.md#proje
   amount, or the cost so far before a Start. What needs you comes next, each with its button.
 - Then the steps: a finished one on one line, the others as cards that open the room and say
   [where each issue stands]({{< relref "/docs/concepts/projects.md#the-order-of-the-steps" >}}).
+- Between two repositories, [the release that comes first]({{< relref "/docs/concepts/projects.md#between-two-repositories" >}}),
+  and whether it waits for you.
 - **Last synced** says when the factory last read the project from GitHub, and a line warns you
   when it has stopped.
 - A line under the steps counts what is not listed: members you cannot read, members in

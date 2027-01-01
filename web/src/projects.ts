@@ -48,8 +48,17 @@ export interface ProjectMember {
   pullRequests?: ProjectPullRequest[]; costMicroUSD: number; project?: string;
 }
 
-// One step: issues that wait for nothing but earlier steps. restricted counts those the viewer cannot see.
-export interface ProjectStep { number: number; state: "done" | "now" | "later"; members: ProjectMember[]; restricted?: number }
+// What another repository has to release before a step: a person makes the version. title and text say how far it
+// is, in one sentence; need is what it asks of a viewer who can make it. Once there is a version, title and need
+// start with the repository's name and the version (see withRuns).
+export interface ProjectRelease {
+  repository: string; state: "waiting" | "unseen" | "running" | "failed" | "passed" | "done"; title: string; text: string;
+  waitedBy?: number; need?: string;
+}
+
+// One step: issues that wait for nothing but earlier steps, and for the releases that come before it. restricted
+// counts those the viewer cannot see.
+export interface ProjectStep { number: number; state: "done" | "now" | "later"; releases?: ProjectRelease[]; members: ProjectMember[]; restricted?: number }
 
 // project/v1, GET /api/projects/{id}. costMicroUSD is absent while restricted is above zero. amount is there once
 // people started the project, pending counts the issues a Start approved and no work has begun on, start is what the
@@ -249,7 +258,7 @@ function issueTitle(m: ProjectMember): HTMLElement {
 
 // What waits for its turn, and for nobody, draws an hourglass and has no fill (data-held): the clock is for what
 // waits for a person.
-const HELD = ["paused", "circle", "hidden", "blocked", "amount", "tomorrow", "next"];
+const HELD = ["paused", "circle", "hidden", "blocked", "release", "amount", "tomorrow", "next"];
 
 // memberCard is one issue. quiet leaves out where it stands, when the heading above says so.
 function memberCard(m: ProjectMember, home: string, quiet = false): HTMLLIElement {
@@ -295,15 +304,45 @@ function finishedPart(members: ProjectMember[], home: string): HTMLElement[] {
   return [fold];
 }
 
+// markOf is what stands on the steps' line, for the eye alone: the words beside it say the same.
+function markOf(sign: Node | string): HTMLElement {
+  const mark = el("span", { className: "project-mark" });
+  mark.setAttribute("aria-hidden", "true");
+  mark.append(sign);
+  return mark;
+}
+
+// withRuns is a release's title, or what it asks, each version in it a link to what GitHub ran for that tag. No tag
+// holds a space.
+function withRuns(words: string, r: ProjectRelease, home: string): (Node | string)[] {
+  if (r.state === "waiting" || r.state === "unseen") return [words]; // no version has it yet
+  const name = `${repoIn(home, r.repository)} `;
+  if (!words.startsWith(name)) return [words];
+  return [name, ...words.slice(name.length).split(/(, | and |: .*)/s).filter(Boolean).map((part) =>
+    part.includes(" ") ? part : outLink(part, `https://github.com/${r.repository}/actions?query=${encodeURIComponent(`branch:${part}`)}`))];
+}
+
+// releaseItem is a release on the steps' line, in one sentence.
+export function releaseItem(r: ProjectRelease, step: number, home: string): HTMLLIElement {
+  const li = el("li", { className: "project-step project-release" });
+  li.dataset.keep = `release ${r.repository} ${step}`;
+  li.dataset.state = r.state;
+  li.dataset.asks = String(!!r.need);
+  const title = el("strong", { className: "project-title" });
+  title.append(...withRuns(r.title, r, home));
+  const words = el("p");
+  words.append(title, " ", el("span", { className: "project-how", textContent: r.text }));
+  li.append(markOf(icon(r.state === "done" ? "check" : r.state === "failed" ? "x" : "tag")), words);
+  return li;
+}
+
 function stepItem(s: ProjectStep, home: string): HTMLLIElement {
   const li = el("li", { className: "project-step" });
   li.dataset.keep = `step ${s.number}`;
   li.dataset.state = s.state;
   if (s.state === "now") li.setAttribute("aria-current", "step");
   // The mark is the heading for the eye; a finished step shows it alone, beside its one line.
-  const mark = el("span", { className: "project-mark" });
-  mark.setAttribute("aria-hidden", "true");
-  mark.append(s.state === "done" ? icon("check") : String(s.number));
+  const mark = markOf(s.state === "done" ? icon("check") : String(s.number));
   const name = el("h2", { className: s.state === "done" ? "sr-only" : "project-step-name",
     textContent: dotted(`Step ${s.number}`, s.state !== "later" && s.state) });
   li.append(mark, name);
@@ -319,6 +358,18 @@ function stepItem(s: ProjectStep, home: string): HTMLLIElement {
   return li;
 }
 
+const waitWords = (n = 0): string => (n > 0 ? plural(n, "issue waits for it", "issues wait for it") : "");
+
+// releaseNeed asks for a release, which is made outside Maku: there is nothing to press here.
+function releaseNeed(r: ProjectRelease, need: string, step: number, home: string): HTMLLIElement {
+  const li = el("li", { className: "project-need" });
+  li.dataset.keep = `need release ${r.repository} ${step}`;
+  const ask = el("p", { className: "project-need-ask" });
+  ask.append(...withRuns(need, r, home));
+  li.append(icon("clock"), ask, el("p", { className: "project-need-why", textContent: waitWords(r.waitedBy) }));
+  return li;
+}
+
 // needItem is one thing the project waits on the viewer for: the act, the issue, and what it holds back.
 function needItem(m: ProjectMember, need: ProjectNeed, home: string): HTMLLIElement {
   const li = el("li", { className: "project-need" });
@@ -326,7 +377,7 @@ function needItem(m: ProjectMember, need: ProjectNeed, home: string): HTMLLIElem
   const act = el("a", { className: "primary", href: cardLink(need.room, need), textContent: need.label });
   act.setAttribute("aria-label", `${need.label}: ${m.title}`);
   li.append(icon("clock"), el("p", { className: "project-need-ask", textContent: need.text }),
-    el("p", { className: "project-need-why", textContent: dotted(`${nameOf(m, home)} ${m.title}`, !!m.waitedBy && plural(m.waitedBy, "issue waits for it", "issues wait for it")) }), act);
+    el("p", { className: "project-need-why", textContent: dotted(`${nameOf(m, home)} ${m.title}`, waitWords(m.waitedBy)) }), act);
   return li;
 }
 
@@ -350,7 +401,13 @@ function projectBody(v: ProjectView, presses: ProjectPresses, now: number): Node
   const end = control(v, presses.press, now);
   if (end) summary.append(end);
   const out: Node[] = [summary, presses.said[0], ...note(v)];
-  const needs = [...amountNeed(v, presses.press), ...v.steps.flatMap((s) => s.members).flatMap((m) => (m.need ? [needItem(m, m.need, v.repository)] : []))];
+  const needs = [
+    ...amountNeed(v, presses.press),
+    ...v.steps.flatMap((s) => [
+      ...(s.releases ?? []).flatMap((r) => (r.need ? [releaseNeed(r, r.need, s.number, v.repository)] : [])),
+      ...s.members.flatMap((m) => (m.need ? [needItem(m, m.need, v.repository)] : [])),
+    ]),
+  ];
   if (needs.length > 0) {
     const list = el("ul", { className: "project-needs" });
     list.setAttribute("aria-label", "Needs you");
@@ -361,7 +418,7 @@ function projectBody(v: ProjectView, presses: ProjectPresses, now: number): Node
     out.push(el("p", { className: "project-empty", textContent: "No members you can see yet. Add sub-issues to the umbrella issue on GitHub." }));
   } else {
     const steps = el("ol", { className: "rooms project-steps" });
-    steps.append(...v.steps.map((s) => stepItem(s, v.repository)));
+    steps.append(...v.steps.flatMap((s) => [...(s.releases ?? []).map((r) => releaseItem(r, s.number, v.repository)), stepItem(s, v.repository)]));
     out.push(steps);
   }
   out.push(unstarted(v, presses, (m, quiet) => memberCard(m, v.repository, quiet)));
