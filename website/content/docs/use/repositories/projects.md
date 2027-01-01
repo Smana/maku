@@ -117,14 +117,13 @@ project at once, with its Starts: running tasks go on, and those still waiting e
 
 ## File work into a project {#file-work-into-a-project}
 
-Step 2 adds an issue that already exists. To have Maku write the issue, put it under the
-umbrella and start it in one go, name the project when you hand the work over. A project is named by
-its id (`maku projects` lists it), by its umbrella issue as `owner/name#N`, or by that issue's URL.
+Step 2 adds an existing issue. Name the project at handoff to file under the umbrella and start it
+in one go, by id (`maku projects` lists it), by umbrella issue as `owner/name#N`, or by its URL.
 
 | From | How |
 |---|---|
 | A coding agent | Ask it to hand the work to Maku "in the project `acme/platform#412`". It calls `handoff` with `project`, and `start` files the issues for your linked GitHub login |
-| The web UI | Open the project and choose **New task**. The form opens with a `Project:` line; **Remove** drops it |
+| The web UI | Open the project and choose **New task**. The form opens with a `Project:` line; **Remove** drops it. You start the plan on [its own page]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-in-a-project" >}}) |
 | A terminal | `maku start --project acme/platform#412 "fix the dead install link"` |
 
 One handoff holds up to 20 issues, in several repositories of one GitHub owner. Ask for a new project

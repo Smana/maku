@@ -396,6 +396,7 @@ Escape closes it and goes back to its box, and in one column it is a band under 
 - **Focus:** the ring below.
 - **A draft is never lost:** the New task form keeps its text, repository, project and plan in
   `sessionStorage`, and the address says it is open (`?new=1`). Starting the task drops the draft.
+  A plan in a project opens on its own page, and the form keeps the link.
   A plan takes the focus when it arrives; once the request changes, it says it is out of date and Start waits.
 - **An act on its way:** `busy` (`busy.ts`): the pressed button is disabled and `aria-busy`, and its
   label says what it does ("Planning…", "Approving…"). The answer, good or bad, is one line with

@@ -9,7 +9,7 @@
 import { actOnTip, fetchAdvice, type Tip } from "./advice-api";
 import { outLink } from "./links";
 import { usd } from "./format";
-import { api, SignInRequired } from "./api";
+import { api, nav, SignInRequired } from "./api";
 import { busy as waiting } from "./busy";
 import { button, el, labelled, named } from "./controls";
 import { icon } from "./icons";
@@ -95,6 +95,7 @@ interface HandoffCheckResponse {
   repository?: string;
   project?: HandoffProject;
   filed?: FiledIssue[]; // filed already, by an earlier start from anywhere: a start files only the rest
+  approval?: object; // a plan in a project that is read and started on a page of its own (plan-page.ts)
   tip?: Tip;
   plan?: {
     repository?: string;
@@ -544,6 +545,20 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     void checkHandoff(currentId, {}, false);
   } });
 
+  // renderReady leads to the page of a plan that has its own, at once when the plan has just arrived.
+  const renderReady = (checked: HandoffCheckResponse, arrived: boolean) => {
+    currentChecked = checked;
+    plan = checked.id;
+    keep(); // the way back from there ends here
+    const href = `/plans/${encodeURIComponent(plan)}`;
+    const line = el("p", { className: "new-task-filed", textContent: "The plan is ready. " });
+    line.append(el("a", { href, textContent: "Read it, then start it" }));
+    preview.hidden = false;
+    preview.replaceChildren(line, stale);
+    checkStale();
+    if (arrived) nav.go(href);
+  };
+
   const renderNotLinked = () => {
     preview.hidden = false;
     preview.replaceChildren(linkGitHubNotice());
@@ -726,7 +741,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
         return;
       }
       const checked = (await r.json()) as HandoffCheckResponse;
-      renderChecked(checked, arrived);
+      if (checked.approval) renderReady(checked, arrived);
+      else renderChecked(checked, arrived);
     } catch (err) {
       if (!(err instanceof SignInRequired)) {
         showNotice(`Could not check the plan: ${err instanceof Error ? err.message : String(err)}`);
