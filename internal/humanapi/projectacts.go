@@ -89,7 +89,7 @@ func (s *Server) projectAct(w http.ResponseWriter, r *http.Request, act string, 
 		}
 		may, err := s.mayStartTasks(ctx, p, repository)
 		if err != nil {
-			s.log().Warn("who may start tasks is unverified", "repository", repository, errAttr(err))
+			s.log().Warn("who may start tasks is unverified", "repository", logSafe(repository), errAttr(err))
 			refuseJSON(w, http.StatusServiceUnavailable, "access_unverified")
 			return
 		}
