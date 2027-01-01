@@ -706,8 +706,8 @@ git commit -m "fix(factory): a repeated read of GitHub is free"
 - Consumes: `forge.Options`, `forge.Connect`, `(*repoConns).connectGH`
 - Produces:
   - `type forge.Allowance struct{ Resource string; Remaining, Limit int64 }`
-  - `forge.Options.Allowance func(context.Context, Allowance)`: nil hears nothing
-  - `(*fmetrics.Set).GitHubAllowance(ctx context.Context, owner, resource string, remaining, limit int64)`, in place of `GitHubRemaining`
+  - `forge.Options.Allowance func(Allowance)`: nil hears nothing
+  - `(*fmetrics.Set).GitHubAllowance(owner, resource string, remaining, limit int64)`, in place of `GitHubRemaining`
   - `(*repoConns).options(cfg *config.Config, repository string) forge.Options`
 
 - [ ] **Step 1: Write the failing tests**
@@ -715,11 +715,9 @@ git commit -m "fix(factory): a repeated read of GitHub is free"
 ````diff
 --- a/internal/app/factory_repos_test.go
 +++ b/internal/app/factory_repos_test.go
-@@ -4,10 +4,13 @@ package app
- 
+@@ -5,9 +5,11 @@ package app
  import (
  	"bytes"
-+	"context"
  	"errors"
 +	"fmt"
  	"log/slog"
@@ -729,7 +727,7 @@ git commit -m "fix(factory): a repeated read of GitHub is free"
  	"strings"
  	"testing"
  
-@@ -169,3 +172,18 @@ func TestAConnectionErrorNamesItsApp(t *testing.T) {
+@@ -169,3 +171,18 @@ func TestAConnectionErrorNamesItsApp(t *testing.T) {
  		t.Errorf("connectMerger: %v", err)
  	}
  }
@@ -738,60 +736,65 @@ git commit -m "fix(factory): a repeated read of GitHub is free"
 +func TestAConnectionsAllowanceIsMeasured(t *testing.T) {
 +	c := newRepoConns(slog.New(slog.DiscardHandler))
 +	hear := c.options(&config.Config{}, "acme/api").Allowance
-+	hear(t.Context(), forge.Allowance{Resource: "core", Remaining: 1, Limit: 2}) // before the metrics exist
++	hear(forge.Allowance{Resource: "core", Remaining: 1, Limit: 2}) // before the metrics exist
 +	var got []string
-+	c.allowance = func(_ context.Context, owner, resource string, remaining, limit int64) {
++	c.allowance = func(owner, resource string, remaining, limit int64) {
 +		got = append(got, fmt.Sprintf("%s %s %d/%d", owner, resource, remaining, limit))
 +	}
-+	hear(t.Context(), forge.Allowance{Resource: "core", Remaining: 900, Limit: 5000})
++	hear(forge.Allowance{Resource: "core", Remaining: 900, Limit: 5000})
 +	if !slices.Equal(got, []string{"acme core 900/5000"}) {
 +		t.Fatalf("measured %q", got)
 +	}
 +}
 --- a/internal/factory/fmetrics/fmetrics_test.go
 +++ b/internal/factory/fmetrics/fmetrics_test.go
-@@ -134,7 +134,7 @@ func TestEverySection7MetricIsExposed(t *testing.T) {
+@@ -134,7 +134,6 @@ func TestEverySection7MetricIsExposed(t *testing.T) {
  	s.IntakeError(ctx, "issue")
  	s.LabelEventsTruncated(ctx, "factory/ready")
  	s.Revoked(ctx, "budget-run")
 -	s.GitHubRemaining(ctx, 4990)
-+	s.GitHubAllowance(ctx, "Smana", "core", 4990, 5000)
  	s.GitHubUp(ctx, true)
  	s.TraceExportAbandoned(ctx)
  	s.Resumed(ctx, "Disrupted")
-@@ -170,7 +170,8 @@ func TestEverySection7MetricIsExposed(t *testing.T) {
+@@ -170,7 +169,6 @@ func TestEverySection7MetricIsExposed(t *testing.T) {
  		`maku_factory_tier_fit_total{classifier="static",control="false",fit="fit",tier="standard"} 1`,
  		`maku_factory_intake_errors_total{repository="other",source="issue"} 1`,
  		`maku_factory_run_revocations_total{principal="other",reason="budget-run"} 1`,
 -		`maku_factory_github_rate_remaining 4990`,
-+		`maku_factory_github_rate_remaining{owner="other",resource="core"} 4990`,
-+		`maku_factory_github_rate_limit{owner="other",resource="core"} 5000`,
  		`maku_factory_github_up 1`,
  		`maku_factory_trace_export_abandoned_total 1`,
  		`maku_factory_skill_reads_total{outcome="pinned",repository="other"} 1`,
-@@ -815,3 +816,24 @@ func TestAProvidersModelNameIsALabelValue(t *testing.T) {
+@@ -815,3 +813,32 @@ func TestAProvidersModelNameIsALabelValue(t *testing.T) {
  		t.Errorf("missing %s\n%s", want, body)
  	}
  }
 +
 +// The allowance is one installation's: it is told by the owner of a listed repository, and by GitHub's own
-+// name for what it limits.
++// name for what it limits. An owner whose last repository leaves the list leaves the scrape, so its alert clears.
 +func TestTheAllowanceIsToldByOwnerAndResource(t *testing.T) {
 +	s, scrape := rig(t, fake.NewClientBuilder().WithScheme(scheme()).Build(), func() bool { return false })
 +	s.ListRepositories("Smana/maku", "acme/api")
-+	s.GitHubAllowance(t.Context(), "smana", "core", 900, 5000)
-+	s.GitHubAllowance(t.Context(), "acme", "graphql", 4000, 5000)
-+	s.GitHubAllowance(t.Context(), "stranger", "a_new_one", 1, 2)
++	s.GitHubAllowance("smana", "core", 900, 5000)
++	s.GitHubAllowance("acme", "graphql", 4000, 5000)
++	s.GitHubAllowance("acme", "a_new_one", 1, 2)
++	s.GitHubAllowance("stranger", "core", 1, 2)
 +	body := scrape()
 +	for _, want := range []string{
 +		`maku_factory_github_rate_remaining{owner="Smana",resource="core"} 900`,
 +		`maku_factory_github_rate_limit{owner="Smana",resource="core"} 5000`,
 +		`maku_factory_github_rate_remaining{owner="acme",resource="graphql"} 4000`,
-+		`maku_factory_github_rate_remaining{owner="other",resource="other"} 1`,
++		`maku_factory_github_rate_remaining{owner="acme",resource="other"} 1`,
 +	} {
 +		if !strings.Contains(body, want) {
 +			t.Errorf("no %s in the scrape", want)
 +		}
++	}
++	if strings.Contains(body, `owner="other"`) {
++		t.Error("an owner of no listed repository is in the scrape")
++	}
++	s.ListRepositories("acme/api")
++	if body := scrape(); strings.Contains(body, `owner="Smana"`) || !strings.Contains(body, `owner="acme",resource="graphql"`) {
++		t.Error("the allowance does not follow the list")
 +	}
 +}
 --- a/internal/factory/forge/conditional_test.go
@@ -840,7 +843,7 @@ git commit -m "fix(factory): a repeated read of GitHub is free"
 +	})
 +	var heard []Allowance
 +	g := connectToMuxWith(t, mux, func(o *Options) {
-+		o.Allowance = func(_ context.Context, a Allowance) { heard = append(heard, a) }
++		o.Allowance = func(a Allowance) { heard = append(heard, a) }
 +	})
 +	for range 2 {
 +		if _, err := g.Labeled(t.Context(), "factory/ready"); err != nil {
@@ -915,7 +918,7 @@ GitHub states it on every answer, a 304 and a GraphQL one included. An Enterpris
 +	host      string
 +	agent     string
 +	tokens    TokenSource
-+	allowance func(context.Context, Allowance) // nil: nobody listens
++	allowance func(Allowance) // nil: nobody listens
  }
  
  // RoundTrip implements http.RoundTripper.
@@ -927,7 +930,7 @@ GitHub states it on every answer, a 304 and a GraphQL one included. An Enterpris
 +		left, lerr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Remaining"), 10, 64)
 +		limit, merr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Limit"), 10, 64)
 +		if lerr == nil && merr == nil && limit > 0 {
-+			a.allowance(req.Context(), Allowance{Resource: resp.Header.Get("X-RateLimit-Resource"), Remaining: left, Limit: limit})
++			a.allowance(Allowance{Resource: resp.Header.Get("X-RateLimit-Resource"), Remaining: left, Limit: limit})
 +		}
 +	}
  	return resp, err
@@ -940,7 +943,7 @@ GitHub states it on every answer, a 304 and a GraphQL one included. An Enterpris
  	// scope fails, which would break the factory with it.
  	Permissions map[string]string
 +	// Allowance hears what each of GitHub's answers says is left; nil hears nothing.
-+	Allowance func(context.Context, Allowance)
++	Allowance func(Allowance)
 +}
 +
 +// Allowance is what is left of an App installation's allowance, as one answer states it.
@@ -954,7 +957,7 @@ GitHub states it on every answer, a 304 and a GraphQL one included. An Enterpris
  	rest        *github.Client
  	v4          *githubv4.Client
  	tokens      TokenSource
-+	allowance   func(context.Context, Allowance)
++	allowance   func(Allowance)
  	api         *url.URL
  	plain       *http.Client // o.HTTP, never carrying the token: artifact downloads off the API host
  	agent       string
@@ -989,6 +992,8 @@ GitHub states it on every answer, a 304 and a GraphQL one included. An Enterpris
 
 - [ ] **Step 4: Measure it**
 
+The two gauges are read at each scrape, and only for the owners of the repositories the factory serves. An owner leaves them with its last repository. A gauge that is set and kept would show its last value until the next restart, and the alert below would go on firing for an owner that is gone.
+
 ````diff
 --- a/internal/app/factory.go
 +++ b/internal/app/factory.go
@@ -1008,7 +1013,7 @@ GitHub states it on every answer, a 304 and a GraphQL one included. An Enterpris
  	failed func(ctx context.Context, repository string)
 +	// allowance hears what GitHub says is left to the factory App on an owner's installation. It is set
 +	// once, when the metrics exist and before anything polls; nil hears nothing.
-+	allowance func(ctx context.Context, owner, resource string, remaining, limit int64)
++	allowance func(owner, resource string, remaining, limit int64)
  
  	syncMu sync.Mutex // serializes sync and retry
  
@@ -1032,9 +1037,9 @@ GitHub states it on every answer, a 304 and a GraphQL one included. An Enterpris
 +	owner, _, _ := strings.Cut(repository, "/")
 +	return forge.Options{Repository: repository, AppIDFile: cfg.GitHub.AppIDFile, PrivateKeyFile: cfg.GitHub.PrivateKeyFile,
 +		APIURL: githubAPIURL(), UserAgent: "agent-factory/" + version.Version, HTTP: httpx.New(githubTimeout, nil), Now: time.Now,
-+		Allowance: func(ctx context.Context, a forge.Allowance) {
++		Allowance: func(a forge.Allowance) {
 +			if c.allowance != nil {
-+				c.allowance(ctx, owner, a.Resource, a.Remaining, a.Limit)
++				c.allowance(owner, a.Resource, a.Remaining, a.Limit)
 +			}
 +		}}
 +}
@@ -1044,19 +1049,31 @@ GitHub states it on every answer, a 304 and a GraphQL one included. An Enterpris
  func appErr(role, idFile string, err error) error {
 --- a/internal/factory/fmetrics/fmetrics.go
 +++ b/internal/factory/fmetrics/fmetrics.go
-@@ -267,6 +267,7 @@ type Set struct {
+@@ -266,7 +266,6 @@ type Set struct {
+ 	configWireErrors       metric.Int64Counter
  	eventsTruncated        metric.Int64Counter
  	revocations            metric.Int64Counter
- 	githubRemaining        metric.Int64Gauge
-+	githubLimit            metric.Int64Gauge
+-	githubRemaining        metric.Int64Gauge
  	githubUp               metric.Int64Gauge
  	traceAbandoned         metric.Int64Counter
  	resumes                metric.Int64Counter
-@@ -467,6 +468,18 @@ func (s *Set) repository(name string) string {
+@@ -372,6 +371,11 @@ type Set struct {
+ 	routinePaused    map[[2]string]int64
+ 	routineMergeRate map[[2]string]float64
+ 
++	// allowance is what GitHub's last answer left of an installation's allowance, and the whole of it, by the
++	// lowercased owner and what GitHub limits (GitHubAllowance).
++	allowanceMu sync.Mutex
++	allowance   map[[2]string][2]int64
++
+ 	configInvalidMu sync.Mutex
+ 	configInvalid   map[[2]string]int64
+ 
+@@ -467,6 +471,18 @@ func (s *Set) repository(name string) string {
  	return other
  }
  
-+// ownerOf is owner as the listed repositories spell it, other when none is theirs.
++// ownerOf is owner as the listed repositories spell it, "" when none is theirs.
 +func (s *Set) ownerOf(owner string) string {
 +	s.mu.RLock()
 +	defer s.mu.RUnlock()
@@ -1065,25 +1082,24 @@ GitHub states it on every answer, a 304 and a GraphQL one included. An Enterpris
 +			return o
 +		}
 +	}
-+	return other
++	return ""
 +}
 +
  type repositoryKey struct{}
  
  // WithRepository names the repository the series recorded under ctx belong to: the reconciler
-@@ -596,7 +609,10 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
+@@ -595,9 +611,7 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
+ 	s.revocations, err = meter.Int64Counter("agent_factory_run_revocations_total",
  		metric.WithDescription("Runs the factory revoked, by reason."))
  	check(err)
- 	s.githubRemaining, err = meter.Int64Gauge("agent_factory_github_rate_remaining",
+-	s.githubRemaining, err = meter.Int64Gauge("agent_factory_github_rate_remaining",
 -		metric.WithDescription("The factory App's remaining REST rate limit."))
-+		metric.WithDescription("What is left of the factory App's GitHub allowance on one owner's installation, as GitHub's last answer said, by resource (core is REST, by the hour)."))
-+	check(err)
-+	s.githubLimit, err = meter.Int64Gauge("agent_factory_github_rate_limit",
-+		metric.WithDescription("The factory App's whole GitHub allowance on one owner's installation, by resource."))
- 	check(err)
+-	check(err)
++	check(s.registerAllowance(meter))
  	s.githubUp, err = meter.Int64Gauge("agent_factory_github_up",
  		metric.WithDescription("1 while a GitHub call succeeded in the last 3 minutes, else 0. Readiness ignores GitHub, so this is the outage signal (FactoryGitHubUnreachable)."))
-@@ -2020,9 +2036,12 @@ func (s *Set) GitHubUp(ctx context.Context, up bool) {
+ 	check(err)
+@@ -2020,9 +2034,45 @@ func (s *Set) GitHubUp(ctx context.Context, up bool) {
  	s.githubUp.Record(ctx, v)
  }
  
@@ -1091,11 +1107,44 @@ GitHub states it on every answer, a 304 and a GraphQL one included. An Enterpris
 -func (s *Set) GitHubRemaining(ctx context.Context, remaining int64) {
 -	s.githubRemaining.Record(ctx, remaining)
 +// GitHubAllowance sets what is left of the factory App's allowance on owner's installation, and the whole
-+// of it, for one of the resources GitHub limits apart. An owner of no listed repository is other.
-+func (s *Set) GitHubAllowance(ctx context.Context, owner, resource string, remaining, limit int64) {
-+	set := metric.WithAttributes(attribute.String("owner", s.ownerOf(owner)), attribute.String("resource", oneOf(resource, []string{"core", "graphql", "search"})))
-+	s.githubRemaining.Record(ctx, remaining, set)
-+	s.githubLimit.Record(ctx, limit, set)
++// of it, for one of the resources GitHub limits apart.
++func (s *Set) GitHubAllowance(owner, resource string, remaining, limit int64) {
++	s.allowanceMu.Lock()
++	defer s.allowanceMu.Unlock()
++	if s.allowance == nil {
++		s.allowance = map[[2]string][2]int64{}
++	}
++	s.allowance[[2]string{strings.ToLower(owner), oneOf(resource, []string{"core", "graphql", "search"})}] = [2]int64{remaining, limit}
++}
++
++// registerAllowance exposes what GitHubAllowance keeps, read at each scrape: an owner whose last repository leaves
++// the list leaves the scrape with it, so an alert on it clears.
++func (s *Set) registerAllowance(meter metric.Meter) error {
++	left, err := meter.Int64ObservableGauge("agent_factory_github_rate_remaining",
++		metric.WithDescription("What is left of the factory App's GitHub allowance on one owner's installation, as GitHub's last answer said, by resource (core is REST, by the hour)."))
++	if err != nil {
++		return err
++	}
++	whole, err := meter.Int64ObservableGauge("agent_factory_github_rate_limit",
++		metric.WithDescription("The factory App's whole GitHub allowance on one owner's installation, by resource."))
++	if err != nil {
++		return err
++	}
++	_, err = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
++		s.allowanceMu.Lock()
++		defer s.allowanceMu.Unlock()
++		for k, v := range s.allowance {
++			owner := s.ownerOf(k[0])
++			if owner == "" {
++				continue
++			}
++			set := metric.WithAttributes(attribute.String("owner", owner), attribute.String("resource", k[1]))
++			o.ObserveInt64(left, v[0], set)
++			o.ObserveInt64(whole, v[1], set)
++		}
++		return nil
++	}, left, whole)
++	return err
  }
  
  // MeterUsageReadError counts a meter tick whose usage read failed (#54).
@@ -1229,7 +1278,7 @@ bash charts/agent-factory/tests/monitoring.sh
  | `maku_factory_rooms_closed_at_cap_total` | counter | `reason` | Rooms closed at the cap (below): `human_driver`, `facts_due`, `drill_unscored` (a drill task the drill runner never scored) |
  | `maku_factory_github_up` | gauge | — | 1 while any GitHub call succeeded in the last 3 minutes, per replica |
 -| `maku_factory_github_rate_remaining` | gauge | — | The factory App's remaining REST rate limit |
-+| `maku_factory_github_rate_remaining` | gauge | `owner`, `resource` | What is left of the factory App's GitHub allowance on one owner's installation, as GitHub's last answer said. `resource` is GitHub's name for what it limits: `core` (REST, by the hour), `graphql`, `search`, or `other` |
++| `maku_factory_github_rate_remaining` | gauge | `owner`, `resource` | What is left of the factory App's GitHub allowance on one owner's installation, as GitHub's last answer said. `resource` is GitHub's name for what it limits: `core` (REST, by the hour), `graphql`, `search`, or `other`. An owner leaves it with its last repository |
 +| `maku_factory_github_rate_limit` | gauge | `owner`, `resource` | The whole of that allowance |
  | `maku_factory_trace_export_abandoned_total` | counter | — | Task spans given up after the collector refused them for a day |
  | `maku_factory_repository_owned` | gauge | `repository` | 1 while the repository's `.github/maku.yaml` names this factory (`factory` in the config), per replica; 0 means no intake, schedules, API runs or merges there. A repository a config publish removes keeps its last value until the pod restarts |
@@ -1530,7 +1579,7 @@ Expected: `config` fails with `repositories holds 9 entries, at most 8 (v2 D1), 
  | `Unbounded` | a binding | Bound `live` or `shadow`, the policy resolved with it has neither `allowedFiles` nor a `diffShape` (`docs-links` has its shape built in) | Set `allowedFiles` on the policy or the binding, or a `diffShape` |
  | `AmbiguousAdoption` | a binding | Two adopted bindings of one shape share a login and an overlapping branch prefix; the later in the list is refused and keeps no last policy | Narrow or unbind one |
  | `Invalid` | a binding, a policy | The resolved policy, or the policy alone, fails the class rules. One of them: a `live` policy's name has at most 30 characters | The message names the rule |
-+| `Invalid` | a `Repository` | The message says "this factory serves 20 repositories, its limit". The one added last is refused, and those already served stay | Remove a repository, or give this one to a second factory |
++| `Invalid` | a `Repository` | The message says "this factory serves 20 repositories, its limit". The one whose object is the newest is refused, and the others stay. When a cluster is rebuilt from Git, every object is new, so it can be a repository you added long ago | Remove a repository, or give this one to a second factory |
  | `DefinedTwice` | a `Repository` | The config file also defines the repository | Remove it from one of the two |
  
  The per-repository shape (`spec.repositoryRef`, `classes` and `merge` on one `MergePolicy` per
@@ -1567,7 +1616,7 @@ Description:
 
 > A factory served at most 8 repositories. Adding a ninth could stop one that was working, because the one refused was the first by name.
 >
-> - The one added last is now refused, and it says "this factory serves 20 repositories, its limit". Those already served stay.
+> - The newest one is now refused, and it says "this factory serves 20 repositories, its limit". Those already served stay.
 > - The limit goes from 8 to 20. To make room for it, a read of GitHub that finds nothing new no longer counts against the App's hourly allowance.
 > - `maku_factory_github_rate_remaining` was documented and never set. It is now set, with the labels `owner` and `resource`, and with `maku_factory_github_rate_limit` beside it. The alert `AgentFactoryGitHubAllowanceLow` fires under 20 %.
 
@@ -1592,4 +1641,5 @@ The numbers in the spec (252 requests an hour for an idle repository) are an est
 | The labels of `maku_factory_github_rate_remaining` | `owner` and `resource` are new. No dashboard or alert used the metric, since it had no value |
 | Repositories in the config file | They have no creation time. The file itself is refused when it lists too many, as today |
 | Two repositories added in the same second | The first by name is refused, as today |
+| A cluster rebuilt from Git | Each `Repository` is a new object there, so past the limit the newest can be one you added long ago. The reference says so. Nothing in a manifest says when a repository was first added |
 | All routines share one ConfigMap (1 MiB) | A routine with a full history takes 14 KiB, so it holds about 70 of them. That bound is there today and does not move. Three routines with a full history in each of 20 repositories still fit |

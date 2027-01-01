@@ -33,7 +33,7 @@
 
 | Name | Why |
 |---|---|
-| The column `coordination` of `chat_threads`, and the migration that made it | A rollback to the last release finds it. Nothing reads or writes it any more. The next minor release drops it |
+| The column `coordination` of `chat_threads`, and the migration that made it | A rollback to the last release finds it. Nothing reads or writes it any more. A later release drops it |
 | `waiting_dependency` in `internal/factory/reconciler/depends.go` | The reason of an ordinary task that waits for another issue. Only its second copy, in `coordination.go`, goes |
 | `coordination.k8s.io` | Kubernetes' own API group for the leases of leader election |
 | `internal/factory/capability/coordinator.go` | Another feature: it hands external capabilities to runs |
@@ -1913,27 +1913,27 @@ git rm -q internal/maku/{coordination_checkout,coordination_checkout_test,coordi
 -	case "coordination":
 -		return r.coordination(ctx, c, args)
  	case "watch":
-@@ -1970,3 +1963,3 @@ func (r Maku) checkout(ctx context.Context, c maku.Client, args []string) error
+@@ -1973,3 +1966,3 @@ func (r Maku) checkout(ctx context.Context, c maku.Client, args []string) error
  	co := maku.Checkout{Workspace: dir, Room: pos[0], Repository: rows[i].Repository, PR: rows[i].PR}
 -	co.Confirm = terminalConfirm(in, hints, "agent/"+pos[0], "Create the worktree?")
 +	co.Confirm = terminalConfirm(in, hints, "agent/"+pos[0])
  	got, err := co.Run(ctx)
-@@ -2025,3 +2018,3 @@ func (r Maku) resume(ctx context.Context, c maku.Client, args []string) error {
+@@ -2028,3 +2021,3 @@ func (r Maku) resume(ctx context.Context, c maku.Client, args []string) error {
  		Agent:      *agent,
 -		Confirm:    terminalConfirm(in, hints, "agent/"+pos[0], "Create the worktree?"),
 +		Confirm:    terminalConfirm(in, hints, "agent/"+pos[0]),
  	}
-@@ -2050,3 +2043,3 @@ func (r Maku) resume(ctx context.Context, c maku.Client, args []string) error {
+@@ -2053,3 +2046,3 @@ func (r Maku) resume(ctx context.Context, c maku.Client, args []string) error {
  // refusal, when in is not one.
 -func terminalConfirm(in io.Reader, hints io.Writer, what, question string) func(context.Context, []string, int) (bool, error) {
 +func terminalConfirm(in io.Reader, hints io.Writer, what string) func(context.Context, []string, int) (bool, error) {
  	f, ok := in.(*os.File)
-@@ -2056,3 +2049,3 @@ func terminalConfirm(in io.Reader, hints io.Writer, what, question string) func(
+@@ -2059,3 +2052,3 @@ func terminalConfirm(in io.Reader, hints io.Writer, what, question string) func(
  	return func(_ context.Context, files []string, more int) (bool, error) {
 -		_, _ = fmt.Fprintf(hints, "%s changes files that run code on your machine:\n  %s\n%s [y/N] ", what, strings.Join(maku.CodeSpans(files, more), "\n  "), question)
 +		_, _ = fmt.Fprintf(hints, "%s changes files that run code on your machine:\n  %s\nCreate the worktree? [y/N] ", what, strings.Join(maku.CodeSpans(files, more), "\n  "))
  		line, err := bufio.NewReader(io.LimitReader(f, 64)).ReadString('\n')
-@@ -2065,64 +2058,2 @@ func terminalConfirm(in io.Reader, hints io.Writer, what, question string) func(
+@@ -2068,64 +2061,2 @@ func terminalConfirm(in io.Reader, hints io.Writer, what, question string) func(
  
 -// coordination is maku coordination checkout (v4 MR14): the parent's checkout document from the
 -// broker, then every child's detached worktree at its exact commit.
@@ -4752,16 +4752,16 @@ A project no longer adds the children of a family to its members. GitHub's own l
 ````diff
 --- a/internal/factory/fmetrics/fmetrics.go
 +++ b/internal/factory/fmetrics/fmetrics.go
-@@ -353,3 +353,2 @@ type Set struct {
+@@ -351,3 +351,2 @@ type Set struct {
  	routineUSD         metric.Float64Counter
 -	coord              coordination
  	timings            timingsInstruments
-@@ -889,4 +888,2 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
+@@ -887,4 +886,2 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
  	check(err)
 -	s.coord, err = newCoordination(meter)
 -	check(err)
  	check(s.registerTimings(meter))
-@@ -924,12 +921,2 @@ func registerCollected(meter metric.Meter, r client.Reader, ns string, leader fu
+@@ -922,12 +919,2 @@ func registerCollected(meter metric.Meter, r client.Reader, ns string, leader fu
  	}
 -	alloc, err := meter.Int64ObservableGauge("agent_factory_coordination_allocated_micro_usd",
 -		metric.WithDescription("Micro-USD the live, confirmed coordination families allocate, by primary and kind: planning, child, integration (v4 MR8)."))
@@ -4774,7 +4774,7 @@ A project no longer adds the children of a family to its members. GitHub's own l
 -		return err
 -	}
  	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
-@@ -953,26 +940,2 @@ func registerCollected(meter metric.Meter, r client.Reader, ns string, leader fu
+@@ -951,26 +938,2 @@ func registerCollected(meter metric.Meter, r client.Reader, ns string, leader fu
  			}
 -			allocated := map[[2]string]int64{}
 -			for i := range l.Items {
@@ -4801,7 +4801,7 @@ A project no longer adds the children of a family to its members. GitHub's own l
 -				o.ObserveFloat64(recovery, max(time.Since(at), 0).Seconds(), metric.WithAttributes(attribute.String("repository", r)))
 -			}
  			for _, t := range l.Items {
-@@ -992,3 +955,3 @@ func registerCollected(meter metric.Meter, r client.Reader, ns string, leader fu
+@@ -990,3 +953,3 @@ func registerCollected(meter metric.Meter, r client.Reader, ns string, leader fu
  		return nil
 -	}, tasks, stop, phase, alloc, recovery)
 +	}, tasks, stop, phase)
@@ -5669,7 +5669,7 @@ The broker refuses a bridge's message that has a field it does not know. So the 
 -}
 ````
 
-Fix 2's tests use a helper, `room`, that a file of this step takes with it. So it moves to `depends_test.go`.
+Plan 2's tests use a helper, `room`, that a file of this step takes with it. So it moves to `depends_test.go`.
 
 ````diff
 --- a/internal/factory/reconciler/depends_test.go
@@ -5681,7 +5681,7 @@ Fix 2's tests use a helper, `room`, that a file of this step takes with it. So i
  	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 +	roomv1 "github.com/Smana/maku/api/v1alpha1"
  	"github.com/Smana/maku/internal/envelope"
-@@ -573 +575,9 @@ func TestADiscardedDependencyIsADroppedOne(t *testing.T) {
+@@ -590 +592,9 @@ func TestADiscardedDependencyIsADroppedOne(t *testing.T) {
  }
 +
 +// room reads Room name.
@@ -6912,8 +6912,8 @@ The bullet on `mode: execute` was tried too. The old factory rejects a waiting c
 +  `spec.coordinationArtifacts`, `status.coordination` and `status.result` leave the `Task` CRD, with the source
 +  `coordination` and the phase `Coordinating`.
 +- **The broker's Role** no longer reads tasks and ConfigMaps in the release namespace.
-+- **The database.** `chat_threads` keeps its `coordination` column in this release, unread, so a rollback finds it. The
-+  next minor release drops it.
++- **The database.** `chat_threads` keeps its `coordination` column in this release, unread, so a rollback finds it. A
++  later release drops it.
 +- **Removed.** The MCP tools `coordination_plan`, `coordination_draft`, `coordination_checkout`, `coordination_open` and
 +  `room_integration`, `maku coordination checkout`, the `/api/coordinations/*` and `/v1/coordinations/*` routes, the
 +  coordination panel of the room page, the four `AgentFactoryCoordination*` alerts with their two dashboard panels, and
@@ -7513,7 +7513,7 @@ Description:
 > - A leftover `coordination` block stops the start of the factory and of the broker, `mode: off` included, and the charts refuse to render with it. Both say what to do.
 > - A Slack mention that names two repositories is now one ordinary request.
 > - The broker no longer reads tasks and ConfigMaps in its namespace.
-> - `chat_threads` keeps its `coordination` column for one release, unread, so a rollback works. The next minor release drops it.
+> - `chat_threads` keeps its `coordination` column for one release, unread, so a rollback works. A later release drops it.
 > - `hack/names.sh` keeps the name out of the code and the pages.
 >
 > **Before you upgrade**, delete the coordination tasks that a factory with `mode: plan` or `execute` stored, while the old CRD is still there. With `execute`, let the families that have started finish first. The command is in the [upgrade notes](https://maku.build/docs/operate/upgrading/#coordination-removed).
@@ -7528,8 +7528,6 @@ Description:
 
 | Point | What the plan does |
 |---|---|
-| How much goes | The spec counts 142 files. The plan deletes 144. The two more are `web/preview/list.js`, a stale build, and `internal/factory/ledger/reserved_test.go`: only coordination used the function it tests |
-| "Never starts one", in the spec | The code can start a family, between two repositories that are fully hardened and own their merge policy: `TestPrerequisitesWired` shows it. So the upgrade note tells a platform with `mode: execute` to let its families finish first |
 | The rule for a run's cost | It moves to the reconciler, its only other user, and not to a package of its own |
 | Code that only coordination used, outside its own files | It goes too: `followUps` and `(*App).deliver` in the Slack App, `ledger.SettledByRun` and `ReservedByRun`, the task argument of `triage.HarnessFor`, and three helpers of the forge's test fake |
 | The lasting check | One pattern in `hack/names.sh`, with the list of files that may still say the name. It runs in `task check` and comes in Task 7, so no commit is red |

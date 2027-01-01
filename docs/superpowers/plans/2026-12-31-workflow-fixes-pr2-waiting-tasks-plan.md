@@ -30,6 +30,7 @@
   - "#12 was dropped", "Maku can't find #12 any more", and for a part "#501 was reverted"
   - "This task was waiting for it, and 2 more wait behind this one."
   - The buttons "Start anyway", "Drop this task" and "Drop all 3"
+  - "It starts now, without waiting for #12 or any other issue."
   - "Maku can't wait for `acme/lib#12` yet. Start this issue once that work is done, without that line."
 
 ## What became of #12
@@ -984,7 +985,7 @@ The factory looks at the dependencies before it makes the room, so the project p
   - `envelope.TaskFacts.WaitsFor *WaitsForFact`, in JSON `waitsFor`, with `type WaitsForFact struct{ Issue int; Why string }` and the constants `envelope.WaitOpen`, `WaitReverted`, `WaitDropped`, `WaitMissing`; the constants of `v1alpha1` are now these
   - `(w v1alpha1.WaitsFor) Fact() *envelope.WaitsForFact`
   - `dependency.closed string`: who closed the issue as completed, in words, when no merge that Maku knows did the work
-  - `(r *Reconciler) sayWhoDidTheWork(ctx context.Context, t *v1alpha1.Task) error`
+  - `(r *Reconciler) sayWhoDidTheWork(ctx context.Context, t *v1alpha1.Task) error`, silent from task 4 for a task that was started anyway
   - `summary.StatusIn.WaitsFor *envelope.WaitsForFact`; `summary.Status.WaitsFor *summary.WaitsFor`, the fact with the issue's `url`
   - `waitsFor(phase string, facts factsFn) *envelope.WaitsForFact` in `internal/humanapi`
   - In `web/src/summary.ts`, `status.waitsFor?: { issue: number; why: string; url?: string }`
@@ -1783,7 +1784,7 @@ The question goes away by itself. While a task asks, the factory reads the issue
 +			t.Fatalf("%+v", btns)
 +		}
 +		pressAct(t, rig, "U07GHI", p.ts, actionActRetry, "v1|act|retry|"+answerRoom, "1729.0601")
-+		if c := rig.lastPost(); c.text != "<@U07GHI>: start task #42 without waiting for #12?" || !strings.Contains(string(c.blocks), `"text":"Start anyway"`) {
++		if c := rig.lastPost(); c.text != "<@U07GHI>: start task #42 without waiting for #12 or any other issue?" || !strings.Contains(string(c.blocks), `"text":"Start anyway"`) {
 +			t.Fatalf("%q %s", c.text, c.blocks)
 +		}
 +	}
@@ -1930,7 +1931,7 @@ The question goes away by itself. While a task asks, the factory reads the issue
 +			if got.Status.StartAnyway != started {
 +				t.Fatalf("startAnyway %v: only a retry says it waits for nothing any more", got.Status.StartAnyway)
 +			}
-+			if said := strings.Join(eventCommentBodies(g.f, 13), "\n"); strings.Contains(said, "starts without waiting for #12, as @") != started {
++			if said := strings.Join(eventCommentBodies(g.f, 13), "\n"); strings.Contains(said, "starts without waiting for #12 or any other issue, as @") != started {
 +				t.Fatalf("%s", said)
 +			}
 +		})
@@ -2044,7 +2045,7 @@ The question goes away by itself. While a task asks, the factory reads the issue
 +    expect(card().querySelector(".need-why")?.textContent).toBe("This task was waiting for it.");
 +    expect([...card().querySelectorAll(".need-act button")].map((b) => b.textContent)).toEqual(["Start anyway", "Drop this task"]);
 +    expect([...card().querySelectorAll(".need-starts")].map((b) => b.textContent)).toEqual(
-+      ["It starts without waiting for #12. Cost not known.", "It stops, and its issue closes as not planned."]);
++      ["It starts now, without waiting for #12 or any other issue. Cost not known.", "It stops, and its issue closes as not planned."]);
 +    press("need-retry");
 +    expect(sent.at(-1)).toMatchObject({ type: "act", action: { kind: "retry" } });
 +    needs.onAck({ type: "ack", clientSeq: sent.at(-1)!.clientSeq as number, rejected: "conflict" });
@@ -2145,7 +2146,7 @@ task crd:gen
 @@ -762,2 +783,5 @@ func Retrying(t *v1alpha1.Task, by, after string) Event {
  	}
 +	if w := t.Status.WaitsFor; w != nil && after == "dependency_dropped" {
-+		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for #%d, as @%s asked.", t.Name, w.Issue, by)
++		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for #%d or any other issue, as @%s asked.", t.Name, w.Issue, by)
 +	}
  	return Event{Key: fmt.Sprintf("retry-%d", t.Status.Retries), Class: ClassChanged, Body: body}
 --- a/internal/factory/narrate/status.go
@@ -2339,7 +2340,7 @@ Slack has the first button only. The room link beside it leads to the second: Sl
 +++ b/internal/chat/slack/acts.go
 @@ -30,2 +30,3 @@ const (
  	actRetryPromptNoIssue = "<@%s>: retry this task? It runs again from where it stopped."
-+	actStartAnywayPrompt  = "<@%s>: start task #%d without waiting for #%d?"
++	actStartAnywayPrompt  = "<@%s>: start task #%d without waiting for #%d or any other issue?"
  
 @@ -38,2 +39,3 @@ const (
  	actLineRetryDeeperLabel    = "Run again deeper"
@@ -2478,7 +2479,7 @@ Two things around the card change with it. A room whose task asks has no outcome
 +    const start = actEnabled("retry") && ctx.hands.retry, drop = ctx.hands.drop;
 +    performed = !!(start || drop);
 +    if (start) bar.append(choice(confirmButton("Start anyway", "need-retry", () => start(false), undefined, { tone: "primary" }),
-+      `It starts without waiting for #${n.waitsFor.issue}. ${leftWords(ctx.left)}`));
++      `It starts now, without waiting for #${n.waitsFor.issue} or any other issue. ${leftWords(ctx.left)}`));
 +    if (drop) bar.append(choice(confirmButton("Drop this task", "need-drop", drop, undefined, { tone: "destructive" }), "It stops, and its issue closes as not planned."));
 +    if (!performed) bar.append(isGitHubUrl(n.url) ? goLink("Open the issue", n.url!) : where("Only a maintainer starts or drops this task."));
    } else if (n.kind === "recovery") {
@@ -2627,8 +2628,8 @@ cd web && npx tsc --noEmit && npx vitest run test/needs.test.ts test/outcome.tes
 @@ -82,2 +83,6 @@ assumption and pauses the task (`factory/needs-author`):
    retry` to run it as one task ([Splits]({{< relref "/docs/use/workflow/plans-and-splits.md#splits" >}})).
 +- **Dropped issue (`dependency_dropped`):** the issue this task waits for was closed as not planned or
-+  as a duplicate, deleted, or moved to another repository. **Start anyway** runs the task without it;
-+  **Drop this task** stops it and closes its issue as not planned. Reopen that other issue, or close it
++  as a duplicate, deleted, or moved to another repository. **Start anyway** runs the task without it, and
++  without any other issue it waits for; **Drop this task** stops it and closes its issue as not planned. Reopen that other issue, or close it
 +  as completed, and the question goes away by itself.
  - **Failed check or recovery** (`budget-task`, `stalled`, `not_met`, a reverted merge): re-run a
 ````
@@ -2692,7 +2693,15 @@ WS12: nothing stays stuck. A task that only waits takes the same retry, so `/fac
  // F-4, gcp-0 drill (#519): the route refuses a plain retry the reconciler would refuse, instead
 --- a/internal/factory/reconciler/depends_test.go
 +++ b/internal/factory/reconciler/depends_test.go
-@@ -423 +423,52 @@ func TestADependencyDroppedAgainAsksAgain(t *testing.T) {
+@@ -5,2 +5,3 @@ package reconciler
+ import (
++	"context"
+ 	"errors"
+@@ -20,2 +21,3 @@ import (
+ 	"github.com/Smana/maku/internal/factory/forge"
++	"github.com/Smana/maku/internal/factory/forge/forgetest"
+ )
+@@ -423 +425,69 @@ func TestADependencyDroppedAgainAsksAgain(t *testing.T) {
  }
 +
 +// WS12: the same retry starts a task that only waits, whatever GitHub says of the issue it waits for.
@@ -2721,6 +2730,10 @@ WS12: nothing stays stuck. A task that only waits takes the same retry, so `/fac
 +			g.f.SetRevertsError(errors.New("502 Bad Gateway"))
 +			comment(77, "Smana", "/factory retry")(t, g)
 +		}, true},
++		"while GitHub says nothing of #12": {func(t *testing.T, g *rig) {
++			g.r.Forge = issueFails{g.f, 12}
++			comment(77, "Smana", "/factory retry")(t, g)
++		}, true},
 +		"not by someone who does not maintain the repository": {comment(77, "mallory", "/factory retry"), false},
 +		"not by a deeper retry, which answers a run":          {comment(77, "Smana", "/factory retry deeper"), false},
 +	} {
@@ -2739,11 +2752,24 @@ WS12: nothing stays stuck. A task that only waits takes the same retry, so `/fac
 +				t.Fatalf("%s %s, %+v", got.Status.Phase, got.Status.Reason, got.Status.WaitsFor)
 +			}
 +			said := strings.ToLower(strings.Join(eventCommentBodies(g.f, 13), "\n"))
-+			if strings.Count(said, "starts without waiting for #12, as @smana asked") != 1 || strings.Contains(said, "held `/factory retry`") {
++			if strings.Count(said, "starts without waiting for #12 or any other issue, as @smana asked") != 1 || strings.Contains(said, "held `/factory retry`") {
 +				t.Fatalf("%s", said)
 +			}
 +		})
 +	}
++}
++
++// issueFails is GitHub not answering about one issue.
++type issueFails struct {
++	*forgetest.Fake
++	issue int
++}
++
++func (f issueFails) IssueState(ctx context.Context, n int) (forge.IssueStatus, error) {
++	if n == f.issue {
++		return forge.IssueStatus{}, errors.New("502 Bad Gateway")
++	}
++	return f.Fake.IssueState(ctx, n)
 +}
 --- a/internal/summary/summary_test.go
 +++ b/internal/summary/summary_test.go
@@ -2788,7 +2814,7 @@ WS12: nothing stays stuck. A task that only waits takes the same retry, so `/fac
 +    expect([start.textContent, !!start.closest("[hidden]")]).toEqual(["Start anyway", false]);
 +    expect(app.querySelector(".next-what")?.textContent).toBe("Nothing to do: it starts once #12 is merged"); // not the command the button does
 +    start.click();
-+    expect(slot.textContent).toContain("It starts without waiting for #12.");
++    expect(slot.textContent).toContain("It starts now, without waiting for #12 or any other issue.");
 +    start.click();
 +    expect(s.sent.at(-1)).toMatchObject({ type: "act", action: { kind: "retry" } });
 +    expect(start.disabled).toBe(true);
@@ -2850,7 +2876,7 @@ Expected: 2 failed, 175 passed: the button is not there, and no rule gives it a 
  	}
 -	if w := t.Status.WaitsFor; w != nil && after == "dependency_dropped" {
 +	if w := t.Status.WaitsFor; w != nil && (after == "waiting_dependency" || after == "dependency_dropped") {
- 		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for #%d, as @%s asked.", t.Name, w.Issue, by)
+ 		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for #%d or any other issue, as @%s asked.", t.Name, w.Issue, by)
 --- a/internal/factory/reconciler/depends.go
 +++ b/internal/factory/reconciler/depends.go
 @@ -19,2 +19,3 @@ import (
@@ -2893,6 +2919,11 @@ Expected: 2 failed, 175 passed: the button is not there, and no rule gives it a 
 -	if reason == ReasonDependencyDropped {
 +	if reason == ReasonWaitingDependency || reason == ReasonDependencyDropped {
  		t.Status.StartAnyway, t.Status.WaitsFor = true, nil
+@@ -97,3 +114,3 @@ func startAnyway(t *v1alpha1.Task, reason string) {
+ func (r *Reconciler) sayWhoDidTheWork(ctx context.Context, t *v1alpha1.Task) error {
+-	if len(t.Spec.DependsOn) == 0 {
++	if len(t.Spec.DependsOn) == 0 || t.Status.StartAnyway { // started anyway, it waited for nobody's work
+ 		return nil
 --- a/internal/factory/reconciler/held.go
 +++ b/internal/factory/reconciler/held.go
 @@ -95,3 +95,3 @@ func (r *Reconciler) heldTarget(t *v1alpha1.Task, name string) bool {
@@ -3010,7 +3041,7 @@ go test ./internal/summary ./internal/factory/api ./internal/factory/narrate ./i
 +      b.disabled = !!f && !f.rejected; // taken: the page's next summary says that the task has started
 +      status.textContent = !f ? stopStalledText : f.rejected ? rejection(f.rejected, "retry") : "Start requested — a run starts next.";
 +    });
-+  }, undefined, { note: () => `It starts without waiting for #${issue}.` });
++  }, undefined, { note: () => `It starts now, without waiting for #${issue} or any other issue.` });
 +  const span = el("span", { className: "confirm", hidden: true });
 +  span.append(start, status);
 +  root.prepend(span);
@@ -3122,7 +3153,7 @@ cd web && npx tsc --noEmit && npx vitest run test/room.test.ts test/controls.tes
 @@ -231,3 +231,3 @@ Chat filings never trust a client-supplied `dataClass`: the broker and factory d
  | `stop`, `stop it`, `how do i stop it`, `cancel` | with `stop` in `intentActions`, a ten-minute confirmation (`@<user>: stop task #<issue>? Its run ends now and the pull request stays open.`) with `Stop the task` and `Cancel`; without it, ``I can't stop a run from here. Apply the `factory/stop` label on the issue, or use Stop on the room page: <link>`` and no broker call |
 -| `retry`, `try again` | with `retry` in `intentActions`, a ten-minute confirmation (`@<user>: retry task #<issue>? It runs again from where it stopped.`) with `Retry the task` and `Cancel`; without it, ``I can't retry a task from here. Comment `/factory retry` on the issue, or open <link>`` and no broker call |
-+| `retry`, `try again` | with `retry` in `intentActions`, a ten-minute confirmation (`@<user>: retry task #<issue>? It runs again from where it stopped.`, or, for a task that waits for another issue or asks about a dropped one, `start task #<issue> without waiting for #<other>?`) with `Retry the task` (`Start anyway`) and `Cancel`; without it, ``I can't retry a task from here. Comment `/factory retry` on the issue, or open <link>`` and no broker call |
++| `retry`, `try again` | with `retry` in `intentActions`, a ten-minute confirmation (`@<user>: retry task #<issue>? It runs again from where it stopped.`, or, for a task that waits for another issue or asks about a dropped one, `start task #<issue> without waiting for #<other> or any other issue?`) with `Retry the task` (`Start anyway`) and `Cancel`; without it, ``I can't retry a task from here. Comment `/factory retry` on the issue, or open <link>`` and no broker call |
  | `run it again deeper`, `retry deeper`, `retry with careful` | with `retry` in `intentActions`, a ten-minute confirmation naming the target workflow and total ceiling (`@<user>: run task #<issue> again under <workflow>? It may spend up to $<ceiling> in all.`) with `Run again deeper` and `Cancel`; without it, same fallback as `retry` |
 --- a/website/content/docs/use/cheat-sheet.md
 +++ b/website/content/docs/use/cheat-sheet.md
@@ -3138,7 +3169,7 @@ cd web && npx tsc --noEmit && npx vitest run test/room.test.ts test/controls.tes
 -for again. When the issue is closed as not planned or as a duplicate, deleted or moved to another
 -repository, the slice asks what to do
 +for again. A maintainer who does not want to wait presses **Start anyway**, beside **Stop** in the
-+room, comments `/factory retry` or runs `maku retry <task>`.
++room, comments `/factory retry` or runs `maku retry <task>`. The task then waits for none of its issues.
 +
 +When the issue is closed as not planned or as a duplicate, deleted or moved to another repository, the
 +slice asks what to do
@@ -3200,15 +3231,7 @@ When #12 is dropped, what waits behind the task that asks has no work to wait fo
  		"waits, in other words":    {TaskFacts{Phase: "Triaged", WaitsFor: &WaitsForFact{Issue: 12, Why: "soon"}}, "waitsFor"},
 --- a/internal/factory/reconciler/depends_test.go
 +++ b/internal/factory/reconciler/depends_test.go
-@@ -5,2 +5,3 @@ package reconciler
- import (
-+	"context"
- 	"errors"
-@@ -20,2 +21,3 @@ import (
- 	"github.com/Smana/maku/internal/factory/forge"
-+	"github.com/Smana/maku/internal/factory/forge/forgetest"
- )
-@@ -474 +476,98 @@ func TestAWaitingTaskIsStartedAnyway(t *testing.T) {
+@@ -493 +493,98 @@ func (f issueFails) IssueState(ctx context.Context, n int) (forge.IssueStatus, e
  }
 +
 +// waiting adds the task name on issue, which waits for the issues on, as edit leaves it.
@@ -3675,7 +3698,7 @@ go test ./internal/envelope ./internal/summary ./internal/roomview ./internal/ch
 --- a/web/src/needs.ts
 +++ b/web/src/needs.ts
 @@ -332,3 +332,5 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
-       `It starts without waiting for #${n.waitsFor.issue}. ${leftWords(ctx.left)}`));
+       `It starts now, without waiting for #${n.waitsFor.issue} or any other issue. ${leftWords(ctx.left)}`));
 -    if (drop) bar.append(choice(confirmButton("Drop this task", "need-drop", drop, undefined, { tone: "destructive" }), "It stops, and its issue closes as not planned."));
 +    const all = 1 + (n.waitsFor.behind ?? 0); // with what waits behind it
 +    if (drop) bar.append(choice(confirmButton(all > 1 ? `Drop all ${all}` : "Drop this task", "need-drop", drop, undefined, { tone: "destructive" }),
@@ -3768,10 +3791,10 @@ cd web && npx tsc --noEmit && npx vitest run test/needs.test.ts test/controls.te
 --- a/website/content/docs/use/workflow/when-the-factory-needs-you.md
 +++ b/website/content/docs/use/workflow/when-the-factory-needs-you.md
 @@ -85,4 +85,5 @@ assumption and pauses the task (`factory/needs-author`):
-   as a duplicate, deleted, or moved to another repository. **Start anyway** runs the task without it;
--  **Drop this task** stops it and closes its issue as not planned. Reopen that other issue, or close it
+   as a duplicate, deleted, or moved to another repository. **Start anyway** runs the task without it, and
+-  without any other issue it waits for; **Drop this task** stops it and closes its issue as not planned. Reopen that other issue, or close it
 -  as completed, and the question goes away by itself.
-+  **Drop this task** stops it and closes its issue as not planned. When others wait behind it, directly
++  without any other issue it waits for; **Drop this task** stops it and closes its issue as not planned. When others wait behind it, directly
 +  or through one another, the button counts them: **Drop all 3** drops each one that never ran. Reopen
 +  that other issue, or close it as completed, and the question goes away by itself.
  - **Failed check or recovery** (`budget-task`, `stalled`, `not_met`, a reverted merge): re-run a
@@ -4767,7 +4790,7 @@ A part that already merged is looked at again only before the next step it matte
 --- a/internal/chat/slack/acts.go
 +++ b/internal/chat/slack/acts.go
 @@ -31,2 +31,3 @@ const (
- 	actStartAnywayPrompt  = "<@%s>: start task #%d without waiting for #%d?"
+ 	actStartAnywayPrompt  = "<@%s>: start task #%d without waiting for #%d or any other issue?"
 +	actGoOnWithoutPrompt  = "<@%s>: go on with task #%d without #%d?"
  
 @@ -121,4 +122,5 @@ func parseActValue(v string) (action, room string, ok bool) {
@@ -4852,18 +4875,19 @@ A part that already merged is looked at again only before the next step it matte
 +		retry, summ.DropWords(w.Fact()), strings.TrimSuffix(roomsURL, "/"), t.Name, closed)
 +	if w.Why != v1alpha1.WaitMissing {
  		body += fmt.Sprintf(" If #%d is reopened, or closed as completed after all, the question goes away by itself.", w.Issue)
-@@ -781,3 +786,3 @@ func RemindedSince(t *v1alpha1.Task) (time.Time, bool) {
+@@ -781,3 +786,4 @@ func RemindedSince(t *v1alpha1.Task) (time.Time, bool) {
  // so after the rounds ran out it says what the retry buys. A task that waited for an issue,
 -// or asked about one (status.waitsFor), starts without it.
-+// or asked about one (status.waitsFor), starts without it, and a split goes on without a lost part.
++// or asked about one (status.waitsFor), starts without it and every other issue it names, and a split goes on
++// without a lost part.
  func Retrying(t *v1alpha1.Task, by, after string) Event {
-@@ -788,4 +793,8 @@ func Retrying(t *v1alpha1.Task, by, after string) Event {
+@@ -788,4 +794,8 @@ func Retrying(t *v1alpha1.Task, by, after string) Event {
  	}
 -	if w := t.Status.WaitsFor; w != nil && (after == "waiting_dependency" || after == "dependency_dropped") {
 +	switch w := t.Status.WaitsFor; {
 +	case w == nil:
 +	case after == "waiting_dependency", after == "dependency_dropped":
- 		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for #%d, as @%s asked.", t.Name, w.Issue, by)
+ 		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for #%d or any other issue, as @%s asked.", t.Name, w.Issue, by)
 +	case after == "child_dropped":
 +		body = fmt.Sprintf("Agent factory task `%s` goes on without #%d, as @%s asked.", t.Name, w.Issue, by)
  	}
@@ -4975,8 +4999,8 @@ go test ./internal/envelope ./internal/summary ./internal/roomview ./internal/ch
      const start = actEnabled("retry") && ctx.hands.retry, drop = ctx.hands.drop;
 @@ -331,6 +334,7 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
      if (start) bar.append(choice(confirmButton("Start anyway", "need-retry", () => start(false), undefined, { tone: "primary" }),
--      `It starts without waiting for #${n.waitsFor.issue}. ${leftWords(ctx.left)}`));
-+      lostPart(n) ? `The other parts go on without #${n.waitsFor.issue}.` : `It starts without waiting for #${n.waitsFor.issue}. ${leftWords(ctx.left)}`));
+-      `It starts now, without waiting for #${n.waitsFor.issue} or any other issue. ${leftWords(ctx.left)}`));
++      lostPart(n) ? `The other parts go on without #${n.waitsFor.issue}.` : `It starts now, without waiting for #${n.waitsFor.issue} or any other issue. ${leftWords(ctx.left)}`));
      const all = 1 + (n.waitsFor.behind ?? 0); // with what waits behind it
      if (drop) bar.append(choice(confirmButton(all > 1 ? `Drop all ${all}` : "Drop this task", "need-drop", drop, undefined, { tone: "destructive" }),
 -      all > 1 ? "They stop, and their issues close as not planned." : "It stops, and its issue closes as not planned."));
@@ -5071,7 +5095,7 @@ sleep 1
 uv run --quiet --no-project --with playwright==1.56.0 python "$seen/look.py" "$seen") && rm web/preview/waits.*
 ```
 
-Expected: no output. It fails when a page scrolls sideways, or when a button is too small for a thumb. Then open the images in `/tmp/maku-waits`:
+Expected: no output. It fails when a page scrolls sideways, or when a button is too small for a thumb. Then open the images in the `maku-waits` folder of your temporary directory:
 
 - `waits-phone.png`: "Waits for #12 ↗", then one bold sentence with no command in it, and **Start anyway** beside **Stop**, as tall
 - `reverted-phone.png`: the arrow is on the line of its last word
@@ -5151,8 +5175,8 @@ Expected: no output. It fails when a page scrolls sideways, or when a button is 
 +++ b/website/content/docs/reference/slack.md
 @@ -231,3 +231,3 @@ Chat filings never trust a client-supplied `dataClass`: the broker and factory d
  | `stop`, `stop it`, `how do i stop it`, `cancel` | with `stop` in `intentActions`, a ten-minute confirmation (`@<user>: stop task #<issue>? Its run ends now and the pull request stays open.`) with `Stop the task` and `Cancel`; without it, ``I can't stop a run from here. Apply the `factory/stop` label on the issue, or use Stop on the room page: <link>`` and no broker call |
--| `retry`, `try again` | with `retry` in `intentActions`, a ten-minute confirmation (`@<user>: retry task #<issue>? It runs again from where it stopped.`, or, for a task that waits for another issue or asks about a dropped one, `start task #<issue> without waiting for #<other>?`) with `Retry the task` (`Start anyway`) and `Cancel`; without it, ``I can't retry a task from here. Comment `/factory retry` on the issue, or open <link>`` and no broker call |
-+| `retry`, `try again` | with `retry` in `intentActions`, a ten-minute confirmation (`@<user>: retry task #<issue>? It runs again from where it stopped.`, or, for a task that waits for another issue or asks about a dropped one, `start task #<issue> without waiting for #<other>?`, or, for a split that lost a part, `go on with task #<issue> without #<part>?`) with `Retry the task` (`Start anyway`) and `Cancel`; without it, ``I can't retry a task from here. Comment `/factory retry` on the issue, or open <link>`` and no broker call |
+-| `retry`, `try again` | with `retry` in `intentActions`, a ten-minute confirmation (`@<user>: retry task #<issue>? It runs again from where it stopped.`, or, for a task that waits for another issue or asks about a dropped one, `start task #<issue> without waiting for #<other> or any other issue?`) with `Retry the task` (`Start anyway`) and `Cancel`; without it, ``I can't retry a task from here. Comment `/factory retry` on the issue, or open <link>`` and no broker call |
++| `retry`, `try again` | with `retry` in `intentActions`, a ten-minute confirmation (`@<user>: retry task #<issue>? It runs again from where it stopped.`, or, for a task that waits for another issue or asks about a dropped one, `start task #<issue> without waiting for #<other> or any other issue?`, or, for a split that lost a part, `go on with task #<issue> without #<part>?`) with `Retry the task` (`Start anyway`) and `Cancel`; without it, ``I can't retry a task from here. Comment `/factory retry` on the issue, or open <link>`` and no broker call |
  | `run it again deeper`, `retry deeper`, `retry with careful` | with `retry` in `intentActions`, a ten-minute confirmation naming the target workflow and total ceiling (`@<user>: run task #<issue> again under <workflow>? It may spend up to $<ceiling> in all.`) with `Run again deeper` and `Cancel`; without it, same fallback as `retry` |
 @@ -373,3 +373,3 @@ By default, the App posts five transitions (`room.task_triaged`, `room.waiting_f
  - `room.task_triaged` (`changed`): `Started #<issue>. Room: <url>` (after one `task` read for the issue number, or `Started. Room: <url>`), with no mention.
@@ -5419,7 +5443,7 @@ The reference is the issue's own text, so the pattern lets through only a reposi
  		return err
 --- a/internal/factory/narrate/narrate.go
 +++ b/internal/factory/narrate/narrate.go
-@@ -1542,2 +1542,10 @@ func SkillSourceUntrusted(number int, at time.Time) Event {
+@@ -1543,2 +1543,10 @@ func SkillSourceUntrusted(number int, at time.Time) Event {
  
 +// WaitsElsewhere refuses an issue that waits for ref, an issue of another repository: Maku reads only
 +// those of the task's own. ref holds a repository's characters and a number, and the code span keeps it
@@ -5506,6 +5530,8 @@ A task that waits for another issue could start on reverted work, end because so
 
 **When you upgrade:** the CRDs, then the broker, then the factory. An old CRD drops the new status fields. An old broker refuses the new `waitsFor` fact, and the factory sends it again until the broker is new. A task that had already ended `dependency_dropped` stays as it is.
 
+**Release it with the next pull request of this series.** At each look, a waiting task now reads two things on GitHub instead of one: its own comments, for a maintainer's retry, and the issue it waits for. With `poll.tasks: 30s`, that is 240 requests an hour for each waiting task, instead of 120. The next pull request makes a read that finds nothing new free.
+
 **How it was tested:** one case per row of the design's table, for a task and for a split's part, a revert by Maku and one by GitHub's button, and `task check`.
 
 Design: `docs/superpowers/specs/2026-12-31-workflow-fixes-and-settings-design.md`, section 2.
@@ -5525,6 +5551,7 @@ Expected: every check passes. Merging is the owner's step.
 **What the spec left open**
 
 - **Start anyway** on a task that only waits is a button beside **Stop** in the room. It is no item of Needs you: nobody has to act.
+- **Start anyway** skips every issue the task waits for, not only the one it names. One press is one decision, and the button, Slack and the comment on the issue all say "or any other issue". It also works while GitHub does not answer: the task then starts without asking about them again.
 - **Drop all 3** means the same wherever a task that asks is discarded: the card, the box of **Stop**, `maku cancel --discard` and a coding agent's cancel form all say how many go with it. Whoever may discard one task may do this, since a person with write access can already close each of those issues.
 - A discard of a task that runs, or that only waits, drops that task alone. Those behind it then ask. A plain stop, and a question that expires, leave the issue open, so those behind keep waiting.
 - Two tasks that wait for the same dropped issue ask one question each.

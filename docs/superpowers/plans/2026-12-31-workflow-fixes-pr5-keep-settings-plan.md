@@ -36,7 +36,7 @@ flowchart TD
   whole -->|yes| own["It is the workflow, as written"]
   whole -->|no| row{"Does a loops row set<br/>more than models and<br/>default's stallSteps?"}
   row -->|no| shipped["Start from the shipped workflow"]
-  row -->|yes| older["Start from its older form, and warn at load"]
+  row -->|yes| older["Start from its older form, and warn"]
   shipped --> lay["Lay the entry's keys over it: MergeWorkflow"]
   older --> lay
   lay --> runs["What the factory runs"]
@@ -60,6 +60,7 @@ flowchart TD
 | `internal/factory/config/shipped_releases.yaml` (new) | The shipped workflows of each release that changed one |
 | `internal/factory/config/resolvedhash.go` | The version of a workflow |
 | `internal/app/maku_workflow.go` (new), `internal/app/maku.go` | `maku workflow show` |
+| `internal/app/maku_config.go` | `maku config validate` also prints what the factory would log when it starts |
 | `internal/app/maku_policy.go` | The loader that `maku policy` and the new command share |
 | `internal/factory/reconciler/profile.go`, `stepup.go`, `reconciler.go` | The version on the task, and the tokens by kind on its runs |
 | `internal/factory/meter/meter.go` | A run's tokens by kind, which only grow |
@@ -1146,7 +1147,7 @@ git commit -m "feat(factory): change one stage of a shipped workflow with overri
 
 ## Task 3: A `loops` row that keeps the shipped workflow
 
-Fault F2. A row with only `models` changes the models. `loops.default.stallSteps` reaches every workflow that stops a run on a stall. Any other row still replaces the shipped workflow, and the load now says what that loses.
+Fault F2. A row with only `models` changes the models. `loops.default.stallSteps` reaches every workflow that stops a run on a stall. Any other row still replaces the shipped workflow, and a warning now says what that loses: here in the factory's log, and in two commands from task 5.
 
 **Files:**
 - Modify: `internal/factory/config/evaluation.go`, `definition.go`, `config.go`, `workflows.go` and `shipped.go`
@@ -1159,7 +1160,8 @@ Fault F2. A row with only `models` changes the models. `loops.default.stallSteps
 - Produces:
   - `(Loop).stageKeys() []string`: the keys a row writes that a stage sets, each but `models`
   - `replacedBy(loops map[string]Loop, name string) string`: the row that still replaces the workflow, empty for none
-  - `(*Config).replacedWarnings() []string`
+  - `(*Config).ReplacedWarning(name string) string`: what a row takes from that workflow and what to write instead, empty for nothing
+  - `(*Config).replacedWarnings() []string`: the same for every shipped workflow, for the load
   - `(*Config).compiledLoop(p HarnessProfile) *LoopPolicy`: a method now, so it can read `loops.default.stallSteps`
 
 - [ ] **Step 1: Write the failing tests**
@@ -1423,7 +1425,7 @@ The shipped workflows now join the config before the check on `careful`'s tests,
  	}
  	var out []string
  	for _, role := range slices.Sorted(maps.Keys(e.Overrides)) {
-@@ -182,6 +179,52 @@ func (o StageOverride) problems(s StageDef) []string {
+@@ -182,6 +179,59 @@ func (o StageOverride) problems(s StageDef) []string {
  	return out
  }
  
@@ -1440,23 +1442,30 @@ The shipped workflows now join the config before the check on `careful`'s tests,
 +	return ""
 +}
 +
-+// replacedWarnings say, for each shipped workflow a loops row still replaces, what it loses and what to write
-+// instead. A platform that wrote the workflow itself lost nothing.
++// replacedWarnings are the ReplacedWarning of each shipped workflow that has one.
 +func (c *Config) replacedWarnings() []string {
 +	var out []string
 +	for _, name := range shippedNames() {
-+		row := replacedBy(c.written.loops, name)
-+		if e, ok := c.written.workflows[name]; row == "" || ok && !startsFromShipped(name, e) {
-+			continue
++		if w := c.ReplacedWarning(name); w != "" {
++			out = append(out, w)
 +		}
-+		var lost string
-+		if keys := c.lostKeys(name); len(keys) > 0 {
-+			lost = ", which loses " + strings.Join(keys, ", ")
-+		}
-+		out = append(out, fmt.Sprintf("loops.%s replaces the shipped %s workflow%s: write workflows.%s.overrides instead, or its stages to add or remove one; "+
-+			"refused in the release that refuses templates (WS1)", row, name, lost, name))
 +	}
 +	return out
++}
++
++// ReplacedWarning says what the shipped workflow name loses to a loops row that still replaces it, and what to write
++// instead; "" when none does. A platform that wrote the workflow itself lost nothing.
++func (c *Config) ReplacedWarning(name string) string {
++	row := replacedBy(c.written.loops, name)
++	if e, ok := c.written.workflows[name]; row == "" || !slices.Contains(shippedNames(), name) || ok && !startsFromShipped(name, e) {
++		return ""
++	}
++	var lost string
++	if keys := c.lostKeys(name); len(keys) > 0 {
++		lost = ", which loses " + strings.Join(keys, ", ")
++	}
++	return fmt.Sprintf("loops.%s replaces the shipped %s workflow%s: write workflows.%s.overrides instead, or its stages to add or remove one; "+
++		"refused in the release that refuses templates (WS1)", row, name, lost, name)
 +}
 +
 +// lostKeys are the switches the shipped workflow name has on and this config's version of it off, as a loops row
@@ -1619,7 +1628,7 @@ git commit -m "feat(factory): a loops row with only models keeps the shipped wor
 
 **Files:**
 - Create: `internal/factory/config/workflowsettings.go`, `internal/factory/config/shipped_releases.yaml`
-- Modify: `internal/factory/config/workflows.go`, `shipped.go` and `definition.go`, `go.mod`
+- Modify: `internal/factory/config/workflows.go`, `shipped.go`, `definition.go` and `config.go`, `go.mod`
 - Test: `internal/factory/config/workflowsettings_test.go` (new)
 
 **Interfaces:**
@@ -1635,6 +1644,7 @@ git commit -m "feat(factory): a loops row with only models keeps the shipped wor
   - `(*Config).ShippedChanges(since string) ([]ShippedChange, error)`
   - `shippedBases(shipped map[string]HarnessProfile, loops map[string]Loop, split bool) map[string]HarnessProfile`: it now takes the shipped workflows, so a past release's can be used in their place
   - `(*Config).shippedBase(name string, loops map[string]Loop) HarnessProfile`, `overShipped(workflows, base map[string]HarnessProfile) map[string]HarnessProfile`
+  - `(*Config).keepCarefulTester() bool`: the rule that `config.go` already had for `loops.careful`, now a function, because the older releases followed it too
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1644,7 +1654,7 @@ git commit -m "feat(factory): a loops row with only models keeps the shipped wor
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/config/workflowsettings_test.go
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,264 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package config
@@ -1805,9 +1815,10 @@ new file mode 100644
 +	}
 +	steps := int32(60)
 +	releases := []shippedRelease{
-+		{"v0.67.0", was(WorkflowCareful, func(p *HarnessProfile) { stage(p, "implementer").Judge = ""; p.Budget = "standard" }), map[string]Loop{"default": {StallSteps: &steps}}},
-+		{"v0.68.0", was(WorkflowCareful, func(p *HarnessProfile) { stage(p, "implementer").Judge = "tier-standard" }), loops},
-+		{"v0.70.0", now, loops},
++		{Version: "v0.67.0", Workflows: was(WorkflowCareful, func(p *HarnessProfile) { stage(p, "implementer").Judge = ""; p.Budget = "standard" }),
++			Loops: map[string]Loop{"default": {StallSteps: &steps}}},
++		{Version: "v0.68.0", Workflows: was(WorkflowCareful, func(p *HarnessProfile) { stage(p, "implementer").Judge = "tier-standard" }), Loops: loops},
++		{Version: "v0.70.0", Workflows: now, Loops: loops},
 +	}
 +	const judge = "careful implementer.judge none -> evidence v0.70.0"
 +	for name, tc := range map[string]struct {
@@ -1850,7 +1861,7 @@ new file mode 100644
 +		})
 +	}
 +	for since, want := range map[string]string{
-+		"v0.66.0": "the shipped workflows are recorded from v0.67.0 on, and v0.66.0 is older",
++		"v0.66.0": "the shipped workflows are recorded from v0.67.0 on, and v0.66.0 is older: use --since v0.67.0",
 +		"latest":  `"latest" is not a release such as v0.67.0`,
 +	} {
 +		if _, err := mustParse(t, metered).changesSince(releases, since); err == nil || err.Error() != want {
@@ -1859,12 +1870,53 @@ new file mode 100644
 +	}
 +}
 +
-+// This release changed one line: the shipped description of careful.
++// Until v0.67 an entry for a shipped workflow, and any loops row, took the whole workflow's place. --since says what such
++// a config gets back at this upgrade, and only the new description to one that changed nothing or wrote a workflow whole.
 +func TestWhatThisReleaseChanged(t *testing.T) {
-+	changes, err := mustParse(t, metered).ShippedChanges("v0.67.0")
-+	if err != nil || len(changes) != 1 || changes[0].Workflow != WorkflowCareful || changes[0].Key != "description" ||
-+		!strings.HasPrefix(changes[0].From, "Scoped first") || !strings.HasPrefix(changes[0].To, "Planned first") {
-+		t.Fatalf("got %+v, %v", changes, err)
++	const (
++		described = "careful description Scoped first, judged before review. For wide or unclear tasks. -> Planned first, judged before review. For wide or unclear tasks."
++		planned   = `careful stages implementer, reviewer -> scoper, tester, implementer, reviewer
++careful scoper.split.maxParts none -> 4
++careful scoper.gate.when none -> plan-first
++careful tester.when none -> repository.testFirst
++careful implementer.search false -> true
++careful implementer.judge none -> evidence
++careful implementer.maxRounds none -> 2`
++	)
++	for name, tc := range map[string]struct{ file, want string }{
++		"nothing written": {"", described},
++		"only a model of careful": {"workflows: {careful: {models: {reviewer: tier-frontier}}}\n", `careful description none -> Planned first, judged before review. For wide or unclear tasks.
++careful budget standard -> frontier
++` + planned},
++		"only an effort of standard": {"workflows: {standard: {effort: {reviewer: medium}}}\n", `standard description none -> An implementer and a reviewer. The default.
++standard stepUp none -> careful
++` + described},
++		"a loops row with only models": {"loops: {careful: {models: {reviewer: {standard: gemini-standard}}}}\n", described + `
++careful stages tester, implementer, reviewer -> scoper, tester, implementer, reviewer
++careful scoper.split.maxParts none -> 4
++careful scoper.gate.when none -> plan-first
++careful implementer.search false -> true
++careful implementer.judge none -> evidence
++careful implementer.maxRounds none -> 2`},
++		"an override, which v0.67 refuses": {"workflows: {careful: {overrides: {reviewer: {maxRounds: 1}}}}\n", described},
++		"a workflow written whole":         {"workflows: {careful: {budget: frontier, description: Mine, stages: [{role: implementer}]}}\n", ""},
++	} {
++		t.Run(name, func(t *testing.T) {
++			changes, err := mustParse(t, metered+tc.file).ShippedChanges("v0.67.0")
++			if err != nil {
++				t.Fatal(err)
++			}
++			var got []string
++			for _, ch := range changes {
++				got = append(got, fmt.Sprintf("%s %s %s -> %s", ch.Workflow, ch.Key, ch.From, ch.To))
++				if ch.Release != "v0.68.0" {
++					t.Errorf("%s %s changed in %q", ch.Workflow, ch.Key, ch.Release)
++				}
++			}
++			if s := strings.Join(got, "\n"); s != tc.want {
++				t.Fatalf("got\n%s\nwant\n%s", s, tc.want)
++			}
++		})
 +	}
 +}
 ````
@@ -1881,9 +1933,27 @@ Expected: the build fails with `c.WorkflowSettings undefined (type *Config has n
 
 A past release's workflows go through the same merge as today's, so only what the platform takes from Maku is compared.
 
+v0.67.0 is the exception. Until then an entry, or any `loops` row, replaced the whole workflow. Its record says so with `replaced: true`, and the comparison applies that older rule to it. Without this, a platform with a three-line `careful` would read that only a description changes, and not that it gets its plan, its split and its judge back.
+
 The last entry of `shipped_releases.yaml` is called v0.68.0 here. It must name the release that really ships this: task 9 sets it, right before the merge.
 
 ````diff
+--- a/internal/factory/config/config.go
++++ b/internal/factory/config/config.go
+@@ -2087,12 +2087,8 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
+ 	hadUserTemplates := len(c.Templates) > 0
+ 	c.written.workflows, c.written.loops = maps.Clone(c.HarnessProfiles), maps.Clone(c.Loops)
+ 	c.applyShippedWorkflows() // WF2: before Validate, so a profile may name a shipped template or row
+-	// A platform's own careful row that sets no tests key keeps the tester in the release that
+-	// adds the key, with a warning (WF13); the next minor reads tests by key only.
+ 	var carefulTestsWarn string
+-	if row, ok := c.Loops[WorkflowCareful]; ok && !row.testsSet && !row.Tests && len(c.HarnessProfiles[WorkflowCareful].Stages) == 0 {
+-		row.Tests = true
+-		c.Loops[WorkflowCareful] = row
++	if c.keepCarefulTester() {
+ 		carefulTestsWarn = "loops.careful: set tests: true to keep the tester; read by key from the next minor"
+ 	}
+ 	perDay := c.MergeGuardrails.WithDefaults().MaxPerDay
 --- a/internal/factory/config/definition.go
 +++ b/internal/factory/config/definition.go
 @@ -458,7 +458,7 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile,
@@ -1918,7 +1988,7 @@ The last entry of `shipped_releases.yaml` is called v0.68.0 here. It must name t
  	switch {
  	case !slices.Contains(shippedNames(), name):
  		return []string{at + ".overrides: only quick, standard and careful take it: set the stage's keys in stages"}
-@@ -214,7 +220,7 @@ func (c *Config) replacedWarnings() []string {
+@@ -221,7 +227,7 @@ func (c *Config) ReplacedWarning(name string) string {
  // lostKeys are the switches the shipped workflow name has on and this config's version of it off, as a loops row
  // spells them.
  func (c *Config) lostKeys(name string) []string {
@@ -1930,12 +2000,14 @@ The last entry of `shipped_releases.yaml` is called v0.68.0 here. It must name t
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/config/shipped_releases.yaml
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,59 @@
 +# SPDX-License-Identifier: Apache-2.0
 +# The shipped workflows of each release that changed one, the oldest first: maku workflow show --since compares a
 +# config with them. The last entry is what this release ships: TestTheNewestShippedEntryIsWhatIsShipped fails when
 +# ShippedWorkflows() changes without one, and prints the entry to add. Never change the entry of a release that is out.
++# replaced: what a config wrote for a shipped workflow took the whole one's place. No later release has it.
 +- version: v0.67.0
++  replaced: true
 +  workflows:
 +    quick:
 +      description: One implementer. For changes a check can verify.
@@ -2077,10 +2149,29 @@ new file mode 100644
  func fill[V any](dst, shipped map[string]V) map[string]V {
  	if dst == nil {
  		dst = map[string]V{}
+@@ -169,6 +174,18 @@ func (c *Config) applyShippedWorkflows() {
+ 	c.HarnessProfiles, c.Templates, c.Loops = FillShippedWorkflows(c.HarnessProfiles, c.Templates, c.Loops, c.canSplit())
+ }
+ 
++// keepCarefulTester keeps the tester of a platform's own careful row that sets no tests key, in the release that adds
++// the key (WF13), and reports whether it did; the next minor reads tests by key only.
++func (c *Config) keepCarefulTester() bool {
++	row, ok := c.Loops[WorkflowCareful]
++	if !ok || row.testsSet || row.Tests || len(c.HarnessProfiles[WorkflowCareful].Stages) > 0 {
++		return false
++	}
++	row.Tests = true
++	c.Loops[WorkflowCareful] = row
++	return true
++}
++
+ // canSplit is whether the shipped careful workflow splits here: it needs what validateLoops asks of any
+ // split, a metered, priced runtime whose runs carry a gateway identity.
+ func (c *Config) canSplit() bool {
 new file mode 100644
 --- /dev/null
 +++ b/internal/factory/config/workflowsettings.go
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,248 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package config
@@ -2215,7 +2306,9 @@ new file mode 100644
 +
 +// shippedRelease is the shipped workflows as a release that changed one had them, with the shipped loops row.
 +type shippedRelease struct {
-+	Version   string                    `json:"version"`
++	Version string `json:"version"`
++	// Replaced is the rule until v0.67 (WS1): what a config wrote for a shipped workflow took the whole one's place.
++	Replaced  bool                      `json:"replaced,omitempty"`
 +	Workflows map[string]HarnessProfile `json:"workflows"`
 +	Loops     map[string]Loop           `json:"loops"`
 +}
@@ -2237,7 +2330,8 @@ new file mode 100644
 +}
 +
 +// ShippedChanges are the settings this config takes from Maku that are no longer what they were in release since, such
-+// as v0.67.0 (WS2). What the platform writes itself is never one.
++// as v0.67.0 (WS2): one that a release changed, or one that its own entry left out until v0.67. What the platform writes
++// itself is never one.
 +func (c *Config) ShippedChanges(since string) ([]ShippedChange, error) {
 +	releases, err := shippedReleases()
 +	if err != nil {
@@ -2255,7 +2349,7 @@ new file mode 100644
 +		releases = releases[1:] // the first one left is what since shipped
 +	}
 +	if base, _, _ := strings.Cut(v, "-"); semver.Compare(releases[0].Version, base) > 0 { // its pre-releases shipped the oldest entry too
-+		return nil, fmt.Errorf("the shipped workflows are recorded from %s on, and %s is older", releases[0].Version, since)
++		return nil, fmt.Errorf("the shipped workflows are recorded from %s on, and %s is older: use --since %[1]s", releases[0].Version, since)
 +	}
 +	var out []ShippedChange
 +	for _, name := range c.WorkflowNames() {
@@ -2264,6 +2358,9 @@ new file mode 100644
 +		for i := len(releases) - 1; i >= 0; i-- {
 +			taken[i] = map[string]string{}
 +			for _, s := range c.under(releases[i]).WorkflowSettings(name) {
++				if releases[i].Replaced { // whoever wrote it then: what counts is that Maku gives it now
++					s.Shipped = slices.Contains(keys, s.Key)
++				}
 +				if !s.Shipped {
 +					continue
 +				}
@@ -2292,7 +2389,6 @@ new file mode 100644
 +// under is c with the shipped workflows of release r in place of this one's.
 +func (c *Config) under(r shippedRelease) *Config {
 +	past := *c
-+	past.HarnessProfiles = overShipped(c.written.workflows, shippedBases(r.Workflows, c.written.loops, c.canSplit()))
 +	def, ok := c.written.loops["default"]
 +	if !ok {
 +		def = r.Loops["default"]
@@ -2300,7 +2396,29 @@ new file mode 100644
 +	def.StallSteps = cmp.Or(def.StallSteps, r.Loops["default"].StallSteps)
 +	past.Loops = maps.Clone(c.Loops)
 +	past.Loops["default"] = def
++	past.HarnessProfiles = overShipped(c.written.workflows, shippedBases(r.Workflows, c.written.loops, c.canSplit()))
++	if r.Replaced {
++		past.replaceShipped(r.Workflows)
++	}
 +	return &past
++}
++
++// replaceShipped makes c run each shipped workflow it changes as the releases until v0.67 did: its entry alone, or the
++// older form of one that a loops row touches. An entry with overrides, which those releases refuse, stays as it is.
++func (c *Config) replaceShipped(shipped map[string]HarnessProfile) {
++	_, all := c.written.loops["default"]
++	for _, name := range shippedNames() {
++		e, wrote := c.written.workflows[name]
++		_, own := c.written.loops[name]
++		switch {
++		case len(e.Overrides) > 0:
++		case wrote:
++			c.HarnessProfiles[name] = e
++		case own || all:
++			c.HarnessProfiles[name] = legacyShippedProfile(name, shipped[name], own)
++		}
++	}
++	c.keepCarefulTester()
 +}
 ````
 
@@ -2337,13 +2455,13 @@ git commit -m "feat(factory): list a workflow's settings with where each comes f
 
 **Files:**
 - Create: `internal/app/maku_workflow.go`
-- Modify: `internal/app/maku.go`, `internal/app/maku_policy.go`
+- Modify: `internal/app/maku.go`, `internal/app/maku_policy.go`, `internal/app/maku_config.go`
 - Modify: `website/content/docs/reference/cli.md`, `reference/config.md`, `operate/upgrading.md`, `concepts/roles.md`, `use/interfaces/cli.md`
-- Test: `internal/app/maku_workflow_test.go` (new)
+- Test: `internal/app/maku_workflow_test.go` (new), `internal/app/maku_config_test.go`
 
 **Interfaces:**
 - Consumes:
-  - `(*Config).WorkflowNames`, `(*Config).WorkflowSettings`, `(*Config).ShippedChanges` (task 4)
+  - `(*Config).ReplacedWarning` (task 3), `(*Config).WorkflowNames`, `(*Config).WorkflowSettings`, `(*Config).ShippedChanges` (task 4)
   - `loadServed(cfgPath string, manifests []string) (*config.Config, error)`, `(*Config).TaskTier(r *Repository, workflow, current string) string`, `roomview.Dollars(usd float64) string`
 - Produces: `(Maku).workflowShow(args []string) error`, for `maku workflow show [<name>] --config FILE [--since vX.Y.Z] [MANIFEST...]`
 
@@ -2351,11 +2469,30 @@ git commit -m "feat(factory): list a workflow's settings with where each comes f
 
 They run the command on a machine where maku is not configured, over the objects that the package's other tests already use.
 
+`TestMakuConfigValidateBase` pins the whole output of `config validate`. It now skips the warnings that come first.
+
 ````diff
+--- a/internal/app/maku_config_test.go
++++ b/internal/app/maku_config_test.go
+@@ -279,8 +279,12 @@ MergePolicy docs-links (generation 1 -> 2):
+ warning: binding: Repository/ai-native-ref dead-links: MissingParameter: monitor.flux needs Repository.spec.merge.fluxSource
+ ok: 13 accepted
+ `
+-	if out.String() != want {
+-		t.Fatalf("got:\n%s\nwant:\n%s", out.String(), want)
++	got := out.String()
++	for strings.HasPrefix(got, "warning: ") { // what the factory logs when it starts comes first
++		_, got, _ = strings.Cut(got, "\n")
++	}
++	if got != want {
++		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+ 	}
+ 	out.Reset()
+ 	err := m.run(t.Context(), []string{"config", "validate", "--config", residual, "--base-config", residual, "--base", base, "--expect-unchanged", next})
 new file mode 100644
 --- /dev/null
 +++ b/internal/app/maku_workflow_test.go
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,167 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package app
@@ -2454,6 +2591,9 @@ new file mode 100644
 +	if err != nil {
 +		t.Fatal(err)
 +	}
++	if !strings.Contains(out, "quick     stepUp        none -> standard  ") {
++		t.Errorf("quick, which only sets a budget, gets its step-up back, and it is not said:\n%s", out)
++	}
 +	const line = "careful   description   Scoped first, judged before review. For wide or unclear tasks. -> "
 +	if !strings.Contains(out, line) || strings.Contains(out, "implementer.judge") || strings.Contains(out, "mine") {
 +		t.Errorf("got\n%s\nwant %s...", out, line)
@@ -2468,6 +2608,32 @@ new file mode 100644
 +	}
 +}
 +
++// A loops row that still replaces a shipped workflow is said where the platform checks its files, not in the log alone.
++func TestALoopsRowThatReplacesAWorkflowIsSaid(t *testing.T) {
++	objects := splitANR(t, func(objs []resources.Object) {
++		for i := range objs {
++			if objs[i].Kind == resources.KindFactory {
++				delete(objs[i].Spec["workflows"].(map[string]any), "careful")
++				objs[i].Spec["loops"] = map[string]any{"careful": map[string]any{"judge": "none"}}
++			}
++		}
++	})
++	const want = "warning: loops.careful replaces the shipped careful workflow, which loses "
++	for _, args := range [][]string{{"config", "validate"}, {"workflow", "show", "careful"}} {
++		var out bytes.Buffer
++		if err := (Maku{Dir: t.TempDir(), Out: &out, Err: &out}).run(t.Context(), append(args, "--config", anrResidual(t), objects)); err != nil {
++			t.Fatal(err)
++		}
++		if strings.Count(out.String(), want) != 1 {
++			t.Errorf("maku %s says\n%s\nwant %q once", strings.Join(args, " "), &out, want)
++		}
++	}
++	var out bytes.Buffer
++	if err := (Maku{Dir: t.TempDir(), Out: &out, Err: &out}).run(t.Context(), []string{"workflow", "show", "quick", "--config", anrResidual(t), objects}); err != nil || strings.Contains(out.String(), "warning") {
++		t.Errorf("quick is not replaced: %v\n%s", err, &out)
++	}
++}
++
 +func TestMakuWorkflowShowRefuses(t *testing.T) {
 +	dir := t.TempDir()
 +	missing, orphan := filepath.Join(dir, "missing.yaml"), filepath.Join(dir, "orphan.yaml")
@@ -2479,7 +2645,7 @@ new file mode 100644
 +		want string
 +	}{
 +		"an unknown workflow":          {[]string{"deep"}, `workflow show: no workflow is called "deep": quick, standard, careful, checked, mine, plain`},
-+		"a release it does not know":   {[]string{"--since", "v0.60.0"}, "workflow show: the shipped workflows are recorded from v0.67.0 on, and v0.60.0 is older"},
++		"a release it does not know":   {[]string{"--since", "v0.60.0"}, "workflow show: the shipped workflows are recorded from v0.67.0 on, and v0.60.0 is older: use --since v0.67.0"},
 +		"a manifest that is not there": {[]string{missing}, "workflow show: open " + missing},
 +		"one that the factory refuses": {[]string{orphan}, "workflow show: the factory would refuse:\nRepository/orphan: NotThisFactory"},
 +	} {
@@ -2499,16 +2665,18 @@ new file mode 100644
 - [ ] **Step 2: See them fail**
 
 ```bash
-go test ./internal/app -run TestMakuWorkflowShow -count=1
+go test ./internal/app -run 'TestMakuWorkflowShow|TestALoopsRow' -count=1
 ```
 
-Expected: FAIL with `not configured: run maku configure --url https://rooms.<your private domain>`. maku does not know the command as an offline one, so it asks for a broker.
+Expected: FAIL with `not configured: run maku configure --url https://rooms.<your private domain>`. maku does not know the command as an offline one, so it asks for a broker. `TestALoopsRowThatReplacesAWorkflowIsSaid` fails on `config validate`, which says `ok: 13 accepted` and no warning.
 
 - [ ] **Step 3: Write the command**
 
 The amount beside a workflow's name is the one the catalogue shows. It reads `TaskTier`, not the workflow's own budget: a budget only raises what a task may spend, so a workflow with `budget: light` says what `standard` says.
 
 `loadServed` wrote "policy:" before its errors. Its callers say who they are now.
+
+A platform reads its files with `config validate` and `workflow show`, long before it reads the factory's log. So both print the warning on a row that replaces a workflow: `config validate` with every other warning of the load, `workflow show` for the workflows it prints.
 
 ````diff
 --- a/internal/app/maku.go
@@ -2544,7 +2712,7 @@ The amount beside a workflow's name is the one the catalogue shows. It reads `Ta
  	default:
  		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
  	}
-@@ -2173,13 +2181,14 @@ func (r Maku) stageTable(sts []stages.StageReport) error {
+@@ -2176,13 +2184,14 @@ func (r Maku) stageTable(sts []stages.StageReport) error {
  
  func (r Maku) workflow(ctx context.Context, c maku.Client, args []string) error {
  	if len(args) == 0 {
@@ -2561,6 +2729,21 @@ The amount beside a workflow's name is the one the catalogue shows. It reads `Ta
  	}
  }
  
+--- a/internal/app/maku_config.go
++++ b/internal/app/maku_config.go
+@@ -225,7 +225,11 @@ func (r Maku) config(ctx context.Context, args []string) error {
+ 		}
+ 		// An error means no servable config; its refusals are still printed first.
+ 		res, assembleErr := resources.Assemble(file, objs)
+-		for _, w := range res.Warnings {
++		warnings := res.Warnings
++		if res.Config != nil {
++			warnings = slices.Concat(warnings, res.Config.Warnings) // what the factory logs when it starts
++		}
++		for _, w := range warnings {
+ 			if _, err := fmt.Fprintf(info, "warning: %s\n", w); err != nil {
+ 				return err
+ 			}
 --- a/internal/app/maku_policy.go
 +++ b/internal/app/maku_policy.go
 @@ -50,7 +50,7 @@ func (r Maku) policy(ctx context.Context, args []string) error {
@@ -2608,7 +2791,7 @@ The amount beside a workflow's name is the one the catalogue shows. It reads `Ta
 new file mode 100644
 --- /dev/null
 +++ b/internal/app/maku_workflow.go
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,99 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package app
@@ -2655,6 +2838,11 @@ new file mode 100644
 +	}
 +	if *since != "" {
 +		return r.workflowChanges(cfg, names, *since)
++	}
++	for _, name := range names {
++		if warning := cfg.ReplacedWarning(name); warning != "" {
++			_, _ = fmt.Fprintln(r.Err, "warning:", warning)
++		}
 +	}
 +	w := tabwriter.NewWriter(r.Out, 0, 4, 3, ' ', 0) // buffered: Flush returns the write error
 +	for i, name := range names {
@@ -2708,7 +2896,7 @@ new file mode 100644
 - [ ] **Step 4: See them pass**
 
 ```bash
-go test ./internal/app -run 'TestMakuWorkflow|TestMakuPolicy|TestMakuConfig|TestMakuHelp|Usage|Completion' -count=1
+go test ./internal/app -run 'TestMakuWorkflow|TestALoopsRow|TestMakuPolicy|TestMakuConfig|TestMakuHelp|Usage|Completion' -count=1
 ```
 
 - [ ] **Step 5: Say it on the pages**
@@ -2741,11 +2929,22 @@ go test ./internal/app -run 'TestMakuWorkflow|TestMakuPolicy|TestMakuConfig|Test
  An entry named `quick`, `standard` or `careful` that writes only some keys now takes the others from the
  shipped workflow. Before, one key replaced the whole workflow: `careful` with only `models` lost its plan,
 -its split, its code search and its judge, with no warning.
-+its split, its code search and its judge, with no warning. The new release's `maku workflow show --config FILE
-+MANIFEST...` prints what each workflow will run, before you upgrade.
++its split, its code search and its judge, with no warning. Before you upgrade, the new release's
++`maku workflow show --since v0.67.0 --config FILE MANIFEST...` prints what each such entry gets back.
  
  - **Such an entry gets the rest back.** `careful` with only `models` plans, searches and is judged again,
    and a task may spend up to $13.60. To keep what you run today, write the workflow whole, with `stages`.
+@@ -183,8 +185,8 @@ its split, its code search and its judge, with no warning.
+   `models` and `stallSteps`. The workflow gets its stages back.
+ - **`loops.default.stallSteps` now counts for every workflow that stops a run that commits nothing.** One
+   written as `stages` stopped at 80 steps before, whatever the row said.
+-- **Any other row for a shipped workflow still replaces it**, and the factory now warns at load, with what is
+-  lost. Write the change in `workflows.<name>.overrides` and remove the row: it will be refused together
++- **Any other row for a shipped workflow still replaces it.** `maku config validate`, `maku workflow show` and the
++  factory's log now say what it loses. Write the change in `workflows.<name>.overrides` and remove the row: it will be refused together
+   with `templates`.
+ 
+ See [change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}).
 --- a/website/content/docs/reference/cli.md
 +++ b/website/content/docs/reference/cli.md
 @@ -126,6 +126,7 @@ maku completion fish > ~/.config/fish/completions/maku.fish
@@ -2756,6 +2955,15 @@ go test ./internal/app -run 'TestMakuWorkflow|TestMakuPolicy|TestMakuConfig|Test
  | `policy list --repository owner/name [--since DATE]` | Lists each policy of the repository first (mode, `CHECKED BY`: the [correctness signal]({{< relref "/docs/use/automation/merge-policies.md#holds-agreed-signal-checked" >}}) or `nothing`, progress in agreed decisions or quiet merges, wrong calls), then the recent per-policy decisions through the broker: pull request, outcome, policy, measured files and lines, and when decided. `--output json` returns the factory's structured records, with `policies` beside `decisions` |
  | `policy explain owner/name#PR` | Explains one pull request's decision timeline: head, matched policy, outcome, whether each policy holds, what checked the meaning (and how to add a signal when nothing does), every stage and its measured detail. `--output json` returns the same timeline, with each policy's sentence under `meanings` |
  | `policy explain owner/name POLICY` | Prints what the policy merges in that repository and what checks its meaning (the sentence of its page under **Repositories**), its progress, and each blocker of its promotion with the next step. For a policy the repository's own file holds, it also says what promotion opens, why a demoted policy runs in shadow, the state of the factory's promotion pull request with its link, and, while none is open, the `maku policy promote` command. A policy whose agreed decisions meet an approved exception's minimum reads as eligible under it, and its command names the exception; while the broker holds a promotion request or its open pull request, no command is offered |
+@@ -144,7 +145,7 @@ maku completion fish > ~/.config/fish/completions/maku.fish
+ | `routine history [<repo>] <name> [--repo owner/name] [--json]` | Shows recent routine task runs (`TASK`, `PHASE`, `OUTCOME`, `PR`, `ROOM`, `PROMPT SHA`, `COST`, `CREATED`) and recent skip diagnostics. In every `routine` command the repository defaults to your checkout's `origin` |
+ | `config migrate --from FILE [--out DIR] [--residual FILE [--force]] [--namespace NS]` | Converts a factory config file's `repositories[]` and legacy `schedules[]` into the binding shape: the Factory, each Repository with its `merge`, `mergePolicies`, and `routines` bindings, one `MergePolicy` per class, and one `Routine` CR (`routine-<name>.yaml`) per schedule. `config migrate export` and `config migrate check` are the new home of `policy export` and `policy check`; the old names remain aliases and print the new one. `--manifests`, which converted per-repository `MergePolicy` objects, is removed and refused. It assembles both and writes nothing, the residual included, unless every resolved class, routine, and merge setting is unchanged, printing a `changed:` line for each difference. The residual never replaces the `--from` file, nor an existing file without `--force` |
+ | `config export --routines [--repository owner/name] [--namespace NS] [--kubeconfig FILE] [--context NAME] [--file PATH]` | Exports UI-managed routine bindings from ConfigMap `agent-factory-routine-bindings` (or a local ConfigMap YAML/JSON via `--file`) as GitOps `Repository.spec.routines[]` manifests |
+-| `config validate --config FILE [--base-ref REF \| --base-config FILE --base FILE...] [--expect-unchanged] [--resolved] [--allow-refused-bindings] MANIFEST...` | Checks manifests the way the factory would. A binding that does not resolve drops its class without refusing its `Repository`, so it is one `binding: Repository/<name> <policy>: <reason>: <message>` line and a failure; `--allow-refused-bindings` prints it as a warning instead. A base, either `--base-ref` (the config file and each manifest as committed at that git ref, such as `origin/main`) or `--base-config` with `--base`, prints each policy whose definition or consumers changed, with each consumer's change, live ones first and a live relaxation marked `LIVE`. `--expect-unchanged` fails when a resolved class differs from the base's. `--resolved` prints every repository's resolved classes as JSON, alone on stdout, with every other line on stderr. A binding over a guardrail is one `guardrail:` line and a failure. A `MergePolicy` in the removed per-repository shape is refused: `the per-repository MergePolicy was removed in this release: maku config migrate --manifests (from the previous release)` |
++| `config validate --config FILE [--base-ref REF \| --base-config FILE --base FILE...] [--expect-unchanged] [--resolved] [--allow-refused-bindings] MANIFEST...` | Checks manifests the way the factory would. A binding that does not resolve drops its class without refusing its `Repository`, so it is one `binding: Repository/<name> <policy>: <reason>: <message>` line and a failure; `--allow-refused-bindings` prints it as a warning instead. A base, either `--base-ref` (the config file and each manifest as committed at that git ref, such as `origin/main`) or `--base-config` with `--base`, prints each policy whose definition or consumers changed, with each consumer's change, live ones first and a live relaxation marked `LIVE`. `--expect-unchanged` fails when a resolved class differs from the base's. Each `warning:` line is one the factory would log when it starts, such as a `loops` row that replaces a shipped workflow. `--resolved` prints every repository's resolved classes as JSON, alone on stdout, with every other line on stderr. A binding over a guardrail is one `guardrail:` line and a failure. A `MergePolicy` in the removed per-repository shape is refused: `the per-repository MergePolicy was removed in this release: maku config migrate --manifests (from the previous release)` |
+ | `skill install [--dir .agents/skills]` | Writes the `maku-handoff` skill into a directory of your choice, for a coding agent `setup` does not know. Needs no config or login. It leaves a `factory-handoff` skill from an older maku in place; `maku setup <client>` removes that one |
+ | `mcp [--advanced]` | Relays a coding agent's MCP messages to the broker on stdio, for an agent that cannot connect to it itself; `--advanced` also lists the tools that work on this machine ([below](#the-mcp-server)) |
+ | `fork <room> --at SEQ [--role R] [--pr URL] [--egress pypi,npm] [--note TEXT] [--approvals attended\|unattended]` | A room of your own from events 1 to `SEQ`, with an optional run. `--role`: `implementer`, `reviewer` or `triager`; `--pr`: the reviewer's pull request; `--egress`: extra egress allow-lists (`pypi`, `npm`, `golang`, `crates`, `maven`, `node`); `--note`: why you fork, under 1 KiB once labelled as machine-sent (about 900 bytes); `--approvals`: `attended` by default, so the fork asks before risky actions even when the source is an unattended factory room, `unattended` keeps an unattended source's policy (an attended source stays attended). Prints the new room's URL |
 --- a/website/content/docs/reference/config.md
 +++ b/website/content/docs/reference/config.md
 @@ -322,6 +322,22 @@ workflows:
@@ -2781,6 +2989,15 @@ go test ./internal/app -run 'TestMakuWorkflow|TestMakuPolicy|TestMakuConfig|Test
  ## Loops
  
  Each entry under `loops` configures a workflow's stage switches, loop policy, split budget,
+@@ -336,7 +352,7 @@ A row can still change them:
+ |---|---|
+ | `loops.<workflow>` or `loops.default` with only `models` | Changes the models, nothing else |
+ | `loops.default` with `stallSteps`, alone or beside `models` | Also sets after how many steps a run that commits nothing ends, in every workflow that has the stall rule, the ones written as `stages` included |
+-| Any other row, the workflow's own or `default`'s | Replaces the workflow with the older form, which reads the row. The factory warns at load, and names what is lost |
++| Any other row, the workflow's own or `default`'s | Replaces the workflow with the older form, which reads the row. `maku config validate`, `maku workflow show` and the factory's log name what is lost |
+ 
+ In place of a row of the last kind, write `workflows.<name>.overrides` ([above](#change-a-shipped-workflow)):
+ the row will be refused together with `templates`.
 --- a/website/content/docs/use/interfaces/cli.md
 +++ b/website/content/docs/use/interfaces/cli.md
 @@ -118,7 +118,7 @@ agent may say when Maku cannot answer is in
@@ -3513,7 +3730,7 @@ The reference is corrected on two points: `planTier` gives the scoper's model on
 ````diff
 --- a/website/content/docs/operate/upgrading.md
 +++ b/website/content/docs/operate/upgrading.md
-@@ -180,7 +180,8 @@ MANIFEST...` prints what each workflow will run, before you upgrade.
+@@ -180,7 +180,8 @@ its split, its code search and its judge, with no warning. Before you upgrade, t
  - **Such an entry gets the rest back.** `careful` with only `models` plans, searches and is judged again,
    and a task may spend up to $13.60. To keep what you run today, write the workflow whole, with `stages`.
    To turn off one part, such as the judge, write it in `overrides`.
@@ -3523,9 +3740,9 @@ The reference is corrected on two points: `planTier` gives the scoper's model on
  - **A `loops` row with only `models` no longer replaces the shipped workflow**, nor does `loops.default` with only
    `models` and `stallSteps`. The workflow gets its stages back.
  - **`loops.default.stallSteps` now counts for every workflow that stops a run that commits nothing.** One
-@@ -188,6 +189,10 @@ MANIFEST...` prints what each workflow will run, before you upgrade.
- - **Any other row for a shipped workflow still replaces it**, and the factory now warns at load, with what is
-   lost. Write the change in `workflows.<name>.overrides` and remove the row: it will be refused together
+@@ -188,6 +189,10 @@ its split, its code search and its judge, with no warning. Before you upgrade, t
+ - **Any other row for a shipped workflow still replaces it.** `maku config validate`, `maku workflow show` and the
+   factory's log now say what it loses. Write the change in `workflows.<name>.overrides` and remove the row: it will be refused together
    with `templates`.
 +- **A workflow that names a model for its scoper now runs it on that model**, on public repositories (on a
 +  private one, a `tier-*` name only). Until now the line did nothing, and the scoper ran on its tier's model.
@@ -3619,13 +3836,13 @@ Description:
 > Now each key you leave out comes from the shipped workflow.
 >
 > - `workflows.<name>.overrides` changes one setting of one stage. `stepUp: none` and `judge: none` remove what the shipped workflow has.
-> - A `loops` row with only `models` changes the models. `loops.default.stallSteps` counts for every workflow that has the stall rule. Any other row still replaces the workflow, and the factory now warns at load, with what is lost.
-> - `maku workflow show --config FILE MANIFEST...` prints each setting, and whether it is yours. With `--since v0.67.0`, it prints only what the upgrade changes in the settings you take from Maku.
+> - A `loops` row with only `models` changes the models. `loops.default.stallSteps` counts for every workflow that has the stall rule. Any other row still replaces the workflow. `maku config validate`, `maku workflow show` and the factory's log now say what it loses.
+> - `maku workflow show --config FILE MANIFEST...` prints each setting, and whether it is yours. With `--since v0.67.0`, it prints only what the upgrade changes in the settings you take from Maku, the ones you get back included.
 > - Each task records the version of its workflow, and each run its tokens by kind. A page will show them later.
 >
 > At the upgrade:
 >
-> - An entry with only a few keys gets the rest of its workflow back. A `careful` task may then spend up to $13.60. Run `maku workflow show` from the new release first.
+> - An entry with only a few keys gets the rest of its workflow back. A `careful` task may then spend up to $13.60. Run `maku workflow show --since v0.67.0` from the new release first: it lists them.
 > - A workflow of your own, written as `stages`, now follows `loops.default.stallSteps`. It stopped at 80 steps before, whatever the row said.
 > - A workflow that names a model for its scoper now runs it on that model, on public repositories. Until now the line did nothing, and the scoper ran on its tier's model. On the reference platform, `careful`'s scoper moves to `gemini-standard`. OpenCode, the default harness there, cannot call Gemini, so its `careful` tasks then run on OpenHands from the first run. To keep today's runs, remove the line.
 > - Nothing else changes for an entry written whole.
@@ -3677,18 +3894,20 @@ The owner has one choice to make in that pull request. Its `careful` names `gemi
 | A row that still replaces a workflow, beside an entry with a few keys | The entry's keys are laid over the older form. With `overrides`, it is refused: the older form has no stage to change |
 | A row with no key at all, such as `default: {}` | It replaces nothing |
 | `loops.default.stallSteps` | It reaches a platform's own workflows written as `stages` too, which stopped at 80 steps whatever the row said. The upgrade note says so |
-| Who sees the warning on a row | The factory's log at load, with the other config warnings. `maku config validate` prints none of them today, and still does not |
+| Who sees the warning on a row | `maku config validate`, `maku workflow show` and the factory's log. `config validate` printed none of the load's warnings until now, so it also prints the older ones, such as the one on `templates` |
 | The first line of `maku policy`'s errors | An unreadable config file is now also introduced by `policy:` |
 | `workflow show` | The manifests are optional, for a platform whose file holds everything. The name comes first, and a word with a dot or a slash is a manifest |
 | The amount beside a workflow's name | What a task that no classifier rated may spend, as in the catalogue. One that a classifier rates higher may spend more |
-| A setting that disappears at an upgrade | It is printed as `-> none`. When a release drops the judge, its `maxRounds` gets a line as well: the spec's sample shows one line |
-| `--since` with a release that has no entry | The newest entry that is not after it is used. A pre-release counts as before its release, so a change may be named that it had already. Anything older than v0.67.0 is refused, but not v0.67.0's own pre-releases: the reference platform runs one |
+| A setting that disappears at an upgrade | It is printed as `-> none`. When a release drops the judge, its `maxRounds` gets a line as well |
+| `--since` with a release that has no entry | The newest entry that is not after it is used. A pre-release counts as before its release, so a change may be named that it had already. Anything older than v0.67.0 is refused, with `--since v0.67.0` to use instead, but not v0.67.0's own pre-releases: the reference platform runs one |
 | The number of the new entry | v0.68.0 is a guess: a release is a tag, so nothing in the repository says which one will ship this. Task 9 sets it before the merge. A wrong number would make `--since` hide a change |
-| What `--since v0.67.0` prints on this release | One line for a platform that takes `careful`: its description, which section 6 of the spec changes |
+| What `--since v0.67.0` prints on this release | For a workflow the platform does not write: one line for `careful`, its description, which section 6 of the spec changes. For an entry with a few keys, or a row: each setting it gets back. For an entry written whole: nothing |
+| A row for `careful` that writes no `tests` key | Until v0.67 it kept the tester, with a warning. The comparison keeps that too. Four configs were compared with v0.67.0's own code, and gave the same workflows |
+| An entry with `overrides`, compared with v0.67.0 | v0.67.0 refuses it, so there is no older workflow to compare: only what Maku itself changed is printed |
 | Parsing a version | With `golang.org/x/mod/semver`, already in the module graph, in place of a parser of our own |
 | What the version of a workflow leaves out | The description, and each switch that is off. So a later release can add a switch without changing every version |
 | A task that steps up | The version is the new workflow's. The first workflow's name stays in `status.profile.stepUp.from`, without its version |
-| Kinds of tokens | Four, where the spec names three: the meter reads cache writes too, and they have their own price |
+| Kinds of tokens | Four: the meter reads cache writes too, and they have their own price |
 | Tasks and runs from before the upgrade | A task keeps no version, and a run that has ended no kinds. Nothing fills them in later |
 | Tokens by kind after a gateway restart and a change of factory leader at once | They can be too low, since no annotation keeps them. `tokens` and the cost keep their own floors, as today |
 | A scoper's model that the task's harness cannot call | The whole task moves to another harness, as for any run today. The scoper runs first, so its implementer moves too. A throwaway test showed it, with `defaults.harness: opencode` and `gemini-standard`. The rule is not changed here: the upgrade note says it |

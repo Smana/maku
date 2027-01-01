@@ -36,6 +36,7 @@ Each row was reproduced, with a throwaway test or on a rendered page.
 | F10 | Past eight repositories, the factory refuses the first one by name, not the new one | On the reference platform, which has eight, a ninth would stop `ai-native-ref` |
 | F11 | `maku_factory_github_rate_remaining` is documented and never set | Nothing warns before GitHub's hourly allowance runs out |
 | F12 | A model named for `careful`'s planner (`models.scoper`) is accepted, and no run uses it | The planner runs on its tier's model. The reference platform names `gemini-standard` for it |
+| F13 | A task started from New task, or by your coding agent, never moves to the next workflow by itself, though the page says "up to $13.60 if it steps up" | It stops and asks. The room says that the plan did not show that cost. Tasks started by a label or by `maku start` do move on |
 
 ## Decisions
 
@@ -102,7 +103,8 @@ tried again.
 
 They are today's retry and today's stop with discard, so `maku retry` and `maku cancel --discard` work too. Slack has **Start
 anyway** and a link to the room: it has no discard today. If #12 is reopened, or closed as completed after all, the question
-goes away by itself. **Start anyway** is also offered on any task that waits (WS12).
+goes away by itself. **Start anyway** is also offered on any task that waits (WS12). It skips every issue the task waits for, and
+says so: "It starts now, without waiting for #12 or any other issue."
 
 **Splits follow the same table.** A part a person finishes counts as merged. A part that is dropped or reverted asks on the
 parent task, instead of closing everything.
@@ -177,8 +179,8 @@ workflows:
 - A budget that makes a step-up impossible is refused with the fix: "quick steps up to standard, whose budget is now lower:
   set `workflows.quick.budget` to light, or `workflows.quick.stepUp` to none".
 - A `loops` row with only `models` changes the models. `loops.default.stallSteps` applies to every workflow that stops on a stall. Any other row
-  still replaces the shipped workflow, and now says at load what that loses. It is refused in the release that refuses
-  `templates`.
+  still replaces the shipped workflow: `maku config validate`, `maku workflow show` and the factory's log now say what that loses.
+  It is refused in the release that refuses `templates`.
 - `models.scoper` is now read: the planner runs on the model you name (F12).
 
 **See what you run, and what an upgrade changes.** One offline command, for a terminal or for CI:
@@ -202,6 +204,9 @@ careful   implementer.judge       evidence -> none   shipped, changed in v0.68.0
 careful   implementer.maxRounds   2 -> none          shipped, changed in v0.68.0
 ```
 
+v0.67.0 is a special case: until then an entry, or a `loops` row, replaced the whole workflow. So for an entry with a few keys,
+`--since v0.67.0` lists every setting it gets back.
+
 It runs with the new release's binary on the pull request that upgrades, next to `maku config validate`, which the upgrade page
 already asks for. The binary carries the past definitions, and a test fails when a shipped workflow changes without a new
 entry. On the reference platform it is one more line in `task factory-config`, which CI runs.
@@ -217,8 +222,8 @@ their total. Without this, the Workflows page would open with no history and cou
 factory: agent-factory
 workflow:
   default: careful   # one of the platform's workflows
-  testFirst: true    # write the tests before the code
-  planGate: ask      # approve each plan before any code
+  testFirst: true    # public tasks write their tests before the code
+  planGate: auto     # a Plan first task does not wait for your approval
 ```
 
 The first that is set wins: the issue's `workflow:` label, this file, the platform's `Repository`, then `standard`.
@@ -228,7 +233,9 @@ The first that is set wins: the issue's `workflow:` label, this file, the platfo
   spend `careful`'s $13.60, as a maintainer can already allow for one issue with the label `workflow:careful`.
 - **The pull request says what changes**, in the `maku/config` check that exists: "Default workflow: standard to careful. A
   task may now spend up to $13.60 instead of $5.10." An unknown name fails it and lists the platform's workflows. So does
-  `testFirst` where the platform has no `merge.contractCheck`.
+  `testFirst` where the platform has no `merge.contractCheck`. `maku repo lint` runs offline and cannot see either, and the
+  check says that too.
+- **`planGate` is about Plan first tasks only**, and `ask` is its default. **Tests first runs on public tasks only.** Both as today.
 - **An agent cannot merge this by itself:** no automatic merge touches `.github/`.
 - **It is live within five minutes of the merge.** A block that does not parse keeps the last good one, and never changes who
   owns the repository.
@@ -238,7 +245,8 @@ The first that is set wins: the issue's `workflow:` label, this file, the platfo
 
 | Where | Today | After |
 |---|---|---|
-| Workflows section | Roles only | Each stage with what it does, the judge, the split, plan approval, rounds, and "If a check fails, moves to careful once, up to $13.60" |
+| Workflows section | Roles only | Each stage with what it does, the judge, the split, plan approval, rounds, and "If it fails, moves to careful once, up to $13.60" |
+| A task started from New task, or by your coding agent, that fails | Asks a maintainer before it moves to the next workflow (F13) | Moves by itself, up to the amount you were shown. With a workflow you picked yourself, it still asks, as everywhere |
 | New task, amount | "up to $20.40", not labelled as a total | "up to $5.10 each, $20.40 in all" |
 | New task, summary | "4 pull requests will be filed in order" | "Maku files 4 issues. Each one starts when the ones it waits for have merged." |
 | New task, order | "Slice 2 of 4 · waits for #1", which reads as issue 1 | "2 of 4 · starts after 1" |
@@ -256,12 +264,14 @@ and eight busy ones can reach 6,072. GitHub allows an App at least 5,000 an hour
 2. **The limit goes from 8 to 20.** All routines share one ConfigMap of 1 MiB, today too. A routine with a full history takes
    14 KiB there, so it holds about 70 of them: three for each of 20 repositories.
 3. **Past the limit, the newest repository is refused**, and says so: "This factory serves 20 repositories, its limit". One that
-   is already served never drops out.
+   is already served never drops out. The newest is the one whose object the cluster got last, so after a rebuild from Git it can
+   be one you added long ago.
 4. **The remaining allowance is measured** from GitHub's own answers, with an alert under 20%.
 
 ## Order of work
 
-One pull request each.
+One pull request each. Release 2 and 3 together: 2 makes a waiting task read GitHub twice at each look instead of once, and 3 makes
+a repeat read free.
 
 | # | Pull request | Fixes | Release |
 |---|---|---|---|
@@ -271,7 +281,7 @@ One pull request each.
 | [4](../plans/2026-12-31-workflow-fixes-pr4-remove-coordination-plan.md) | Coordination goes | | Minor |
 | [5](../plans/2026-12-31-workflow-fixes-pr5-keep-settings-plan.md) | A shipped workflow keeps its settings; `maku workflow show`; what each run records (WS13) | F1, F2, F12 | Minor |
 | [6](../plans/2026-12-31-workflow-fixes-pr6-repository-workflow-plan.md) | A repository picks its workflow | | Minor |
-| [7](../plans/2026-12-31-workflow-fixes-pr7-what-you-see-plan.md) | What you see | F8 | Minor |
+| [7](../plans/2026-12-31-workflow-fixes-pr7-what-you-see-plan.md) | What you see; a task started from a page moves on as its card says | F8, F13 | Minor |
 
 ## At the upgrade
 
@@ -284,6 +294,10 @@ One pull request each.
 - **A `coordination` block stops the start**, even with `mode: off`. Remove it, and delete the stored tasks first (part 3).
 - **Upgrade the factory before a repository uses `workflow:`.** An older factory reads that file as invalid: it keeps working on
   the repository, but pauses its automatic merges.
+- **Whoever can merge in a repository can then raise what its tasks may spend**, from $5.10 to $13.60 a task with `careful`. To keep
+  the limit, set `spec.workflow.budget: standard` on its `Repository` first.
+- **A task started from New task, or by your coding agent, moves to the next workflow by itself**, up to the amount you were shown, unless you
+  picked its workflow. To keep being asked, set `spec.workflow.stepUp: ask` on the `Repository`.
 
 ## Tests that prove it
 
@@ -294,11 +308,13 @@ One pull request each.
 | 3 | The factory, the broker and the chart each refuse the block, `mode: off` included. The name is left only in history pages, and every other test still passes |
 | 4 | Each key alone keeps every other setting. The reference platform's 19 lines and its 6 compile to the same workflows. `--since` against a changed definition |
 | 5 | The order of the four sources. An invalid block keeps the last good one and the owner. Refused keys name where to set them |
-| 6 | One case per stage setting, and the amounts for one and for four pull requests. The New task page on a phone |
+| 6 | One case per stage setting, and the amounts for one and for four pull requests. The New task page on a phone. A task started from a page moves on when its amount was shown, and asks with `stepUp: ask` |
 | 7 | A repository past the limit: the served ones stay. A second read that changed nothing is not counted |
 
 ## Left out
 
 - **A `from:` key** to base your own workflow on another. Nobody needs it yet: `thorough` is written in full.
 - **A switch that stops repositories from choosing.** The platform's `budget` already bounds what they can spend.
+- **A setting that makes every task of a repository a Plan first one.** `planGate` only says whether such a task waits. Today you ask
+  for a plan on the issue, with a label, or when you start the task.
 - **Editing a workflow from the web UI.** The [Workflows page](2026-12-31-workflows-page-design.md) gives YAML to copy.

@@ -59,13 +59,13 @@ Write the App's id in the first and its private key, in PEM, in the second.
 new file mode 100644
 --- /dev/null
 +++ b/cmd/linkprobe/main.go
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,202 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +// linkprobe asks GitHub what the factory's App may do between two repositories of one owner: link an issue to
 +// the one that blocks it, and add a sub-issue. It opens one issue in each, tries every link with a token for one
-+// repository and with a token for both, reads each link back, and closes the two issues. It also asks whether the
-+// App may read the checks of a commit, which phase 3 needs. Throwaway: do not commit it.
++// repository and with a token for both, reads each link back, and closes the two issues. Throwaway: do not commit
++// it.
 +package main
 +
 +import (
@@ -154,8 +154,6 @@ new file mode 100644
 +			}
 +		}
 +	}
-+	checks := p.call(one, http.MethodGet, fmt.Sprintf("repos/%s/%s/commits/HEAD/check-runs", owner, waits), nil, nil)
-+	fmt.Fprintf(out, "\nRead the checks of a commit in %s: %s\n", args[0], said(checks))
 +	return nil
 +}
 +
@@ -274,7 +272,7 @@ go run ./cmd/linkprobe "$owner/maku-links-private" "$owner/maku-links-public"
 go run ./cmd/linkprobe "$owner/maku-links-public" "$owner/maku-links-private"
 ```
 
-Expected: a table of four rows each time, then one line. This one comes from the fake GitHub, with a rule that refuses the narrow token:
+Expected: a table of four rows each time. This one comes from the fake GitHub, with a rule that refuses the narrow token:
 
 ```text
 acme/waits waits for acme/blocks
@@ -285,8 +283,6 @@ acme/waits waits for acme/blocks
 | blocked by | both | yes | 422 Validation Failed | 1, 0 |
 | sub-issue | one | 404 Not Found | | |
 | sub-issue | both | yes | 422 Validation Failed | 1, 0 |
-
-Read the checks of a commit in acme/waits: 403 Resource not accessible by integration
 ```
 
 - **Add again** is what GitHub answers when the link is already there. Phase 4 meets it when someone presses Start again after a failure.
@@ -303,15 +299,14 @@ If it stops with "close … by hand", close that issue on GitHub.
 
 | The answer | What it changes |
 |---|---|
-| "one" adds both links, in both directions | Nothing. Phase 4 uses the connection the factory has for each repository |
-| Only "both" adds them | Phase 4 mints one token for the repositories of the plan, for these requests only: `forge.Mint` takes several. An agent's run still gets one repository |
+| "both" adds both links, in both directions | Nothing. Phase 4 mints one token for the repositories of a plan (`forge.ConnectLinks`), and uses it for the links only. An agent's run still gets one repository |
+| "one" adds them too | Nothing either: phase 4 also reads each link back, which needs the token for both |
 | Neither adds them | Your coding agent creates the links with your account, and phase 4 says so on the approval page |
 | A link reads as `1, 0` with "one" | An issue with such a blocker waits with "Waits for an issue Maku can't see". The factory must then read links with a token for all the repositories it serves for that owner. Add it to phase 1's reader before phase 2 starts anything |
-| The checks of a commit are refused | Phase 3 asks for `checks: read` only once a repository says it publishes releases, so an App without it keeps working. The person who installs Maku accepts the new permission on GitHub |
 
 - [ ] **Step 2: Put it in the spec**
 
-In **Evidence**, replace the row "**Not tested:** Maku's GitHub App creating a link between two repositories" with what you read: one row for the links, one for the checks, each with the date. In **Phases**, write the answer in the row of phase 0. Paste no token and no private repository's name.
+In **Evidence**, replace the row "**Not tested:** Maku's GitHub App creating a link between two repositories" with what you read and its date. In **Phases**, write the answer in the row of phase 0. Paste no token and no private repository's name.
 
 - [ ] **Step 3: Check the page and commit**
 
@@ -341,6 +336,7 @@ Take them out of the App's installation, then delete both on GitHub, in each rep
 
 | Point | What the plan does |
 |---|---|
-| A question the spec did not ask: the checks of a commit | Phase 3 waits for a version's checks, and the factory's App has no permission to read them today. One request tells whether it needs one |
+| Reading a link, which the spec did not ask | The factory reads an issue's links with a token for that issue's repository. So the program reads each link back with that token, in both directions |
+| The checks of a version | Not tried: phase 3 reads them with the merger App, which has that right today |
 | Sub-issues | The umbrella takes issues of other repositories, so both kinds of link are tried |
 | Two owners | Not tried: the spec leaves projects across owners out |

@@ -14,7 +14,7 @@ Facts are as of `f206a52d`, 2026-12-31.
 One page shows what each workflow runs, where a failed task goes next, how it has done, and which settings are yours. You click a stage, try a change,
 and copy the YAML.
 
-<img src="assets/2026-12-31-workflows-and-projects/workflows-page.png" alt="Four workflows, one under the other: quick, standard, careful and thorough. The same stage is always in the same column. An arrow says a failed check moves the task to the next workflow. The careful reviewer is open: model, effort and rounds, an estimate, and the YAML to copy." width="720">
+<img src="assets/2026-12-31-workflows-and-projects/workflows-page.png" alt="Four workflows, one under the other: quick, standard, careful and thorough. The same stage is always in the same column. An arrow shows where a failed task goes next. The careful reviewer is open: model, effort and rounds, an estimate, and the YAML to copy." width="720">
 
 The merged counts and costs in the picture are the reference platform's, on 23 December. The $0.12 is an example.
 
@@ -41,10 +41,10 @@ The merged counts and costs in the picture are the reference platform's, on 23 D
 ## What a row shows
 
 - **Stages:** planner, tests first, implementer, judge or your own read-only role, reviewer. Each says its model, its effort, and what it does: "splits
-  in up to 4", "with code search", "2 rounds". A stage that runs only where a repository asks is dashed.
+  into up to 4 parts", "with code search", "2 rounds". A stage that runs only where a repository asks is dashed.
 - **"Yours"** marks a setting you wrote. The rest comes from the shipped workflow.
 - **The ceiling**, and where the workflow is the default: "default in 5 repositories".
-- **The arrow** to the next workflow, or nothing when a failed task goes to a person.
+- **The arrow** to the next workflow, "If it fails, moves to careful once, up to $13.60", or nothing when a failed task goes to a person.
 
 On a phone the stages stack in one column, and nothing scrolls sideways (checked at 390 px).
 
@@ -55,7 +55,7 @@ On a phone the stages stack in one column, and nothing scrolls sideways (checked
 Once its settings have changed, the row has two lines:
 
 > **Before:** 57 of 93 merged (61%), 36 more moved on to careful. Typical cost $0.63, typical time 41 min.
-> **Since your change, first used on 3 January:** 12 of 20 merged, 9 more moved on to careful. $0.58, 38 min. Too few tasks to compare.
+> **Since your change, first used on 3 Jan:** 12 of 20 merged, 9 more moved on to careful. $0.58, 38 min. Too few tasks to compare.
 
 (The times and the last line are examples.)
 
@@ -63,12 +63,14 @@ Once its settings have changed, the row has two lines:
   145 had started there, which makes 46%.
 - "Typical" is the median of the merged tasks, from ten on, as on the public record. Time runs from the task's first run to its merge.
 - A change is a new hash of the workflow (WS13), whether you made it or an upgrade did: "Since an upgrade". Nothing records the day it was made, so
-  the line gives its first run.
-- A new model behind the same name is not a change: Maku doesn't see it. The reader page says so.
-- With fewer than 80 tasks on either side, the page adds "Too few tasks to compare": even 20 points of difference can be chance. With fewer than
-  20 tasks, it shows no percentage.
-- A workflow that others step up to says "It gets the harder tasks", so nobody ranks it against the one before it.
-- The numbers cover only the repositories you can read.
+  the line gives its first run. With no task ended before it, there is nothing to compare, and the row keeps one line.
+- A new model behind the same name is not a change: Maku doesn't see it. Nor is another model for a budget (`tiers`): the hash covers the workflow's
+  own settings. The reader page says both.
+- With fewer than 80 tasks on either side of a change, the second line has no percentage and ends with "Too few tasks to compare": even 20 points
+  of difference can be chance. With fewer than 20 tasks in all, the row shows no percentage either.
+- When more than half of a workflow's tasks failed in another one first, its row says "It gets the harder tasks", so nobody ranks it against the one
+  before it. On that record: 36 of 42 in `careful`, none in `standard`.
+- The numbers cover only the repositories you can read, and the page says so.
 
 ## Trying a change
 
@@ -76,10 +78,11 @@ Clicking a stage opens its settings under the row. Changing one shows two things
 
 | Shown | From |
 |---|---|
-| An estimate: "About $0.12 less per task, if it uses as many tokens as in your last 20 tasks. This says nothing about quality." | The dry run, taught to price a model from the tokens each run records (WS13). For an effort or a number of rounds: "Maku can't estimate this". A model without a price is named |
+| An estimate: "About $0.12 less per task, if it uses as many tokens as in your last 20 tasks. This says nothing about quality." | The dry run, taught to price a model from the tokens each run records (WS13). For an effort, a number of rounds or another judge: "Maku can't estimate this". A model without a price is named |
 | The workflow's whole entry, in its short form | The same code that reads the config, so what you copy loads. A change that would be refused shows why |
 
-**Copy careful** copies the entry, to paste under `spec.workflows` in the `Factory` object. **Back to shipped** removes your settings for that stage.
+**Copy careful** copies the entry, which starts with `workflows:`. Paste it under `spec` in the `Factory` object, in place of any `careful` there. **Back to
+shipped** removes your settings for that stage. On a phone the settings open right under the stage you tapped.
 
 The implementer's model and effort have no control here: they follow the budget, for every workflow alike. The panel says which setting holds them.
 

@@ -26,6 +26,8 @@
   - "2 of 3 issues are filed: #101 and #102. GitHub did not take the next one. Start again to file the rest."
   - "This plan is already being started. Open it again in a moment."
   - "plan_filed: this plan is filed as #101, #102 and #103 and can no longer change: send a new one"
+  - "plan_filed: 2 of 3 issues are filed: #101 and #102. This plan can no longer change: start it to file the rest, or send a new one"
+  - In a coding agent's form: "2 of 3 issues are filed: #101 and #102. File the rest on acme/api?"
   - "This plan is filed already: #101, #102 and #103. Nothing was filed again."
   - On the page: "2 of 3 issues are filed: #101 and #102.", "This plan is filed: …", "GitHub did not take the next issue.", and the button "File the rest"
 
@@ -57,7 +59,7 @@ flowchart TD
 | `internal/store/handoffs.go` | A start's record and its slice's issue become one write |
 | `internal/humanapi/handofffiled.go` (new) | One press of Start on a checked plan, and everything it says |
 | `internal/humanapi/handoff.go` | The check says what is filed; a filed plan no longer changes; the start loop calls the new file |
-| `internal/humanapi/mcpstart.go` | A coding agent's `start` on a filed plan answers with its issues, without a form |
+| `internal/humanapi/mcpstart.go` | A coding agent's `start` on a filed plan answers with its issues, without a form; on a partly filed one the form asks about the rest only |
 | `internal/github/app.go`, `internal/app/access.go` | Finding the App's own issue by title |
 | `internal/humanapi/server.go` | The route `POST /api/handoffs/{id}/filed` |
 | `internal/maku/client.go`, `internal/maku/issuefile.go`, `internal/app/maku.go` | `maku start` asks what is filed, files the rest and tells the broker |
@@ -442,7 +444,7 @@ git commit -m "feat(store): keep which slices of a handoff are filed"
   - `type planStart struct{ id string; by authn.Principal; login string; draft handoffDraft; toFile []intake.Issue; filed map[int]int }`
   - `(s *Server) filedIssues(ctx context.Context, id, repository string) ([]handoffFiled, error)`
   - `(s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue) (handoffStartIssue, *startRefusal)`
-  - `slicesToFile(draft handoffDraft, plan intake.Plan) []intake.Issue`, `issueRefs(filed []handoffFiled) string`, `issueURL(repository string, n int) string`
+  - `slicesToFile(draft handoffDraft, plan intake.Plan) []intake.Issue`, `issueRefs(filed []handoffFiled) string`, `filedCount(filed []handoffFiled, all int) string`, `issueURL(repository string, n int) string`
   - Refusals: `start_failed` (503), `start_unrecorded` (503), `start_running` (409), `plan_filed` (409)
 
 - [ ] **Step 1: Write the failing tests**
@@ -560,7 +562,7 @@ The fake recorder in `handoff_test.go` follows the rules of the store's statemen
 new file mode 100644
 --- /dev/null
 +++ b/internal/humanapi/handofffiled_test.go
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,260 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package humanapi
@@ -752,6 +754,16 @@ new file mode 100644
 +	}
 +}
 +
++func TestAPartlyFiledPlanSaysHowToGoOn(t *testing.T) {
++	r := newPlanRig(t, threeSlices...)
++	r.github.down = func(title string) bool { return title == threeSlices[2] }
++	r.start(t, http.StatusServiceUnavailable)
++	no := answer[refusalBody](t, r.post(t, "dev", "/check", `{"workflow":"careful"}`), http.StatusConflict)
++	if want := "plan_filed: 2 of 3 issues are filed: #101 and #102. This plan can no longer change: start it to file the rest, or send a new one"; no.Message != want {
++		t.Fatalf("says %q, want %q", no.Message, want)
++	}
++}
++
 +func TestAnAgentIsNotAskedAboutAFiledPlan(t *testing.T) {
 +	r := newPlanRig(t, threeSlices...)
 +	args := map[string]any{"id": r.id, "repository": "smana/ai-native-ref"}
@@ -768,12 +780,55 @@ new file mode 100644
 +		t.Fatalf("filed %d issues, want 3", n)
 +	}
 +}
++
++// GitHub stopped at the third issue: the agent's form asks about the rest alone, with nothing left to choose.
++func TestAnAgentIsAskedAboutTheRestOfAPlan(t *testing.T) {
++	r := newPlanRig(t, threeSlices...)
++	r.github.down = func(title string) bool { return title == threeSlices[2] }
++	r.start(t, http.StatusServiceUnavailable)
++	r.github.down = nil
++	dev := viaMCP("dev", "X-Test-Token", "tok-dev")
++	start := func(answers map[string]any) (map[string]any, map[string]any) {
++		t.Helper()
++		in := map[string]any{"name": "start", "arguments": map[string]any{"id": r.id, "repository": "smana/ai-native-ref"}}
++		if answers != nil {
++			in["inputResponses"] = map[string]any{"confirm": answers}
++		}
++		_, out := rpc28(t, r.env, dev, "tools/call", in, formCaps)
++		res, data, _ := result28(out)
++		return res, data
++	}
++	asked, _ := start(nil)
++	form, err := json.Marshal(asked["inputRequests"])
++	if err != nil || asked["resultType"] != "input_required" {
++		t.Fatalf("no form on a partly filed plan: %v %v", err, asked)
++	}
++	for _, want := range []string{"2 of 3 issues are filed: #101 and #102. File the rest on smana/ai-native-ref?", `"title":"File the rest"`} {
++		if !strings.Contains(string(form), want) {
++			t.Errorf("the form lacks %q:\n%s", want, form)
++		}
++	}
++	for _, settled := range []string{"plan_first", `"workflow"`} {
++		if strings.Contains(string(form), settled) {
++			t.Errorf("the form still offers %s:\n%s", settled, form)
++		}
++	}
++	if _, data := start(map[string]any{"action": "decline"}); data["filed"] != false || len(r.github.titles()) != 2 {
++		t.Fatalf("a declined form: %v, %d issues", data, len(r.github.titles()))
++	}
++	if _, data := start(map[string]any{"action": "accept", "content": map[string]any{"start": true}}); data["filed"] != true {
++		t.Fatalf("an accepted form: %v", data)
++	}
++	if got := r.github.titles(); !slices.Equal(got, threeSlices) {
++		t.Fatalf("GitHub has %q", got)
++	}
++}
 ````
 
 - [ ] **Step 2: See them fail**
 
 ```bash
-go test ./internal/humanapi -run 'TestAPlanIsFiledOnce|TestTwoStarts|TestAFiledPlan|TestAnAgentIsNotAsked' -count=1
+go test ./internal/humanapi -run 'TestAPlanIsFiledOnce|TestTwoStarts|TestAFiledPlan|TestAPartlyFiledPlan|TestAnAgent' -count=1
 ```
 
 Expected: the build fails with `undefined: handoffFiled` and `checked.Filed undefined`.
@@ -784,7 +839,7 @@ Expected: the build fails with `undefined: handoffFiled` and `checked.Filed unde
 new file mode 100644
 --- /dev/null
 +++ b/internal/humanapi/handofffiled.go
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,213 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package humanapi
@@ -858,8 +913,16 @@ new file mode 100644
 +	return strings.Join(refs[:last], ", ") + " and " + refs[last]
 +}
 +
-+// errPlanFiled refuses a change to a plan that has filed issues.
-+func errPlanFiled(filed []handoffFiled) error {
++// filedCount says how much of a plan of all issues is filed.
++func filedCount(filed []handoffFiled, all int) string {
++	return fmt.Sprintf("%d of %d issues are filed: %s.", len(filed), all, issueRefs(filed))
++}
++
++// errPlanFiled refuses a change to plan, which has filed issues.
++func (s *Server) errPlanFiled(plan intake.Plan, filed []handoffFiled) error {
++	if all := len(slicesToFile(handoffDraft{WholePlans: s.wholePlans()}, plan)); len(filed) < all {
++		return toolError(planFiled + ": " + filedCount(filed, all) + " This plan can no longer change: start it to file the rest, or send a new one")
++	}
 +	return toolError(planFiled + ": this plan is filed as " + issueRefs(filed) + " and can no longer change: send a new one")
 +}
 +
@@ -906,8 +969,7 @@ new file mode 100644
 +	if len(filed) == 0 {
 +		return "Could not file the issue on GitHub right now."
 +	}
-+	return fmt.Sprintf("%d of %d issues are filed: %s. GitHub did not take the next one. Start again to file the rest.",
-+		len(filed), len(st.toFile), issueRefs(filed))
++	return filedCount(filed, len(st.toFile)) + " GitHub did not take the next one. Start again to file the rest."
 +}
 +
 +// dependsOn are the filed issues that is waits for.
@@ -1042,7 +1104,7 @@ new file mode 100644
 +		return nil, err
 +	}
 +	if len(filed) > 0 {
-+		return nil, errPlanFiled(filed)
++		return nil, s.errPlanFiled(base, filed)
 +	}
  	if a.Ceiling > 0 {
  		storedArgs.Ceiling = a.Ceiling
@@ -1063,7 +1125,7 @@ new file mode 100644
  		}
  		if base.Issues[0].Profile != want {
 +			if len(filed) > 0 {
-+				return planChecked{}, handoffDraft{}, errPlanFiled(filed)
++				return planChecked{}, handoffDraft{}, s.errPlanFiled(base, filed)
 +			}
  			edited := clonePlanForEdit(base)
  			for i := range edited.Issues {
@@ -1073,7 +1135,7 @@ new file mode 100644
  		}
  		if intake.NormalizeOutcome(plan.Issues[0].Outcome) != want {
 +			if len(filed) > 0 {
-+				return planChecked{}, handoffDraft{}, errPlanFiled(filed)
++				return planChecked{}, handoffDraft{}, s.errPlanFiled(base, filed)
 +			}
  			edited := clonePlanForEdit(plan)
  			for i := range edited.Issues {
@@ -1221,7 +1283,25 @@ new file mode 100644
  	c, key := mcpClientFrom(ctx), formKey(p, mcpwire.Start, a.ID)
  	ans, answered := c.form(formConfirm)
  	if !answered {
-@@ -100,6 +105,25 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
+@@ -66,12 +71,15 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
+ 	}
+ 	s.settleForm(key)
+ 	if start, _ := formBool(ans.Content["start"]); ans.Action != "accept" || !start {
+-		why := "the developer did not confirm (" + formAction(ans.Action) + ")"
++		why, line := "the developer did not confirm ("+formAction(ans.Action)+")", "Nothing was filed. The plan is kept."
++		if len(draft.Filed) > 0 {
++			line = "Nothing more was filed. The plan is kept."
++		}
+ 		block := roomview.Block(roomview.BlockIn{
+ 			State:   roomview.BlockUnchanged,
+ 			Outcome: "not_started",
+ 			Title:   draft.Title,
+-			Lines:   []string{"Nothing was filed. The plan is kept."},
++			Lines:   []string{line},
+ 		})
+ 		return blockResult{
+ 			state: roomview.BlockUnchanged,
+@@ -100,6 +108,25 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
  	case no != nil:
  		return nil, toolError(no.code + ": " + no.message)
  	}
@@ -1247,7 +1327,7 @@ new file mode 100644
  	const followHint = "Follow this task with wait if your client can run it in the background; otherwise stop here."
  	out := map[string]any{
  		"state":      string(roomview.BlockStarted),
-@@ -119,18 +143,11 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
+@@ -119,23 +146,21 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
  	if resp.Project != nil {
  		out["project"] = resp.Project
  	}
@@ -1270,6 +1350,16 @@ new file mode 100644
  func (s *Server) startForm(ctx context.Context, p authn.Principal, checked planChecked, draft handoffDraft) (any, error) {
  	text, err := renderHandoffPlan(checked.Plan, s.handoffWorkflowName(ctx, p, "", checked.Plan), false, s.handoffNow())
  	if err != nil {
+ 		return nil, err
+ 	}
++	if len(draft.Filed) > 0 { // what is filed settles the workflow and the outcome: only the rest is asked about
++		question := filedCount(draft.Filed, len(slicesToFile(draft, checked.Plan))) + " File the rest on " + draft.Repository + "?\n\n" + text
++		rest := map[string]any{"start": map[string]any{"type": "boolean", "title": "File the rest", "default": false}}
++		return inputRequired{requests: map[string]any{formConfirm: formRequest(question, []string{"start"}, rest)}}, nil
++	}
+ 	props := map[string]any{"start": map[string]any{"type": "boolean", "title": "File and start", "default": false}, "plan_first": map[string]any{"type": "boolean", "title": "Plan first", "default": len(checked.Plan.Issues) > 0 && checked.Plan.Issues[0].Outcome == intake.OutcomePlanFirst}}
+ 	if len(draft.WorkflowChoices) > 1 {
+ 		names := make([]string, 0, len(draft.WorkflowChoices))
 ````
 
 - [ ] **Step 5: See them pass, with the older start tests**
@@ -1847,7 +1937,7 @@ Expected: the build fails with `unknown field CreatedAt in struct literal of typ
  // The reasons a start stops for, and a change to a plan that has filed issues.
  const (
  	startFailed     = "start_failed"     // GitHub did not take an issue
-@@ -146,6 +151,30 @@ func startLabels(is intake.Issue) []string {
+@@ -153,6 +158,30 @@ func startLabels(is intake.Issue) []string {
  	return append(labels, "factory/ready")
  }
  
@@ -1878,7 +1968,7 @@ Expected: the build fails with `unknown field CreatedAt in struct literal of typ
  // fileSlice files one issue of the plan through the factory App, with its labels, and records it. A slice
  // that is filed already is answered as it is. One press at a time files a slice.
  func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue) (handoffStartIssue, *startRefusal) {
-@@ -153,7 +182,7 @@ func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue)
+@@ -160,7 +189,7 @@ func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue)
  		return st.already(is.Index, n), nil
  	}
  	now := s.handoffNow()
@@ -1887,7 +1977,7 @@ Expected: the build fails with `unknown field CreatedAt in struct literal of typ
  	if err != nil {
  		s.log().Error("handoff slice not claimed", "handoff", st.id, "slice", is.Index, "err", err)
  		return handoffStartIssue{}, startRefused(http.StatusServiceUnavailable, "start_unavailable", "This plan cannot be started right now.")
-@@ -169,27 +198,32 @@ func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue)
+@@ -176,27 +205,32 @@ func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue)
  		return handoffStartIssue{}, startRefused(http.StatusConflict, startRunning, "This plan is already being started. Open it again in a moment.")
  	}
  	labels := startLabels(is)
@@ -1951,7 +2041,7 @@ git commit -m "fix(broker): find an issue GitHub took without answering"
 
 **Files:**
 - Modify: `internal/humanapi/handofffiled.go`, `internal/humanapi/server.go`, `internal/maku/client.go`, `internal/maku/issuefile.go`, `internal/app/maku.go`, `website/content/docs/reference/api.md`, `website/content/docs/reference/cli.md`
-- Test: `internal/humanapi/handofffiled_test.go`, `internal/app/maku_start_again_test.go` (new), `internal/app/maku_test.go`
+- Test: `internal/humanapi/handofffiled_test.go`, `internal/app/maku_start_again_test.go` (new), `internal/app/maku_test.go`, `internal/maku/gh_test.go`
 
 **Interfaces:**
 - Consumes: task 1's `RecordHandoffSlice`; task 2's `filedIssues`, `slicesToFile` and the check's `filed`
@@ -1960,15 +2050,15 @@ git commit -m "fix(broker): find an issue GitHub took without answering"
   - `maku.Client.HandoffTold(ctx context.Context, id string, slice, issue int) error`
   - `maku.FileInOrder(ctx context.Context, repo string, issues []HandoffIssue, before []FiledIssue, file IssueFiler, told func(FiledIssue)) ([]FiledIssue, error)`
   - `maku.HandoffFiled(checked HandoffCheckResponse, issues []HandoffIssue) []FiledIssue`; `FiledIssue` gains `Before` and `Started`
-  - `maku.GHIssueLabels(ctx context.Context, repo string, issue int) ([]string, error)`, and `app.Maku.IssueLabels` to stand in for it
+  - `maku.GHIssueStarted(ctx context.Context, repo string, issue int) (bool, error)`: whether the issue has ever had `factory/ready`. `app.Maku.IssueStarted` stands in for it in a test
 
 - [ ] **Step 1: Write the failing test of the route**
 
 ````diff
 --- a/internal/humanapi/handofffiled_test.go
 +++ b/internal/humanapi/handofffiled_test.go
-@@ -283,3 +283,38 @@ func TestAnAgentIsNotAskedAboutAFiledPlan(t *testing.T) {
- 		t.Fatalf("filed %d issues, want 3", n)
+@@ -336,3 +336,38 @@ func TestAnAgentIsAskedAboutTheRestOfAPlan(t *testing.T) {
+ 		t.Fatalf("GitHub has %q", got)
  	}
  }
 +
@@ -2039,7 +2129,7 @@ Expected: `answer = 404 404 page not found`.
  	"github.com/Smana/maku/internal/store"
  )
  
-@@ -238,3 +241,56 @@ func (s *Server) releaseSlice(ctx context.Context, id string, slice int) {
+@@ -245,3 +248,56 @@ func (s *Server) releaseSlice(ctx context.Context, id string, slice int) {
  		s.log().Warn("handoff slice not released", "handoff", id, "slice", slice, "err", err)
  	}
  }
@@ -2144,11 +2234,13 @@ go test ./internal/humanapi -run 'Filed|Handoff' -count=1
 
 - [ ] **Step 5: Write the failing tests of the command**
 
+The factory takes `factory/ready` off an issue as soon as it has its task. So the label says nothing about a second start: GitHub's list of the issue's events does, and it keeps the label for good.
+
 ````diff
 new file mode 100644
 --- /dev/null
 +++ b/internal/app/maku_start_again_test.go
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,233 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +package app
@@ -2171,6 +2263,7 @@ new file mode 100644
 +	filed   map[int]int    // the broker's record: slice to issue
 +	refuse  bool           // the broker cannot keep a record
 +	labels  map[int]string // GitHub's: an issue's labels, joined
++	started map[int]bool   // GitHub's history: an issue that has had factory/ready
 +	titles  []string       // what gh filed
 +	bodies  []string
 +	asked   []string
@@ -2234,15 +2327,16 @@ new file mode 100644
 +			return errors.New("gh issue edit: connection reset")
 +		}
 +		s.labels[n] += label + " "
++		s.started[n] = true
 +		return nil
 +	}
-+	r.IssueLabels = func(_ context.Context, _ string, n int) ([]string, error) { return strings.Fields(s.labels[n]), nil }
++	r.IssueStarted = func(_ context.Context, _ string, n int) (bool, error) { return s.started[n], nil }
 +	err := r.Run(t.Context(), []string{"start", "--plan", "h1"})
 +	return out.String(), err
 +}
 +
 +func newStartAgain(n int) *startAgain {
-+	return &startAgain{slices: n, filed: map[int]int{}, labels: map[int]string{}}
++	return &startAgain{slices: n, filed: map[int]int{}, labels: map[int]string{}, started: map[int]bool{}}
 +}
 +
 +func (s *startAgain) want(t *testing.T, issues int) {
@@ -2289,12 +2383,18 @@ new file mode 100644
 +		t.Fatalf("asked %q, want %q", s.asked, want)
 +	}
 +
++	// The factory takes factory/ready off an issue as soon as it has its task: started all the same.
++	for n := range s.labels {
++		s.labels[n] = "workflow:standard "
++	}
 +	out, err = s.run(t)
 +	if err != nil {
 +		t.Fatal(err)
 +	}
-+	s.want(t, 3)
 +	contains(t, out, "This plan is filed and started already.")
++	if len(s.titles) != 3 || s.labels[101] != "workflow:standard " {
++		t.Fatalf("started again: filed %q, #101 is labelled %q", s.titles, s.labels[101])
++	}
 +	if len(s.asked) != 2 {
 +		t.Fatalf("asked again about a plan with nothing left to do: %q", s.asked)
 +	}
@@ -2355,6 +2455,25 @@ new file mode 100644
 +		t.Fatalf("the same warning more than once:\n%s", out)
 +	}
 +}
++
++// Another start would file again what the broker could not record: an error must not ask for one.
++func TestAStartThatMustNotBeRunAgainSaysSo(t *testing.T) {
++	for name, stop := range map[string]func(*startAgain){
++		"gh cannot file":  func(s *startAgain) { s.failAt = "slice 3" },
++		"gh cannot label": func(s *startAgain) { s.noLabel = 102 },
++	} {
++		t.Run(name, func(t *testing.T) {
++			s := newStartAgain(3)
++			s.refuse = true
++			stop(s)
++			out, err := s.run(t)
++			if err == nil || strings.Contains(err.Error(), "maku start --plan") {
++				t.Fatalf("the error asks to start again: %v", err)
++			}
++			contains(t, out, "do not start this plan again")
++		})
++	}
++}
 --- a/internal/app/maku_test.go
 +++ b/internal/app/maku_test.go
 @@ -1479,6 +1479,8 @@ func TestTerminalStartPrintsTheCardAndAsks(t *testing.T) {
@@ -2397,15 +2516,68 @@ new file mode 100644
  				t.Fatalf("bodies %v", bodies)
  			}
  			for _, want := range []string{"Project: SSO for tenants (acme/platform#412)", tc.want, "Filed and started https://github.com/acme/web/issues/42"} {
+--- a/internal/maku/gh_test.go
++++ b/internal/maku/gh_test.go
+@@ -5,6 +5,7 @@ package maku
+ import (
+ 	"os"
+ 	"path/filepath"
++	"strings"
+ 	"testing"
+ 	"time"
+ )
+@@ -29,6 +30,36 @@ func TestGHFilesWithoutALabel(t *testing.T) {
+ 	}
+ }
+ 
++// An issue is started once it has had factory/ready: the factory takes the label off when it takes the issue.
++func TestGHIssueStarted(t *testing.T) {
++	for _, tc := range []struct {
++		name, prints string
++		want         bool
++	}{
++		{"never labelled", "false\n", false},
++		{"labelled, and the label is gone", "true\n", true},
++		{"labelled on the second page of events", "false\ntrue\n", true},
++		{"no event at all", "", false},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			dir := t.TempDir()
++			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + filepath.Join(dir, "args") + "\nprintf '" + strings.ReplaceAll(tc.prints, "\n", "\\n") + "'\n"
++			if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
++				t.Fatal(err)
++			}
++			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
++			got, err := GHIssueStarted(t.Context(), "Smana/a", 7)
++			if err != nil || got != tc.want {
++				t.Fatalf("started = %v %v, want %v", got, err, tc.want)
++			}
++			args, _ := os.ReadFile(filepath.Join(dir, "args"))
++			if want := "api\n--paginate\nrepos/Smana/a/issues/7/events?per_page=100\n--jq\nany(.[]; .event == \"labeled\" and .label.name == \"factory/ready\")\n"; string(args) != want {
++				t.Fatalf("gh ran with %q, want %q", args, want)
++			}
++		})
++	}
++}
++
+ func TestGHLabelArgs(t *testing.T) {
+ 	dir := t.TempDir()
+ 	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + filepath.Join(dir, "args") + "\n"
 ````
 
 - [ ] **Step 6: See them fail**
 
 ```bash
-go test ./internal/app -run 'TestTheSameStartCommand|TestAFiledPlanWaits|TestAnIssueTheBroker' -count=1
+go test ./internal/app -run 'TestTheSameStartCommand|TestAFiledPlanWaits|TestAnIssueTheBroker|TestAStartThatMustNot' -count=1
 ```
 
-Expected: the build fails with `r.IssueLabels undefined (type Maku has no field or method IssueLabels)`.
+Expected: the build fails with `r.IssueStarted undefined (type Maku has no field or method IssueStarted)`.
+
+```bash
+go test ./internal/maku -run TestGHIssueStarted -count=1
+```
+
+Expected: the build fails with `undefined: GHIssueStarted`.
 
 - [ ] **Step 7: Ask, file the rest, tell**
 
@@ -2417,18 +2589,18 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
  	DBBootstrap func(ctx context.Context, adminURL string, opts store.BootstrapOptions) (store.BootstrapResult, error)
  
 -	// FileIssue, AddLabel and LabelIssue are `maku start`'s gh seams (nil: maku.GH, maku.GHAddLabel, maku.GHLabel).
-+	// FileIssue, AddLabel, LabelIssue and IssueLabels are `maku start`'s gh seams (nil: maku.GH, maku.GHAddLabel,
-+	// maku.GHLabel, maku.GHIssueLabels).
++	// FileIssue, AddLabel, LabelIssue and IssueStarted are `maku start`'s gh seams (nil: maku.GH, maku.GHAddLabel,
++	// maku.GHLabel, maku.GHIssueStarted).
  	// Tests stand in for gh; none reaches GitHub.
  	FileIssue  maku.IssueFiler
  	AddLabel   maku.Labeler
  	LabelIssue maku.Labeler
-+	// IssueLabels reads an issue's labels.
-+	IssueLabels func(ctx context.Context, repo string, issue int) ([]string, error)
++	// IssueStarted reads whether an issue has ever had factory/ready.
++	IssueStarted func(ctx context.Context, repo string, issue int) (bool, error)
  	// Approve posts the developer's approval of a head (maku approve); nil is maku.GHApprove.
  	Approve func(ctx context.Context, repo string, pr int, head string) error
  
-@@ -1507,122 +1510,176 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
+@@ -1507,122 +1510,179 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
  	if tip := maku.HandoffTip(checked); tip != "" {
  		_, _ = fmt.Fprintln(r.Out, tip)
  	}
@@ -2509,8 +2681,10 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
 -	addLabel := r.AddLabel
 -	if addLabel == nil {
 -		addLabel = maku.GHAddLabel
-+	if untold != "" {
++	again := startAgainHint(planID)
++	if untold != "" { // another start would file an issue twice
 +		_, _ = fmt.Fprintln(r.Out, maku.SafeText(untold))
++		again = ""
  	}
 -	labelIssue := r.LabelIssue
 -	if labelIssue == nil {
@@ -2520,14 +2694,17 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
 +	case err != nil && len(issues) == 1:
 +		return fmt.Errorf("start: %w", err)
 +	case err != nil:
-+		return fmt.Errorf("start: filed %d of %d issues: %w (run maku start --plan %s to file the rest)", len(filed), len(issues), err, planID)
++		return fmt.Errorf("start: filed %d of %d issues: %w%s", len(filed), len(issues), err, again)
  	}
-+	return r.labelFiled(ctx, checked, planID, repoName, filed)
++	return r.labelFiled(ctx, checked, again, repoName, filed)
 +}
  
 -	repoName := checked.Repository
 -	if repoName == "" {
 -		repoName = card.Repository
++// startAgainHint ends the error of a start that stopped in the middle.
++func startAgainHint(planID string) string { return " (run maku start --plan " + planID + " to go on)" }
++
 +// filedBefore are those of issues that an earlier start of the plan filed, with whether each one is
 +// started, and says so.
 +func (r Maku) filedBefore(ctx context.Context, checked maku.HandoffCheckResponse, repo string, issues []maku.HandoffIssue) ([]maku.FiledIssue, error) {
@@ -2538,20 +2715,19 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
 -	link := func(urls []string) { r.linkToProject(ctx, c, planID, checked.Project, repoName, urls) }
 -	if whole {
 -		return r.startWholePlan(ctx, checked, repoName, fileIssue, addLabel, labelIssue, link)
-+	read := r.IssueLabels
-+	if read == nil {
-+		read = maku.GHIssueLabels
++	started := r.IssueStarted
++	if started == nil {
++		started = maku.GHIssueStarted
  	}
 -	issueURL, err := fileIssue(ctx, repoName, checked.Title, checked.Body)
 -	if err != nil {
 -		return fmt.Errorf("start: %w", err)
 +	urls := make([]string, len(filed))
 +	for i, f := range filed {
-+		labels, err := read(ctx, repo, f.Issue)
-+		if err != nil {
++		var err error
++		if filed[i].Started, err = started(ctx, repo, f.Issue); err != nil {
 +			return nil, fmt.Errorf("start: read #%d: %w", f.Issue, err)
 +		}
-+		filed[i].Started = slices.Contains(labels, "factory/ready")
 +		urls[i] = f.URL
  	}
 -	link([]string{issueURL})
@@ -2561,7 +2737,7 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
 +	return filed, nil
 +}
 +
-+// startFiled starts what is left of a plan whose every issue is filed: the ones without factory/ready.
++// startFiled starts what is left of a plan whose every issue is filed: the ones that never had factory/ready.
 +func (r Maku) startFiled(ctx context.Context, checked maku.HandoffCheckResponse, planID, repo string, filed []maku.FiledIssue) error {
 +	if !slices.ContainsFunc(filed, func(f maku.FiledIssue) bool { return !f.Started }) {
 +		_, err := fmt.Fprintln(r.Out, "This plan is filed and started already.")
@@ -2584,7 +2760,7 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
 -	}
 -	_, err = fmt.Fprintf(r.Out, "Filed and started %s\n", maku.SafeText(issueURL))
 -	return err
-+	return r.labelFiled(ctx, checked, planID, repo, filed)
++	return r.labelFiled(ctx, checked, startAgainHint(planID), repo, filed)
  }
  
 -// startWholePlan files every issue of a confirmed multi-issue plan in order, as maku mcp's start
@@ -2628,8 +2804,8 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
 +}
 +
 +// labelFiled labels each filed issue that is not started, factory/ready last, when the developer may start
-+// the factory. A label that fails stops it: the same command goes on from there.
-+func (r Maku) labelFiled(ctx context.Context, checked maku.HandoffCheckResponse, planID, repo string, filed []maku.FiledIssue) error {
++// the factory. A label that fails stops it, and again is how its error says to go on.
++func (r Maku) labelFiled(ctx context.Context, checked maku.HandoffCheckResponse, again, repo string, filed []maku.FiledIssue) error {
 +	first := maku.SafeText(filed[0].URL)
  	if !checked.CanStart {
 -		_, err = fmt.Fprintf(r.Out, "Not started: %s\n", maku.SafeText(maku.StartWhy(checked.CanStartWhy)))
@@ -2655,18 +2831,17 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
  		if f.Issue <= 0 {
  			return fmt.Errorf("start: filed %s without labels: not an issue of %s", maku.SafeText(f.URL), repo)
  		}
-+		again := "(run maku start --plan " + planID + " to go on)"
  		for _, label := range maku.HandoffLabelsFor(checked, i) {
 -			if lerr := addLabel(ctx, repo, f.Issue, label); lerr != nil {
 -				return fmt.Errorf("start: filed %s without label %s: %w", maku.SafeText(f.URL), label, lerr)
 +			if err := add(ctx, repo, f.Issue, label); err != nil {
-+				return fmt.Errorf("start: filed %s without label %s: %w %s", maku.SafeText(f.URL), label, err, again)
++				return fmt.Errorf("start: filed %s without label %s: %w%s", maku.SafeText(f.URL), label, err, again)
  			}
  		}
 -		if lerr := labelIssue(ctx, repo, f.Issue, "factory/ready"); lerr != nil {
 -			return fmt.Errorf("start: filed %s without factory/ready: %w", maku.SafeText(f.URL), lerr)
 +		if err := ready(ctx, repo, f.Issue, "factory/ready"); err != nil {
-+			return fmt.Errorf("start: filed %s without factory/ready: %w %s", maku.SafeText(f.URL), err, again)
++			return fmt.Errorf("start: filed %s without factory/ready: %w%s", maku.SafeText(f.URL), err, again)
  		}
  	}
 -	_, err = fmt.Fprintf(r.Out, "Started %d issues\n", len(filed))
@@ -2785,7 +2960,7 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
  	// Link is the issue's link under the handoff's project: linked or project_link_failed.
  	// Absent when the handoff names no project.
  	Link string `json:"link,omitempty"`
-+	// Before says an earlier start filed it, and Started that it carries factory/ready.
++	// Before says an earlier start filed it, and Started that it has had factory/ready.
 +	Before  bool `json:"-"`
 +	Started bool `json:"-"`
  }
@@ -2814,7 +2989,7 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
  		}
  		var deps []int
  		for _, depIdx := range is.DependsOn {
-@@ -146,10 +151,19 @@ func fileInOrder(ctx context.Context, repo string, view planView, file IssueFile
+@@ -146,10 +151,28 @@ func fileInOrder(ctx context.Context, repo string, view planView, file IssueFile
  			filedByIdx[idx] = num
  		}
  		entries = append(entries, FiledIssue{Index: idx, URL: u, Issue: num, DependsOn: deps})
@@ -2825,10 +3000,19 @@ Expected: the build fails with `r.IssueLabels undefined (type Maku has no field 
  	return entries, nil
  }
  
-+// GHIssueLabels are the issue's labels, read with the developer's gh.
-+func GHIssueLabels(ctx context.Context, repo string, issue int) ([]string, error) {
-+	snap, err := GHIssues{}.View(ctx, repo, issue)
-+	return snap.Labels, err
++// GHIssueStarted reports whether the issue has ever had factory/ready, read with the developer's gh. It reads
++// the issue's events, not its labels: the factory takes the label off when it takes the issue.
++func GHIssueStarted(ctx context.Context, repo string, issue int) (bool, error) {
++	ctx, cancel := context.WithTimeout(ctx, ghTimeout)
++	defer cancel()
++	cmd := exec.CommandContext(ctx, "gh", "api", "--paginate", "repos/"+repo+"/issues/"+strconv.Itoa(issue)+"/events?per_page=100", //nolint:gosec // gh, with a checked repository and a number, never through a shell
++		"--jq", `any(.[]; .event == "labeled" and .label.name == "factory/ready")`) // one answer a page
++	var out, errOut bytes.Buffer
++	cmd.Stdout, cmd.Stderr = &capped{b: &out}, &capped{b: &errOut}
++	if err := cmd.Run(); err != nil {
++		return false, fmt.Errorf("gh api events: %w: %s", err, OneLine(errOut.String()))
++	}
++	return slices.Contains(strings.Fields(out.String()), "true"), nil
 +}
 +
  // issueURL is the shape of the URL gh prints for an issue.
@@ -3331,7 +3515,9 @@ Description:
 |---|---|
 | An issue found more than two minutes after it was created | It is recorded, but that press stops and says a maintainer must label it. The factory waits two minutes for a start record (`handoffGrace`), and has refused the label by then |
 | A change of workflow or of "Plan first" on a plan with a filed issue | Refused, as an answer is. The issues already carry their labels |
-| `maku start` keeps using your own `gh` | It asks the broker what is filed, adds the labels a stopped start left out, and warns once if the broker cannot record a number (an older broker cannot) |
+| `maku start` keeps using your own `gh` | It asks the broker what is filed, adds the labels a stopped start left out, and warns once if the broker cannot record a number (an older broker cannot). It then no longer says to run it again, since that would file the issue twice |
+| `maku start` beside another start at the same moment | It holds no slice while your `gh` files, so the page and a terminal can still file the same issue at the same moment. One after the other, they cannot |
+| An issue that had `factory/ready` once | It counts as started, also after someone stopped its task. To run it again, use `maku retry` or the label |
 | Numbers that `maku start` sends | They only stop a second filing. The factory never reads them, so nobody can start a task by naming an issue |
 | Where the search looks | The newest 30 issues and pull requests that this App opened in the repository since the first try. An issue that another slice already holds is never taken |
 | A project link that failed in a press that then stopped | It is only in the log. GitHub refuses a second link, so a later press links only the issues it files |

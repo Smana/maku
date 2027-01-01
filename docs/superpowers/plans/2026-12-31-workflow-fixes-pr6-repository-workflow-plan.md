@@ -25,6 +25,8 @@
 - Commit messages and pull request text are in English, with no co-author line.
 - Copy, exactly:
   - "Default workflow: standard to careful. A task may now spend up to $13.60 instead of $5.10."
+  - "Public tasks now write their tests first." and "Public tasks no longer write their tests first."
+  - "A Plan first task no longer waits for your approval." and "A Plan first task now waits for your approval."
   - "Default workflow: careful, from .github/maku.yaml"
   - "workflow.budget is the platform's: set it in the Repository, at spec.workflow.budget"
 
@@ -422,7 +424,7 @@ new file mode 100644
 +          "type": "string"
 +        },
 +        "planGate": {
-+          "description": "Whether each plan waits for approval (ask) or is approved at once (auto).",
++          "description": "Whether the plan of a Plan first task waits for approval before any code (ask, the default) or not (auto).",
 +          "enum": [
 +            "ask",
 +            "auto"
@@ -430,7 +432,7 @@ new file mode 100644
 +          "type": "string"
 +        },
 +        "testFirst": {
-+          "description": "Whether a tester writes the failing tests before the code. Needs the platform's merge.contractCheck.",
++          "description": "Whether a tester writes the failing tests before the code, in public tasks. Needs the platform's merge.contractCheck.",
 +          "type": "boolean"
 +        }
 +      },
@@ -709,7 +711,7 @@ new file mode 100644
 +}
 --- a/internal/factory/fmetrics/fmetrics_test.go
 +++ b/internal/factory/fmetrics/fmetrics_test.go
-@@ -783,6 +783,7 @@ func TestConfigInvalidAndFallbackMetrics(t *testing.T) {
+@@ -780,6 +780,7 @@ func TestConfigInvalidAndFallbackMetrics(t *testing.T) {
  	s.ListRepositories("Smana/a")
  	s.ConfigInvalid(ctx, "Smana/a", "fence", true)
  	s.ConfigInvalid(ctx, "Smana/a", "checks", false)
@@ -717,7 +719,7 @@ new file mode 100644
  	s.ConfigInvalid(ctx, "Smana/a", "bogus", true)
  	s.ConfigFallback(ctx, "fence")
  	s.ConfigFallback(ctx, "steering")
-@@ -791,6 +792,7 @@ func TestConfigInvalidAndFallbackMetrics(t *testing.T) {
+@@ -788,6 +789,7 @@ func TestConfigInvalidAndFallbackMetrics(t *testing.T) {
  	for _, want := range []string{
  		`maku_factory_repository_config_invalid{file="fence",repository="Smana/a"} 1`,
  		`maku_factory_repository_config_invalid{file="checks",repository="Smana/a"} 0`,
@@ -844,7 +846,7 @@ The list is copied only when a repository chose something, because every task re
 +}
 --- a/internal/factory/config/workflows.go
 +++ b/internal/factory/config/workflows.go
-@@ -195,6 +195,8 @@ type RepositoryWorkflow struct {
+@@ -207,6 +207,8 @@ type RepositoryWorkflow struct {
  	// Default is the workflow a task runs when nothing else names one; unset is standard.
  	// +kubebuilder:validation:MaxLength=253
  	Default string `json:"default,omitempty"`
@@ -1002,7 +1004,7 @@ new file mode 100644
 +}
 --- a/internal/factory/fmetrics/fmetrics.go
 +++ b/internal/factory/fmetrics/fmetrics.go
-@@ -996,14 +996,14 @@ func (s *Set) ConfigCheck(ctx context.Context, outcome string) {
+@@ -994,14 +994,14 @@ func (s *Set) ConfigCheck(ctx context.Context, outcome string) {
  
  func validConfigFile(file string) bool {
  	switch file {
@@ -1130,7 +1132,7 @@ go test ./internal/app -run 'TestARepositorysOwnFile|TestAChoiceThePlatform|Test
  - [A shipped workflow keeps what you leave out](#shipped-workflow-keys)
  - [Recommendations and five new advice migrations](#recommendations)
  - [Declared checks run in every workflow](#declared-checks)
-@@ -170,6 +171,14 @@ kubectl get tasks.maku.ogenki.io -A -o json |
+@@ -170,6 +171,16 @@ kubectl get tasks.maku.ogenki.io -A -o json |
  | A final check across the repositories | An ordinary last issue, started once the others are merged |
  | `maku coordination checkout <parent>` | `gh pr checkout <number>` in each repository |
  
@@ -1139,8 +1141,10 @@ go test ./internal/app -run 'TestARepositorysOwnFile|TestAChoiceThePlatform|Test
 +A repository can now choose among the platform's workflows in its own `.github/maku.yaml`
 +([how]({{< relref "/docs/reference/config.md#a-repository-picks-its-workflow" >}})). Nothing changes until one does.
 +
-+**Upgrade the factory first.** An older one does not know the `workflow` key: it goes on owning the repository, and
-+stops its automatic merges until the key is gone or the factory is upgraded.
++- **Upgrade the factory first.** An older one does not know the `workflow` key: it goes on owning the repository, and
++  stops its automatic merges until the key is gone or the factory is upgraded.
++- **Whoever can merge in a repository can now raise what its tasks may spend**: with `default: careful`, from $5.10 to
++  $13.60 a task. To keep the limit, set `spec.workflow.budget: standard` on its `Repository` before you upgrade.
 +
  ## A shipped workflow keeps what you leave out {#shipped-workflow-keys}
  
@@ -1179,8 +1183,8 @@ go test ./internal/app -run 'TestARepositorysOwnFile|TestAChoiceThePlatform|Test
 +factory: aws-0
 +workflow:
 +  default: careful   # one of the platform's workflows
-+  testFirst: true    # write the tests before the code
-+  planGate: ask      # approve each plan before any code
++  testFirst: true    # public tasks write their tests before the code
++  planGate: auto     # a Plan first task does not wait for your approval
 +```
 +
 +For each key, this file wins over the platform's `Repository` (`spec.workflow`). A maintainer's `workflow:` label
@@ -1190,7 +1194,7 @@ go test ./internal/app -run 'TestARepositorysOwnFile|TestAChoiceThePlatform|Test
 +|---|---|---|
 +| `default` | A workflow this factory defines | It defines none of that name |
 +| `testFirst` | `true` or `false` | It is `true`, and the platform set no `merge.contractCheck` for the repository |
-+| `planGate` | `ask` or `auto` | It is anything else |
++| `planGate` | `ask` (the default: a Plan first task waits for your approval before any code) or `auto` | It is anything else |
 +
 +- **The money stays with the platform.** `budget`, `stepUp`, `planGateHours` and `small` are refused here. A
 +  repository that picks `careful` still stops at the budget its `Repository` sets. Where the platform set none, a
@@ -1261,7 +1265,7 @@ git commit -m "feat(factory): a repository's tasks run the workflow its own file
  	"github.com/Smana/maku/internal/redact"
  )
  
-@@ -297,3 +299,65 @@ func TestConfigCheckStartRunsAndStopsOnCancel(t *testing.T) {
+@@ -297,3 +299,78 @@ func TestConfigCheckStartRunsAndStopsOnCancel(t *testing.T) {
  		t.Fatalf("Start: %v", err)
  	}
  }
@@ -1272,9 +1276,12 @@ git commit -m "feat(factory): a repository's tasks run the workflow its own file
 +	for name, tc := range map[string]struct {
 +		now, head string
 +		contract  string // the platform's merge.contractCheck
++		budget    string // and its workflow.budget
 +		path      string // .github/maku.yaml when empty
 +		want      string
 +		refused   bool
++
++		factoryOnly bool // refused for what only the factory knows
 +	}{
 +		"careful": {head: "factory: aws-0\nworkflow: {default: careful}\n",
 +			want: "valid: Default workflow: standard to careful. A task may now spend up to $13.60 instead of $5.10."},
@@ -1284,14 +1291,18 @@ git commit -m "feat(factory): a repository's tasks run the workflow its own file
 +			want: "valid: Default workflow: careful to standard. A task may now spend up to $5.10 instead of $13.60."},
 +		"another at the same price": {head: "factory: aws-0\nworkflow: {default: quick}\n", want: "valid: Default workflow: standard to quick."},
 +		"tests first and no approval": {head: "factory: aws-0\nworkflow: {testFirst: true, planGate: auto}\n", contract: "Test contract",
-+			want: "valid: Tests first: on. Plan approval: auto."},
++			want: "valid: Public tasks now write their tests first. A Plan first task no longer waits for your approval."},
++		"everything at once": {head: "factory: aws-0\nworkflow: {default: careful, testFirst: true, planGate: auto}\n", contract: "Test contract",
++			want: "valid: Default workflow: standard to careful. A task may now spend up to $13.60 instead of $5.10. Public tasks now write their tests first.…"},
++		"careful, under the platform's budget": {head: "factory: aws-0\nworkflow: {default: careful}\n", budget: "standard",
++			want: "valid: Default workflow: standard to careful."},
 +		"the choice it has already": {now: "careful", head: "factory: aws-0\nworkflow: {default: careful}\n", want: configCheckValid},
 +		"beside another change": {head: "factory: aws-0\ncapabilities: [grafana-v1]\nworkflow: {default: quick}\n",
 +			want: "valid: Default workflow: standard to quick."},
 +		"a file that names another factory": {head: "factory: gcp-0\nworkflow: {default: thorough}\n", want: `valid: ownership moved from "aws-0" to "gcp-0"`},
-+		"an unknown workflow": {head: "factory: aws-0\nworkflow: {default: thorough}\n", refused: true,
++		"an unknown workflow": {head: "factory: aws-0\nworkflow: {default: thorough}\n", refused: true, factoryOnly: true,
 +			want: `.github/maku.yaml: workflow.default "thorough" is not one of this factory's workflows: ` + names},
-+		"tests first without the contract check": {head: "factory: aws-0\nworkflow: {testFirst: true}\n", refused: true,
++		"tests first without the contract check": {head: "factory: aws-0\nworkflow: {testFirst: true}\n", refused: true, factoryOnly: true,
 +			want: ".github/maku.yaml: workflow.testFirst needs merge.contractCheck, which only the platform sets"},
 +		"the platform's budget": {head: "factory: aws-0\nworkflow: {budget: light}\n", refused: true,
 +			want: ".github/maku.yaml: workflow.budget is the platform's"},
@@ -1308,6 +1319,7 @@ git commit -m "feat(factory): a repository's tasks run the workflow its own file
 +			cfg := &config.Config{Factory: "aws-0", FactoryLogin: "maku-factory[bot]", HarnessProfiles: profiles,
 +				Tiers:        map[string]config.Tier{"standard": {TaskUSD: 5.1}, "frontier": {TaskUSD: 13.6}},
 +				Repositories: []config.Repository{{Name: "acme/app", Merge: config.Merge{ContractCheck: tc.contract}}}}
++			cfg.Repositories[0].Workflow.Budget = tc.budget
 +			cfg.SetWorkflowSource(func(string) (config.WorkflowChoice, bool) {
 +				return config.WorkflowChoice{Default: tc.now}, tc.now != ""
 +			})
@@ -1321,8 +1333,13 @@ git commit -m "feat(factory): a repository's tasks run the workflow its own file
 +			if !tc.refused && sts[0].Description != tc.want {
 +				t.Fatalf("status %q, want %q", sts[0].Description, tc.want)
 +			}
-+			if got := f.Comments(20); (len(got) == 1 && strings.Contains(got[0], "workflow_invalid")) != tc.refused {
++			got := f.Comments(20)
++			if (len(got) == 1 && strings.Contains(got[0], "workflow_invalid")) != tc.refused {
 +				t.Fatalf("comments %q", got)
++			}
++			// maku repo lint runs offline: it passes a workflow that only the factory knows it does not have.
++			if tc.refused && strings.Contains(got[0], "Run `maku repo lint`") == tc.factoryOnly {
++				t.Fatalf("what to run next: %q", got[0])
 +			}
 +		})
 +	}
@@ -1340,6 +1357,10 @@ Expected: each case that changes the workflow fails with `Description:factory co
 - [ ] **Step 3: Say it**
 
 The change comes first because the status shows only one, and this one is about money. "Before" is what the repository's tasks run now, so a pull request that only moves the file says nothing.
+
+Each sentence says what a task will do, not the name of a switch. GitHub cuts a status at 140 characters, so the amount is written before the rest.
+
+A choice that only the factory can refuse, such as an unknown workflow, passes `maku repo lint`, which runs offline. The comment says so in place of its usual advice.
 
 ````diff
 --- a/internal/factory/catalogue/catalogue.go
@@ -1367,7 +1388,7 @@ The change comes first because the status shows only one, and this one is about 
  	tmplName := cfg.TemplateForProfile(name, p)
 --- a/internal/factory/config/workflows.go
 +++ b/internal/factory/config/workflows.go
-@@ -315,6 +315,12 @@ func (r *Repository) StepUpMode() string {
+@@ -327,6 +327,12 @@ func (r *Repository) StepUpMode() string {
  	return "auto"
  }
  
@@ -1418,9 +1439,11 @@ The change comes first because the status shows only one, and this one is about 
  	if !commitSHARE.MatchString(pr.HeadSHA) {
  		return
  	}
-@@ -224,6 +225,16 @@ func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, fac
+@@ -223,7 +224,18 @@ func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, fac
+ 	}
  
  	findings := repofiles.Lint(headFiles, baseFiles)
++	linted := len(findings) > 0
  	changes := repofiles.Diff(baseFiles, headFiles)
 +	own := repopath.File
 +	if _, ok := headFiles[own]; !ok {
@@ -1435,19 +1458,20 @@ The change comes first because the status shows only one, and this one is about 
  
  	if len(findings) == 0 {
  		desc := configCheckValid
-@@ -246,9 +257,9 @@ func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, fac
+@@ -246,9 +258,9 @@ func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, fac
  		c.count(ctx, "error")
  		return
  	}
 -	if factoryLogin != "" {
-+	if cfg.FactoryLogin != "" {
- 		body := c.formatFindingsComment(findings, changes)
+-		body := c.formatFindingsComment(findings, changes)
 -		n := narrate.Narrator{Forge: f, Login: factoryLogin}
++	if cfg.FactoryLogin != "" {
++		body := c.formatFindingsComment(findings, changes, linted)
 +		n := narrate.Narrator{Forge: f, Login: cfg.FactoryLogin}
  		if err := n.PostOnce(ctx, pr.Number, "config-check", narrate.Event{
  			Key:   pr.HeadSHA,
  			Class: narrate.ClassNeedsYou,
-@@ -261,6 +272,37 @@ func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, fac
+@@ -261,6 +273,37 @@ func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, fac
  	c.mark(key)
  }
  
@@ -1474,10 +1498,10 @@ The change comes first because the status shows only one, and this one is about 
 +		}
 +	}
 +	if on := next.Workflow.TestFirst; on != repo.Workflow.TestFirst {
-+		said = append(said, "Tests first: "+map[bool]string{true: "on", false: "off"}[on]+".")
++		said = append(said, "Public tasks "+map[bool]string{true: "now", false: "no longer"}[on]+" write their tests first.")
 +	}
 +	if gate := next.PlanGateMode(); gate != repo.PlanGateMode() {
-+		said = append(said, "Plan approval: "+gate+".")
++		said = append(said, "A Plan first task "+map[bool]string{true: "now waits", false: "no longer waits"}[gate == "ask"]+" for your approval.")
 +	}
 +	return strings.Join(said, " "), nil
 +}
@@ -1485,6 +1509,29 @@ The change comes first because the status shows only one, and this one is about 
  func touchedFactoryPaths(patches []forge.FilePatch) []string {
  	set := map[string]struct{}{}
  	for _, fp := range patches {
+@@ -286,7 +329,8 @@ func formatConfigFindingShort(f repofiles.Finding) string {
+ 	return fmt.Sprintf("%s: %s", f.Path, msg)
+ }
+ 
+-func (c *ConfigChecker) formatFindingsComment(findings []repofiles.Finding, changes []repofiles.Change) string {
++// formatFindingsComment: linted is whether `maku repo lint` finds any of them too.
++func (c *ConfigChecker) formatFindingsComment(findings []repofiles.Finding, changes []repofiles.Change, linted bool) string {
+ 	var b strings.Builder
+ 	b.WriteString("### `maku/config` validation failed\n\n")
+ 	for _, f := range findings {
+@@ -302,7 +346,11 @@ func (c *ConfigChecker) formatFindingsComment(findings []repofiles.Finding, chan
+ 			fmt.Fprintf(&b, "- `%s` (`%s`): %s\n", ch.Path, ch.Kind, c.redact(ch.Message))
+ 		}
+ 	}
+-	b.WriteString("\nRun `maku repo lint` locally to verify before pushing.")
++	if linted {
++		b.WriteString("\nRun `maku repo lint` locally to verify before pushing.")
++	} else {
++		b.WriteString("\n`maku repo lint` does not see this: it runs offline, and only the factory knows what its platform allows.")
++	}
+ 	return b.String()
+ }
+ 
 --- a/internal/factory/repofiles/repofiles.go
 +++ b/internal/factory/repofiles/repofiles.go
 @@ -68,6 +68,7 @@ const (
@@ -1505,24 +1552,59 @@ go test ./internal/factory/catalogue/... -count=1
 ```
 
 ````diff
+--- a/website/content/docs/concepts/factory.md
++++ b/website/content/docs/concepts/factory.md
+@@ -396,7 +396,7 @@ Most pull requests end on the human path: no live policy covers them, so a maint
+ - **Evidence comment.** Each head gets one comment with what the factory knows about it: the reviewer's verdict, the sandbox checks and the screenshots, edited in place as they arrive. The room, `maku why` and Slack show the same evidence.
+ - **Approve the exact head.** Under `merge.approveToMerge`, a maintainer's `APPROVED` review of the current head arms the merger App. `maku approve <room>` does it from a terminal with your own `gh` login, after showing the head and its evidence. The factory reads the approval at once and stops a reviewer still reading that head (`approved_early`) to save its spend; the merge itself waits until the approval is two minutes old (`approval_settling`) so every push it could have bound to is recorded on GitHub, and only pushes before the task's runs finished (`status.runs[].endedAt`) count as a run's.
+ - **Approval reuse.** A later push normally needs a new approval. With `merge.approvalReuse`, an approval of head A carries to a descendant head B when B changed only files A already changed (`sameFiles`) or, after a CI-fix run, only paths matching `ciFixPaths`, within `maxLines` and at most `maxPushes` times. A pattern that matches a gate path is refused at load ([config]({{< relref "/docs/reference/config.md" >}})). `maku_factory_approval_reuses_total` counts the carries.
+-- **The `maku/config` check.** A pull request that changes the factory's own files (`.github/maku.yaml`, steering notes, upkeep prompts) gets a `maku/config` commit status from the same lint as `maku repo lint`. `merge.configCheck: required` posts it on every head, so a ruleset can require it; `advisory` (the default) posts it only when such a file changes.
++- **The `maku/config` check.** A pull request that changes the factory's own files (`.github/maku.yaml`, steering notes, upkeep prompts) gets a `maku/config` commit status from the same lint as `maku repo lint`, and from one check more: that the factory offers the workflow the file picks. `merge.configCheck: required` posts it on every head, so a ruleset can require it; `advisory` (the default) posts it only when such a file changes.
+ - **The finish line.** Every merged task records its merge path (`status.pullRequest.mergePath`): `auto`, `approved`, `human`, `by_hand`, `bypass` or `agent` ([glossary]({{< relref "/docs/concepts/glossary.md#finish-line" >}})). `maku stages` prints merges by path and the share of spend on tasks that never merged.
+ - **A stopped run's pull request.** When a run is stopped but its pull request is open, the reviewer still reads it if the factory can vouch that the head is that run's; otherwise the pull request gets an escalation status and waits for a person.
+ 
+--- a/website/content/docs/operate/merge-policies.md
++++ b/website/content/docs/operate/merge-policies.md
+@@ -195,7 +195,8 @@ origin/main` prints the same per-consumer lines before the merge, and the
+ 
+ The factory posts a `maku/config` commit status on pull requests that touch its files
+ (`.github/maku.yaml`, `.github/agent-checks.yaml`, steering notes, upkeep prompts),
+-running the same checks as `maku repo lint`, plus one findings comment when they fail. Set it per repository:
++running the same checks as `maku repo lint`, and one more: that the factory offers the workflow `.github/maku.yaml`
++picks. One comment lists what fails. Set it per repository:
+ 
+ | `merge.configCheck` | The factory posts `maku/config` | Use it when |
+ |---|---|---|
 --- a/website/content/docs/reference/config.md
 +++ b/website/content/docs/reference/config.md
-@@ -278,6 +278,9 @@ still wins for one issue.
+@@ -278,6 +278,10 @@ still wins for one issue.
  - **The money stays with the platform.** `budget`, `stepUp`, `planGateHours` and `small` are refused here. A
    repository that picks `careful` still stops at the budget its `Repository` sets. Where the platform set none, a
    task may spend what `careful` allows.
 +- **The pull request says what changes**, in its `maku/config` status: "Default workflow: standard to careful. A task
 +  may now spend up to $13.60 instead of $5.10." A choice this factory does not offer fails it, with the workflows it
-+  has. A commit is checked once: push again after the platform adds the workflow.
++  has. `maku repo lint` cannot see that one: it runs offline. A commit is checked once: push again after the platform
++  adds the workflow.
  - **It is live within five minutes of the merge.**
  - **A block with a fault keeps the last good one**, and never changes who owns the repository. The `Repository`'s
    `ConfigValid` condition says what is wrong.
+--- a/website/content/docs/reference/support.md
++++ b/website/content/docs/reference/support.md
+@@ -86,7 +86,7 @@ on a fail, and 2 when the release renders no preflight or the Job leaves no repo
+ needs, in the namespace, `get` and `list` on CronJobs, `create`, `get` and `delete` on Jobs, `list` on
+ Pods, `get` on `pods/log`, and `get` on HTTPRoutes and Ingresses ([CLI]({{< relref "/docs/use/interfaces/cli.md" >}})).
+ 
+-Before a change to a repository's factory files merges, `maku repo lint` checks them offline (the same lint the `maku/config` status posts), and editors validate them against the JSON Schemas the docs site serves ([editor schemas]({{< relref "/docs/reference/config.md#editor-schemas-and-offline-lint" >}})).
++Before a change to a repository's factory files merges, `maku repo lint` checks them offline (the `maku/config` status runs the same lint, and also checks that the factory offers the workflow the file picks), and editors validate them against the JSON Schemas the docs site serves ([editor schemas]({{< relref "/docs/reference/config.md#editor-schemas-and-offline-lint" >}})).
+ 
+ For one repository, `maku repo check owner/name` asks the factory for its `apps`, `merge-gate` and
+ `private-code` rows alone (`GET /preflight?repository=owner/name`), and adds the repository's fence,
 ````
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add internal/factory website/content/docs/reference/config.md
+git add internal/factory website/content/docs
 git commit -m "feat(factory): maku/config says what a choice of workflow changes"
 ```
 
@@ -1773,10 +1855,10 @@ Open a repository's page in `npm run preview` and unfold **Workflows**, in light
    detector). `review` is always offered, from the factory default when the repository omits it.
 --- a/website/content/docs/reference/config.md
 +++ b/website/content/docs/reference/config.md
-@@ -281,7 +281,8 @@ still wins for one issue.
- - **The pull request says what changes**, in its `maku/config` status: "Default workflow: standard to careful. A task
+@@ -282,7 +282,8 @@ still wins for one issue.
    may now spend up to $13.60 instead of $5.10." A choice this factory does not offer fails it, with the workflows it
-   has. A commit is checked once: push again after the platform adds the workflow.
+   has. `maku repo lint` cannot see that one: it runs offline. A commit is checked once: push again after the platform
+   adds the workflow.
 -- **It is live within five minutes of the merge.**
 +- **It is live within five minutes of the merge.** The repository's page then says so, under **Workflows**: "Default
 +  workflow: careful, from .github/maku.yaml".
@@ -1824,8 +1906,8 @@ Description:
 > ```yaml
 > workflow:
 >   default: careful   # one of the platform's workflows
->   testFirst: true    # write the tests before the code
->   planGate: ask      # approve each plan before any code
+>   testFirst: true    # public tasks write their tests before the code
+>   planGate: auto     # a Plan first task does not wait for your approval
 > ```
 >
 > - The pull request says what changes, in its `maku/config` status: "Default workflow: standard to careful. A task may now spend up to $13.60 instead of $5.10."
@@ -1833,7 +1915,10 @@ Description:
 > - It is live within five minutes of the merge. A block with a fault keeps the last good one, and never changes who owns the repository.
 > - The repository's page says where its workflow comes from.
 >
-> **Upgrade the factory before a repository uses it.** An older one does not know the key, and stops that repository's automatic merges until it is upgraded.
+> At the upgrade:
+>
+> - **Upgrade the factory before a repository uses it.** An older one does not know the key, and stops that repository's automatic merges until it is upgraded.
+> - **Whoever can merge in a repository can now raise what its tasks may spend**, from $5.10 to $13.60 a task with `careful`. To keep the limit, set `spec.workflow.budget: standard` on its `Repository` before you upgrade.
 
 - [ ] **Step 3: Try it on one repository**
 
@@ -1851,3 +1936,5 @@ After the deploy, open a pull request that adds `workflow: {default: quick}` to 
 | The counter `maku_factory_config_fallbacks_total` | It counts a faulty block only when there is a last good one to keep |
 | Reading the last good file at a start | One more request to GitHub for each repository at a start, on a factory whose merge policies are not read from the repositories |
 | What the page says of `testFirst` and `planGate` | Nothing new. Plan 7 shows them as stages |
+| `testFirst` on internal tasks | It changes nothing: the tester runs on public tasks only, as today. The check and the reference say "public tasks" |
+| `planGate` | It is about Plan first tasks only, and `ask` is already the default. No setting makes every task of a repository a Plan first one |

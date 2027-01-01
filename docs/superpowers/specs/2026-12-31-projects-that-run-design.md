@@ -33,7 +33,7 @@ or the amount you approved is used up. The project page says, for every issue, w
 
 | Fact | Where |
 |---|---|
-| "Blocked by" links work between repositories of one owner. One query returns a whole project with its links, for 1 of GitHub's 5,000 points an hour | Read on 2026-12-31: `devantler-tech/platform#8657` waits for `devantler-tech/ksail#9259`; `devantler-tech/business-site#2214` has 11 sub-issues |
+| "Blocked by" links work between repositories of one owner. One query returns a project of two levels with its links, for 1 of GitHub's 5,000 points an hour | Read on 2026-12-31: `devantler-tech/platform#8657` waits for `devantler-tech/ksail#9259`; `devantler-tech/business-site#2214` has 11 sub-issues |
 | GitHub can count a blocker without listing it | 6 of 600 recently updated public issues that have blockers |
 | A `maku` release takes 24 to 29 minutes from the tag to the last image, and its jobs are checks on the tagged commit | The last eight runs of `release.yaml`; the checks of `v0.67.0` |
 | GitHub says whether a tag contains a change | #1210: not in `v0.67.0-rc.1`, in `v0.67.0` |
@@ -90,7 +90,8 @@ An issue starts when every row below holds. The page shows the first one that do
 | A place is free | "Next in line" |
 
 **Start anyway** is offered on every row from the circle to the blockers, in the issue's room: one click from its card, so the page itself
-keeps one strong button at a time.
+keeps one strong button at a time. A room, its comments and Slack never name an issue of another repository: they say "an issue in
+another repository", because not everybody who reads the room may read that one.
 
 A blocker is done when:
 
@@ -113,7 +114,9 @@ releases: "v*"
 
 - **A version counts once its checks have passed for five minutes**, so an agent never looks for an image that is not published yet. The tag is on a
   commit of `main` whose own checks have passed already, and the release's begin some seconds later: without the delay, it would count too early.
-- A failed check says so: "`v0.68.0-rc.1`: `cli` failed". Rerun it, push another tag, or start anyway.
+- **The merger App reads tags and checks**, so nothing new is asked of GitHub. A factory without a merger App cannot see a version: the page says so, and
+  you start what waits from its room.
+- A failed check says so, in **Needs you** too: "maku v0.68.0-rc.1: cli failed", with a link to its runs. Rerun it, push another tag, or start anyway.
 - An issue closed without a pull request is in the first version tagged after it closed.
 - When everything a release gathers has merged, **Needs you** says "Release maku: 2 issues wait for it". You still make the release yourself.
 - Maku reads tags, not GitHub releases: `ai-native-ref`'s newest release is v4.1.22, its newest tag v4.7.3.
@@ -125,7 +128,7 @@ releases: "v*"
 - A task's cap is the lower of its workflow's ceiling and what the project has left. A running task counts at its full cap until it ends, so
   issues running side by side cannot pass the limit together.
 - When it is used up, running work finishes, nothing new starts, and **Needs you** offers two buttons: "Add $15.30" (what the issues not started yet
-  could cost) and "Stop here".
+  could cost) and "Stop here". After "Stop here", what was left is gone: a later Start brings its own amount.
 - The daily limits still apply. A waiting task counts on the day it starts, not on the day you pressed Start.
 - If the cluster is rebuilt, the record is gone: the project asks for one new Start.
 
@@ -145,8 +148,8 @@ repository.
 the same steps, with each issue's repository, workflow and amount, and "You release maku" where a release is needed. Opening an issue shows its text
 and lets you change its workflow.
 
-Start creates the umbrella, the issues, their sub-issue links and their "blocked by" links, and puts the start labels on last. If GitHub fails halfway,
-pressing it again creates only what is missing. The hidden marker that orders today's plans stays readable.
+Start creates the umbrella, the issues, their sub-issue links and their "blocked by" links. Then it records the Start, and the factory puts the start
+labels on. If GitHub fails halfway, pressing it again creates only what is missing. The hidden marker that orders today's plans stays readable.
 
 ## The page
 
@@ -174,7 +177,7 @@ One plan each. Each one is useful alone.
 | Risk | Answer |
 |---|---|
 | A wrong plan spends the whole amount | Every pull request still waits for its repository's rules. Pause stops the rest |
-| A blocker is hidden from Maku, and its issue starts too early | Maku compares GitHub's count with what it can read, and waits when they differ |
+| A blocker is hidden from Maku, and its issue starts too early | Maku compares GitHub's count with what it can read, and waits when they differ, even once that blocker is closed. You start the issue from its room |
 | Text from one private repository reaches another | Only between repositories this Maku serves, for one owner. The docs say so |
 | A task already running when its blocker is reverted | It keeps running, and its room and the project page say so. You decide |
 
@@ -183,4 +186,5 @@ One plan each. Each one is useful alone.
 - **A coordinator model.** Nine of the 20 tools reviewed have one. It costs more and can get the order wrong.
 - **Making the release, or merging without the repository's rules.**
 - **Read access to a second repository.** It would give one run access to two.
+- **Splitting an issue of a project into parts.** Each part has a cap of its own, outside the amount you approved. Write two issues instead.
 - **Projects across owners.** Links between them were not checked.
