@@ -1,0 +1,2 @@
+factory: prod-0
+releases: "^v[0-9]+$"

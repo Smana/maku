@@ -191,10 +191,10 @@ func listRepositories(ctx context.Context, r client.Reader, ns string, first tim
 }
 
 // seedLastValidFromRepositories restores persisted Repository.status.config.lastValid[] entries
-// at startup so a restart keeps the last valid fence, merge policy, choice of workflow, steering, upkeep,
+// at startup so a restart keeps the last valid fence, merge policy, choice of workflow, releases, steering, upkeep,
 // and checks revisions (D6). blob reads one file of a repository, nil when the repository is not wired.
 func seedLastValidFromRepositories(ctx context.Context, r client.Reader, ns string, tracker *repofiles.Tracker, fenced *fence.Fence,
-	w *mergepolicy.Watch, choices *workflowChoices, blob func(ctx context.Context, repository, sha string) ([]byte, error), log *slog.Logger) {
+	w *mergepolicy.Watch, choices *ownChoices, blob func(ctx context.Context, repository, sha string) ([]byte, error), log *slog.Logger) {
 	if r == nil || tracker == nil {
 		return
 	}
@@ -236,14 +236,16 @@ func seedLastValidFromRepositories(ctx context.Context, r client.Reader, ns stri
 						log.Warn("config fallback: last valid fence blob not read",
 							"repository", repo.Spec.Repository, "sha", fenceBlobSHA, "error", err)
 					}
-				case raw != nil:
+				case len(raw) > 0:
 					if w != nil {
 						w.SeedValid(ctx, repo.Spec.Repository, raw)
 					}
 					if choices != nil {
-						if err := choices.read(repo.Spec.Repository, fencePath, raw); err != nil && log != nil {
-							log.Warn("config fallback: the last valid choice of workflow is not taken",
-								"repository", repo.Spec.Repository, "sha", fenceBlobSHA, "error", err)
+						for _, b := range choices.read(repo.Spec.Repository, fencePath, raw) {
+							if b.err != nil && log != nil {
+								log.Warn("config fallback: a block of the last valid file is not taken",
+									"repository", repo.Spec.Repository, "block", b.file, "sha", fenceBlobSHA, "error", b.err)
+							}
 						}
 					}
 				}

@@ -60,6 +60,14 @@ func TestLintFindingCodes(t *testing.T) {
 			files:    map[string][]byte{repopath.File: []byte("factory: prod-0\nworkflow:\n  budget: light\n")},
 			wantCode: CodeWorkflowInvalid,
 		},
+		"releases beside a merge policy": {
+			files:    map[string][]byte{repopath.File: []byte("factory: prod-0\nreleases: v*\nmergePolicies:\n  - name: docs\n    mode: shadow\n    allowedFiles: ['^docs/.*$']\n")},
+			wantCode: "",
+		},
+		"releases_invalid a regular expression": {
+			files:    map[string][]byte{repopath.File: []byte("factory: prod-0\nreleases: ^v.*$\n")},
+			wantCode: CodeReleasesInvalid,
+		},
 		"checks_invalid step timeout over file": {
 			files:    map[string][]byte{ChecksPath: []byte("version: 1\ntimeoutMinutes: 5\nsteps:\n  - name: build\n    run: go build ./...\n    ci: check\n    timeoutMinutes: 6\n")},
 			wantCode: CodeChecksInvalid,
@@ -158,6 +166,30 @@ func TestDiff(t *testing.T) {
 			t.Fatalf("lost = %+v, want ownership_lost", lost)
 		}
 	})
+}
+
+func TestDiffSaysWhatARepositoryPublishes(t *testing.T) {
+	file := func(releases string) map[string][]byte {
+		return map[string][]byte{repopath.File: []byte("factory: prod\n" + releases)}
+	}
+	for name, tc := range map[string]struct{ base, head, want string }{
+		"nothing":              {"", "", ""},
+		"the same":             {"releases: v*\n", "releases: \"v*\"\n", ""},
+		"releases from now on": {"", "releases: v*\n", `publishes releases: the tags that match "v*"`},
+		"others":               {"releases: v*\n", "releases: maku-*\n", `publishes releases: the tags that match "maku-*", no longer "v*"`},
+		"none any more":        {"releases: v*\n", "", "publishes no releases any more"},
+		"a fault is Lint's":    {"releases: v*\n", "releases: ^v\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changes := Diff(file(tc.base), file(tc.head))
+			if tc.want == "" && len(changes) == 0 {
+				return
+			}
+			if len(changes) != 1 || changes[0] != (Change{Path: repopath.File, Kind: ChangeReleases, Message: tc.want}) {
+				t.Fatalf("changes %+v, want %q", changes, tc.want)
+			}
+		})
+	}
 }
 
 func TestCollectDirAndIsFactoryPath(t *testing.T) {

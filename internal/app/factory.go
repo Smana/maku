@@ -517,8 +517,8 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			m.ForgetPolicyDivergence(repo)
 		}
 	}
-	choices := &workflowChoices{cfg: live}
-	live.Prepare(func(c *config.Config) { c.SetWorkflowSource(choices.of) }) // every published config
+	choices := &ownChoices{cfg: live}
+	live.Prepare(func(c *config.Config) { c.SetWorkflowSource(choices.workflow) }) // every published config
 	followOwnFile(fenced, configFiles, choices)
 	fenced.OnForget = func(_ context.Context, repo string) {
 		m.ForgetRepository(repo)

@@ -781,6 +781,7 @@ func TestConfigInvalidAndFallbackMetrics(t *testing.T) {
 	s.ConfigInvalid(ctx, "Smana/a", "fence", true)
 	s.ConfigInvalid(ctx, "Smana/a", "checks", false)
 	s.ConfigInvalid(ctx, "Smana/a", "workflow", true)
+	s.ConfigInvalid(ctx, "Smana/a", "releases", true)
 	s.ConfigInvalid(ctx, "Smana/a", "bogus", true)
 	s.ConfigFallback(ctx, "fence")
 	s.ConfigFallback(ctx, "steering")
@@ -790,6 +791,7 @@ func TestConfigInvalidAndFallbackMetrics(t *testing.T) {
 		`maku_factory_repository_config_invalid{file="fence",repository="Smana/a"} 1`,
 		`maku_factory_repository_config_invalid{file="checks",repository="Smana/a"} 0`,
 		`maku_factory_repository_config_invalid{file="workflow",repository="Smana/a"} 1`,
+		`maku_factory_repository_config_invalid{file="releases",repository="Smana/a"} 1`,
 		`maku_factory_config_fallbacks_total{file="fence"} 1`,
 		`maku_factory_config_fallbacks_total{file="steering"} 1`,
 	} {

@@ -58,6 +58,8 @@ type File struct {
 	Capabilities  []string         `json:"capabilities,omitempty"`
 	// Workflow is not read here: a fault in it pauses no merge (config.ParseWorkflowChoice).
 	Workflow json.RawMessage `json:"workflow,omitempty"`
+	// Releases is not read here: a fault in it pauses no merge (config.ParseReleases).
+	Releases json.RawMessage `json:"releases,omitempty"`
 }
 
 // Declares reports whether the file declares a policy: a file naming only the factory has none.

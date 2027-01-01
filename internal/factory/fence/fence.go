@@ -58,6 +58,9 @@ func Parse(raw []byte) (string, error) {
 		// Workflow is the repository's choice among the platform's workflows (config.WorkflowChoice): a
 		// block that does not parse leaves the last valid one in place, and the owner with it.
 		Workflow json.RawMessage `json:"workflow"`
+		// Releases is the pattern of the tags the repository publishes as versions (config.Releases), and
+		// keeps its last valid value the same way.
+		Releases json.RawMessage `json:"releases"`
 	}
 	if err := dec.Decode(&f); err != nil {
 		return "", errors.New("fence: not {factory: <name>}")

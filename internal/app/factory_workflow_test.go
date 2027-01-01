@@ -26,7 +26,7 @@ type ownFile struct {
 	live    *config.Live
 	fence   *fence.Fence
 	files   *repofiles.Tracker
-	choices *workflowChoices
+	choices *ownChoices
 }
 
 func newOwnFile() *ownFile {
@@ -34,8 +34,8 @@ func newOwnFile() *ownFile {
 	c := repos("o/r")
 	c.HarnessProfiles, _, _ = config.ShippedWorkflows()
 	o.live = config.NewLive(c)
-	o.choices = &workflowChoices{cfg: o.live}
-	o.live.Prepare(func(c *config.Config) { c.SetWorkflowSource(o.choices.of) })
+	o.choices = &ownChoices{cfg: o.live}
+	o.live.Prepare(func(c *config.Config) { c.SetWorkflowSource(o.choices.workflow) })
 	o.fence = &fence.Fence{Name: "aws-0", Repositories: func() []string { return []string{"o/r"} }, Stale: time.Hour, Now: time.Now,
 		Read: func(context.Context, string) (string, []byte, bool, error) {
 			return repopath.File, []byte(o.body), o.body != "", nil
@@ -85,6 +85,62 @@ func TestARepositorysOwnFileChoosesItsWorkflow(t *testing.T) {
 	}
 }
 
+// publishes is the pattern of o/r's versions, ? while it is not known.
+func (o *ownFile) publishes() string {
+	pattern, known := o.choices.releases("O/R")
+	if !known {
+		return "?"
+	}
+	return string(pattern)
+}
+
+// Each block is taken on its own: a fault in one leaves its last good value, and the other as the file has it. A
+// repository whose key was never read well is not one that publishes nothing.
+func TestARepositorysOwnFileSaysWhatItPublishes(t *testing.T) {
+	const notGlob = "is not a tag pattern"
+	o := newOwnFile()
+	if got := o.publishes(); got != "?" {
+		t.Fatalf("before the first read it publishes %q", got)
+	}
+	for _, step := range []struct {
+		what, body      string
+		publishes, runs string
+		faults          []string // "category: what it says"
+	}{
+		{"a fault with nothing before it", "factory: aws-0\nreleases: ^v\n", "?", "standard", []string{"releases: " + notGlob}},
+		{"no key", "factory: aws-0\n", "", "standard", nil},
+		{"a fault where there was no key", "factory: aws-0\nreleases: ^v\n", "?", "standard", []string{"releases: " + notGlob}},
+		{"versions", "factory: aws-0\nreleases: v*\n", "v*", "standard", nil},
+		{"a fault keeps the last good pattern", "factory: aws-0\nreleases: ^v\n", "v*", "standard", []string{"releases: " + notGlob}},
+		{"and the workflow beside it is taken", "factory: aws-0\nreleases: ^v\nworkflow: {default: careful}\n", "v*", "careful", []string{"releases: " + notGlob}},
+		{"a fault in the workflow", "factory: aws-0\nreleases: maku-*\nworkflow: {default: thorough}\n", "maku-*", "careful", []string{"workflow: is not one of"}},
+		{"one in each", "factory: aws-0\nreleases: [v*]\nworkflow: [quick]\n", "maku-*", "careful", []string{"releases: such as", "workflow: expected a mapping"}},
+		{"none any more", "factory: aws-0\nworkflow: {default: quick}\n", "", "quick", nil},
+		{"versions again", "factory: aws-0\nreleases: v*\n", "v*", "standard", nil},
+		{"another factory's", "factory: gcp-0\nreleases: v*\n", "?", "standard", nil},
+		{"versions once more", "factory: aws-0\nreleases: v*\n", "v*", "standard", nil},
+		{"no file", "", "?", "standard", nil},
+	} {
+		o.body = step.body
+		if err := o.fence.Refresh(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := o.publishes(); got != step.publishes || o.runs() != step.runs {
+			t.Fatalf("%s: publishes %q and runs %s, want %q and %s", step.what, got, o.runs(), step.publishes, step.runs)
+		}
+		faults := o.files.Invalid("o/r")
+		if len(faults) != len(step.faults) {
+			t.Fatalf("%s: faults %+v, want %q", step.what, faults, step.faults)
+		}
+		for i, f := range faults {
+			category, says, _ := strings.Cut(step.faults[i], ": ")
+			if f.Category != category || !strings.Contains(f.Message, says) {
+				t.Fatalf("%s: fault %+v, want %q", step.what, f, step.faults[i])
+			}
+		}
+	}
+}
+
 // The platform stops defining the workflow a repository chose: its own setting applies at once, and the
 // next read of the file says so.
 func TestAChoiceThePlatformNoLongerOffers(t *testing.T) {
@@ -109,10 +165,19 @@ func TestAChoiceThePlatformNoLongerOffers(t *testing.T) {
 	}
 }
 
-// A restart while the block has a fault goes on with the last good one: the status names the last file whose
-// block was good, and the start reads it again.
+// A restart while a block has a fault goes on with the last good one: the status names the last file whose
+// blocks were all good, and the start reads it again.
 func TestARestartKeepsTheLastGoodChoice(t *testing.T) {
-	good, bad := "factory: aws-0\nworkflow: {default: careful}\n", "factory: aws-0\nworkflow: {default: thorough}\n"
+	for name, bad := range map[string]string{
+		"a fault in the workflow": "factory: aws-0\nworkflow: {default: thorough}\nreleases: v*\n",
+		"a fault in the releases": "factory: aws-0\nworkflow: {default: careful}\nreleases: ^v\n",
+	} {
+		t.Run(name, func(t *testing.T) { restartKeeps(t, bad) })
+	}
+}
+
+func restartKeeps(t *testing.T, bad string) {
+	const good = "factory: aws-0\nworkflow: {default: careful}\nreleases: v*\n"
 	before := newOwnFile()
 	for _, before.body = range []string{good, bad} {
 		if err := before.fence.Refresh(t.Context()); err != nil {
@@ -143,8 +208,8 @@ func TestARestartKeepsTheLastGoodChoice(t *testing.T) {
 	if err := after.fence.Refresh(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := after.runs(); got != "careful" {
-		t.Fatalf("after the restart it runs %s, want careful", got)
+	if after.runs() != "careful" || after.publishes() != "v*" {
+		t.Fatalf("after the restart it runs %s and publishes %q, want careful and v*", after.runs(), after.publishes())
 	}
 }
 

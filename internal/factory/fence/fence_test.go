@@ -36,6 +36,8 @@ func TestParse(t *testing.T) {
 		"invalid bindings still own": {"factory: aws-0\nmergePolicies: {not: a list}\n", "aws-0", true},
 		"a workflow beside factory":  {"factory: aws-0\nworkflow: {default: careful}\n", "aws-0", true},
 		"an invalid one still owns":  {"factory: aws-0\nworkflow: [careful]\n", "aws-0", true},
+		"releases beside factory":    {"factory: aws-0\nreleases: v*\n", "aws-0", true},
+		"invalid ones still own":     {"factory: aws-0\nreleases: [v*]\n", "aws-0", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := Parse([]byte(tc.in))

@@ -868,7 +868,7 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 		metric.WithDescription("maku/config commit statuses posted on pull requests, by outcome: success, failure or error."))
 	check(err)
 	s.configFallbacks, err = meter.Int64Counter("agent_factory_config_fallbacks_total",
-		metric.WithDescription("Uses of a last valid default-branch repository config file after validation failure, by file: fence, merge, steering, upkeep or checks (D6)."))
+		metric.WithDescription("Uses of a last valid default-branch repository config file after validation failure, by file: fence, releases, merge, steering, upkeep or checks (D6)."))
 	check(err)
 	check(s.registerConfigInvalid(meter))
 	check(s.registerRoutines(meter))
@@ -995,14 +995,15 @@ func (s *Set) ConfigCheck(ctx context.Context, outcome string) {
 
 func validConfigFile(file string) bool {
 	switch file {
-	case "fence", "workflow", "merge", "steering", "upkeep", "checks":
+	case "fence", "workflow", "releases", "merge", "steering", "upkeep", "checks":
 		return true
 	}
 	return false
 }
 
 // ConfigInvalid records whether a repository's default-branch config file category is currently
-// invalid (1) or valid (0), by closed file category: fence, workflow, merge, steering, upkeep or checks (D6).
+// invalid (1) or valid (0), by closed file category: fence, workflow, releases, merge, steering,
+// upkeep or checks (D6).
 func (s *Set) ConfigInvalid(_ context.Context, repository, file string, invalid bool) {
 	if s == nil || !validConfigFile(file) {
 		return
@@ -1021,7 +1022,7 @@ func (s *Set) ConfigInvalid(_ context.Context, repository, file string, invalid 
 }
 
 // ConfigFallback counts one use of a last valid default-branch repository config file, by closed
-// file category: fence, merge, steering, upkeep or checks (D6).
+// file category: fence, releases, merge, steering, upkeep or checks (D6).
 func (s *Set) ConfigFallback(ctx context.Context, file string) {
 	if s == nil || !validConfigFile(file) {
 		return
