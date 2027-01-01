@@ -72,6 +72,9 @@ func projectDetailView() projectwire.View {
 	return projectwire.View{
 		Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "SSO for tenants", URL: "https://github.com/acme/platform/issues/412",
 		Repository: "acme/platform", Issue: 412, State: "open", Progress: projectwire.Progress{Done: 3, Total: 8}, NeedsYou: 1, CostMicroUSD: &cost,
+		Amount: &projectwire.Amount{ApprovedMicroUSD: 35_700_000, SpentMicroUSD: 3_400_000, LeftMicroUSD: 22_100_000}, Pending: 1, MayControl: true,
+		Start: &projectwire.Start{Issues: []projectwire.StartIssue{{Repository: "acme/platform", Issue: 416}}, AmountMicroUSD: 5_100_000,
+			Others: []projectwire.StartOthers{{Repository: "octo/lib", Issues: 1}}},
 		Steps: []projectwire.Step{
 			{Number: 1, State: projectwire.StepDone, Members: []projectwire.Member{
 				{Repository: "acme/platform", Issue: 413, Title: "OAuth callback", URL: "https://github.com/acme/platform/issues/413", State: "closed",
@@ -94,6 +97,12 @@ func projectDetailView() projectwire.View {
 				{Repository: "acme/web", Issue: 20, Title: "Logout button", State: "closed", Reason: projectwire.ReasonDone},
 				{Repository: "octo/lib", Issue: 3, Title: "A flag", State: "closed", Reason: projectwire.ReasonDropped},
 			}},
+		},
+		NotStarted: []projectwire.Member{
+			{Repository: "acme/platform", Issue: 416, Title: "A page for the docs", State: "open", Reason: projectwire.ReasonNotStarted,
+				Status: &projectwire.Status{Kind: "not-started", Icon: "○", Text: "Not started"}},
+			{Repository: "octo/lib", Issue: 4, Title: "Another flag", State: "open", Room: "d2k9x4mf", Author: "alice", Reason: projectwire.ReasonStopped,
+				Status: &projectwire.Status{Kind: "stopped", Icon: "■", Text: "Stopped — cancelled"}},
 		},
 	}
 }

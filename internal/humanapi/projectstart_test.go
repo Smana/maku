@@ -5,6 +5,7 @@ package humanapi
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,4 +92,23 @@ func TestTheProjectPageOffersWhatTheViewerMayStart(t *testing.T) {
 			t.Errorf("restricted=%d mayControl=%v amount=%+v; want restricted=1 mayControl=false amount=nil", view.Restricted, view.MayControl, view.Amount)
 		}
 	})
+}
+
+// A coding agent reads what its person could decide, and where. It decides none of it.
+func TestTheProjectToolSaysWhatAPersonDecides(t *testing.T) {
+	e, _ := starters(t, &fakeCatalogue{byUser: map[string]bool{"tok-dev1": true}}, mcpOn,
+		func(s *Server, _ *fanout.Hub, _ *hubView) { s.PublicURL = publicURL })
+	got := call(t, e, viaRoomctl("dev1", "X-Test-Token", "tok-dev1"), "project", map[string]any{"project": projectSSO})
+	for _, want := range []string{
+		"1 needs you · $9.00 of $10.00\n",
+		"The amount is used up · $1.00 of $10.00 left · 1 issue waits for more · add $5.10 or stop here on [its page](" + publicURL + "/projects/" + projectSSO + ")\n",
+		"**Not started**\nStart 1 issue, up to $5.10, on [its page](",
+	} {
+		if !strings.Contains(got.text, want) {
+			t.Errorf("no %q in:\n%s", want, got.text)
+		}
+	}
+	if got.isError || !strings.Contains(string(got.structured), `"start":{"amountMicroUSD":5100000,"issues":[{"issue":7,"repository":"Smana/b"}]}`) {
+		t.Errorf("structured: %s", got.structured)
+	}
 }
