@@ -118,6 +118,110 @@ loops.careful.stallSteps 60 yours`},
 	}
 }
 
+// A page shows each setting in its stage: a setting says which one, and what it sets there, so no reader takes its key
+// apart. The judge is a stage of its own, unless there is none: then that is the implementer's setting. The scoper runs
+// as a triager, so a triager's settings are its own.
+func TestASettingSaysWhichStageItChanges(t *testing.T) {
+	c := mustParse(t, metered+`workflows:
+  careful:
+    models: {scoper: gemini-standard}
+    effort: {reviewer: low, triager: medium}
+  standard: {escalation: {outOfBudget: careful}}
+  mine: {stages: [{role: scoper}, {role: implementer}]}
+loops:
+  careful: {models: {reviewer: {standard: gemini-standard}}}
+  default: {models: {triager: {standard: gemini-standard}}}
+`)
+	for name, want := range map[string]string{
+		WorkflowCareful: `
+description: description
+budget: budget
+stepUp: stepUp
+models.scoper: scoper model
+effort.reviewer: reviewer effort
+effort.triager: scoper effort
+stages: stages
+scoper.split.maxParts: scoper split
+scoper.gate.when: scoper gate
+tester.when: tester when
+implementer.checks: implementer checks
+implementer.search: implementer search
+implementer.stall: implementer stall
+implementer.judge: judge judge
+implementer.maxRounds: judge maxRounds
+reviewer.maxRounds: reviewer maxRounds
+loops.default.stallSteps: implementer stallSteps
+loops.careful.models.reviewer.standard: reviewer model standard`,
+		WorkflowStandard: `
+description: description
+budget: budget
+escalation.outOfBudget: escalation.outOfBudget
+escalation.notConverged: escalation.notConverged
+stages: stages
+implementer.checks: implementer checks
+implementer.search: implementer search
+implementer.stall: implementer stall
+implementer.judge: implementer judge
+reviewer.maxRounds: reviewer maxRounds
+loops.default.stallSteps: implementer stallSteps`,
+		"mine": `
+description: description
+budget: budget
+stepUp: stepUp
+stages: stages
+scoper.split.maxParts: scoper split
+scoper.gate.when: scoper gate
+implementer.checks: implementer checks
+implementer.search: implementer search
+implementer.stall: implementer stall
+implementer.judge: implementer judge
+loops.default.models.triager.standard: scoper model standard`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			for _, s := range c.WorkflowSettings(name) {
+				got = append(got, s.Key+": "+strings.Join(strings.Fields(s.Stage+" "+s.Name+" "+s.Tier), " "))
+			}
+			if want := strings.Split(strings.TrimSpace(want), "\n"); !slices.Equal(got, want) {
+				t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+		})
+	}
+}
+
+// The tier each stage's run gets, which names its model when nothing else does.
+func TestStageTier(t *testing.T) {
+	const own = `roles: {security-reviewer: {capability: read, brief: roles/security-reviewer.md}}
+workflows:
+  careful: {overrides: {scoper: {split: {maxParts: 1}}}}
+  mine: {budget: frontier, stages: [{role: scoper, split: {maxParts: 2}}, {role: tester}, {role: implementer}, {role: security-reviewer}, {role: reviewer}]}
+  small: {budget: light, stages: [{role: implementer}, {role: reviewer}]}
+`
+	for name, tc := range map[string]struct {
+		file, workflow string
+		want           map[string]string
+	}{
+		"the reviewer runs where the implementer did not": {"", WorkflowStandard, map[string]string{"implementer": "standard", "reviewer": "frontier"}},
+		"and so does a role of the platform's own": {own, "mine", map[string]string{
+			"scoper": "frontier", "tester": "frontier", "implementer": "frontier", "security-reviewer": "standard", "reviewer": "standard"}},
+		"a scoper that never splits runs at planTier": {own, WorkflowCareful, map[string]string{"scoper": "light", "implementer": "frontier"}},
+		"or at the one the factory sets":              {own + "scoper: {planTier: standard}\n", WorkflowCareful, map[string]string{"scoper": "standard"}},
+		"a planTier above the task's wins": {`scoper: {planTier: frontier}
+workflows: {mine: {stages: [{role: scoper, split: {maxParts: 2}}, {role: implementer}]}}
+`, "mine", map[string]string{"scoper": "frontier", "implementer": "standard"}},
+		"a task never starts below standard": {own, "small", map[string]string{"implementer": "standard", "reviewer": "frontier"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := mustParse(t, metered+tc.file)
+			for role, want := range tc.want {
+				if got := c.StageTier(tc.workflow, role); got != want {
+					t.Errorf("%s runs at %q, want %q", role, got, want)
+				}
+			}
+		})
+	}
+}
+
 // The newest entry of shipped_releases.yaml is what this release ships. When it is not, --since would hide the
 // change: this says what to add.
 func TestTheNewestShippedEntryIsWhatIsShipped(t *testing.T) {

@@ -92,14 +92,6 @@ func (r *Reconciler) nextVerifier(cfg *config.Config, t *v1alpha1.Task, after st
 	return ""
 }
 
-// otherTier is the reviewer's rule (§3): run where the implementer did not.
-func otherTier(tier string) string {
-	if tier == "frontier" {
-		return "standard"
-	}
-	return "frontier"
-}
-
 // verifierSpec: a read-only role starts from the task's branch with the pull request as its task (R25);
 // startVerifier adds a reviewer's brief (HR4), which needs the room. A custom role declared under
 // cfg.Roles runs with its capability profile's run role (reviewer for read: read-only token) and
@@ -121,7 +113,7 @@ func (r *Reconciler) verifierSpec(cfg *config.Config, t *v1alpha1.Task, role str
 	s.MaxMicroUSD = runCapMicroUSD(t, runRole)
 	r.withChecks(cfg, &s, t)
 	if runRole == "reviewer" { // "on a different tier from the implementer where possible" (§3); R47
-		s.Tier = otherTier(t.Spec.Budget.Tier)
+		s.Tier = config.OtherTier(t.Spec.Budget.Tier)
 		s.Model = cfg.Tiers[s.Tier].Model
 		if !isCustom {
 			if m := cfg.Templates[t.Spec.Template].ReviewerModel; m != "" {
@@ -169,7 +161,7 @@ func (r *Reconciler) startReviewOnly(ctx context.Context, cfg *config.Config, t 
 	s.MaxTokens = runCapTokens(cfg, t, "reviewer")
 	s.MaxMicroUSD = runCapMicroUSD(t, "reviewer")
 	r.withChecks(cfg, &s, t)
-	s.Tier = otherTier(t.Spec.Budget.Tier)
+	s.Tier = config.OtherTier(t.Spec.Budget.Tier)
 	if tierCfg, ok := cfg.Tiers[s.Tier]; ok && tierCfg.Model != "" {
 		s.Model = tierCfg.Model
 	}
