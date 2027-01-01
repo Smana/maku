@@ -14,6 +14,7 @@ import { busy as waiting } from "./busy";
 import { button, el, labelled, named } from "./controls";
 import { icon } from "./icons";
 import { fetchInstall } from "./install-banner";
+import { keepPlace } from "./keep";
 import { uniqueRepositories } from "./repository";
 
 // tipLine is one thing to try, from the last task that went badly on this repository. gone runs once the
@@ -404,9 +405,11 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     el("p", { className: "hint", textContent: "You review the issue before anything runs." }), dueSlot);
 
   const notice = el("p", { className: "notice" });
-  notice.setAttribute("role", "status");
+  const liveNotice = el("p", { className: "sr-only" });
+  liveNotice.setAttribute("role", "status");
+  liveNotice.setAttribute("aria-live", "polite");
   const preview = el("div", { className: "new-task-preview", hidden: true });
-  root.append(form, notice, preview);
+  root.append(form, notice, preview, liveNotice);
 
   let currentId = "";
   let currentChecked: HandoffCheckResponse | undefined;
@@ -510,8 +513,39 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
   };
 
   const showNotice = (msg: string, near: HTMLElement = form) => {
-    (root.contains(near) ? near : form).after(notice); // an answer replaces the plan it was pressed in
+    const anchor = root.contains(near) ? near : form;
+    if (anchor.nextElementSibling !== notice) anchor.after(notice); // an answer replaces the plan it was pressed in
     notice.textContent = msg;
+    liveNotice.textContent = msg;
+  };
+
+  // resetDraft discards the persisted draft, active question or checked plan and returns focus to the prompt.
+  const resetDraft = () => {
+    if (busy) return;
+    currentId = "";
+    currentChecked = undefined;
+    plan = unread = asked = "";
+    planTip = undefined;
+    appliedTip = undefined;
+    text.value = "";
+    repository.value = "";
+    if (project) {
+      project = null;
+      projectLine.hidden = true;
+      projectName.textContent = "";
+    }
+    forget();
+    showNotice("");
+    preview.hidden = true;
+    preview.replaceChildren();
+    syncTips();
+    text.focus();
+  };
+
+  const startOverButton = (): HTMLButtonElement => {
+    const b = button("Start over", "clear-task", resetDraft);
+    b.classList.add("btn-quiet");
+    return b;
   };
 
   // The project the issues are filed under: one read-only line, with the control that drops it.
@@ -526,6 +560,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
       // The plan on screen was made for another project, or for none.
       currentId = "";
       currentChecked = undefined;
+      if (preview.contains(notice)) showNotice("");
       preview.hidden = true;
       preview.replaceChildren();
     }
@@ -553,8 +588,10 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     const href = `/plans/${encodeURIComponent(plan)}`;
     const line = el("p", { className: "new-task-filed", textContent: "The plan is ready. " });
     line.append(el("a", { href, textContent: "Read it, then start it" }));
+    const actions = el("div", { className: "new-task-actions" });
+    actions.append(startOverButton());
     preview.hidden = false;
-    preview.replaceChildren(line, stale);
+    preview.replaceChildren(line, stale, actions);
     checkStale();
     if (arrived) nav.go(href);
   };
@@ -569,22 +606,37 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     const box = el("div", { className: "new-task-question" });
     const q = h.question!;
     box.append(el("p", { className: "new-task-q-text", textContent: q.text }));
-    if (q.recommended) {
-      box.append(el("p", { className: "hint", textContent: `Recommended: ${q.recommended}` }));
+    const recommended = q.recommended?.trim() ?? "";
+    if (recommended) {
+      box.append(el("p", { className: "hint", textContent: `Recommended: ${recommended}` }));
     }
-    const answerInput = named(el("input", { name: "answer", type: "text", placeholder: "Your answer" }), "Answer");
-    const answerBtn = button("Answer", "answer-handoff", () => {
-      const val = answerInput.value.trim();
-      if (!val || busy) return;
-      void waiting(answerBtn, "Answering…", () => continueHandoff({ id: h.id, answer: val }, row));
-    });
-    answerBtn.classList.add("primary");
-    const acceptBtn = button("Accept recommendation", "accept-rest", () => {
+    const row = el("form", { className: "new-task-q-actions" });
+    const answerInput = named(
+      el("input", { name: "answer", type: "text", autocomplete: "off", placeholder: "Your answer" }),
+      "Answer",
+    );
+    const answerBtn = el("button", { type: "submit", className: "primary", textContent: "Answer" });
+    answerBtn.dataset.act = "answer-handoff";
+    row.onsubmit = (e) => {
+      e.preventDefault();
       if (busy) return;
-      void waiting(acceptBtn, "Answering…", () => continueHandoff({ id: h.id, acceptRest: true }, row));
-    });
-    const row = el("div", { className: "new-task-q-actions" });
-    row.append(answerInput, answerBtn, acceptBtn);
+      const val = answerInput.value.trim();
+      if (!val) {
+        showNotice("Enter an answer first.", row);
+        answerInput.focus();
+        return;
+      }
+      void waiting(answerBtn, "Answering…", () => continueHandoff({ id: h.id, answer: val }, row));
+    };
+    row.append(answerInput, answerBtn);
+    if (recommended) {
+      const acceptBtn = button("Accept recommendation", "accept-rest", () => {
+        if (busy) return;
+        void waiting(acceptBtn, "Answering…", () => continueHandoff({ id: h.id, acceptRest: true }, row));
+      });
+      row.append(acceptBtn);
+    }
+    row.append(startOverButton());
     box.append(row);
 
     const kids: HTMLElement[] = [box];
@@ -599,6 +651,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
   // renderDraft is one issue: its title and its place in the plan, and its text on a click.
   const renderDraft = (title = "", body = "", place = ""): HTMLDetailsElement => {
     const draft = el("details", { className: "new-task-draft" });
+    draft.dataset.keep = `draft:${title}`;
     const row = el("summary");
     row.append(el("h3", { className: "new-task-title", textContent: title }));
     if (place) row.append(el("span", { className: "new-task-slice-meta", textContent: place }));
@@ -626,7 +679,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     plan = allFiled ? "" : checked.id; // a filed plan is done with: the next visit starts afresh
     keep();
     preview.hidden = false;
-    const head = el("h3", { className: "new-task-plan-title", textContent: "The plan", tabIndex: -1 });
+    const head = el("h2", { className: "new-task-plan-title", textContent: "The plan", tabIndex: -1 });
     const kids: HTMLElement[] = [head, renderPlanCard(checked)];
     if (checked.tip) planTip = { plan: checked.id, tip: checked.tip };
     if (planTip?.plan === checked.id) kids.push(tipLine(planTip.tip, complete, () => { planTip = undefined; planBtn.focus(); }, get));
@@ -636,7 +689,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     if (filed.length > 0) kids.push(filedLine(filed, total));
     if (allFiled) {
       kids.push(stale);
-      preview.replaceChildren(...kids);
+      keepPlace(preview, () => preview.replaceChildren(...kids));
       checkStale();
       if (arrived) focusOn(head);
       return;
@@ -646,12 +699,9 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
       kids.push(el("p", { className: "hint new-task-slice-summary",
         textContent: `Maku files ${total} issues. Each one starts when the ones it waits for have merged.` }));
     }
-    // A text someone opened stays open when another choice draws the plan again.
-    const open = new Set([...preview.querySelectorAll(".new-task-draft[open] .new-task-title")].map((t) => t.textContent));
     const drafts = multiSlices
       ? multiSlices.filter((s) => !filed.some((f) => f.index === s.index)).map((s) => renderDraft(s.title, s.body, orderWords(s, total, filed)))
       : [renderDraft(checked.title || issue?.title, checked.body || issue?.body)];
-    for (const d of drafts) d.open = open.has(d.querySelector(".new-task-title")!.textContent);
     const list = el("div", { className: "new-task-issues" });
     list.append(...drafts);
     kids.push(list);
@@ -681,8 +731,9 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
       startBtn.classList.add("primary");
       actions.append(startBtn);
     }
+    actions.append(startOverButton());
     kids.push(stale, actions);
-    preview.replaceChildren(...kids);
+    keepPlace(preview, () => preview.replaceChildren(...kids));
     checkStale();
     if (arrived) focusOn(head);
   };
@@ -696,6 +747,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     const activeWF = issue?.profile || checked.workflow || defaultWF;
     if (checked.maintainer && choices.length > 1) {
       const wfSelect = named(el("select", { name: "workflow" }), "Workflow");
+      wfSelect.dataset.keep = "workflow";
       for (const c of choices) {
         const opt = el("option", { value: c.name, textContent: choiceLabel(c, c.name === defaultWF, issueCount(checked)) });
         if (c.name === activeWF) opt.selected = true;
@@ -712,6 +764,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
       el("input", { type: "checkbox", name: "planFirst", checked: issue?.outcome === "plan-first" }),
       "Plan first",
     );
+    planFirstInput.dataset.keep = "plan-first";
     planFirstInput.onchange = () => {
       if (busy) return;
       void checkHandoff(checked.id, { outcome: planFirstInput.checked ? "plan-first" : "change" });
@@ -887,6 +940,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     const prompt = text.value.trim();
     if (!prompt) {
       showNotice("Describe what should change first.");
+      text.focus();
       return;
     }
     const payload: Record<string, string> = { text: prompt };
