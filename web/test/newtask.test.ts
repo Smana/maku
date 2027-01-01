@@ -458,6 +458,21 @@ describe("a plan, before it starts", () => {
     await vi.waitFor(() => expect(workflow.isConnected).toBe(false));
     expect(texts(root).map((d) => d.open)).toEqual([false, true, false, false]);
   });
+
+  it("keys draft folds by slice index so identical titles do not collide", async () => {
+    const issues = [
+      { index: 1, title: "api: shared title", body: "## Goal\nFirst." },
+      { index: 2, title: "api: shared title", body: "## Goal\nSecond.", dependsOn: [1] },
+    ];
+    const root = await planned(2, { issues, defaultChoice: standard, activeChoice: standard, workflowChoices: [standard, careful] });
+    expect(texts(root).map((d) => d.dataset.keep)).toEqual(["draft:1", "draft:2"]);
+    texts(root)[1].open = true;
+    const workflow = root.querySelector<HTMLSelectElement>('select[name="workflow"]')!;
+    workflow.value = "careful";
+    workflow.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(workflow.isConnected).toBe(false));
+    expect(texts(root).map((d) => d.open)).toEqual([false, true]);
+  });
 });
 
 describe("a plan is filed once", () => {
@@ -1004,5 +1019,272 @@ describe("recommendations tip line", () => {
     choose(form, "acme/web");
     expect(form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!.value).toBe("Fix the footer");
     expect(form.querySelector(".new-task-tip")!.textContent).toContain(scope.startLine);
+  });
+});
+
+describe("keyboard flow and focus polish", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+    sessionStorage.clear();
+  });
+
+  const checkPayload = (over: Record<string, unknown> = {}) => ({
+    id: "h1",
+    hash: "sha256:" + "a".repeat(64),
+    canStart: true,
+    linked: true,
+    maintainer: true,
+    workflow: "standard",
+    repository: "acme/web",
+    title: "docs: fix link",
+    body: "## Goal\nFix it.",
+    defaultChoice: { name: "standard", ceilingUSD: 5.1 },
+    activeChoice: { name: "standard", ceilingUSD: 5.1 },
+    workflowChoices: [{ name: "standard", ceilingUSD: 5.1 }, { name: "careful", ceilingUSD: 13.6 }],
+    plan: { repository: "acme/web", budget: { ceilingUSD: 5.1 }, issues: [{ title: "docs: fix link", body: "## Goal\nFix it." }] },
+    ...over,
+  });
+
+  it("keeps focus on Workflow and Plan first across renderChecked redraws", async () => {
+    let wf = "standard";
+    let outcome = "change";
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, string>) : {};
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true, repository: "acme/web" });
+      if (url.endsWith("/check")) {
+        if (body.workflow) wf = body.workflow;
+        if (body.outcome) outcome = body.outcome;
+        return jsonResp(checkPayload({
+          workflow: wf,
+          activeChoice: { name: wf, ceilingUSD: wf === "careful" ? 13.6 : 5.1 },
+          plan: { repository: "acme/web", budget: { ceilingUSD: 5.1 }, issues: [{ title: "docs: fix link", body: "## Goal\nFix it.", profile: wf === "careful" ? "careful" : "", outcome }] },
+        }));
+      }
+      return jsonResp({}, 404);
+    });
+    const root = newTaskForm(get as unknown as typeof fetch, ["acme/web"]);
+    document.body.append(root);
+    root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "Fix link";
+    root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector('select[name="workflow"]')).not.toBeNull());
+
+    const wfSelect = root.querySelector<HTMLSelectElement>('select[name="workflow"]')!;
+    wfSelect.focus();
+    wfSelect.value = "careful";
+    wfSelect.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(wfSelect.isConnected).toBe(false));
+    const nextWf = root.querySelector<HTMLSelectElement>('select[name="workflow"]')!;
+    expect(document.activeElement).toBe(nextWf);
+    expect(nextWf.value).toBe("careful");
+
+    const planFirst = root.querySelector<HTMLInputElement>('input[name="planFirst"]')!;
+    planFirst.focus();
+    planFirst.checked = true;
+    planFirst.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(planFirst.isConnected).toBe(false));
+    const nextPlanFirst = root.querySelector<HTMLInputElement>('input[name="planFirst"]')!;
+    expect(document.activeElement).toBe(nextPlanFirst);
+    expect(nextPlanFirst.checked).toBe(true);
+  });
+
+  it("submits a clarifying question via its form, sets autocomplete=off, and guards empty submits", async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      calls.push({ url, body });
+      if (url === "/api/handoffs") {
+        if (!body.answer) {
+          return jsonResp({
+            id: "hq",
+            ready: false,
+            question: { text: "Which branch?", recommended: "main" },
+            repository: "acme/web",
+          });
+        }
+        return jsonResp({ id: "hq", ready: true });
+      }
+      if (url === "/api/handoffs/hq/check") return jsonResp(checkPayload({ id: "hq" }));
+      return jsonResp({}, 404);
+    });
+    const root = newTaskForm(get as unknown as typeof fetch, ["acme/web"]);
+    document.body.append(root);
+    root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "Update branch";
+    root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector("form.new-task-q-actions")).not.toBeNull());
+
+    const qForm = root.querySelector<HTMLFormElement>("form.new-task-q-actions")!;
+    const answerInput = qForm.querySelector<HTMLInputElement>('input[name="answer"]')!;
+    const answerBtn = qForm.querySelector<HTMLButtonElement>('button[data-act="answer-handoff"]')!;
+    const acceptBtn = qForm.querySelector<HTMLButtonElement>('button[data-act="accept-rest"]')!;
+    const clearBtn = qForm.querySelector<HTMLButtonElement>('button[data-act="clear-task"]')!;
+
+    expect(answerInput.getAttribute("autocomplete")).toBe("off");
+    expect(answerBtn.type).toBe("submit");
+    expect(acceptBtn.type).toBe("button");
+    expect(clearBtn.type).toBe("button");
+
+    // Empty submit focuses the input and shows an inline notice instead of doing nothing.
+    answerBtn.focus();
+    answerInput.value = "   ";
+    qForm.requestSubmit();
+    expect(document.activeElement).toBe(answerInput);
+    expect(root.querySelector(".notice")?.textContent).toBe("Enter an answer first.");
+    expect(calls).toHaveLength(1);
+
+    // Non-empty submit sends the answer and advances to the plan.
+    answerInput.value = "release";
+    qForm.requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".workflow-card")).not.toBeNull());
+    expect(calls[1]).toEqual({ url: "/api/handoffs", body: { id: "hq", answer: "release" } });
+  });
+
+  it("omits Accept recommendation when the question has no recommendation", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") {
+        return jsonResp({
+          id: "hq-no-rec",
+          ready: false,
+          question: { text: "Which environment?" },
+          repository: "acme/web",
+        });
+      }
+      return jsonResp({}, 404);
+    });
+    const root = newTaskForm(get as unknown as typeof fetch, ["acme/web"]);
+    document.body.append(root);
+    root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "Rotate key";
+    root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".new-task-question")).not.toBeNull());
+
+    expect(root.querySelector('button[data-act="accept-rest"]')).toBeNull();
+    expect(root.querySelector(".new-task-question .hint")).toBeNull();
+  });
+
+  it("keeps the notice live region stably mounted when notices move between controls", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true, repository: "acme/web" });
+      if (url.endsWith("/check")) return jsonResp(checkPayload());
+      if (url.endsWith("/start")) return jsonResp({ message: "Budget spent." }, 409);
+      return jsonResp({}, 404);
+    });
+    const root = newTaskForm(get as unknown as typeof fetch, ["acme/web"]);
+    document.body.append(root);
+    const live = root.querySelector<HTMLElement>(':scope > [role="status"].sr-only')!;
+    expect(live).not.toBeNull();
+    expect(live.getAttribute("aria-live")).toBe("polite");
+
+    // Trigger a form-level notice first.
+    root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "   ";
+    root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+    expect(live.textContent).toBe("Describe what should change first.");
+    expect(live.parentElement).toBe(root);
+
+    // Trigger a start-level notice beside Start; live region stays in place while announcing.
+    const text = root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!;
+    text.value = "Fix link";
+    root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+    const start = await vi.waitFor(() => {
+      const b = root.querySelector<HTMLButtonElement>('button[data-act="start-task"]');
+      expect(b).not.toBeNull();
+      return b!;
+    });
+    start.click();
+    await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toBe("Budget spent."));
+    expect(live.textContent).toBe("Budget spent.");
+    expect(live.parentElement).toBe(root);
+    expect(root.querySelector(".notice")?.getAttribute("role")).toBeNull();
+  });
+
+  it("focuses the prompt textarea when submitting whitespace-only text", () => {
+    const get = vi.fn();
+    const root = newTaskForm(get as unknown as typeof fetch);
+    document.body.append(root);
+    const text = root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!;
+    const planBtn = root.querySelector<HTMLButtonElement>('[data-act="plan-task"]')!;
+    text.value = "   \n  ";
+    planBtn.focus();
+    root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+    expect(root.querySelector(".notice")?.textContent).toBe("Describe what should change first.");
+    expect(document.activeElement).toBe(text);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("uses h2 for The plan and h3 for each draft inside it", async () => {
+    const get = vi.fn(async (url: string) =>
+      url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true, repository: "acme/web" }) : jsonResp(checkPayload()));
+    const root = newTaskForm(get as unknown as typeof fetch, ["acme/web"]);
+    document.body.append(root);
+    root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "Fix link";
+    root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".new-task-plan-title")).not.toBeNull());
+
+    expect(root.querySelector("h2.new-task-plan-title")?.textContent).toBe("The plan");
+    expect(root.querySelector("h3.new-task-plan-title")).toBeNull();
+    expect(root.querySelector("h3.new-task-title")?.textContent).toBe("docs: fix link");
+  });
+
+  it("Start over discards the draft and resets the form from a question or checked plan", async () => {
+    let step = 0;
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") {
+        step++;
+        if (step === 1) {
+          return jsonResp({ id: "hq", ready: false, question: { text: "Which env?" }, repository: "acme/web" });
+        }
+        return jsonResp({ id: "h2", ready: true, repository: "acme/web" });
+      }
+      if (url.endsWith("/check")) return jsonResp(checkPayload({ id: "h2" }));
+      return jsonResp({}, 404);
+    });
+
+    const root = newTaskForm(get as unknown as typeof fetch, ["acme/web"]);
+    document.body.append(root);
+    const text = root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!;
+    const repo = root.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+    const form = root.querySelector<HTMLFormElement>("form.new-task-form")!;
+
+    // 1. From a clarifying question:
+    text.value = "First task";
+    text.dispatchEvent(new Event("input"));
+    repo.value = "acme/web";
+    repo.dispatchEvent(new Event("change"));
+    setTaskProject(root, { id: "k3f7a2qz", title: "SSO" });
+    expect(sessionStorage.getItem(draftKey)).not.toBeNull();
+
+    form.requestSubmit();
+    const qClear = await vi.waitFor(() => {
+      const b = root.querySelector<HTMLButtonElement>('button[data-act="clear-task"]');
+      expect(b).not.toBeNull();
+      return b!;
+    });
+    expect(qClear.classList.contains("btn-quiet")).toBe(true);
+    expect(qClear.type).toBe("button");
+    qClear.click();
+
+    expect(text.value).toBe("");
+    expect(repo.value).toBe("");
+    expect((root.querySelector(".new-task-project") as HTMLElement).hidden).toBe(true);
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
+    expect((root.querySelector(".new-task-preview") as HTMLElement).hidden).toBe(true);
+    expect(document.activeElement).toBe(text);
+
+    // 2. From a checked plan preview:
+    text.value = "Second task";
+    text.dispatchEvent(new Event("input"));
+    form.requestSubmit();
+    const planClear = await vi.waitFor(() => {
+      const b = root.querySelector<HTMLButtonElement>('.new-task-actions button[data-act="clear-task"]');
+      expect(b).not.toBeNull();
+      return b!;
+    });
+    expect(planClear.classList.contains("btn-quiet")).toBe(true);
+    expect(planClear.type).toBe("button");
+    expect(sessionStorage.getItem(draftKey)).not.toBeNull();
+
+    planClear.click();
+    expect(text.value).toBe("");
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
+    expect((root.querySelector(".new-task-preview") as HTMLElement).hidden).toBe(true);
+    expect(document.activeElement).toBe(text);
   });
 });

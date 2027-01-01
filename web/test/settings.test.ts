@@ -390,6 +390,48 @@ describe("the system page", () => {
     expect(await said(undefined)).toBeUndefined(); // an older broker has no such route
   });
 
+  it("shows an inline alert and reverts when saving recommendation switches fails", async () => {
+    let failPut = true;
+    const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/install") return new Response(JSON.stringify({ unsafe: [], version: "v0.70.0", capabilities: { recommendations: true } }), { status: 200 });
+      if (path === "/api/advice") return new Response(JSON.stringify({ tips: [], repeated: [], ask: true, start: false }), { status: 200 });
+      if (path === "/api/advice/switches" && init?.method === "PUT") {
+        return failPut ? new Response("err", { status: 503 }) : new Response(null, { status: 204 });
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+
+    const app = document.createElement("div");
+    document.body.append(app);
+    try {
+      await mountSettings(app, "/system", get);
+      const ask = () => app.querySelector<HTMLInputElement>('.settings-recommendations input[name="ask"]')!;
+      const err = () => app.querySelector<HTMLElement>(".settings-recommendations .settings-switches-error")!;
+      expect(ask().checked).toBe(true);
+      expect(err().getAttribute("role")).toBe("alert");
+      expect(err().hidden).toBe(true);
+
+      ask().focus();
+      ask().checked = false;
+      ask().dispatchEvent(new Event("change"));
+      await vi.waitFor(() => expect(err().hidden).toBe(false));
+      expect(err().textContent).toBe("That was not saved. Try again.");
+      expect(ask().checked).toBe(true); // reverted cleanly
+      expect(document.activeElement).toBe(ask());
+
+      // A subsequent save clears the inline alert.
+      failPut = false;
+      ask().checked = false;
+      ask().dispatchEvent(new Event("change"));
+      await settle();
+      expect(err().hidden).toBe(true);
+      expect(ask().checked).toBe(false);
+    } finally {
+      app.remove();
+    }
+  });
+
 });
 
 describe("the decision timeline", () => {

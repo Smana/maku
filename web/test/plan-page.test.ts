@@ -104,6 +104,8 @@ describe("a plan's page", () => {
       ["platform", "page: show the node", "standard · $5.10"],
       ["web", "<i>factory</i>: light tasks", "standard · $5.10"],
     ]);
+    expect(app.querySelector(".plan-issue summary")?.getAttribute("aria-label")).toBe("platform runs: the pool, standard\u00a0· $5.10. Open to read the issue and change options.");
+    expect(text(app.querySelector(".project-note"))).toBe("Open an issue to read its text, choose its workflow, or set Plan first.");
     expect(app.querySelector("main b, main i")).toBeNull();
     expect(does(app)).toEqual([DOES]);
     expect(startButton(app)?.textContent).toBe("Start 3 issues, up to $15.30");
@@ -141,6 +143,7 @@ describe("a plan's page", () => {
     expect(does(app)).toEqual([DOES, others]);
     expect(workflow(app, 3)).toBeNull(); // a maintainer's choice
     expect(planFirst(app, 3)).toBeNull(); // hidden on repositories the viewer cannot start in
+    expect(row(app, 3).querySelector("summary")?.getAttribute("aria-label")).toBe("web <i>factory</i>: light tasks, standard\u00a0· not in this Start. Open to read the issue.");
   });
 
   it("has no Start when there is nothing to press, and says why", async () => {
@@ -196,6 +199,17 @@ describe("a plan's page", () => {
     await vi.waitFor(() => expect(row(app, 1)).not.toBeNull());
   });
 
+  it("shows a loading skeleton while the plan is in flight", async () => {
+    let answer!: (v: PlanCheck) => void;
+    const app = document.createElement("div");
+    document.body.append(app);
+    const pending = mountPlan(app, "h1", broker([new Promise<PlanCheck>((done) => { answer = done; })]).get);
+    expect(app.querySelector('main .skeleton[aria-label="Loading the plan…"]')).not.toBeNull();
+    answer(check());
+    await pending;
+    expect(app.querySelector("main .skeleton")).toBeNull();
+  });
+
   it("handles a plan with no steps without producing an invalid --plan-ref", async () => {
     const app = await page(broker([check(approval({ steps: [] }))]));
     const steps = app.querySelector<HTMLElement>(".project-steps")!;
@@ -218,7 +232,7 @@ describe("what may still change before the press", () => {
     await vi.waitFor(() => expect(cost(app, 2)).toBe("quick · $1.02"));
     expect(b.asked("check").at(-1)).toEqual({ issue: 2, workflow: "quick" });
     expect([startButton(app)!.textContent, startButton(app)!.disabled]).toEqual(["Start 3 issues, up to $11.22", false]);
-    expect(text(app.querySelector(".sr-only[role=status]"))).toBe("Start 3 issues, up to $11.22"); // for who cannot see it change
+    expect(text(app.querySelector(".sr-only[role=status]"))).toBe("Updated: Start 3 issues, up to $11.22"); // for who cannot see it change
     expect(row(app, 2).querySelector("details")!.open).toBe(true);
     expect(document.activeElement).toBe(workflow(app, 2));
 
@@ -270,6 +284,7 @@ describe("what may still change before the press", () => {
     const app = await page(b);
     pick(workflow(app, 2), "quick");
     await vi.waitFor(() => expect(said(app)).toBe("The factory did not answer."));
+    expect(text(app.querySelector(".sr-only[role=status]"))).toBe("");
     expect([workflow(app, 2)!.value, cost(app, 2), startButton(app)!.disabled]).toEqual(["standard", "standard · $5.10", false]);
     expect(does(app)).toEqual([DOES]);
     planFirst(app, 2)!.click();
@@ -289,6 +304,8 @@ describe("what may still change before the press", () => {
     expect(b.asked("check")).toEqual([{}, { issue: 2, workflow: "quick" }, {}]);
     expect(refs(app)).toEqual(["platform#1231", "platform", "web"]);
     expect(app.querySelector("select, input")).toBeNull();
+    expect(app.querySelector(".project-note")).toBeNull();
+    expect(row(app, 1).querySelector("summary")?.getAttribute("aria-label")).toBe("platform#1231 runs: the pool, standard\u00a0· $5.10. Open to read the issue.");
   });
 });
 
@@ -429,6 +446,8 @@ describe("one press", () => {
     expect(text(row(app, 1).querySelector(".project-ref"))).toBe("platform#1231");
     expect([...row(app, 1).querySelectorAll("a")].map((a) => [text(a), a.getAttribute("href")])).toEqual([["Open platform#1231 on GitHub ↗", one.url]]);
     expect(app.querySelector("select, input")).toBeNull();
+    expect(app.querySelector(".project-note")).toBeNull();
+    expect(row(app, 1).querySelector("summary")?.getAttribute("aria-label")).toBe("platform#1231 runs: the pool, standard\u00a0· $5.10. Open to read the issue.");
     expect(text(app.querySelector(".plan-umbrella a"))).toBe("Open platform#1230 on GitHub ↗");
     expect(does(app)).toEqual(["2 of 4 are filed already. Start files the rest, links them in this order, and starts each one when its turn comes."]);
     expect(startButton(app)).not.toBeNull();

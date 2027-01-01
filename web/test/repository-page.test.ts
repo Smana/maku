@@ -114,6 +114,32 @@ describe("a repository page's tabs", () => {
     tab("Policies").click();
     tab("Decisions").click();
     expect(calls.filter((c) => c.endsWith("/decisions"))).toHaveLength(2);
+    expect(app.querySelector(".recent-decisions")?.getAttribute("aria-live")).toBe("polite");
+  });
+
+  it("validates the pull request lookup input inline and sets numeric inputmode and autocomplete off", async () => {
+    await mount(`${HREF}?tab=decisions`);
+    const form = app.querySelector<HTMLFormElement>("form.timeline-form")!;
+    const pr = form.querySelector<HTMLInputElement>('input[name="pr"]')!;
+    const err = form.querySelector<HTMLElement>(".timeline-error")!;
+    expect(pr.getAttribute("inputmode")).toBe("numeric");
+    expect(pr.autocomplete).toBe("off");
+    expect(err.getAttribute("role")).toBe("alert");
+    expect(err.hidden).toBe(true);
+
+    for (const bad of ["", "0", "-5", "1.5"]) {
+      pr.value = bad;
+      form.dispatchEvent(new Event("submit", { cancelable: true }));
+      expect(err.hidden, bad || "empty").toBe(false);
+      expect(err.textContent, bad || "empty").toBe("Enter a positive pull request number.");
+      expect(pr.getAttribute("aria-invalid"), bad || "empty").toBe("true");
+      expect(document.activeElement, bad || "empty").toBe(pr);
+    }
+
+    pr.value = "42";
+    pr.dispatchEvent(new Event("input"));
+    expect(err.hidden).toBe(true);
+    expect(pr.getAttribute("aria-invalid")).toBeNull();
   });
 });
 

@@ -16,6 +16,16 @@ import type { Workflow } from "./workflows-page";
 
 const CHANGE_DOCS = "https://maku.build/docs/reference/config/#change-a-shipped-workflow";
 
+// slug turns a workflow name into a safe, whitespace-free token for DOM ids and aria-* references.
+export const slug = (name: string): string => {
+  const s = name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+  let start = 0;
+  let end = s.length;
+  while (start < end && s[start] === "-") start++;
+  while (end > start && s[end - 1] === "-") end--;
+  return s.slice(start, end) || "workflow";
+};
+
 // mark is the sign of what the platform wrote, and marked is parts with it when yours.
 export const mark = () => el("span", { className: "yours", textContent: "yours" });
 export const marked = (yours: boolean, ...parts: (string | Node)[]): (string | Node)[] => yours ? [...parts, " ", mark()] : parts;
@@ -24,20 +34,48 @@ export const marked = (yours: boolean, ...parts: (string | Node)[]): (string | N
 interface Trial {
   changes: Record<string, Change>;
   tried?: { entry: string; after: Workflow; estimate?: Estimate };
-  refused?: string[]; failed?: string; asking?: boolean;
+  refused?: string[]; failed?: string; error?: string; asking?: boolean;
   change: (role: string, c?: Change) => void; // the changes of one stage, none when left out
+  reset: () => void; // clears every trial override on this workflow
   ask: () => void;
   draw: () => void; // on the stage that is open
 }
 
 // Tries is what it takes to try changes: what they may name, the broker, and the page's trials by workflow.
-export interface Tries { choices: Choices; get: typeof fetch; trials: Map<string, Trial> }
+export interface Tries {
+  choices: Choices;
+  get: typeof fetch;
+  trials: Map<string, Trial>;
+  onChange?: (workflow: string, edited: Set<string>) => void;
+}
+
+// editedStages is the set of stage roles in workflow that currently have a live trial override.
+export function editedStages(workflow: string, tries?: Tries): Set<string> {
+  const changes = tries?.trials.get(workflow)?.changes ?? {};
+  return new Set(Object.entries(changes).filter(([, c]) => Object.keys(c).length > 0).map(([r]) => r));
+}
+
+// resetTrial clears every live trial override for workflow and re-renders its open stage panel.
+export function resetTrial(workflow: string, tries?: Tries): void {
+  tries?.trials.get(workflow)?.reset();
+}
 
 // trialOf is the page's trial of workflow, which starts with no change. It asks the factory one question at a time: what
 // changes before the answer is asked next.
-function trialOf(workflow: string, { get, trials }: Tries): Trial {
+function trialOf(workflow: string, tries: Tries): Trial {
+  const { get, trials } = tries;
+  const existing = trials.get(workflow);
+  if (existing) return existing;
+  let gen = 0;
+  const notify = () => tries.onChange?.(workflow, new Set(Object.keys(t.changes)));
   const ask = async () => {
     if (t.asking) return t.draw();
+    if (!Object.keys(t.changes).length) {
+      Object.assign(t, { tried: undefined, refused: undefined, failed: undefined, error: undefined });
+      t.draw();
+      return;
+    }
+    const myGen = gen;
     t.asking = true;
     let asked: string;
     try {
@@ -48,22 +86,41 @@ function trialOf(workflow: string, { get, trials }: Tries): Trial {
         try {
           tried = asked === "{}" ? undefined : await post("/api/workflows/dry-run", { workflow, changes: t.changes }, get) as Trial["tried"];
         } catch (e) {
-          if (e instanceof SignInRequired) return;
+          if (myGen !== gen) return;
+          if (e instanceof SignInRequired) {
+            t.asking = false;
+            t.tried = undefined;
+            t.refused = undefined;
+            t.failed = undefined;
+            t.error = "Signed out. Sign in again to try changes.";
+            return;
+          }
           if (e instanceof Refusal && e.message === "invalid_definition") refused = e.detail.split("\n").filter(Boolean);
           else failed = explain(e instanceof Error ? e.message : String(e));
         }
-        Object.assign(t, { tried, refused, failed });
+        if (myGen !== gen) return;
+        Object.assign(t, { tried, refused, failed, error: undefined });
       } while (asked !== JSON.stringify(t.changes));
     } finally {
-      t.asking = false;
-      t.draw();
+      if (myGen === gen) {
+        t.asking = false;
+        t.draw();
+      }
     }
   };
-  const t: Trial = trials.get(workflow) ?? {
+  const t: Trial = {
     changes: {}, draw: () => {}, ask: () => void ask(),
     change: (role, c = {}) => {
       if (Object.keys(c).length) t.changes[role] = c; else delete t.changes[role];
+      notify();
       void ask();
+    },
+    reset: () => {
+      gen++;
+      t.changes = {};
+      Object.assign(t, { tried: undefined, refused: undefined, failed: undefined, error: undefined, asking: false });
+      notify();
+      t.draw();
     },
   };
   trials.set(workflow, t);
@@ -117,15 +174,23 @@ function resultOf(w: Workflow, role: string, t: Trial, yours: boolean) {
   where.append("Nothing is saved here: to keep a change, put its entry in your platform's config, in place of any ", el("code", { textContent: w.name }), " there. ", outLink("Docs", CHANGE_DOCS));
   box.append(says, refusals, failure, entry, acts, where);
   const draw = (refused: string[]) => {
-    const [lead, rest] = t.failed ? ["", ""] : t.refused ? [explain("invalid_definition"), ""] : t.tried?.estimate ? estimateWords(t.tried.estimate)
-      : t.tried ? ["Maku can't estimate this now", ": GitHub did not say which repositories you can read."] : ["", "Change a setting to see what it does to the cost of a task."];
-    if (says.textContent !== lead + rest) says.replaceChildren(el("strong", { textContent: lead }), rest);
+    const [lead, rest] = t.asking ? ["", "Estimating…"]
+      : t.error ? [t.error, ""]
+      : t.failed ? ["", ""]
+      : t.refused ? [explain("invalid_definition"), ""]
+      : t.tried?.estimate ? estimateWords(t.tried.estimate)
+      : t.tried ? ["Maku can't estimate this now", ": GitHub did not say which repositories you can read."]
+      : ["", "Change a setting to see what it does to the cost of a task."];
+    if (says.textContent !== lead + rest) {
+      says.replaceChildren(...[lead && el("strong", { textContent: lead }), rest].filter((x): x is HTMLElement | string => Boolean(x)));
+    }
+    if (t.asking) says.setAttribute("aria-busy", "true"); else says.removeAttribute("aria-busy");
     refusals.replaceChildren(...refused.map((l) => el("li", { textContent: l })));
     const held = failure.contains(document.activeElement); // it pressed Retry
-    failure.replaceChildren(...t.failed ? [renderFetchError(t.failed, t.ask)] : []);
+    failure.replaceChildren(...t.failed && !t.asking ? [renderFetchError(t.failed, t.ask)] : []);
     if (held) says.focus({ preventScroll: true });
     entry.textContent = t.tried?.entry ?? "";
-    entry.hidden = copy.hidden = !t.tried || !!t.refused || !!t.failed;
+    entry.hidden = copy.hidden = !t.tried || !!t.refused || !!t.failed || !!t.error;
     copy.disabled = !!t.asking;
     back.textContent = t.changes[role]?.shipped ? "Keep yours" : "Back to shipped";
     back.setAttribute("aria-label", `${back.textContent}, ${stageName(role)} in ${w.name}`);
@@ -155,7 +220,8 @@ export function stagePanel(w: Workflow, role: string, tries?: Tries): HTMLElemen
   }
 
   const t = trialOf(w.name, tries);
-  const rows = today.map((x, i) => settingRow(x, `${w.name}-setting-${i}`, title, (value) => {
+  const base = slug(w.name);
+  const rows = today.map((x, i) => settingRow(x, `${base}-setting-${i}`, title, (value) => {
     const mine: Change = { ...t.changes[role], [x.key!]: value };
     if (!mine.shipped && JSON.stringify(value) === JSON.stringify(x.at)) delete mine[x.key!]; // put back
     t.change(role, mine);
@@ -165,7 +231,7 @@ export function stagePanel(w: Workflow, role: string, tries?: Tries): HTMLElemen
   list.classList.add("stage-form");
   list.append(...rows.map((r) => r.row));
   t.draw = () => {
-    const agreed = !t.asking && !t.refused && !t.failed, mine = t.changes[role] ?? {}, now = settingsOf(t.tried?.after ?? w, role, tries.choices, w);
+    const agreed = !t.asking && !t.refused && !t.failed && !t.error, mine = t.changes[role] ?? {}, now = settingsOf(t.tried?.after ?? w, role, tries.choices, w);
     const lines = new Set(t.refused);
     for (const [i, { key, from }] of today.entries()) {
       const about = key && from ? [...lines].filter((l) => names(l, role, key)) : [];

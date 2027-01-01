@@ -291,7 +291,7 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     else if (ctx.hands.openSession) bar.append(primary(button("Open Session › Driver", "need-driver", () => ctx.hands.openSession!("driver"))), where(cap(label) + ", from the Driver group."));
     else bar.append(where(cap(label) + ", under Session › Driver."));
   } else if (actKind === "answer" && ctx.hands.answer && actEnabled("answer")) {
-    const input = named(el("input", { type: "text", name: "answer", maxLength: 1024, placeholder: "One-line answer…" }), "Answer the scoper's question");
+    const input = named(el("input", { type: "text", name: "answer", maxLength: 1024, autocomplete: "off", placeholder: "One-line answer…" }), "Answer the scoper's question");
     const submit = () => {
       const text = input.value.replace(/[\r\n]+/g, " ").trim();
       if (!text) { input.focus(); return; }
@@ -307,7 +307,7 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
       choice(button("Run it whole", "need-split-decline", () => ctx.hands.split!("decline")), `The implementer starts on the whole task. ${leftWords(ctx.left)}`),
     );
   } else if (actKind === "plan" && ctx.hands.plan && actEnabled("plan")) {
-    const note = named(el("input", { type: "text", name: "planNote", maxLength: 1024, placeholder: "One-line revision note…" }), "Revision note for the plan");
+    const note = named(el("input", { type: "text", name: "planNote", maxLength: 1024, autocomplete: "off", placeholder: "One-line revision note…" }), "Revision note for the plan");
     const revise = () => {
       const text = note.value.replace(/[\r\n]+/g, " ").trim();
       if (!text) { note.focus(); return; }
@@ -482,7 +482,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
   let prApprovable: boolean | undefined;
   // Each card's act, by its act kind (one card per kind in a room), with the item it answered: a
   // card whose item changes or leaves has moved, and its state goes with it.
-  const acts = new Map<string, ActState & { seq: number; sig: string; ok: string; timer?: ReturnType<typeof setTimeout> }>();
+  const acts = new Map<string, ActState & { seq: number; sig: string; ok: string; actionKind: string; timer?: ReturnType<typeof setTimeout> }>();
   const itemFor = (kind: string) => (listedItems ?? summarisedItems).find((n) => cardAct(n) === kind);
   const track = (kind: string, action: Record<string, unknown>) => {
     const cur = acts.get(kind);
@@ -490,8 +490,9 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     clearTimeout(cur?.timer);
     const seq = act(conn, state, action);
     const sig = JSON.stringify(itemFor(kind) ?? null);
+    const actionKind = typeof action.kind === "string" ? action.kind : kind;
     const entry = { phase: (seq ? "sending" : "refused") as ActState["phase"], text: seq ? "Sending…" : notSentText, seq, sig, ok: ackText(action, itemFor(kind)),
-      timer: undefined as ReturnType<typeof setTimeout> | undefined };
+      actionKind, timer: undefined as ReturnType<typeof setTimeout> | undefined };
     acts.set(kind, entry);
     if (seq) entry.timer = setTimeout(() => wait(kind, entry), stallAfter);
     render();
@@ -583,7 +584,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     details.before(link);
     if (late) { expire(li, late); return li; }
     if (!st.can) return li;
-    const reason = named(el("input", { name: "decisionReason", maxLength: 1024, placeholder: "reason (optional)" }), "reason for the decision (optional)");
+    const reason = named(el("input", { name: "decisionReason", maxLength: 1024, autocomplete: "off", placeholder: "reason (optional)" }), "reason for the decision (optional)");
     const send = (b: () => HTMLButtonElement, decision: string) => () => {
       const action: Record<string, unknown> = { kind: "decide", approvalId: a.approvalId, decision };
       if (reason.value.trim()) action.reason = reason.value.trim();
@@ -644,7 +645,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     const c = ctx();
     const actSig = [...enabledActs].sort().join(",");
     const items = (listedItems ?? summarisedItems).map((n) => {
-      const key = JSON.stringify([n, !!c.release, !!c.hands.answer, !!c.hands.split, !!c.hands.plan, !!c.hands.retry, !!c.hands.openTeam, actSig, c.left ?? 0,
+      const key = JSON.stringify([n, !!c.release, !!c.hands.answer, !!c.hands.split, !!c.hands.plan, !!c.hands.retry, !!c.hands.drop, !!c.hands.openTeam, actSig, c.left ?? 0,
         n.kind === "plan_review" ? c.plan ?? null : null,
         n.kind === "merge" || n.kind === "review" ? c.lookFirst ?? null : null,
         n.kind === "merge" ? [!!c.githubApprove, c.githubApprove?.head ?? "", !!c.githubApprove?.blocked] : null]);
@@ -740,7 +741,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
       for (const [kind, st] of acts) {
         if (!f.clientSeq || st.seq !== f.clientSeq || st.phase !== "sending") continue;
         clearTimeout(st.timer);
-        if (f.rejected) Object.assign(st, { phase: "refused", text: rejection(f.rejected) });
+        if (f.rejected) Object.assign(st, { phase: "refused", text: rejection(f.rejected, st.actionKind) });
         else {
           Object.assign(st, { phase: "accepted", text: st.ok });
           st.timer = setTimeout(() => wait(kind, st), stallAfter);

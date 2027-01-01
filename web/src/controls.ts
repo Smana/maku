@@ -188,6 +188,10 @@ export function confirmButton(label: string, act: string, onConfirm: () => void,
     note.remove();
     if (focused) main.focus();
   };
+  const armTimer = () => {
+    clearTimeout(timer);
+    timer = setTimeout(reset, confirmFor);
+  };
   const main = button(label, act, () => {
     if (timer === undefined) {
       if (!ready()) return;
@@ -199,11 +203,23 @@ export function confirmButton(label: string, act: string, onConfirm: () => void,
         cancel.after(note);
         main.setAttribute("aria-describedby", note.id);
       }
-      timer = setTimeout(reset, confirmFor);
+      armTimer();
       return;
     }
     reset();
     onConfirm();
+  });
+  span.addEventListener("focusin", () => { if (timer !== undefined) armTimer(); });
+  span.addEventListener("keydown", (e) => {
+    if (timer === undefined) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      reset();
+      main.focus();
+      return;
+    }
+    armTimer();
   });
   if (o.tone && o.tone !== "plain") main.classList.add(o.tone);
   span.append(main);
@@ -267,11 +283,15 @@ export function mountStop(root: HTMLElement, conn: Sender, state: RoomState, you
     cancel.remove();
     if (focused) main.focus();
   };
+  const armTimer = () => {
+    clearTimeout(timer);
+    timer = setTimeout(reset, confirmFor);
+  };
   const main = button("Stop", "stop_task", () => {
     if (timer === undefined) {
       main.textContent = "Confirm: stop";
       main.after(discardLabel, cancel);
-      timer = setTimeout(reset, confirmFor);
+      armTimer();
       return;
     }
     const alsoDiscard = discard.checked;
@@ -283,6 +303,18 @@ export function mountStop(root: HTMLElement, conn: Sender, state: RoomState, you
     main.disabled = true; // one stop at a time, until the broker answers
     say("Sending stop…");
     stall = setTimeout(() => { if (sent) { sent = 0; main.disabled = false; say(stopStalledText); } }, stopStallAfter);
+  });
+  span.addEventListener("focusin", () => { if (timer !== undefined) armTimer(); });
+  span.addEventListener("keydown", (e) => {
+    if (timer === undefined) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      reset();
+      main.focus();
+      return;
+    }
+    armTimer();
   });
   main.classList.add("destructive");
   // What the broker answered the stop, in place beside it.
@@ -328,28 +360,49 @@ export function mountStartAnyway(root: HTMLElement, conn: Sender, state: RoomSta
   const status = el("span", { className: "stop-ack" });
   status.setAttribute("role", "status");
   let waits: WaitsFor | undefined; // the issue it waits for
+  let sent = 0;
+  let stall: ReturnType<typeof setTimeout> | undefined;
   const start = confirmButton("Start anyway", "start_anyway", () => {
     const b = start.querySelector("button")!;
     const seq = act(conn, state, { kind: "retry" });
-    if (!seq) { status.textContent = "Not connected: the task was not started. Retry once the room is live."; return; }
+    clearTimeout(stall);
+    stall = undefined;
+    if (!seq) { sent = 0; status.textContent = "Not connected: the task was not started. Retry once the room is live."; return; }
+    sent = seq;
     b.disabled = true;
     status.textContent = "Sending…";
     void acks.wait(seq).then((f) => {
-      b.disabled = !!f && !f.rejected; // taken: the page's next summary says that the task has started
-      status.textContent = !f ? stopStalledText : f.rejected ? rejection(f.rejected, "retry") : "Start requested — a run starts next.";
+      if (sent !== seq) return;
+      if (!f) { sent = 0; b.disabled = false; status.textContent = stopStalledText; return; }
+      if (f.rejected) { sent = 0; b.disabled = false; status.textContent = rejection(f.rejected, "retry"); return; }
+      b.disabled = true; // taken: the page's next summary says that the task has started
+      status.textContent = "Start requested — a run starts next.";
+      stall = setTimeout(() => {
+        if (sent !== seq) return;
+        sent = 0;
+        b.disabled = false;
+        status.textContent = stopStalledText;
+      }, stopStallAfter);
     });
   }, undefined, { note: () => `It starts now, without waiting for ${anywayWords(waits)}.` });
-  const span = el("span", { className: "confirm", hidden: true });
-  span.append(start, status);
-  root.prepend(span);
+  start.hidden = true;
+  start.append(status);
+  root.prepend(start);
   const refresh = () => {
     const role = you()?.role;
-    span.hidden = state.sealed || !waits || !on() || (role !== "owner" && role !== "collaborator");
-    if (span.hidden) { start.disarm(); start.querySelector("button")!.disabled = false; status.textContent = ""; }
+    start.hidden = state.sealed || !waits || !on() || (role !== "owner" && role !== "collaborator");
+    if (start.hidden) {
+      sent = 0;
+      clearTimeout(stall);
+      stall = undefined;
+      start.disarm();
+      start.querySelector("button")!.disabled = false;
+      status.textContent = "";
+    }
   };
   return {
     refresh,
-    offered: () => !span.hidden,
+    offered: () => !start.hidden,
     onAck: acks.onAck,
     setSummary(s?: Summary) {
       waits = s?.status.phase === "Triaged" ? s.status.waitsFor : undefined;
@@ -404,7 +457,8 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   const giveLabel = labelled("Give to", giveTo);
   const give = button("Give", "driver_give", () => {
     const to = giveTo.value.trim();
-    if (to && send({ kind: "driver_give", to })) giveTo.value = "";
+    if (!to) { giveTo.focus(); return; }
+    if (send({ kind: "driver_give", to })) giveTo.value = "";
   });
   const interrupt = confirmButton("Interrupt", "interrupt", () => send({ kind: "interrupt" }), undefined, { tone: "destructive" });
   // A system holder (the factory) yields at once (internal/humanapi/acts.go driver_request), and its
@@ -414,7 +468,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
     asking: "Confirm: take the token now",
     note: () => takeoverNote(state.driver, state.running()),
   });
-  const takeReason = named(el("input", { name: "takeReason", maxLength: 256 }), "Why take it (the driver token)");
+  const takeReason = named(el("input", { name: "takeReason", maxLength: 256, autocomplete: "off" }), "Why take it (the driver token)");
   const takeLabel = labelled("Why take it", takeReason);
   // The reason is checked before the ask: a confirm with nothing to send is no confirm.
   const take = confirmButton("Take over", "driver_take", () => {
@@ -423,6 +477,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   }, () => {
     if (takeReason.value.trim()) return true;
     say("Say why you take over.");
+    takeReason.focus();
     return false;
   }, { note: () => takeNote(state.driver, state.login(state.driver)) });
   const driver = el("div", { className: "driver" });
@@ -454,21 +509,22 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
         const editBtn = button("Edit", "edit_queued", () => {
           if (li.querySelector("form.queue-edit")) return;
           const form = el("form", { className: "queue-edit" });
-          const input = el("textarea", { name: "text", rows: 2 });
+          const input = named(el("textarea", { name: "text", rows: 2 }), "Edit queued instruction");
           input.value = q.text;
-          const save = button("Save", "replace_queued", () => {});
-          save.type = "submit";
-          const cancel = button("Cancel", "cancel_edit_queued", () => {
+          const close = () => {
             form.remove();
             editBtn.hidden = false;
-          });
+            editBtn.focus();
+          };
+          const save = button("Save", "replace_queued", () => {});
+          save.type = "submit";
+          const cancel = button("Cancel", "cancel_edit_queued", close);
           form.onsubmit = (e) => {
             e.preventDefault();
             const text = input.value.trim();
-            if (!text) return;
+            if (!text) { input.focus(); return; }
             send({ kind: "replace_queued", ref: q.ref, text });
-            form.remove();
-            editBtn.hidden = false;
+            close();
           };
           form.append(input, save, cancel);
           editBtn.hidden = true;
@@ -477,7 +533,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
         });
         li.append(editBtn);
       }
-      if (remove) li.append(button("Remove", "remove_queued", () => send({ kind: "remove_queued", ref: q.ref })));
+      if (remove) li.append(named(button("Remove", "remove_queued", () => send({ kind: "remove_queued", ref: q.ref })), `Remove queued instruction #${q.ref}`));
       if (promote) li.append(confirmButton("Steer now", "promote_queued", () => send({ kind: "promote_queued", ref: q.ref })));
       return li;
     } };
@@ -502,7 +558,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   let invited = { seq: 0, who: "" };
   const invite = () => {
     const principal = invitee.value.trim();
-    if (!principal) return;
+    if (!principal) { invitee.focus(); return; }
     invited = { seq: send({ kind: "invite", principal, memberRole: memberRole.value, approver: approver.checked }), who: invitee.value };
   };
   inviteForm.append(labelled("Invite @github-login", invitee), labelled("as", memberRole), approverLabel, button("Invite", "invite", invite), inviteHint);

@@ -309,6 +309,7 @@ this repository's then waits for a version that has its changes. Without the key
   place. A factory that has neither sees no version.
 - **It is live within five minutes of the merge**, and the pull request's `maku/config` status says what changes. A
   pattern with a fault keeps the last good one, and never changes who owns the repository.
+
 ## Who may start work on a repository
 
 | Path | Bound to | GitHub check |

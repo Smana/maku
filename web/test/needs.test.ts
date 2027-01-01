@@ -36,6 +36,7 @@ describe("the needs-you panel", () => {
     expect(card.querySelector('button[data-act="approve"]')?.textContent).toBe("Approve");
     expect(card.querySelector('button[data-act="deny"]')?.textContent).toBe("Deny");
     expect(card.querySelector('input[name="decisionReason"]')?.getAttribute("aria-label")).toBe("reason for the decision (optional)");
+    expect(card.querySelector<HTMLInputElement>('input[name="decisionReason"]')?.autocomplete).toBe("off");
     expect(needs.count()).toBe(1);
   });
   it("sends a decide act and drops the card when the log decides it (review focus 3)", () => {
@@ -764,6 +765,7 @@ describe("room cards acting on the page (phase G2)", () => {
     const input = card.querySelector<HTMLInputElement>('input[name="answer"]')!;
     const btn = card.querySelector<HTMLButtonElement>('button[data-act="need-answer"]')!;
     expect(input.getAttribute("aria-label")).toBeTruthy();
+    expect(input.autocomplete).toBe("off");
     expect(btn.textContent).toBe("Answer");
     btn.click(); // blank sends nothing
     expect(acts()).toEqual([]);
@@ -811,6 +813,7 @@ describe("room cards acting on the page (phase G2)", () => {
     const split = card.querySelector<HTMLButtonElement>('button[data-act="need-plan-split"]')!;
     expect([approve.textContent, revise.textContent, split.textContent]).toEqual(["Approve", "Revise", "Split"]);
     expect(note.getAttribute("aria-label")).toBeTruthy();
+    expect(note.autocomplete).toBe("off");
     approve.click();
     refuse();
     revise.click(); // empty note sends nothing
@@ -879,6 +882,39 @@ describe("room cards acting on the page (phase G2)", () => {
     planCard(root).querySelector<HTMLButtonElement>('button[data-act="need-plan-revise"]')!.click();
     panel.onAck({ type: "ack", clientSeq: sent[0].clientSeq });
     expect(ack(root).textContent).toBe("↻ Revision sent — the scoper is re-planning.");
+  });
+
+  it("re-renders a recovery card when drop capability changes and passes actionKind to rejection()", () => {
+    const root = document.createElement("section");
+    const sent: Record<string, any>[] = [];
+    const viewer = { ...you, role: "collaborator" };
+    const panel = mountNeeds(root, { send: (f) => { sent.push(f); return true; } }, new RoomState(), () => viewer,
+      { rowFor: () => undefined }, () => undefined, { roomActs: ["retry"] });
+    const dropped = sum([{
+      kind: "recovery", type: "blocked", act: "retry", id: "dependency_dropped", url: "https://github.com/o/r/issues/13",
+      what: "#12 was dropped", why: "this task was waiting for it", waitsFor: { issue: 12, why: "dropped" },
+    }]);
+    panel.setSummary(dropped);
+    // Collaborator without stop roomAct gets Start anyway, not Drop.
+    expect([...root.querySelectorAll<HTMLButtonElement>(".need-act button")].map((b) => b.dataset.act)).toEqual(["need-retry"]);
+
+    // Switching role to owner enables drop: the card cache key includes !!c.hands.drop so it re-renders.
+    viewer.role = "owner";
+    panel.refresh();
+    expect([...root.querySelectorAll<HTMLButtonElement>(".need-act button")].map((b) => b.dataset.act)).toEqual(["need-retry", "need-drop"]);
+
+    // Retry refusal uses retry's narrower copy.
+    const retryBtn = root.querySelector<HTMLButtonElement>('[data-act="need-retry"]')!;
+    retryBtn.click(); retryBtn.click();
+    panel.onAck({ type: "ack", clientSeq: sent.at(-1)!.clientSeq, rejected: "not_maintainer" });
+    expect(root.querySelector(".need-ack")!.textContent).toBe(rejection("not_maintainer", "retry"));
+
+    // Drop refusal uses cancel's copy (not retry's narrower copy).
+    const dropBtn = root.querySelector<HTMLButtonElement>('[data-act="need-drop"]')!;
+    dropBtn.click(); dropBtn.click();
+    panel.onAck({ type: "ack", clientSeq: sent.at(-1)!.clientSeq, rejected: "not_maintainer" });
+    expect(root.querySelector(".need-ack")!.textContent).toBe(rejection("not_maintainer", "cancel"));
+    expect(root.querySelector(".need-ack")!.textContent).not.toBe(rejection("not_maintainer", "retry"));
   });
 
   it("shows a refusal's reason inline and gives the buttons back", async () => {

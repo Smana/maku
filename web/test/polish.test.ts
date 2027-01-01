@@ -458,3 +458,44 @@ describe("the Workflow card lays its facts out as label and value columns (gcp-0
     expect(decl(outside, ".workflow-head > :not(.workflow-row)")).toMatch(/grid-column:\s*1 \/ -1/);
   });
 });
+
+describe("mobile plan footer, focus rings, touch targets and workflow stage polish", () => {
+  it("keeps mobile .plan-press clear of .plan-does with safe-area-inset-bottom", () => {
+    expect(decl(phone, ".plan-does")).toMatch(/margin:\s*0 16px 24px/);
+    const press = decl(phone, ".plan-press");
+    expect(press).toMatch(/margin:\s*auto -16px 0/);
+    expect(press).toMatch(/env\(safe-area-inset-bottom,\s*0px\)/);
+  });
+  it.each([".need-ack", ".project-said", ".class-outcome", ".stage-says"])("restores keyboard focus ring on %s", (sel) => {
+    const ring = decl(outside, `${sel}:focus-visible`);
+    expect(ring).toMatch(/outline:\s*2px solid var\(--ring\)/);
+    expect(ring).toMatch(/outline-offset:\s*2px/);
+  });
+  it("aligns .list-tools .refresh to the left when wrapped on a phone", () => {
+    expect(decl(phone, ".list-tools .refresh")).toMatch(/margin-left:\s*0/);
+  });
+  it("stacks .plan-cost onto its own line under .project-title on a phone", () => {
+    const cost = decl(phone, ".plan-cost");
+    expect(cost).toMatch(/order:\s*2/);
+    expect(cost).toMatch(/flex:\s*1 0 100%/);
+    expect(cost).toMatch(/margin-left:\s*0/);
+  });
+  it("collapses duplicate breadcrumb title and its preceding separator on a phone", () => {
+    expect(decl(phone, ".breadcrumb .crumb-dup")).toMatch(/display:\s*none/);
+    expect(decl(phone, ".breadcrumb .breadcrumb-step:has(+ .crumb-dup) > .breadcrumb-sep")).toMatch(/display:\s*none/);
+  });
+  it("highlights .plan-issue summary on hover", () => {
+    expect(decl(outside, ".plan-issue summary:hover")).toMatch(/background:\s*color-mix\(in srgb, var\(--primary\) 6%, var\(--card\)\)/);
+  });
+  it("gives .stop-discard and details.workflow-default > summary full hit targets without a stray outer chevron", () => {
+    expect(decl(outside, ".stop-discard")).toMatch(/min-height:\s*var\(--hit\)/);
+    expect(decl(outside, "details.workflow-default > summary")).toMatch(/min-height:\s*var\(--hit\)/);
+    expect(decl(outside, "details.workflow-default > summary::before")).toMatch(/display:\s*none/);
+  });
+  it("styles workflow stage chevron, edited badge and reset button with motion gating", () => {
+    expect(decl(outside, '.stage-box[aria-expanded="true"] .stage-chevron')).toMatch(/rotate:\s*90deg/);
+    expect(decl(motionOK, ".stage-chevron, details.workflow-default > summary .state-pill::after")).toMatch(/transition:\s*rotate 150ms ease-out/);
+    expect(decl(outside, ".stage-edited")).toMatch(/border-radius:\s*var\(--radius-pill\)/);
+    expect(decl(outside, ".workflow-reset")).toMatch(/min-height:\s*var\(--hit\)/);
+  });
+});

@@ -5,7 +5,7 @@
 // exceptions. The broker decides every write (MP17): this page shows what it answers, and a
 // button it hides is only a convenience. Every value is written as text.
 
-import { fetchAdvice, setSwitches } from "./advice-api";
+import { failed as saveFailed, fetchAdvice, setSwitches } from "./advice-api";
 import { renderAdviceSwitches } from "./bell";
 import { renderFetchError } from "./controls";
 import { api, SignInRequired } from "./api";
@@ -260,7 +260,13 @@ export function settingsFrame(app: HTMLElement, title: string, section: Section,
   main.className = "settings";
   // A phone's row scrolls sideways: the current tab starts in view, never past the edge.
   const cur = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-  if (nav && cur && cur.offsetLeft + cur.offsetWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft + cur.offsetWidth - nav.clientWidth + 24; // clear of the fade
+  if (nav && cur && typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => {
+      if (!nav.isConnected) return;
+      const right = cur.offsetLeft + cur.offsetWidth;
+      if (right > nav.clientWidth) nav.scrollLeft = right - nav.clientWidth + 24; // clear of the fade
+    });
+  }
   return main;
 }
 
@@ -305,8 +311,13 @@ export const poll = { every: 5000, times: 60 };
 
 // failed puts why the page could not be read in its place, beside a Retry that reads it again.
 export function failed(main: HTMLElement, e: unknown, retry: () => void) {
-  main.replaceChildren(e instanceof SignInRequired ? el("p", "Signed out.", "notice")
-    : renderFetchError(explain(e instanceof Error ? e.message : String(e)), retry));
+  if (e instanceof SignInRequired) {
+    const p = el("p", "Signed out.", "notice");
+    p.setAttribute("role", "alert");
+    main.replaceChildren(p);
+    return;
+  }
+  main.replaceChildren(renderFetchError(explain(e instanceof Error ? e.message : String(e)), retry));
 }
 
 // mountSettings renders the Policies or System page at path (resolving legacy /settings* paths).
@@ -512,13 +523,26 @@ async function systemPage(app: HTMLElement, get: typeof fetch, theme?: ThemeCont
       sec.className = "settings-section settings-recommendations";
       const h2 = document.createElement("h2");
       h2.textContent = "Recommendations";
+      const notice = el("p", undefined, "notice settings-switches-error");
+      notice.setAttribute("role", "alert");
+      notice.hidden = true;
       const render = () => {
+        const activeName = document.activeElement instanceof HTMLInputElement && sec.contains(document.activeElement)
+          ? document.activeElement.name : "";
         const flip = (v: { ask: boolean; start: boolean }) => {
           const before = advice;
           advice = { ...advice, ...v };
-          void setSwitches(v, get).catch(() => { advice = before; render(); });
+          notice.textContent = "";
+          notice.hidden = true;
+          void setSwitches(v, get).catch(() => {
+            advice = before;
+            notice.textContent = saveFailed;
+            notice.hidden = false;
+            render();
+          });
         };
-        sec.replaceChildren(h2, renderAdviceSwitches(advice, flip, "settings-switches"));
+        sec.replaceChildren(h2, renderAdviceSwitches(advice, flip, "settings-switches"), notice);
+        if (activeName) sec.querySelector<HTMLInputElement>(`input[name="${activeName}"]`)?.focus();
       };
       render();
       nodes.push(sec);

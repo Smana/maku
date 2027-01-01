@@ -269,6 +269,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   fold.append(cardRow(c, ctx), card);
   // What the last act on this policy answered. The page moves it to the card that replaces this one.
   const outcome = el("div", undefined, "class-outcome");
+  outcome.setAttribute("aria-live", "polite");
   outcome.tabIndex = -1;
   card.append(outcome);
   const done = async (...answer: Node[]) => {

@@ -1000,7 +1000,7 @@ label.field { display: grid; gap: 8px; }
 .confirm-box-fields textarea { width: 100%; box-sizing: border-box; }
 .confirm-box-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.stop-discard { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-small); color: var(--brand-header-foreground); }
+.stop-discard { display: inline-flex; align-items: center; gap: 4px; min-height: var(--hit); font-size: var(--text-small); color: var(--brand-header-foreground); }
 button.destructive { color: var(--destructive-text); border-color: color-mix(in srgb, var(--destructive) 45%, var(--border)); }
 .page-header button.destructive, .band-stop button { min-height: var(--hit); }
 input, select, textarea {
@@ -1086,6 +1086,7 @@ a.need-go, a.primary {
 .need-ack:empty { display: none; }
 .need[data-ack="refused"] .need-ack, .need-ack-stalled { color: var(--destructive-text); }
 .need-ack:focus { outline: none; }
+.need-ack:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .stop-ack { font-size: var(--text-small); color: var(--muted-foreground); }
 .stop-ack:empty { display: none; }
 /* Expired: no decision on offer; the word in the warning text colour, the bar quiet. */
@@ -1317,6 +1318,7 @@ label:has(> select) { min-width: 0; max-width: 100%; }
   .room-items .room-meta { grid-column: 1 / -1; }
   .rooms-main .list-tools :is(select[name="repo"], .room-search) { order: 2; flex: 1 1 8em; width: auto; min-width: 0; }
   .rooms-main .list-tools :is(.chip-filter, .notice) { order: 3; }
+  .list-tools .refresh { margin-left: 0; }
 }
 table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
 .rooms th, .rooms td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: baseline; font-variant-numeric: tabular-nums; }
@@ -1487,6 +1489,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .project-said:not(:empty) { padding: 8px 16px 0; font-weight: 500; text-wrap: pretty; }
 .project-said[data-tone="error"] { color: var(--destructive-text); }
 .project-said:focus { outline: none; }
+.project-said:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .project-unstarted > .project-said { padding: 0; }
 .project-need > .project-need-acts { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 8px; margin-left: 8px; }
 .project-need > .project-need-acts:has(.confirm-box) { grid-column: 1 / -1; grid-row: auto; display: grid; justify-items: start; margin: 12px 0 0; }
@@ -1524,6 +1527,10 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   display: grid; grid-template-columns: auto var(--plan-ref) minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding-inline: 16px;
   font: 500 var(--text-small)/var(--leading-small) var(--font-mono);
 }
+.plan-issue summary:hover { background: color-mix(in srgb, var(--primary) 6%, var(--card)); }
+.plan-issue:first-child summary { border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0; }
+.plan-issue:last-child details:not([open]) > summary { border-radius: 0 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px); }
+.plan-issue:only-child details:not([open]) > summary { border-radius: calc(var(--radius-md) - 1px); }
 .plan-issue summary::before { margin: 0; translate: 0 -3px; }
 .plan-issue .project-ref { color: var(--muted-foreground); }
 .plan-issue .project-title { font: 700 var(--text-body)/var(--leading-body) var(--font-sans); }
@@ -1552,18 +1559,19 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 /* One of the two alone stands level with the button. */
 .plan-does:empty + .plan-press > .plan-said, .plan-does:has(+ .plan-press > .plan-said:empty + .primary) { grid-row: 1 / span 2; }
 @media (max-width: 640px) {
-  /* A phone puts a title under its repository and its cost, and the cost under the repository when the two do not fit. */
+  /* A phone stacks repository, title, and cost on their own lines so every card scans identically. */
   .plan-issue summary { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 10px 16px 10px 33px; }
   .plan-issue summary::before { position: absolute; left: 16px; top: 20px; translate: none; }
   .plan-issue .project-title { order: 1; flex: 1 0 100%; line-height: 22px; }
-  .plan-cost { line-height: var(--leading-body); }
+  .plan-cost { order: 2; flex: 1 0 100%; margin-left: 0; line-height: var(--leading-body); }
   .plan-open { padding-left: 16px; }
   /* It keeps in sight what the press needs alone; the sentences about it are at the plan's end, and scroll. */
   #app > main:has(> .plan-start) { flex: 1 0 auto; display: flex; flex-direction: column; }
   .plan-start { display: contents; }
-  .plan-does { margin: 0 16px 16px; }
+  .plan-does { margin: 0 16px 24px; }
   .plan-press {
-    position: sticky; bottom: var(--dock-h, 0px); z-index: 2; display: grid; gap: 8px; margin: auto -16px -16px; padding: 12px 16px;
+    position: sticky; bottom: var(--dock-h, 0px); z-index: 2; display: grid; gap: 8px; margin: auto -16px 0;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
     background: var(--surface-raised); border-top: 1px solid var(--border); box-shadow: var(--shadow-dock);
   }
   .plan-start .primary { grid-area: auto; }
@@ -2065,6 +2073,10 @@ main.settings.approval-memory > p { max-width: 56ch; }
 /* The shared shell's breadcrumb (shell.ts) is the header's first child: a row of its own across the
    three columns, above "maku | Title". Without this it would take the brand's cell. */
 .page-header > .breadcrumb { grid-column: 1 / -1; margin-bottom: 0; }
+@media (max-width: 640px) {
+  .breadcrumb .crumb-dup { display: none; }
+  .breadcrumb .breadcrumb-step:has(+ .crumb-dup) > .breadcrumb-sep { display: none; }
+}
 .page-intro { margin: 12px 16px; max-width: 72ch; color: var(--muted-foreground); font-size: var(--text-small); }
 .page-intro a { color: var(--link); }
 .section-nav + .page-intro { margin-top: 0; }
@@ -2267,6 +2279,7 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
   .settings .repo-policies .evidence-table td { grid-template-columns: 6rem minmax(0, 1fr); }
 }
 .class-outcome:focus { outline: none; }
+.class-outcome:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .class-outcome > p { margin: 0 0 8px; font-weight: 500; }
 .settings .proposal { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); margin-bottom: 16px; }
 .settings .proposal-file { overflow-x: auto; max-height: 24em; font-size: var(--text-small); }
@@ -3020,6 +3033,14 @@ button.secondary:hover { color: var(--foreground); }
 .workflow-cost strong { color: var(--card-foreground); }
 .workflow-default { margin-block: -6px; text-decoration: none; } /* a full target in a row no taller for it */
 a.workflow-default { display: inline-flex; align-items: center; min-height: var(--hit); }
+details.workflow-default > summary { display: inline-flex; align-items: center; min-height: var(--hit); padding-block: 0; }
+details.workflow-default > summary::before { display: none; }
+details.workflow-default > summary .state-pill::after {
+  content: ""; display: inline-block; flex: none; width: 5px; height: 5px; margin-left: 4px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; translate: 0 -1px;
+}
+details.workflow-default[open] > summary .state-pill::after { rotate: -135deg; translate: 0 2px; }
+details.workflow-default > summary:hover .state-pill { background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
 .workflow-default ul { margin: 0; padding: 0; list-style: none; }
 .workflow-default li a { display: inline-flex; align-items: center; min-height: var(--hit); }
 .settings .workflow-legend { margin: 0 0 var(--space-4); font-size: var(--text-small); }
@@ -3036,7 +3057,27 @@ a.workflow-default { display: inline-flex; align-items: center; min-height: var(
 .stage { position: relative; display: grid; grid-column: var(--column); }
 .stage-box { display: grid; align-content: start; justify-items: start; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--muted); color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); text-align: left; overflow-wrap: anywhere; }
 .stage-box[aria-expanded="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
-.stage-box strong { color: var(--foreground); font-size: var(--text-body); line-height: var(--leading-body); }
+.stage-box strong { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; width: 100%; color: var(--foreground); font-size: var(--text-body); line-height: var(--leading-body); }
+.stage-chevron { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--muted-foreground); }
+.stage-box[aria-expanded="true"] .stage-chevron { rotate: 90deg; color: var(--primary); }
+.stage-edited {
+  display: inline-flex; align-items: center; padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border)); border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--primary) 10%, var(--card)); color: var(--link);
+  font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.workflow-reset {
+  display: inline-flex; align-items: center; min-height: var(--hit); padding: 0 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-control);
+  background: var(--card); color: var(--muted-foreground);
+  font-size: var(--text-small); font-weight: 500;
+}
+.workflow-reset:hover { color: var(--foreground); border-color: var(--input); }
+.workflow-reset:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .stage-chevron, details.workflow-default > summary .state-pill::after { transition: rotate 150ms ease-out; }
+}
 .stage[data-asked] .stage-box { border-style: dashed; }
 /* The short line up to the box above: a second one in a column and, in one column, each one. */
 .stage::before { position: absolute; bottom: 100%; left: 24px; height: 12px; border-left: 1px solid var(--border); }
@@ -3069,6 +3110,7 @@ a.workflow-default { display: inline-flex; align-items: center; min-height: var(
 .stage-result[aria-busy="true"] button:disabled { opacity: 1; cursor: progress; }
 .settings .stage-says { margin: 0; font-variant-numeric: tabular-nums; }
 .stage-says:focus { outline: none; }
+.stage-says:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .stage-entry { margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--card); white-space: pre; overflow-wrap: normal; }
 .stage-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 @media (max-width: 900px) { /* five columns need more than a tablet held upright */

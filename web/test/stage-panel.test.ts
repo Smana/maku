@@ -217,10 +217,107 @@ describe("trying a change", () => {
     expect([...t.panel.querySelectorAll(".stage-refusals li")].map((li) => li.textContent)).toEqual(["workflows.careful.budget: another problem", ...want ? [] : [line]]);
   });
 
-  it("does not render a redundant Retry error on 401 SignInRequired", async () => {
-    const t = await open("reviewer", careful(), () => new Response("", { status: 401 }));
+  it("shows Estimating… while a dry-run request is in flight instead of stale results", async () => {
+    const waiting: (() => void)[] = [];
+    const t = await open("reviewer", careful(), (b) => new Promise((done) => waiting.push(() => done(answers(cheaper, { usdPerTask: -b.changes.reviewer.maxRounds! / 10 })))));
+    t.choose("Rounds", "1");
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    expect(t.says()).toBe("Estimating…");
+    expect(t.panel.querySelector(".stage-says")?.getAttribute("aria-busy")).toBe("true");
+    waiting[0]();
+    await vi.waitFor(() => expect(t.says()).toMatch(/^About \$0\.10 less per task/));
+    expect(t.panel.querySelector(".stage-says")?.getAttribute("aria-busy")).toBeNull();
+    t.choose("Rounds", "3");
+    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    expect(t.says()).toBe("Estimating…");
+    expect(t.panel.querySelector(".stage-says")?.getAttribute("aria-busy")).toBe("true");
+    waiting[1]();
+    await vi.waitFor(() => expect(t.says()).toMatch(/^About \$0\.30 less per task/));
+  });
+
+  it("marks edited stage boxes across stages and resets the whole workflow", async () => {
+    const t = await open("reviewer", careful(), () => answers(cheaper, { usdPerTask: -0.12 }));
+    const reset = t.app.querySelector<HTMLButtonElement>("button.btn-quiet.workflow-reset")!;
+    expect(reset).not.toBeNull();
+    expect(reset.textContent).toBe("Reset");
+    expect(reset.hidden).toBe(true);
+    expect(t.box("reviewer").dataset.edited).toBeUndefined();
+    expect(t.box("reviewer").querySelector(".stage-edited")).toBeNull();
+
     t.choose("Model", "tier-light");
+    await vi.waitFor(() => expect(t.says()).toMatch(/^About \$0\.12 less per task/));
+    expect(t.box("reviewer").dataset.edited).toBe("true");
+    expect(t.box("reviewer").querySelector("strong > .stage-edited")?.textContent).toBe("edited");
+    expect(t.box("reviewer").querySelector("strong > .stage-edited + .stage-chevron")).not.toBeNull();
+    expect(reset.hidden).toBe(false);
+
+    t.box("scoper").click();
+    t.choose("Splits", "never");
+    await vi.waitFor(() => expect(t.sent).toHaveLength(2));
+    expect([t.box("reviewer").dataset.edited, t.box("scoper").dataset.edited]).toEqual(["true", "true"]);
+    expect(t.box("scoper").querySelector(".stage-edited")?.textContent).toBe("edited");
+
+    t.choose("Splits", "into up to 4 parts");
+    await vi.waitFor(() => expect(t.box("scoper").dataset.edited).toBeUndefined());
+    expect(t.box("scoper").querySelector(".stage-edited")).toBeNull();
+    expect(t.box("reviewer").dataset.edited).toBe("true");
+    expect(reset.hidden).toBe(false);
+
+    t.box("reviewer").click();
+    reset.click();
+    expect(t.box("reviewer").dataset.edited).toBeUndefined();
+    expect(t.box("reviewer").querySelector(".stage-edited")).toBeNull();
+    expect(reset.hidden).toBe(true);
+    expect(t.control("Model").selectedOptions[0].text).toBe("gemini-standard");
+    expect(t.says()).toBe("Change a setting to see what it does to the cost of a task.");
+    expect(t.panel.querySelector("pre")!.hidden).toBe(true);
+    expect(t.button("Copy careful")).toBeUndefined();
+  });
+
+  it("ignores an in-flight dry-run response that settles after Reset", async () => {
+    let finish!: () => void;
+    const t = await open("reviewer", careful(), () => new Promise((done) => { finish = () => done(answers(cheaper, { usdPerTask: -0.2 })); }));
+    const reset = t.app.querySelector<HTMLButtonElement>("button.btn-quiet.workflow-reset")!;
+    t.choose("Model", "tier-light");
+    await vi.waitFor(() => expect(t.says()).toBe("Estimating…"));
+    reset.click();
+    expect(t.says()).toBe("Change a setting to see what it does to the cost of a task.");
+    expect(reset.hidden).toBe(true);
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.says()).toBe("Change a setting to see what it does to the cost of a task.");
+    expect(t.panel.querySelector("pre")!.hidden).toBe(true);
+    expect(t.box("reviewer").dataset.edited).toBeUndefined();
+  });
+
+  it("slugifies workflow names in control ids and aria-describedby", async () => {
+    const w: Workflow = { ...careful(), name: "My Flow / v2" };
+    history.replaceState(null, "", `/workflows?workflow=${encodeURIComponent(w.name)}&stage=reviewer`);
+    const app = document.createElement("div");
+    document.body.replaceChildren(app);
+    await mountWorkflows(app, (async (path: RequestInfo | URL) =>
+      String(path) === "/api/workflows" ? json({ workflows: [w], choices }) : json({}, 404)) as typeof fetch);
+    const model = app.querySelector<HTMLSelectElement>('select[aria-label^="Model, "]')!;
+    expect(model.id).toBe("my-flow-v2-setting-0");
+    expect(model.getAttribute("aria-describedby")).toBe("my-flow-v2-setting-0-from my-flow-v2-setting-0-why");
+    for (const id of model.getAttribute("aria-describedby")!.split(" ")) {
+      expect(document.getElementById(id)).not.toBeNull();
+    }
+  });
+
+  it("surfaces signed-out message and clears stale dry-run results on 401 SignInRequired", async () => {
+    let signedOut = false;
+    const t = await open("reviewer", careful(), () => signedOut ? new Response("", { status: 401 }) : answers(cheaper, { usdPerTask: -0.12 }));
+    t.choose("Model", "tier-light");
+    await vi.waitFor(() => expect(t.says()).toMatch(/^About \$0\.12 less per task/));
+    expect(t.panel.querySelector("pre")!.hidden).toBe(false);
+
+    signedOut = true;
+    t.choose("Rounds", "1");
     await vi.waitFor(() => expect(document.querySelector(".signed-out")).not.toBeNull());
+    expect(t.says()).toBe("Signed out. Sign in again to try changes.");
+    expect(t.panel.querySelector("pre")!.hidden).toBe(true);
+    expect(t.button("Copy careful")).toBeUndefined();
     expect(t.panel.querySelector(".fetch-error")).toBeNull();
     expect(t.button("Retry")).toBeUndefined();
     expect(t.panel.querySelector(".stage-result")?.getAttribute("aria-busy")).toBe("false");
