@@ -48,7 +48,7 @@ const seen = (e: Element) => {
 };
 // boxes are a workflow's stages as a person reads them: the column, then each line.
 const boxes = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".stage")].map((s) =>
-  [Number(s.style.getPropertyValue("--column")), ...[...s.querySelectorAll(".stage-box > :not(.stage-chevron)")].map(seen)]);
+  [Number(s.style.getPropertyValue("--column")), ...[...s.querySelectorAll(".stage-box > *")].map(seen)]);
 
 afterEach(() => { history.replaceState(null, "", "/"); });
 
@@ -154,7 +154,7 @@ describe("the Workflows page", () => {
     const stageBoxes = [...app.querySelectorAll(".stage-box")];
     expect(stageBoxes.length).toBeGreaterThan(0);
     for (const b of stageBoxes) {
-      const chev = b.querySelector("svg.stage-chevron");
+      const chev = b.querySelector("strong > svg.stage-chevron");
       expect(chev).not.toBeNull();
       expect(chev?.getAttribute("aria-hidden")).toBe("true");
     }

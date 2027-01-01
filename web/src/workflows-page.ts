@@ -77,7 +77,8 @@ function stageItem(w: Workflow, s: Stage, before: Stage[], panel: HTMLElement, t
   ].filter(Boolean).join(", ");
   const chevron = icon("chevron");
   chevron.classList.add("stage-chevron");
-  box.append(name, line(spec), line(does(s, before)), chevron);
+  name.append(chevron);
+  box.append(name, line(spec), line(does(s, before)));
   li.append(box);
   return li;
 }
@@ -91,7 +92,7 @@ function syncEdited(card: HTMLElement, edited: Set<string>, reset?: HTMLButtonEl
       if (!box.querySelector(".stage-edited")) {
         const badge = el("span", { className: "stage-edited", textContent: "edited" });
         const chevron = box.querySelector(".stage-chevron");
-        if (chevron) chevron.before(badge); else box.append(badge);
+        if (chevron) chevron.before(badge); else box.querySelector("strong")?.append(badge);
       }
     } else {
       delete box.dataset.edited;

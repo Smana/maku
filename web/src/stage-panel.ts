@@ -56,11 +56,12 @@ export function resetTrial(workflow: string, tries?: Tries): void {
 
 // trialOf is the page's trial of workflow, which starts with no change. It asks the factory one question at a time: what
 // changes before the answer is asked next.
-function trialOf(workflow: string, { get, trials, onChange }: Tries): Trial {
+function trialOf(workflow: string, tries: Tries): Trial {
+  const { get, trials } = tries;
   const existing = trials.get(workflow);
   if (existing) return existing;
   let gen = 0;
-  const notify = () => onChange?.(workflow, new Set(Object.keys(t.changes)));
+  const notify = () => tries.onChange?.(workflow, new Set(Object.keys(t.changes)));
   const ask = async () => {
     if (t.asking) return t.draw();
     if (!Object.keys(t.changes).length) {

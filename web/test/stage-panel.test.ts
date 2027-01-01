@@ -247,7 +247,8 @@ describe("trying a change", () => {
     t.choose("Model", "tier-light");
     await vi.waitFor(() => expect(t.says()).toMatch(/^About \$0\.12 less per task/));
     expect(t.box("reviewer").dataset.edited).toBe("true");
-    expect(t.box("reviewer").querySelector(".stage-edited")?.textContent).toBe("edited");
+    expect(t.box("reviewer").querySelector("strong > .stage-edited")?.textContent).toBe("edited");
+    expect(t.box("reviewer").querySelector("strong > .stage-edited + .stage-chevron")).not.toBeNull();
     expect(reset.hidden).toBe(false);
 
     t.box("scoper").click();
