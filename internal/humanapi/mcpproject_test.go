@@ -136,10 +136,10 @@ func TestProjectToolDetail(t *testing.T) {
 			if sc.Schema != projectwire.Schema || sc.ID != projectSSO || !sc.Untrusted {
 				t.Fatalf("structured = %+v", sc)
 			}
-			if sc.Progress != (projectwire.Progress{Done: 1, Total: 2}) || len(sc.Groups) != 2 {
-				t.Fatalf("groups/progress = %+v %+v", sc.Progress, sc.Groups)
+			if sc.Progress != (projectwire.Progress{Done: 1, Total: 2}) || len(sc.Steps) != 1 || len(sc.Steps[0].Members) != 2 || sc.Groups != nil {
+				t.Fatalf("progress %+v, steps %+v, groups %+v: the members are said once, by step", sc.Progress, sc.Steps, sc.Groups)
 			}
-			for _, want := range []string{"**Project 412** · 1 of 2", "$3.00", "**Smana/a**", "#413 member 413", "**Smana/b**", "#7 member 7"} {
+			for _, want := range []string{"**Project 412** · 1 of 2", "$3.00", "**Step 1 · now**", "b#7 member 7", "a#413 member 413"} {
 				if !strings.Contains(got.text, want) {
 					t.Errorf("text missing %q:\n%s", want, got.text)
 				}

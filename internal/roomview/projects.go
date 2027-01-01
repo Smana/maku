@@ -78,10 +78,10 @@ func projectRow(r projectwire.Row, md bool) []string {
 		needs, strconv.Itoa(r.Open), id}
 }
 
-// ProjectDetail writes one project's consolidated view (project/v1): title, progress, needs count,
-// cost (omitted while any member is restricted), repository-grouped members with author, status or
-// issue state, PR link, and room link, and a single footer line for restricted, unserved, and
-// truncated counts when non-zero. All GitHub and member text is made inert.
+// ProjectDetail writes one project's consolidated view (project/v1), in the web page's order: title, progress,
+// needs count and cost (omitted while any member is restricted); what needs the caller; the steps, a finished
+// one on one line; and a single footer line for restricted, unserved, and truncated counts when non-zero. The
+// members of a broker from before the steps are listed by repository. All GitHub and member text is made inert.
 func ProjectDetail(w io.Writer, view projectwire.View, o Options) error {
 	c := &card{o: o}
 	title := c.text(view.Title, false)
@@ -127,18 +127,24 @@ func ProjectDetail(w io.Writer, view projectwire.View, o Options) error {
 		c.line(strings.Join(meta, " · "))
 	}
 
-	for _, g := range view.Groups {
-		c.line("")
-		repo := c.token(g.Repository, false)
-		if clean(g.Repository) == "" {
-			repo = "-"
-			if c.md() {
-				repo = "—"
+	projectNeeds(view, c)
+	for _, s := range view.Steps {
+		projectStep(view.Repository, s, c)
+	}
+	if len(view.Steps) == 0 {
+		for _, g := range view.Groups {
+			c.line("")
+			repo := c.token(g.Repository, false)
+			if clean(g.Repository) == "" {
+				repo = "-"
+				if c.md() {
+					repo = "—"
+				}
 			}
-		}
-		c.line(c.head(repo))
-		for _, m := range g.Members {
-			c.line("- " + projectMemberLine(m, c))
+			c.line(c.head(repo))
+			for _, m := range g.Members {
+				c.line("- " + projectMemberLine(view.Repository, m, c))
+			}
 		}
 	}
 
@@ -161,10 +167,98 @@ func ProjectDetail(w io.Writer, view projectwire.View, o Options) error {
 	return err
 }
 
-func projectMemberLine(m projectwire.Member, c *card) string {
+// projectNeeds is what the members ask of the caller, in the steps' order, or nothing.
+func projectNeeds(view projectwire.View, c *card) {
+	var lines []string
+	for _, s := range view.Steps {
+		for _, m := range s.Members {
+			if m.Need == nil {
+				continue
+			}
+			line := "- " + c.text(m.Need.Text, false) + " · " + projectMemberName(view.Repository, m, c)
+			if clean(m.Title) != "" {
+				line += " " + c.text(m.Title, false)
+			}
+			if m.WaitedBy > 0 {
+				line += " · " + plural(m.WaitedBy, "issue waits for it", "issues wait for it")
+			}
+			lines = append(lines, line+projectRoom(m.Need.Room, c))
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	c.line("")
+	c.line(c.head("Needs you"))
+	for _, l := range lines {
+		c.line(l)
+	}
+}
+
+// projectStep is one step: a heading and a line for each issue, or one line when it is finished.
+func projectStep(home string, s projectwire.Step, c *card) {
+	if len(s.Members) == 0 && s.Restricted == 0 {
+		return
+	}
+	head := "Step " + strconv.Itoa(s.Number)
+	if s.State == projectwire.StepDone || s.State == projectwire.StepNow {
+		head += " · " + s.State
+	}
+	unread := ""
+	if s.Restricted > 0 {
+		unread = plural(s.Restricted, "issue you can't see", "issues you can't see")
+	}
+	c.line("")
+	if s.State == projectwire.StepDone {
+		var names []string
+		for _, m := range s.Members {
+			names = append(names, projectMemberName(home, m, c))
+		}
+		if unread != "" {
+			names = append(names, unread)
+		}
+		if len(s.Members) == 1 && unread == "" {
+			names = []string{projectMemberLine(home, s.Members[0], c)}
+		}
+		c.line(c.head(head) + " · " + projectwire.AndList(names))
+		return
+	}
+	c.line(c.head(head))
+	for _, m := range s.Members {
+		c.line("- " + projectMemberLine(home, m, c))
+	}
+	if unread != "" {
+		c.line("- " + unread)
+	}
+}
+
+// projectMemberName is m's issue on a page that spans repositories, as the web page names it: platform#413. A
+// broker from before the steps names no repository: the member stands below its own.
+func projectMemberName(home string, m projectwire.Member, c *card) string {
+	name := projectwire.IssueName(home, m.Repository, m.Issue)
+	at := strings.LastIndex(name, "#")
+	if at == 0 {
+		return name
+	}
+	return c.token(name[:at], false) + name[at:]
+}
+
+// projectRoom is a room's id and its page after what came before, or nothing for no room.
+func projectRoom(room string, c *card) string {
+	if clean(room) == "" {
+		return ""
+	}
+	id := c.token(room, false)
+	if base := strings.TrimRight(c.o.Rooms, "/"); base != "" {
+		id = c.url(id, base+"/r/"+room)
+	}
+	return " · " + id
+}
+
+func projectMemberLine(home string, m projectwire.Member, c *card) string {
 	var subject []string
 	if m.Issue > 0 {
-		subject = append(subject, "#"+strconv.Itoa(m.Issue))
+		subject = append(subject, projectMemberName(home, m, c))
 	}
 	if clean(m.Title) != "" {
 		subject = append(subject, c.text(m.Title, false))
@@ -188,15 +282,7 @@ func projectMemberLine(m projectwire.Member, c *card) string {
 	if len(prs) > 0 {
 		parts = append(parts, strings.Join(prs, ", "))
 	}
-	if clean(m.Room) != "" {
-		id := c.token(m.Room, false)
-		if base := strings.TrimRight(c.o.Rooms, "/"); base != "" {
-			parts = append(parts, c.url(id, base+"/r/"+m.Room))
-		} else {
-			parts = append(parts, id)
-		}
-	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, " · ") + projectRoom(m.Room, c)
 }
 
 // formatAuthor formats a GitHub login as "@login", inert-escaping hostile or non-human values in

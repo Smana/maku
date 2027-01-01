@@ -84,7 +84,7 @@ From a terminal or your coding agent:
 | You want | Terminal | Coding agent |
 |---|---|---|
 | The projects you can see | `maku projects` (`--closed` adds the closed ones) | `project` with no arguments (or `{closed: true}`) |
-| One project's consolidated view (progress, authors, PRs, needs, cost) | `maku project acme/platform#412` | `project` with `project: "acme/platform#412"` |
+| One project's steps, what needs you and what each issue waits for | `maku project acme/platform#412` | `project` with `project: "acme/platform#412"` |
 | Follow live across the project's open rooms | `maku watch --project acme/platform#412` | `wait` with `project: "acme/platform#412"` (watches up to 20 open tasks, including teammates', and wakes on needs, PRs, endings or `@mentions`) |
 | Follow or unfollow the project | `maku follow acme/platform#412` · `maku unfollow acme/platform#412` | — |
 | A project's rooms (or followed rooms) | `maku rooms --project acme/platform#412` · `maku rooms --following` | `rooms_list` with `project` (includes `By @login` and `following`) |

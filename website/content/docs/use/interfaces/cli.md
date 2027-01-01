@@ -64,7 +64,7 @@ and asks `File and start? [y/N]`. On yes it files the issue with your `gh` and l
 | `maku needs [--since …] [--repo …] [--project …] [--team]` | Everything waiting for you (including unread `@mentions`), in one order, each with its one action and where it happens; `--team` adds open teammate needs you can unblock |
 | `maku rooms [--mine] [--needs-me] [--following] [--all] [--project …]` | The rooms you can read, with each task's issue, author (`By`), phase and pull request; `--following` keeps rooms you follow directly or through a followed project |
 | `maku projects [--closed]` | The [projects]({{< relref "/docs/use/repositories/projects.md" >}}) you can see |
-| `maku project <project>` | One project's consolidated view: progress, members by repository with authors, PRs, needs and cost |
+| `maku project <project>` | One project as its page shows it: progress and cost, what needs you, then its steps and what each issue waits for |
 | `maku status <room>` | Where a room stands, what needs you, the agents' notes |
 | `maku why <room>` | Why the task stopped, in words, then what to do next |
 | `maku changes <room>` | What changed since your last call (the first call: 24 hours) |
