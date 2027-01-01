@@ -184,7 +184,9 @@ func behind(p *v1alpha1.Project, places []projectorder.Place, v Viewer, b v1alph
 	after := map[int]bool{}
 	var next []int
 	for i, at := range places {
-		if slices.ContainsFunc(at.By, func(o v1alpha1.ProjectBlocker) bool { return strings.EqualFold(o.Repository, b.Repository) && o.Issue == b.Issue }) {
+		if slices.ContainsFunc(at.By, func(o v1alpha1.ProjectBlocker) bool {
+			return strings.EqualFold(o.Repository, b.Repository) && o.Issue == b.Issue
+		}) {
 			next = append(next, i)
 		}
 	}

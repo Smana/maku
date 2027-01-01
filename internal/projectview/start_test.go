@@ -308,7 +308,7 @@ func TestAnAmountUsedUpNeedsWhoMayAddToIt(t *testing.T) {
 	}{
 		"who controls the project":                 {starter(platform), 1},
 		"who starts tasks in another of its repos": {starter(web), 0},
-		"who reads":                                {Viewer{Admin: true}, 0},
+		"who reads": {Viewer{Admin: true}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if view, _ := Filter(p, tc.viewer, nil); view.NeedsYou != tc.want {
