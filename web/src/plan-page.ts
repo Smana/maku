@@ -71,9 +71,10 @@ function issueItem(is: PlanIssue, v: PlanCheck, a: PlanApproval, fixed: boolean,
   const name = repoIn(a.project.repository, is.repository) + (is.filed ? `#${is.filed.issue}` : "");
   // A Start leaves the issues of a repository that is not the viewer's to start, and one that somebody filed by hand.
   const left = !!a.label && (repo?.canStart === false || (!!is.filed && !v.filed?.some((f) => f.index === is.index && f.toStart)));
+  const costText = dotted(is.workflow, is.outcome?.replace("-", " ") ?? "", left ? "not in this Start" : usd(is.microUSD));
   const line = el("summary");
   line.append(el("span", { className: "project-ref", textContent: name }), el("span", { className: "project-title", textContent: is.title }),
-    el("span", { className: "plan-cost", textContent: dotted(is.workflow, is.outcome?.replace("-", " ") ?? "", left ? "not in this Start" : usd(is.microUSD)) }));
+    el("span", { className: "plan-cost", textContent: costText }));
   const open = el("div", { className: "plan-open" });
   if (is.waits) {
     const waits = el("p", { className: "plan-waits" });
@@ -83,6 +84,9 @@ function issueItem(is: PlanIssue, v: PlanCheck, a: PlanApproval, fixed: boolean,
   if (is.filed) open.append(onGitHub(name, is.filed.url));
   const opts = fixed ? null : issueOptions(is, repo, change);
   if (opts) open.append(opts);
+  line.setAttribute("aria-label", opts
+    ? `${name} ${is.title}, ${costText}. Open to read the issue and change options.`
+    : `${name} ${is.title}, ${costText}. Open to read the issue.`);
   open.append(el("pre", { className: "new-task-body", textContent: v.issues?.find((i) => i.index === is.index)?.body ?? "" }));
   const fold = el("details");
   fold.append(line, open);
@@ -153,14 +157,20 @@ function planBody(v: PlanCheck, a: PlanApproval, pressed: boolean, change: (c: C
   // One width for the repositories' names, the longest one's, so that the titles line up from step to step.
   const names = issues.map((is) => repoIn(home, is.repository).length + (is.filed ? `#${is.filed.issue}`.length : 0));
   steps.style.setProperty("--plan-ref", `${Math.min(Math.max(0, ...names), 24)}ch`);
-  return [projectPart(a.project), steps];
+  const hasWorkflow = !fixed && !!steps.querySelector('select[name="workflow"]');
+  const hasPlanFirst = !fixed && !!steps.querySelector('input[name="planFirst"]');
+  const hintText = hasWorkflow && hasPlanFirst ? "Open an issue to read its text, choose its workflow, or set Plan first."
+    : hasWorkflow ? "Open an issue to read its text or choose its workflow."
+    : hasPlanFirst ? "Open an issue to read its text or set Plan first." : "";
+  const hint = hintText ? [el("p", { className: "project-note", textContent: hintText })] : [];
+  return [projectPart(a.project), ...hint, steps];
 }
 
 // mountPlan renders /plans/{id}. Each change is sent at once, and the broker's answer is the whole plan again. What
 // Start has filed stays filed whatever stops it, so that the next press, or the next visit, goes on from there.
 export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch = fetch, theme?: ThemeController): Promise<void> {
   const shell = mountShell(app, { section: "projects", title: "Plan", crumbs: [{ label: "Projects", href: "/projects" }, { label: "Plan" }], intro: INTROS.plan, get, theme });
-  shell.main.append(loadingSkeleton("Loading the plan"));
+  shell.main.append(loadingSkeleton("Loading the plan…"));
 
   // send asks the broker about the plan: is holds its answer, and without one error and message say why, in its words
   // when it has some. Neither is there once the session ended: the page's own line says that.
@@ -265,7 +275,7 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
       if (!alive()) return;
       if (--changing > 0) return;
       paint();
-      live.textContent = v.approval?.label ?? "";
+      live.textContent = !sent.message && v.approval?.label ? `Updated: ${v.approval.label}` : "";
     });
   };
 

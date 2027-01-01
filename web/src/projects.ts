@@ -120,7 +120,11 @@ function indexRow(row: ProjectRow): HTMLTableRowElement {
   if (row.state === "closed") name.append(" ", el("span", { className: "chip chip-phase", textContent: "Closed" }));
   name.append(" ", el("span", { className: "project-issue", textContent: `${row.repository}#${row.issue}` }));
   const needs = cell("td");
-  if (row.needsYou > 0) needs.append(el("span", { className: "needs-pill", textContent: String(row.needsYou), title: plural(row.needsYou, "needs you", "need you") }));
+  if (row.needsYou > 0) {
+    const pill = el("span", { className: "needs-pill", title: plural(row.needsYou, "needs you", "need you") });
+    pill.append(String(row.needsYou), el("span", { className: "sr-only", textContent: row.needsYou === 1 ? " needs you" : " need you" }));
+    needs.append(pill);
+  }
   const tr = el("tr", { className: "room-row" });
   tr.dataset.keep = row.id;
   tr.append(name, cell("td", String(row.repositories)), cell("td", progressWords(row.progress)), needs, cell("td", String(row.open)));
@@ -158,7 +162,7 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
   const tools = el("div", { className: "list-tools" });
   tools.append(closedLabel, notice);
 
-  const table = el("table", { className: "rooms project-table project-index" });
+  const table = el("table", { className: "rooms project-table project-index", hidden: true });
   table.setAttribute("aria-label", "Projects");
   const head = document.createElement("tr");
   head.append(...INDEX_COLUMNS.map((h) => cell("th", h)));
@@ -168,7 +172,8 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
   table.append(thead, tbody);
   // With nothing to list, what a project gives and how to make one take the table's place.
   const none = el("div", { hidden: true });
-  shell.main.append(tools, table, none);
+  const skeleton = loadingSkeleton("Loading projects…");
+  shell.main.append(tools, skeleton, table, none);
   let label = "";
   const showNone = (rows: ProjectRow[]) => {
     const empty = rows.length === 0;
@@ -195,17 +200,22 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
     try {
       const r = await api(closed.checked ? "/api/projects?closed=1" : "/api/projects", {}, get);
       if (!r.ok) {
-        if (mark === seq) notice.replaceChildren(renderFetchError(`The project list is unavailable (${r.status}).`, () => void refetch()));
+        if (mark === seq) {
+          skeleton.remove();
+          notice.replaceChildren(renderFetchError(`The project list is unavailable (${r.status}).`, () => void refetch()));
+        }
         return false;
       }
       const rows = (await r.json()) as ProjectRow[];
       if (mark === seq) {
+        skeleton.remove();
         notice.textContent = "";
         fill(rows);
       }
       return true;
     } catch (e) {
       if (mark === seq) {
+        skeleton.remove();
         notice.replaceChildren(e instanceof SignInRequired ? "Signed out."
           : renderFetchError(`The project list is unavailable: ${e instanceof Error ? e.message : String(e)}`, () => void refetch()));
       }
@@ -448,7 +458,11 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
   };
   // The shell first: the header and the way back are there while the project is read.
   const shell = mountShell(app, { section: "projects", title: "Project", crumbs: [{ label: "Projects", href: "/projects" }, { label: "Project" }], intro: INTROS.projects, get, theme });
-  shell.main.append(loadingSkeleton("Loading the project"));
+  const h1 = shell.header.querySelector("h1");
+  const crumb = shell.header.querySelector('.breadcrumb [aria-current="page"]');
+  // The current crumb mirrors <h1>, so mobile CSS can collapse the duplicate without dropping aria-current.
+  crumb?.classList.add("crumb-current", "crumb-dup");
+  shell.main.append(loadingSkeleton("Loading the project…"));
   const first = await read();
   if (!shell.main.isConnected && app.isConnected) return; // another page took its place
   shell.main.replaceChildren();
@@ -483,8 +497,6 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
   const stale = el("p", { className: "project-stale" });
   stale.setAttribute("role", "status");
   shell.main.append(tools, synced, stale, body);
-  const h1 = shell.header.querySelector("h1");
-  const crumb = shell.header.querySelector('.breadcrumb [aria-current="page"]');
   // paint leaves the DOM, and so the focus, alone when a refresh changes nothing, and while a press is on its way
   // or a question is open (pressed is the redraw that follows one).
   let shown = "", view = first.view;

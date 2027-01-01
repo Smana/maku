@@ -86,7 +86,7 @@ describe("mountProjects", () => {
     history.replaceState(null, "", "/projects");
     const app = document.createElement("div");
     const seen: string[] = [];
-    const rows = [row(), row({ id: "m4g7b3ra", title: "<img src=x onerror=alert(1)>", issue: 300, needsYou: 0 })];
+    const rows = [row(), row({ id: "m4g7b3ra", title: "<img src=x onerror=alert(1)>", issue: 300, needsYou: 0 }), row({ id: "p5h8c4sb", title: "Billing", issue: 500, needsYou: 2 })];
     await mountProjects(app, fake({ "/api/projects": () => json(rows) }, seen));
     expect(app.querySelector("h1")?.textContent).toBe("Projects");
     expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.textContent).toBe("Projects");
@@ -95,12 +95,15 @@ describe("mountProjects", () => {
     expect(table.getAttribute("aria-label")).toBe("Projects");
     expect([...table.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Project", "Repositories", "Progress", "Needs you", "Open"]);
     const trs = [...table.querySelectorAll("tbody tr")];
-    expect(trs).toHaveLength(2);
+    expect(trs).toHaveLength(3);
     const link = trs[0].querySelector<HTMLAnchorElement>("a.task-link")!;
     expect([link.getAttribute("href"), link.textContent]).toEqual(["/projects/k3f7a2qz", "SSO for tenants"]);
     expect(trs[0].querySelector(".project-issue")?.textContent).toBe("acme/platform#412");
-    expect([...trs[0].querySelectorAll("td")].slice(1).map((td) => td.textContent)).toEqual(["2", "4 of 6", "1", "2"]);
-    expect(trs[0].querySelector(".needs-pill")?.textContent).toBe("1");
+    expect([...trs[0].querySelectorAll("td")].slice(1).map((td) => td.textContent)).toEqual(["2", "4 of 6", "1 needs you", "2"]);
+    const pill0 = trs[0].querySelector<HTMLElement>(".needs-pill")!;
+    expect([pill0.textContent, pill0.title, pill0.querySelector(".sr-only")?.textContent]).toEqual(["1 needs you", "1 needs you", " needs you"]);
+    const pill2 = trs[2].querySelector<HTMLElement>(".needs-pill")!;
+    expect([pill2.textContent, pill2.title, pill2.querySelector(".sr-only")?.textContent]).toEqual(["2 need you", "2 need you", " need you"]);
     // A phone stacks the cells: each after the name carries its column's word.
     expect([...trs[0].querySelectorAll<HTMLElement>("td")].map((td) => td.dataset.label)).toEqual([undefined, "Repositories", "Progress", "Needs you", "Open"]);
     expect(trs[1].querySelector(".needs-pill")).toBeNull();
@@ -176,10 +179,28 @@ describe("mountProjects", () => {
     expect(app.querySelector(".notice")?.textContent).toBe("");
   });
 
+  it("shows a loading skeleton while the project list is in flight, then removes it", async () => {
+    history.replaceState(null, "", "/projects");
+    let answer = (_: Response) => {};
+    const get = ((url: string) => String(url).startsWith("/api/projects")
+      ? new Promise<Response>((r) => { answer = r; })
+      : Promise.resolve(json({ unsafe: [], capabilities: { projects: true } }))) as unknown as typeof fetch;
+    const app = document.createElement("div");
+    const mounted = mountProjects(app, get);
+    expect(app.querySelector('main .skeleton[aria-label="Loading projects…"]')).not.toBeNull();
+    expect(app.querySelector<HTMLElement>("table.project-index")!.hidden).toBe(true);
+    answer(json([row()]));
+    await mounted;
+    expect(app.querySelector("main .skeleton")).toBeNull();
+    expect(app.querySelector<HTMLElement>("table.project-index")!.hidden).toBe(false);
+    expect(app.querySelectorAll("tbody tr")).toHaveLength(1);
+  });
+
   it("says a failed fetch in words, never a blank page", async () => {
     history.replaceState(null, "", "/projects");
     const app = document.createElement("div");
     await mountProjects(app, (() => Promise.reject(new TypeError("Failed to fetch"))) as typeof fetch);
+    expect(app.querySelector("main .skeleton")).toBeNull();
     expect(app.querySelector(".fetch-error .notice")?.textContent).toBe("The project list is unavailable: Failed to fetch");
     expect(app.querySelector("h1")?.textContent).toBe("Projects");
   });
@@ -213,7 +234,10 @@ describe("mountProject", () => {
     expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.textContent).toBe("Projects");
     const crumb = app.querySelector(".page-header > .breadcrumb")!;
     expect(crumb.querySelector("a")?.getAttribute("href")).toBe("/projects");
-    expect(crumb.querySelector('[aria-current="page"]')?.textContent).toBe("SSO for tenants");
+    const current = crumb.querySelector('[aria-current="page"]')!;
+    expect(current.textContent).toBe("SSO for tenants");
+    expect(current.classList.contains("crumb-current")).toBe(true);
+    expect(current.classList.contains("crumb-dup")).toBe(true);
     expect(document.title).toBe("SSO for tenants · Maku");
   });
 
@@ -399,7 +423,10 @@ describe("mountProject", () => {
     const app = document.createElement("div");
     const mounted = mountProject(app, "k3f7a2qz", get);
     expect(app.querySelector(".breadcrumb a")?.getAttribute("href")).toBe("/projects");
-    expect(app.querySelector('main .skeleton[aria-label="Loading the project"]')).not.toBeNull();
+    const current = app.querySelector('.breadcrumb [aria-current="page"]')!;
+    expect(current.classList.contains("crumb-current")).toBe(true);
+    expect(current.classList.contains("crumb-dup")).toBe(true);
+    expect(app.querySelector('main .skeleton[aria-label="Loading the project…"]')).not.toBeNull();
     answer(new Response(JSON.stringify(view()), { status: 200 }));
     await mounted;
     expect(app.querySelector("main .skeleton")).toBeNull();
