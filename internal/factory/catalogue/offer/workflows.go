@@ -2,6 +2,8 @@
 
 package offer
 
+import "time"
+
 // Where a setting of a workflow comes from, in a From.
 const (
 	FromYours   = "yours"   // the platform's own config
@@ -48,6 +50,18 @@ type WorkflowStage struct {
 // Results is how a workflow has done.
 type Results struct {
 	Figures
+	// LastChange parts them at the last change of its settings, when its tasks show one that a task had ended before.
+	LastChange *LastChange `json:"lastChange,omitempty"`
+}
+
+// LastChange is the last time a workflow's settings changed, and how it did before and since.
+type LastChange struct {
+	// From is who changed it: FromYours is the platform's own config, FromShipped an upgrade of Maku.
+	From string `json:"from"`
+	// FirstUsed is when a task first ran on the settings it has now, a little after the change; zero when none has.
+	FirstUsed time.Time `json:"firstUsed,omitzero"`
+	Before    Figures   `json:"before"`
+	Since     Figures   `json:"since"`
 }
 
 // Figures count a workflow's tasks, each once it has ended after at least one run, in the workflow it ended in. A split

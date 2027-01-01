@@ -17,13 +17,19 @@ const minMedian = 10
 
 // stint is a task's time in one workflow. A task that steps up has two.
 type stint struct {
-	task *v1alpha1.Task
-	ran  time.Time // its first run there, zero when there is none
-	left bool      // the task stepped up from there
+	task    *v1alpha1.Task
+	version string    // the workflow's when the task took it, "" when nothing recorded it
+	took    time.Time // the task took it then or later
+	ran     time.Time // its first run there, zero when there is none
+	left    bool      // the task stepped up from there
 }
 
 // Results is how each workflow of cfg has done (WP2), over the tasks given: those of the repositories a person can read.
 func Results(cfg *config.Config, tasks []v1alpha1.Task) map[string]offer.Results {
+	return results(cfg, tasks, cfg.UpgradeChanged)
+}
+
+func results(cfg *config.Config, tasks []v1alpha1.Task, upgraded func(name, was string) bool) map[string]offer.Results {
 	stints, parts := map[string][]stint{}, map[string][]*v1alpha1.Task{}
 	for i := range tasks {
 		t := &tasks[i]
@@ -32,17 +38,58 @@ func Results(cfg *config.Config, tasks []v1alpha1.Task) map[string]offer.Results
 			parts[t.Spec.Parent.Task] = append(parts[t.Spec.Parent.Task], t)
 		case p == nil, cfg.Investigates(t.Spec.Template), cfg.ReviewsOnly(t.Spec.Template): // it changes nothing
 		case !steppedUp(t):
-			stints[p.Name] = append(stints[p.Name], stint{task: t, ran: startOf(t, 0)})
+			stints[p.Name] = append(stints[p.Name], stint{t, p.Hash, t.CreationTimestamp.Time, startOf(t, 0), false})
 		default:
-			stints[p.StepUp.From] = append(stints[p.StepUp.From], stint{task: t, ran: startOf(t, 0), left: true})
-			stints[p.Name] = append(stints[p.Name], stint{task: t, ran: startOf(t, int(t.Status.RunsBeforeStep))})
+			up, before := p.StepUp, int(t.Status.RunsBeforeStep)
+			stints[up.From] = append(stints[up.From], stint{t, up.FromHash, t.CreationTimestamp.Time, startOf(t, 0), true})
+			stints[p.Name] = append(stints[p.Name], stint{t, p.Hash, startOf(t, max(before-1, 0)), startOf(t, before), false})
 		}
 	}
 	out := map[string]offer.Results{}
 	for _, name := range cfg.WorkflowNames() {
-		out[name] = offer.Results{Figures: figuresOf(stints[name], parts)}
+		r := offer.Results{Figures: figuresOf(stints[name], parts)}
+		if was, c := lastChange(stints[name], cfg.WorkflowHash(name), parts); c != nil {
+			if upgraded(name, was) {
+				c.From = offer.FromShipped
+			}
+			r.LastChange = c
+		}
+		out[name] = r
 	}
 	return out
+}
+
+// lastChange is the last change of a workflow, to version now from version was, as its stints show it; nil when they
+// show none, or nothing had ended before it. Each one falls on the side of the version it ran, or by its date when
+// nothing recorded that.
+func lastChange(stints []stint, now string, parts map[string][]*v1alpha1.Task) (was string, c *offer.LastChange) {
+	var last, first time.Time // the last task that took another version, the first run on this one since
+	for _, s := range stints {
+		if s.version != "" && s.version != now && (was == "" || s.took.After(last)) {
+			was, last = s.version, s.took
+		}
+	}
+	if was == "" {
+		return "", nil
+	}
+	for _, s := range stints {
+		if s.version == now && s.ran.After(last) && (first.IsZero() || s.ran.Before(first)) {
+			first = s.ran
+		}
+	}
+	var before, since []stint
+	for _, s := range stints {
+		if first.IsZero() || s.ran.Before(first) || s.version != now && s.version != "" {
+			before = append(before, s)
+		} else {
+			since = append(since, s)
+		}
+	}
+	c = &offer.LastChange{From: offer.FromYours, FirstUsed: first.UTC(), Before: figuresOf(before, parts), Since: figuresOf(since, parts)}
+	if c.Before.Tasks == 0 { // nothing to compare with
+		return "", nil
+	}
+	return was, c
 }
 
 // steppedUp is whether t left a workflow for its next one. A step that waits for a maintainer left nothing.

@@ -386,3 +386,31 @@ careful loops.default.stallSteps none -> 80`},
 		})
 	}
 }
+
+// WP2: an upgrade changed a workflow when what the platform writes, over an earlier release, gives the version it had.
+func TestUpgradeChanged(t *testing.T) {
+	now, _, loops := ShippedWorkflows()
+	was := maps.Clone(now)
+	p := was[WorkflowCareful]
+	p.Budget = "standard"
+	was[WorkflowCareful] = p
+	releases := []shippedRelease{{Version: "v0.67.0", Workflows: was, Loops: loops}, {Version: "v0.68.0", Workflows: now, Loops: loops}}
+
+	plain := mustParse(t, metered)
+	own := "workflows: {careful: {effort: {reviewer: low}}}\n"
+	for name, tc := range map[string]struct {
+		file, was string
+		want      bool
+	}{
+		"the release did":                    {"", plain.under(releases[0]).WorkflowHash(WorkflowCareful), true},
+		"the release did, over their keys":   {own, mustParse(t, metered+own).under(releases[0]).WorkflowHash(WorkflowCareful), true},
+		"the platform did":                   {own, plain.WorkflowHash(WorkflowCareful), false},
+		"both did":                           {own, plain.under(releases[0]).WorkflowHash(WorkflowCareful), false},
+		"a version nobody can explain":       {"", "0123456789ab", false},
+		"another workflow changed, not this": {"", plain.under(releases[0]).WorkflowHash(WorkflowQuick), false},
+	} {
+		if got := mustParse(t, metered+tc.file).upgradeChanged(releases, WorkflowCareful, tc.was); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}

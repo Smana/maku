@@ -203,3 +203,129 @@ func TestATypicalTaskOfAWorkflow(t *testing.T) {
 		})
 	}
 }
+
+// WP2: a change is another version of the workflow, and a task falls on the side of the version it ran.
+func TestBeforeAndSinceTheLastChange(t *testing.T) {
+	cfg := acme(t)
+	now := cfg.WorkflowHash("standard")
+	day := func(n int) time.Time { return monday.AddDate(0, 0, n) }
+	// ran is a task of that version of standard: triaged on day took, run on day at, and merged or not.
+	ran := func(version string, took, at int, merged bool) v1alpha1.Task {
+		tk := taskIn("standard", day(at))
+		tk.CreationTimestamp, tk.Status.Profile.Hash = metav1.NewTime(day(took).Add(-time.Hour)), version
+		if ends(v1alpha1.PhaseClosed, "closed")(&tk); merged {
+			ends(v1alpha1.PhaseDone, "accepted")(&tk)
+		}
+		return tk
+	}
+	started := func(version string, n int) v1alpha1.Task {
+		tk := ran(version, n, n, false)
+		ends(v1alpha1.PhaseImplementing, "")(&tk)
+		return tk
+	}
+	stepped := func(from string, took, at int) v1alpha1.Task {
+		tk := ran("", took, at, false)
+		stepsUp(&tk, 1)
+		tk.Status.Profile.StepUp.FromHash = from
+		return tk
+	}
+	type figures = offer.Figures
+	for name, tc := range map[string]struct {
+		tasks         []v1alpha1.Task
+		firstUsed     time.Time
+		before, since figures
+		unchanged     bool
+	}{
+		"never changed":                     {tasks: []v1alpha1.Task{ran(now, 0, 0, true), ran(now, 1, 1, true)}, unchanged: true},
+		"no version was recorded before it": {tasks: []v1alpha1.Task{ran("", 0, 0, true), ran(now, 1, 1, true)}, unchanged: true},
+		"no task":                           {unchanged: true},
+		"nothing had ended before it":       {tasks: []v1alpha1.Task{started("old", 0), stepped("old", 0, 0), ran(now, 1, 1, true)}, unchanged: true},
+		"changed once": {
+			[]v1alpha1.Task{ran("old", 0, 0, true), ran("", 1, 1, true), ran("old", 2, 2, false), ran(now, 3, 3, true), ran(now, 4, 4, false)},
+			day(3), figures{Tasks: 3, Merged: 2}, figures{Tasks: 2, Merged: 1}, false,
+		},
+		"changed twice": {
+			[]v1alpha1.Task{ran("older", 0, 0, true), ran("old", 1, 1, true), ran(now, 2, 2, true)},
+			day(2), figures{Tasks: 2, Merged: 2}, figures{Tasks: 1, Merged: 1}, false,
+		},
+		"changed twice, and back each time": {
+			[]v1alpha1.Task{ran("older", 0, 0, true), ran(now, 1, 1, true), ran("old", 2, 2, true), ran(now, 3, 3, true)},
+			day(3), figures{Tasks: 3, Merged: 3}, figures{Tasks: 1, Merged: 1}, false,
+		},
+		"changed, and changed back": {
+			[]v1alpha1.Task{ran(now, 0, 0, true), ran("old", 1, 1, true), ran(now, 2, 2, false)},
+			day(2), figures{Tasks: 2, Merged: 2}, figures{Tasks: 1}, false,
+		},
+		"a task took the old version and waited": {
+			[]v1alpha1.Task{ran("old", 0, 5, true), ran(now, 2, 2, false)},
+			day(2), figures{Tasks: 1, Merged: 1}, figures{Tasks: 1}, false,
+		},
+		"nobody has run the new one": {
+			[]v1alpha1.Task{ran("old", 0, 0, true)},
+			time.Time{}, figures{Tasks: 1, Merged: 1}, figures{}, false,
+		},
+		"its first task is still running": {
+			[]v1alpha1.Task{ran("old", 0, 0, true), started(now, 1)},
+			day(1), figures{Tasks: 1, Merged: 1}, figures{}, false,
+		},
+		"a task of no known version goes by its date": {
+			[]v1alpha1.Task{ran("old", 0, 0, true), ran(now, 2, 2, true), ran("", 1, 1, true), ran("", 3, 3, false)},
+			day(2), figures{Tasks: 2, Merged: 2}, figures{Tasks: 2, Merged: 1}, false,
+		},
+		"a task that stepped up counts by the version it left": {
+			[]v1alpha1.Task{ran("old", 0, 0, true), stepped("old", 0, 0), stepped("old", 1, 4), stepped(now, 2, 2)},
+			day(2), figures{Tasks: 1, Merged: 1, SteppedUp: 2, SteppedUpTo: "careful"}, figures{SteppedUp: 1, SteppedUpTo: "careful"}, false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := Results(cfg, tc.tasks)["standard"].LastChange
+			if tc.unchanged {
+				if got != nil {
+					t.Fatalf("a change: %+v", got)
+				}
+				return
+			}
+			if got == nil || !got.FirstUsed.Equal(tc.firstUsed) || got.Before != tc.before || got.Since != tc.since || got.From != offer.FromYours {
+				t.Fatalf("got %+v, want %s, %+v before, %+v since, by the platform", got, tc.firstUsed, tc.before, tc.since)
+			}
+		})
+	}
+
+	// A step dates the version of the next workflow: after the last run before it, and by the first run there.
+	careful := func(version string, n int) v1alpha1.Task {
+		tk := ran(version, n, n, true)
+		tk.Status.Profile.Name = "careful"
+		return tk
+	}
+	current := cfg.WorkflowHash("careful")
+	to := func(version string, took, at int) v1alpha1.Task {
+		tk := stepped("", took, at)
+		tk.Status.Profile.Hash = version
+		return tk
+	}
+	for name, tc := range map[string]struct {
+		tasks     []v1alpha1.Task
+		firstUsed time.Time
+	}{
+		"to the new version":         {[]v1alpha1.Task{careful("old", 0), to(current, 1, 1)}, day(1).Add(10 * time.Minute)},
+		"to the old one, days later": {[]v1alpha1.Task{careful(current, 2), to("old", 0, 5), careful(current, 7)}, day(7)},
+	} {
+		if got := Results(cfg, tc.tasks)["careful"].LastChange; got == nil || !got.FirstUsed.Equal(tc.firstUsed) {
+			t.Errorf("a step %s: %+v, want %s", name, got, tc.firstUsed)
+		}
+	}
+}
+
+// The line says whose change it was: an upgrade's, when what the platform writes did not change.
+func TestWhoChangedAWorkflow(t *testing.T) {
+	cfg := acme(t)
+	older, old := taskIn("standard", monday), taskIn("standard", monday.AddDate(0, 0, 1))
+	older.Status.Profile.Hash, old.Status.Profile.Hash = "older", "old"
+	ends(v1alpha1.PhaseDone, "accepted")(&older)
+	for from, upgraded := range map[string]bool{offer.FromYours: false, offer.FromShipped: true} {
+		got := results(cfg, []v1alpha1.Task{older, old}, func(name, was string) bool { return upgraded && name == "standard" && was == "old" })
+		if c := got["standard"].LastChange; c == nil || c.From != from {
+			t.Errorf("%+v, want %s", c, from)
+		}
+	}
+}

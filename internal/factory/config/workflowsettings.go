@@ -258,6 +258,17 @@ func (c *Config) changesSince(releases []shippedRelease, since string) ([]Shippe
 	return out, nil
 }
 
+// UpgradeChanged is whether an upgrade took workflow name from version was to the one it has: what the platform writes
+// today, over the shipped workflows of an earlier release, is version was (WP2). If not, the platform changed it.
+func (c *Config) UpgradeChanged(name, was string) bool {
+	releases, err := shippedReleases()
+	return err == nil && c.upgradeChanged(releases, name, was)
+}
+
+func (c *Config) upgradeChanged(releases []shippedRelease, name, was string) bool {
+	return slices.ContainsFunc(releases, func(r shippedRelease) bool { return c.under(r).WorkflowHash(name) == was })
+}
+
 // under is c with the shipped workflows of release r in place of this one's.
 func (c *Config) under(r shippedRelease) *Config {
 	past := *c
