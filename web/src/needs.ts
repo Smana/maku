@@ -330,7 +330,9 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     performed = !!(start || drop);
     if (start) bar.append(choice(confirmButton("Start anyway", "need-retry", () => start(false), undefined, { tone: "primary" }),
       `It starts now, without waiting for #${n.waitsFor.issue} or any other issue. ${leftWords(ctx.left)}`));
-    if (drop) bar.append(choice(confirmButton("Drop this task", "need-drop", drop, undefined, { tone: "destructive" }), "It stops, and its issue closes as not planned."));
+    const all = 1 + (n.waitsFor.behind ?? 0); // with what waits behind it
+    if (drop) bar.append(choice(confirmButton(all > 1 ? `Drop all ${all}` : "Drop this task", "need-drop", drop, undefined, { tone: "destructive" }),
+      all > 1 ? "They stop, and their issues close as not planned." : "It stops, and its issue closes as not planned."));
     if (!performed) bar.append(isGitHubUrl(n.url) ? goLink("Open the issue", n.url!) : where("Only a maintainer starts or drops this task."));
   } else if (n.kind === "recovery") {
     if (n.retryHeld && !n.deeper?.workflow) {

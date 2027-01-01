@@ -59,6 +59,7 @@ func TestTaskFactsValidate(t *testing.T) {
 		"negative runs 2":          {TaskFacts{Phase: "Queued", Runs: bad2}, "runs[2]"},
 		"21 runs":                  {TaskFacts{Phase: "Queued", Runs: runs(21)}, "at most 20"},
 		"waits for no issue":       {TaskFacts{Phase: "Triaged", WaitsFor: &WaitsForFact{Why: WaitOpen}}, "waitsFor"},
+		"fewer than none behind":   {TaskFacts{Phase: "Escalated", WaitsFor: &WaitsForFact{Issue: 12, Why: WaitDropped, Behind: -1}}, "waitsFor"},
 		"waits, in other words":    {TaskFacts{Phase: "Triaged", WaitsFor: &WaitsForFact{Issue: 12, Why: "soon"}}, "waitsFor"},
 		"over cap used":            {TaskFacts{Phase: "Queued", Spend: &SpendFact{UsedMicroUSD: MaxMicroUSD + 1}}, "usedMicroUSD"},
 		"over cap limit":           {TaskFacts{Phase: "Queued", Spend: &SpendFact{LimitMicroUSD: MaxMicroUSD + 1}}, "limitMicroUSD"},

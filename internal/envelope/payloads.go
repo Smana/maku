@@ -669,6 +669,9 @@ type TaskFacts struct {
 type WaitsForFact struct {
 	Issue int    `json:"issue"`
 	Why   string `json:"why"`
+	// Behind counts the tasks that wait behind the one that asks about a dropped or a missing issue, and
+	// never ran: a discard drops them with it.
+	Behind int `json:"behind,omitempty"`
 }
 
 // What became of an issue a task waits for.
@@ -680,7 +683,7 @@ const (
 )
 
 func (w WaitsForFact) valid() bool {
-	return w.Issue > 0 && slices.Contains([]string{WaitOpen, WaitReverted, WaitDropped, WaitMissing}, w.Why)
+	return w.Issue > 0 && w.Behind >= 0 && slices.Contains([]string{WaitOpen, WaitReverted, WaitDropped, WaitMissing}, w.Why)
 }
 
 var (

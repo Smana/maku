@@ -144,7 +144,61 @@ func (r *Reconciler) waitsFor(ctx context.Context, t *v1alpha1.Task) (*v1alpha1.
 			w = &v1alpha1.WaitsFor{Issue: int32(d.issue), Why: d.why} //nolint:gosec // an int32 of spec.dependsOn
 		}
 	}
+	if w != nil && lost(w.Why) {
+		behind, err := r.behind(ctx, t)
+		if err != nil {
+			return nil, err
+		}
+		w.Behind = int32(len(behind)) //nolint:gosec // tasks of one namespace
+	}
 	return w, nil
+}
+
+// behind are the tasks that wait for t's issue, directly or through one another, and never ran.
+func (r *Reconciler) behind(ctx context.Context, t *v1alpha1.Task) ([]*v1alpha1.Task, error) {
+	var tasks v1alpha1.TaskList
+	if err := r.Client.List(ctx, &tasks, client.InNamespace(r.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the tasks that wait behind one: %w", err)
+	}
+	var out []*v1alpha1.Task
+	for issues := []int{t.Spec.Issue}; len(issues) > 0; issues = issues[1:] {
+		for i := range tasks.Items {
+			b := &tasks.Items[i]
+			waits := len(b.Status.Runs) == 0 && !b.Status.StartAnyway && !v1alpha1.TerminalPhase(b.Status.Phase) && slices.Contains(dependsOn(b), issues[0])
+			if waits && b.Name != t.Name && strings.EqualFold(b.Spec.Repository, t.Spec.Repository) && !slices.Contains(out, b) {
+				out, issues = append(out, b), append(issues, b.Spec.Issue)
+			}
+		}
+	}
+	return out, nil
+}
+
+// dropBehind discards what waits behind t with it, while t asks about a dropped dependency (WS6): each is
+// told before t's own issue closes as not planned, or it would ask about that one in its turn.
+func (r *Reconciler) dropBehind(ctx context.Context, t *v1alpha1.Task) error {
+	if t.Status.Phase != v1alpha1.PhaseEscalated || t.Status.Reason != ReasonDependencyDropped {
+		return nil
+	}
+	behind, err := r.behind(ctx, t)
+	if err != nil {
+		return err
+	}
+	for _, b := range behind {
+		if err := r.askStop(ctx, b, "discard"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// askStop annotates the stop value on t, for its own next pass; a task gone meanwhile needs none.
+func (r *Reconciler) askStop(ctx context.Context, t *v1alpha1.Task, value string) error {
+	patch := client.MergeFrom(t.DeepCopy())
+	if t.Annotations == nil {
+		t.Annotations = map[string]string{}
+	}
+	t.Annotations[v1alpha1.AnnotationStop] = value
+	return client.IgnoreNotFound(r.Client.Patch(ctx, t, patch))
 }
 
 // dependsOn is the issues t's work comes after, in the order its issue names them.

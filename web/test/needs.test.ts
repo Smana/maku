@@ -609,6 +609,13 @@ describe("a need's one action", () => {
     expect(sent.at(-1)).toMatchObject({ type: "act", action: { kind: "cancel", discard: true } });
     needs.setSummary(dropped("missing"));
     expect(card().querySelector(".need-title")?.textContent).toBe("Maku can't find #12 any more");
+    // Others wait behind it: a drop takes them too, and says how many.
+    const more = dropped("dropped");
+    Object.assign(more.needsYou[0], { why: "this task was waiting for it, and 2 more wait behind this one", waitsFor: { issue: 12, why: "dropped", behind: 2 } });
+    needs.setSummary(more);
+    expect(card().querySelector(".need-why")?.textContent).toBe("This task was waiting for it, and 2 more wait behind this one.");
+    expect(card().querySelector('[data-act="need-drop"]')?.textContent).toBe("Drop all 3");
+    expect([...card().querySelectorAll(".need-starts")].at(-1)?.textContent).toBe("They stop, and their issues close as not planned.");
     // Someone who may start it but not stop it sees one button.
     const one = needCard({ kind: "recovery", id: "dependency_dropped", what: "w", why: "this task was waiting for it", waitsFor: { issue: 12, why: "dropped" } }, { hands: { retry() {} } });
     expect([...one.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Start anyway"]);

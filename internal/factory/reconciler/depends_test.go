@@ -501,3 +501,100 @@ func (f issueFails) IssueState(ctx context.Context, n int) (forge.IssueStatus, e
 	}
 	return f.Fake.IssueState(ctx, n)
 }
+
+// waiting adds the task name on issue, which waits for the issues on, as edit leaves it.
+func (g *rig) waiting(t *testing.T, name string, issue int, on []int32, edit func(*v1alpha1.Task)) {
+	t.Helper()
+	tk := issueTask(name, issue, "# Later change\n\n## Acceptance check\n- tests pass")
+	tk.Spec.DependsOn = on
+	tk.Status.Phase = v1alpha1.PhaseTriaged
+	if edit != nil {
+		edit(tk)
+	}
+	st := tk.Status
+	if err := g.c.Create(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	tk.Status = st
+	if err := g.c.Status().Update(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	g.f.SetIssue(forge.Issue{Number: issue, State: "OPEN"})
+}
+
+// closesFail is GitHub refusing to close an issue.
+type closesFail struct{ *forgetest.Fake }
+
+func (closesFail) CloseIssueNotPlanned(context.Context, int) error {
+	return errors.New("502 Bad Gateway")
+}
+
+// WS6: Drop all stops the task that asks and what waits behind it, directly or through others, that never ran.
+func TestDropAllDropsWhatWaitsBehind(t *testing.T) {
+	g := dropped(t)
+	g.waiting(t, "next2222", 14, []int32{13}, nil)
+	g.waiting(t, "last2222", 15, []int32{14}, nil)
+	g.waiting(t, "asks2222", 16, []int32{12, 13}, func(tk *v1alpha1.Task) { tk.Status.Phase = v1alpha1.PhaseEscalated })
+	stay := []string{"side2222", "anyw2222", "over2222", "runs2222", "else2222"}
+	g.waiting(t, stay[0], 17, []int32{12}, nil)
+	g.waiting(t, stay[1], 18, []int32{13}, func(tk *v1alpha1.Task) { tk.Status.StartAnyway = true })
+	g.waiting(t, stay[2], 19, []int32{13}, func(tk *v1alpha1.Task) { tk.Status.Phase = v1alpha1.PhaseStopped })
+	g.waiting(t, stay[3], 20, []int32{13}, func(tk *v1alpha1.Task) { tk.Status.Runs = []v1alpha1.RunRecord{{ID: "pmsdkioj"}} })
+	g.waiting(t, stay[4], 21, []int32{13}, func(tk *v1alpha1.Task) { tk.Spec.Repository = "Smana/other" })
+
+	// The next read counts them: they came after the question.
+	got := g.reconcile(t, "chld2222", 1)
+	if w := got.Status.WaitsFor; w == nil || w.Behind != 3 {
+		t.Fatalf("%+v: want 3 behind", w)
+	}
+	if f := g.log.facts[got.Status.Facts.Seq]; f.WaitsFor == nil || f.WaitsFor.Behind != 3 {
+		t.Fatalf("the room reads %+v", f.WaitsFor)
+	}
+
+	// The three are told before #13 closes as not planned: each would ask about it otherwise.
+	got.Annotations = map[string]string{v1alpha1.AnnotationStop: "discard"}
+	if err := g.c.Update(t.Context(), got); err != nil {
+		t.Fatal(err)
+	}
+	g.r.Forge = closesFail{g.f}
+	if _, err := g.r.Reconcile(t.Context(), reqFor("chld2222")); err == nil {
+		t.Fatal("the failed close must be tried again")
+	}
+	for _, name := range []string{"next2222", "last2222", "asks2222"} {
+		if got := g.reconcile(t, name, 0); got.Annotations[v1alpha1.AnnotationStop] != "discard" {
+			t.Fatalf("%s is not told: %v", name, got.Annotations)
+		}
+	}
+	g.r.Forge = g.f
+	for i, name := range []string{"chld2222", "next2222", "last2222", "asks2222"} {
+		if got := g.reconcile(t, name, 1); got.Status.Phase != v1alpha1.PhaseStopped || got.Status.Reason != StopDiscarded {
+			t.Fatalf("%s: %s %s", name, got.Status.Phase, got.Status.Reason)
+		}
+		if call := "close-issue-not-planned " + strconv.Itoa(13+i); !slices.Contains(g.f.Calls(), call) {
+			t.Fatalf("no %q in %v", call, g.f.Calls())
+		}
+	}
+	for _, name := range stay {
+		if got := g.reconcile(t, name, 0); got.Annotations[v1alpha1.AnnotationStop] != "" {
+			t.Fatalf("%s is stopped too", name)
+		}
+	}
+}
+
+// A discard anywhere else drops one task, and what waits behind it asks (WS6).
+func TestADiscardedDependencyIsADroppedOne(t *testing.T) {
+	g := dependentRig(t)
+	g.waiting(t, "next2222", 14, []int32{13}, nil)
+	tk := g.reconcile(t, "chld2222", 2)
+	tk.Annotations = map[string]string{v1alpha1.AnnotationStop: "discard"}
+	if err := g.c.Update(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.reconcile(t, "chld2222", 1); got.Status.Reason != StopDiscarded {
+		t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
+	}
+	got := g.reconcile(t, "next2222", 2)
+	if w := got.Status.WaitsFor; got.Status.Phase != v1alpha1.PhaseEscalated || got.Status.Reason != ReasonDependencyDropped || w == nil || w.Issue != 13 {
+		t.Fatalf("%s %s, %+v: want it to ask about #13", got.Status.Phase, got.Status.Reason, w)
+	}
+}

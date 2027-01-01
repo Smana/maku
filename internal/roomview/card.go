@@ -869,7 +869,7 @@ func (c *card) actions(s summary.Summary) {
 			case summary.NeedRecovery:
 				if n.WaitsFor != nil {
 					can = append(can, "start it anyway with "+c.command("maku retry "+s.Room),
-						"drop the task with "+c.command("maku cancel --discard "+s.Room))
+						"drop "+summary.DropWords(n.WaitsFor)+" with "+c.command("maku cancel --discard "+s.Room))
 					break
 				}
 				if n.RetryHeld && n.Deeper == nil {

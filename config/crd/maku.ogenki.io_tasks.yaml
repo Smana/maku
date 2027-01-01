@@ -3531,6 +3531,12 @@ spec:
                   The issue the task waits for before it starts (spec.dependsOn), the most pressing of them. Unset
                   once nothing holds the task back.
                 properties:
+                  behind:
+                    description: |-
+                      How many tasks that never ran wait behind this one, directly or through one another, while it asks
+                      about a dropped or a missing issue: a discard drops them with it.
+                    format: int32
+                    type: integer
                   issue:
                     description: The issue's number, in the task's repository.
                     format: int32

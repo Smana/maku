@@ -209,7 +209,7 @@ next, and prints the refusal's sentence on a refusal (such as `act_not_enabled` 
 - `maku plan approve|split <task>` — approves a proposed plan to start implementation, or splits it into parts (issue author or maintainer with write).
 - `maku plan revise <task> "<one comment>"` — asks the planner to revise a proposed plan once with a single-line comment (issue author or maintainer with write).
 - `maku retry <task> [--deeper]` — queues a fresh run of an escalated task, or starts a task that waits for another issue without it; with `--deeper`, steps an escalated or no-op task up once on its workflow ladder (within its cap) on the same room, branch and pull request (maintainers with write only).
-- `maku cancel <task> [--discard]` — stops the task now; `--discard` also closes the pull request, deletes the `agent/<task>` branch and closes the issue as not planned.
+- `maku cancel <task> [--discard]` — stops the task now; `--discard` also closes the pull request, deletes the `agent/<task>` branch and closes the issue as not planned. A discard of a task that asks about a dropped issue also discards the tasks that wait behind it.
 - `maku approve <room>` — approves the pull request's current head with your `gh` login and follows the task to its merge (maintainers with write only).
 
 Source: `internal/roomview/card.go`.

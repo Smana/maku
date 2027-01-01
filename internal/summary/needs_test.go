@@ -508,6 +508,16 @@ func TestADroppedDependencyIsAQuestionOfItsOwn(t *testing.T) {
 	if why != "#12 was dropped; this task was waiting for it" || next != "a maintainer comments `/factory retry` to start it anyway, or drops the task from its room" {
 		t.Fatalf("%q, %q", why, next)
 	}
+	in.Facts.WaitsFor.Behind = 1 // one more waits behind it: a drop takes both
+	if n := summary.Items(in)[0]; !strings.HasSuffix(n.What, "to start it anyway, or drops all 2 from its room") ||
+		n.Why != "this task was waiting for it, and 1 more waits behind this one" || n.Action.Label != "start it anyway or drop all 2" {
+		t.Fatalf("%+v", n)
+	}
+	in.Facts.WaitsFor.Behind = 2
+	why, next = summary.Waiting(in.Facts)
+	if why != "#12 was dropped; this task was waiting for it, and 2 more wait behind this one" || !strings.HasSuffix(next, "or drops all 3 from its room") {
+		t.Fatalf("%q, %q", why, next)
+	}
 	in.Facts.WaitsFor.Why = envelope.WaitMissing
 	if n := summary.Items(in)[0]; !strings.HasPrefix(n.What, "Maku can't find #12 any more: ") {
 		t.Fatalf("%q", n.What)

@@ -475,6 +475,25 @@ func waitsFor(w envelope.WaitsForFact) (reason, next string) {
 		fmt.Sprintf("nothing to do: it starts once #%d is merged%s, or closed as completed%s. To start it anyway, a maintainer comments `/factory retry`", w.Issue, again, again)
 }
 
+// BehindWords says how many tasks wait behind the one that asks about w, "" for none.
+func BehindWords(w *envelope.WaitsForFact) string {
+	switch {
+	case w == nil || w.Behind == 0:
+		return ""
+	case w.Behind == 1:
+		return ", and 1 more waits behind this one"
+	}
+	return fmt.Sprintf(", and %d more wait behind this one", w.Behind)
+}
+
+// DropWords is what a discard drops while a task asks about w: the task, and what waits behind it.
+func DropWords(w *envelope.WaitsForFact) string {
+	if w == nil || w.Behind == 0 {
+		return "the task"
+	}
+	return fmt.Sprintf("all %d", 1+w.Behind)
+}
+
 // LostWords is what became of an issue no wait brings back, "" for one a task still waits for.
 func LostWords(w *envelope.WaitsForFact) string {
 	switch {
@@ -546,7 +565,8 @@ func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 		}
 	case "Escalated":
 		if w := LostWords(f.WaitsFor); w != "" {
-			return w + "; this task was waiting for it", "a maintainer comments `/factory retry` to start it anyway, or drops the task from its room"
+			return w + "; this task was waiting for it" + BehindWords(f.WaitsFor),
+				"a maintainer comments `/factory retry` to start it anyway, or drops " + DropWords(f.WaitsFor) + " from its room"
 		}
 		if why == "" {
 			why = "the factory could not finish the task"

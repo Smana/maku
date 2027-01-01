@@ -620,6 +620,16 @@ describe("the control groups", () => {
     stop.onAck({ type: "ack", clientSeq: sent[1].clientSeq });
     expect(stopAck.textContent).toBe("Stop requested — the task is stopping.");
 
+    // A task that asks about a dropped issue takes what waits behind it along: the box says so.
+    stop.setSummary({ status: { phase: "Escalated", issue: null, waitsFor: { issue: 12, why: "dropped", behind: 1 } } } as never);
+    expect(host.querySelector(".stop-discard")).toBeNull();
+    stop.onAck({ type: "ack", clientSeq: sent[1].clientSeq, rejected: "conflict" });
+    stopBtn()!.click();
+    expect(host.querySelector(".stop-discard")!.textContent).toBe(" Discard PR, branch and issue, and the tasks that wait behind it (1)");
+    stop.setSummary({ status: { phase: "Implementing", issue: null } } as never);
+    expect(host.querySelector(".stop-discard")!.textContent).toBe(" Discard PR, branch and issue");
+    [...host.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
+
     // Collaborator sees Stop when stop roomAct is enabled, not when disabled; watcher never sees it.
     viewer = you("human:c", "collaborator");
     stop.refresh();

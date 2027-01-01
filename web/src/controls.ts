@@ -244,10 +244,15 @@ export function mountStop(root: HTMLElement, conn: Sender, state: RoomState, you
   useStopAct: () => boolean = () => false) {
   const span = el("span", { className: "confirm stop-control", hidden: true });
   span.setAttribute("aria-live", "polite");
-  const discard = named(el("input", { type: "checkbox", name: "stopDiscard" }),
-    "Discard PR, branch and issue (closes pull request, deletes agent branch and closes issue as not planned)");
+  const discard = el("input", { type: "checkbox", name: "stopDiscard" });
   const discardLabel = el("label", { className: "stop-discard" });
-  discardLabel.append(discard, " Discard PR, branch and issue");
+  // sayDiscard says what a discard takes: with a task that asks about a dropped issue, what waits behind it too.
+  const sayDiscard = (behind = 0) => {
+    const what = `Discard PR, branch and issue${behind ? `, and the tasks that wait behind it (${behind})` : ""}`;
+    named(discard, `${what} (closes pull request, deletes agent branch and closes issue as not planned)`);
+    discardLabel.replaceChildren(discard, ` ${what}`);
+  };
+  sayDiscard();
   const cancel = button("Cancel", "stop_task-cancel", () => { reset(); main.focus(); });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let taskLive = false;
@@ -308,6 +313,7 @@ export function mountStop(root: HTMLElement, conn: Sender, state: RoomState, you
     setSummary(sum?: Summary) {
       const phase = sum?.status?.phase ?? "";
       taskLive = phase !== "" && !endedPhases.has(phase);
+      sayDiscard(sum?.status?.waitsFor?.behind);
       refresh();
     },
     disarm,

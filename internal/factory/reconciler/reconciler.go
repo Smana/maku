@@ -920,6 +920,9 @@ func (r *Reconciler) stop(ctx context.Context, cfg *config.Config, t *v1alpha1.T
 		}
 	}
 	if why == StopDiscarded { // after the deletes: no run is left to push to the branch
+		if err := r.dropBehind(ctx, t); err != nil {
+			return err
+		}
 		if err := r.discard(ctx, t); err != nil {
 			return err
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/summary"
+	"github.com/Smana/maku/internal/webhook"
 )
 
 func questionRig(t *testing.T, intentActions ...string) (*appRig, *answerBroker) {
@@ -71,6 +72,11 @@ func TestADroppedDependencyOffersStartAnyway(t *testing.T) {
 				t.Fatalf("no button where retry is off: %s", p.blocks)
 			}
 			continue
+		}
+		ab.sum.Status.WaitsFor.Behind = 2
+		if l := waitingLine(webhook.Event{Room: answerRoom, Reason: "dependency_dropped"}, ab.sum, Thread{}, "https://rooms.example", ""); !strings.Contains(l,
+			"; this task was waiting for it, and 2 more wait behind this one. Start it anyway (`/factory retry` on the issue), or drop all 3 on the room page") {
+			t.Fatalf("%q", l)
 		}
 		if btns := blocksOf(t, p.blocks)[1].buttons(t); len(btns) != 1 || btns[0].Text.Text != "Start anyway" || btns[0].ActionID != actionActRetry || btns[0].Value != "v1|act|retry|"+answerRoom {
 			t.Fatalf("%+v", btns)

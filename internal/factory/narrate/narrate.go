@@ -426,8 +426,13 @@ func DependencyLost(t *v1alpha1.Task, maintainers []string, roomsURL string) Eve
 	if t.Status.PhaseSince != nil {
 		at = t.Status.PhaseSince.Unix()
 	}
-	body := fmt.Sprintf("%s. Agent factory task `%s` was waiting for it.\n\n**To start it anyway**, a maintainer comments `/factory retry`. "+
-		"**To drop the task**, open [its room](%s/r/%s): this issue is then closed as not planned.", summ.LostWords(w.Fact()), t.Name, strings.TrimSuffix(roomsURL, "/"), t.Name)
+	closed := "this issue is"
+	if w.Behind > 0 {
+		closed = "their issues are"
+	}
+	body := fmt.Sprintf("%s. Agent factory task `%s` was waiting for it%s.\n\n**To start it anyway**, a maintainer comments `/factory retry`. "+
+		"**To drop %s**, open [its room](%s/r/%s): %s then closed as not planned.", summ.LostWords(w.Fact()), t.Name, summ.BehindWords(w.Fact()),
+		summ.DropWords(w.Fact()), strings.TrimSuffix(roomsURL, "/"), t.Name, closed)
 	if w.Why == v1alpha1.WaitDropped {
 		body += fmt.Sprintf(" If #%d is reopened, or closed as completed after all, the question goes away by itself.", w.Issue)
 	}

@@ -1011,6 +1011,10 @@ type WaitsFor struct {
 	Issue int32 `json:"issue"`
 	// +kubebuilder:validation:Enum=open;reverted;dropped;missing
 	Why string `json:"why"`
+	// How many tasks that never ran wait behind this one, directly or through one another, while it asks
+	// about a dropped or a missing issue: a discard drops them with it.
+	// +optional
+	Behind int32 `json:"behind,omitempty"`
 }
 
 // Waits reports that t only waits for another issue before it starts: a retry starts it anyway.
@@ -1018,7 +1022,7 @@ func (t *Task) Waits() bool { return t.Status.Phase == PhaseTriaged && t.Status.
 
 // Fact is w as the task's room reads it.
 func (w WaitsFor) Fact() *envelope.WaitsForFact {
-	return &envelope.WaitsForFact{Issue: int(w.Issue), Why: w.Why}
+	return &envelope.WaitsForFact{Issue: int(w.Issue), Why: w.Why, Behind: int(w.Behind)}
 }
 
 // SplitStatus is a split as its parent keeps it (SL14).

@@ -728,13 +728,8 @@ func (r *Reconciler) stopOpenParts(ctx context.Context, sp *v1alpha1.SplitStatus
 		if n == nil || v1alpha1.TerminalPhase(n.Status.Phase) || c.Outcome != "" || merged(n) {
 			continue
 		}
-		patch := client.MergeFrom(n.DeepCopy())
-		if n.Annotations == nil {
-			n.Annotations = map[string]string{}
-		}
-		n.Annotations[v1alpha1.AnnotationStop] = StopFamilyDropped
-		if err := r.Client.Patch(ctx, n, patch); err != nil {
-			return client.IgnoreNotFound(err)
+		if err := r.askStop(ctx, n, StopFamilyDropped); err != nil {
+			return err
 		}
 		c.Outcome = ChildDropped
 	}

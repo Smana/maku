@@ -88,7 +88,7 @@ export interface NeedItem {
   approve?: boolean;
   deeper?: { workflow: string; ceilingMicroUSD?: number };
   retryHeld?: boolean; // recovery: the factory refuses a plain retry (the task cap holds, F-4)
-  waitsFor?: { issue: number; why: string }; // recovery: the issue the task waited for was dropped, or is missing
+  waitsFor?: { issue: number; why: string; behind?: number }; // recovery: the issue the task waited for was dropped, or is missing; the tasks a drop takes along
   action?: { kind: string; label: string; url?: string };
   source?: { kind: string; seq?: number; reason?: string };
 }

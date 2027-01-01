@@ -37,7 +37,7 @@ room, comments `/factory retry` or runs `maku retry <task>`. The task then waits
 When the issue is closed as not planned or as a duplicate, deleted or moved to another repository, the
 slice asks what to do
 ([chapter 6]({{< relref "/docs/use/workflow/when-the-factory-needs-you.md#dropped-issue" >}})): start
-it anyway, or drop it.
+it anyway, or drop it with every slice that waits behind it.
 
 ![Whole plans and dependencies. #101 schema, starts now; #102 API, waits for #101; #103 docs, waits for #101; #104 UI, waits for #102; #101 schema, starts now to #102 API, waits for #101: merged; #101 schema, starts now to #103 docs, waits for #101: merged; #102 API, waits for #101 to #104 UI, waits for #102: merged](/images/diagrams/docs-use-workflow-plans-and-splits-whole-plans-and-dependencies.svg)
 

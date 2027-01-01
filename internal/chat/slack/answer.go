@@ -39,8 +39,8 @@ func waitingLine(e webhook.Event, sum summary.Summary, th Thread, roomsURL, stop
 	}
 	url := strings.TrimSuffix(roomsURL, "/") + "/r/" + e.Room
 	if w := sum.Status.WaitsFor; w != nil && reason == reasonDependencyDropped {
-		return mentionPrefix(th.actorFor(reason)) + "Needs you: " + summary.LostWords(&w.WaitsForFact) + "; this task was waiting for it. " +
-			"Start it anyway (`/factory retry` on the issue), or drop the task on the room page, " + url + ". " + needsYouDefault(e, sum, stop)
+		return mentionPrefix(th.actorFor(reason)) + "Needs you: " + summary.LostWords(&w.WaitsForFact) + "; this task was waiting for it" + summary.BehindWords(&w.WaitsForFact) + ". " +
+			"Start it anyway (`/factory retry` on the issue), or drop " + summary.DropWords(&w.WaitsForFact) + " on the room page, " + url + ". " + needsYouDefault(e, sum, stop)
 	}
 	head := "Needs you (" + webhook.Clip("reason", e.Reason) + ")"
 	if gp := gatePart(sum); gp != "" {

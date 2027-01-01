@@ -83,8 +83,9 @@ assumption and pauses the task (`factory/needs-author`):
   retry` to run it as one task ([Splits]({{< relref "/docs/use/workflow/plans-and-splits.md#splits" >}})).
 - **Dropped issue (`dependency_dropped`):** the issue this task waits for was closed as not planned or
   as a duplicate, deleted, or moved to another repository. **Start anyway** runs the task without it, and
-  without any other issue it waits for; **Drop this task** stops it and closes its issue as not planned. Reopen that other issue, or close it
-  as completed, and the question goes away by itself.
+  without any other issue it waits for; **Drop this task** stops it and closes its issue as not planned. When others wait behind it, directly
+  or through one another, the button counts them: **Drop all 3** drops each one that never ran. Reopen
+  that other issue, or close it as completed, and the question goes away by itself.
 - **Failed check or recovery** (`budget-task`, `stalled`, `not_met`, a reverted merge): re-run a
   flaky check on GitHub, or retry. `/factory retry deeper` (or **Run again deeper**) retries one
   workflow up ([chapter 8]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}})).
