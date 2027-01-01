@@ -152,7 +152,7 @@ func (s *Server) startedResult(ctx context.Context, p authn.Principal, draft han
 }
 
 func (s *Server) startForm(ctx context.Context, p authn.Principal, checked planChecked, draft handoffDraft) (any, error) {
-	text, err := renderHandoffPlan(checked.Plan, s.handoffWorkflowName(ctx, p, "", checked.Plan), false, s.handoffNow())
+	text, _, err := s.planText(ctx, p, "", checked.Plan, false)
 	if err != nil {
 		return nil, err
 	}
@@ -163,11 +163,14 @@ func (s *Server) startForm(ctx context.Context, p authn.Principal, checked planC
 	}
 	props := map[string]any{"start": map[string]any{"type": "boolean", "title": "File and start", "default": false}, "plan_first": map[string]any{"type": "boolean", "title": "Plan first", "default": len(checked.Plan.Issues) > 0 && checked.Plan.Issues[0].Outcome == intake.OutcomePlanFirst}}
 	if len(draft.WorkflowChoices) > 1 {
-		names := make([]string, 0, len(draft.WorkflowChoices))
+		names, costs := make([]string, 0, len(draft.WorkflowChoices)), make([]string, 0, len(draft.WorkflowChoices))
 		for _, wc := range draft.WorkflowChoices {
 			names = append(names, wc.Name)
+			if cost := costLine(s.planCost(checked.Plan, wc)); cost != "" {
+				costs = append(costs, wc.Name+" "+cost)
+			}
 		}
-		props["workflow"] = map[string]any{"type": "string", "title": "Workflow", "enum": names}
+		props["workflow"] = map[string]any{"type": "string", "title": "Workflow", "description": strings.Join(costs, "; "), "enum": names}
 	}
 	tip := startTipLine(s.startTip(ctx, p, draft.Repository))
 	return inputRequired{requests: map[string]any{formConfirm: formRequest("File and start this plan on "+draft.Repository+"?\n\n"+text+tip, []string{"start"}, props)}}, nil

@@ -326,6 +326,16 @@ func CardOfPlan(c offer.Catalogue, workflow, source, by, suggested string) Workf
 	}
 }
 
+// PlanCeilingUSD is what a start of issues may spend: for each of them, the ceiling of the workflow they run. A plan's own
+// budget is their sum on the repository's default workflow, and a pick does not change it (intake.Revise): it stands only
+// when the factory did not name the workflow's ceiling.
+func PlanCeilingUSD(planCeilingUSD, taskCeilingUSD float64, issues int) float64 {
+	if taskCeilingUSD <= 0 {
+		return planCeilingUSD
+	}
+	return float64(issues) * taskCeilingUSD
+}
+
 // PlanStepUpUSD puts a workflow's step-up ceiling on the basis of a plan's ceiling. A plan's ceiling
 // sums its issues' task ceilings, while the workflow's step-up ceiling is one task's: a three-issue
 // plan at $5.10 a task shows "up to $15.30", and comparing that with one task's $13.60 step-up

@@ -78,7 +78,8 @@ that need you: `(2) Rooms · Maku`. An install with an unsafe setting shows a ba
 1. The planner drafts the issue and shows the **Outcome**, **Workflow**, **Will run** and cost
    (`up to $5.10`, plus what a step-up would cost). If it asks a question, answer it or press
    **Accept recommendation**.
-2. A plan of several pull requests shows each slice and what it waits for.
+2. A plan of several pull requests says what each issue may spend and all of them together
+   (`up to $5.10 each, $20.40 in all`), and when each one starts (`2 of 4 · starts after 1`).
 3. Maintainers (or writers, where the factory allows it) get **Start** or **Start all N**. The
    broker files the issues for your GitHub login and labels them; otherwise the form says whom to ask.
 4. The form then links the task's room as soon as the list has it.

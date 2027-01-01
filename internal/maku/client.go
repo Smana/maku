@@ -1114,14 +1114,12 @@ func HandoffCard(checked HandoffCheckResponse) (roomview.WorkflowCard, string) {
 	}
 	var path []string
 	var stepUpUSD float64
-	ceiling := view.Budget.CeilingUSD
+	ceiling, files := view.Budget.CeilingUSD, len(HandoffIssues(checked))
 	for _, ch := range []*HandoffWorkflowChoice{checked.ActiveChoice, checked.DefaultChoice} {
 		if ch != nil && ch.Name == wf {
 			path = ch.Path
-			if ceiling == 0 {
-				ceiling = ch.CeilingUSD
-			}
-			stepUpUSD = roomview.PlanStepUpUSD(ceiling, ch.CeilingUSD, ch.StepUpCeilingUSD, len(view.Issues))
+			ceiling = roomview.PlanCeilingUSD(ceiling, ch.CeilingUSD, files)
+			stepUpUSD = roomview.PlanStepUpUSD(ceiling, ch.CeilingUSD, ch.StepUpCeilingUSD, files)
 			break
 		}
 	}

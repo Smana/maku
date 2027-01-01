@@ -71,9 +71,10 @@ Spot a bug mid-session and say so:
 Either way `handoff` stores the plan, asks at most one question, and shows the drafted issue, the
 workflow and the cost ceiling. Read it: the agents see nothing else.
 
-Then `start` opens a form. Tick **File and start** (off by default); **Plan first** and the
-workflow can be changed there too. The broker files each issue in dependency order through the
-factory App, for your linked GitHub login, and labels it `factory/ready`. To put the work under a
+Then `start` opens a form. It says what the plan may spend on its workflow, and on any other you may
+pick. Tick **File and start** (off by default); **Plan first** and the workflow can be changed there
+too. The broker files each issue in dependency order through the factory App, for your linked GitHub
+login, and labels it `factory/ready`. To put the work under a
 [project]({{< relref "/docs/use/repositories/projects.md#file-work-into-a-project" >}}), name it
 in your request.
 

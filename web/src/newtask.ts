@@ -98,7 +98,7 @@ interface HandoffCheckResponse {
   tip?: Tip;
   plan?: {
     repository?: string;
-    budget?: { ceilingUSD?: number; stepUpCeilingUSD?: number };
+    budget?: { ceilingUSD?: number };
     issues?: PlanIssue[];
   };
 }
@@ -167,12 +167,27 @@ function cardRow(label: string, value: string): HTMLElement {
   return row;
 }
 
-function choiceLabel(c: WorkflowChoice, isDefault: boolean): string {
+// issueCount is how many issues a start files: the whole plan, or its first issue from a broker that files one.
+const issueCount = (checked: HandoffCheckResponse): number => checked.wholePlans ? Math.max(checked.issues?.length ?? 0, 1) : 1;
+
+// upTo is what count issues may spend, each one and all together.
+const upTo = (eachUSD: number, count: number): string =>
+  `up to ${usd(eachUSD * 1e6)}${count > 1 ? ` each, ${usd(eachUSD * count * 1e6)} in all` : ""}`;
+
+function choiceLabel(c: WorkflowChoice, isDefault: boolean, count: number): string {
   const parts: string[] = [];
   if (isDefault) parts.push("default");
   if (c.description) parts.push(c.description);
-  if (c.ceilingUSD && c.ceilingUSD > 0) parts.push(`up to ${usd(c.ceilingUSD * 1e6)}`);
+  if (c.ceilingUSD && c.ceilingUSD > 0) parts.push(upTo(c.ceilingUSD, count));
   return parts.length > 0 ? `${c.name} (${parts.join(", ")})` : c.name;
+}
+
+// orderWords is an issue's place in its plan and what it starts after: an issue filed already by its number, any other by
+// its place.
+function orderWords(s: HandoffIssue, count: number, filed: FiledIssue[]): string {
+  const after = (s.dependsOn ?? []).map((d) => { const f = filed.find((x) => x.index === d); return f ? `#${f.issue}` : `${d}`; });
+  const last = after.pop();
+  return `${s.index} of ${count}${last ? ` \u00b7 starts after ${after.length ? `${after.join(", ")} and ` : ""}${last}` : ""}`;
 }
 
 function renderPlanCard(checked: HandoffCheckResponse): HTMLElement {
@@ -208,13 +223,14 @@ function renderPlanCard(checked: HandoffCheckResponse): HTMLElement {
     head.append(cardRow("Will run", path.join(" \u2192 ")));
   }
 
-  const ceiling = checked.plan?.budget?.ceilingUSD || choice?.ceilingUSD || 0;
-  const stepUp = checked.plan?.budget?.stepUpCeilingUSD || choice?.stepUpCeilingUSD || 0;
-  if (ceiling > 0) {
-    let cost = `up to ${usd(ceiling * 1e6)}`;
-    if (stepUp > ceiling) cost += ` \u00b7 up to ${usd(stepUp * 1e6)} if it steps up`;
-    head.append(cardRow("Cost", cost));
-  }
+  // What each issue may spend is its workflow's. The plan's own budget is their sum on the repository's default workflow,
+  // whichever one a maintainer picked: it is shown only when the factory did not name the workflow's.
+  const count = issueCount(checked);
+  const each = choice?.ceilingUSD || 0, stepUp = choice?.stepUpCeilingUSD || 0, sum = checked.plan?.budget?.ceilingUSD || 0;
+  if (each > 0) {
+    const higher = stepUp > each ? ` \u00b7 ${upTo(stepUp, count)} if ${count > 1 ? "they step" : "it steps"} up` : "";
+    head.append(cardRow("Cost", upTo(each, count) + higher));
+  } else if (sum > 0) head.append(cardRow("Cost", `up to ${usd(sum * 1e6)}${count > 1 ? " in all" : ""}`));
   if (issue?.outcomeNote) {
     head.append(el("p", { className: "hint", textContent: issue.outcomeNote }));
   }
@@ -583,7 +599,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
   const renderChecked = (checked: HandoffCheckResponse, arrived: boolean) => {
     currentChecked = checked;
     const filed = checked.filed ?? [];
-    const total = checked.wholePlans ? Math.max(checked.issues?.length ?? 0, 1) : 1;
+    const total = issueCount(checked);
     const allFiled = filed.length >= total;
     plan = allFiled ? "" : checked.id; // a filed plan is done with: the next visit starts afresh
     keep();
@@ -604,18 +620,14 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
       return;
     }
     if (multiSlices) {
+      if (repoName) kids.push(el("p", { className: "hint new-task-repo", textContent: repoName }));
       if (filed.length === 0) {
-        kids.push(
-          el("p", {
-            className: "hint new-task-slice-summary",
-            textContent: `${multiSlices.length} pull requests will be filed in order on ${repoName ?? "this repository"}.`,
-          }),
-        );
+        kids.push(el("p", { className: "hint new-task-slice-summary",
+          textContent: `Maku files ${total} issues. Each one starts when the ones it waits for have merged.` }));
       }
       for (const s of multiSlices) {
         if (filed.some((f) => f.index === s.index)) continue;
-        const deps = s.dependsOn?.length ? ` · waits for ${s.dependsOn.map((d) => `#${d}`).join(", ")}` : "";
-        kids.push(renderDraft(undefined, s.title, s.body, `Slice ${s.index} of ${multiSlices.length}${deps}`));
+        kids.push(renderDraft(undefined, s.title, s.body, orderWords(s, total, filed)));
       }
     } else {
       const title = checked.title || issue?.title;
@@ -664,7 +676,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     if (checked.maintainer && choices.length > 1) {
       const wfSelect = named(el("select", { name: "workflow" }), "Workflow");
       for (const c of choices) {
-        const opt = el("option", { value: c.name, textContent: choiceLabel(c, c.name === defaultWF) });
+        const opt = el("option", { value: c.name, textContent: choiceLabel(c, c.name === defaultWF, issueCount(checked)) });
         if (c.name === activeWF) opt.selected = true;
         wfSelect.append(opt);
       }

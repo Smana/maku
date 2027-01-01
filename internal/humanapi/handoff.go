@@ -3,6 +3,7 @@
 package humanapi
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base32"
@@ -918,24 +919,61 @@ func (s *Server) readHandoff(ctx context.Context, p authn.Principal, id, onBehal
 	return row, storedArgs, base, nil
 }
 
-func (s *Server) handoffWorkflowName(ctx context.Context, p authn.Principal, onBehalfOf string, plan intake.Plan) string {
-	if len(plan.Issues) > 0 && plan.Issues[0].Profile != "" {
-		return plan.Issues[0].Profile
+// workflowChoice is workflow name of a catalogue as an answer carries it.
+func workflowChoice(name string, pr catalogue.Profile) WorkflowChoice {
+	return WorkflowChoice{
+		Name:             name,
+		Description:      pr.Description,
+		CeilingUSD:       pr.CeilingUSD,
+		StepUpCeilingUSD: pr.StepUpCeilingUSD,
+		Path:             slices.Clone(pr.Path),
 	}
-	if s.Catalogue != nil {
-		if cat, err := s.Catalogue.Get(ctx, p, plan.Repository, onBehalfOf); err == nil && cat.DefaultWorkflow != "" {
-			return cat.DefaultWorkflow
+}
+
+// planWorkflow is the workflow plan's issues run: the one somebody picked, else the repository's default. Only its name is
+// known when the catalogue does not answer.
+func (s *Server) planWorkflow(ctx context.Context, p authn.Principal, onBehalfOf string, plan intake.Plan) WorkflowChoice {
+	var picked, suggested string
+	if len(plan.Issues) > 0 {
+		picked = plan.Issues[0].Profile
+		if sg := plan.Issues[0].Suggestion; sg != nil {
+			suggested = sg.Profile
 		}
 	}
-	if len(plan.Issues) > 0 && plan.Issues[0].Suggestion != nil && plan.Issues[0].Suggestion.Profile != "" {
-		return plan.Issues[0].Suggestion.Profile
+	if s.Catalogue != nil {
+		if cat, err := s.Catalogue.Get(ctx, p, plan.Repository, onBehalfOf); err == nil {
+			if name := cmp.Or(picked, cat.DefaultWorkflow); name != "" {
+				return workflowChoice(name, cat.Profiles[name])
+			}
+		}
 	}
-	return "default"
+	return WorkflowChoice{Name: cmp.Or(picked, suggested, "default")}
+}
+
+// planCost is what a start of plan may spend on workflow wf, and what it may once its tasks have stepped up.
+func (s *Server) planCost(plan intake.Plan, wf WorkflowChoice) (ceilingUSD, stepUpUSD float64) {
+	files := len(slicesToFile(handoffDraft{WholePlans: s.wholePlans()}, plan))
+	ceilingUSD = roomview.PlanCeilingUSD(plan.Budget.CeilingUSD, wf.CeilingUSD, files)
+	if plan.Budget.Source == ceilingSource { // a channel's own ceiling holds on every workflow
+		ceilingUSD = min(ceilingUSD, plan.Budget.CeilingUSD)
+	}
+	return ceilingUSD, roomview.PlanStepUpUSD(ceilingUSD, wf.CeilingUSD, wf.StepUpCeilingUSD, files)
+}
+
+// costLine is planCost in the words of every workflow card, "" without an amount.
+func costLine(ceilingUSD, stepUpUSD float64) string {
+	return roomview.CostLine(roomview.WorkflowCard{CeilingUSD: ceilingUSD, StepUpUSD: stepUpUSD})
+}
+
+// planText is plan as a person reads it before a start, and the name of the workflow it runs.
+func (s *Server) planText(ctx context.Context, p authn.Principal, onBehalfOf string, plan intake.Plan, degraded bool) (text, workflow string, err error) {
+	wf := s.planWorkflow(ctx, p, onBehalfOf, plan)
+	text, err = renderHandoffPlan(plan, wf.Name, costLine(s.planCost(plan, wf)), degraded, s.handoffNow())
+	return text, wf.Name, err
 }
 
 func (s *Server) handoffAnswer(ctx context.Context, p authn.Principal, onBehalfOf, id string, plan intake.Plan, degraded bool) (any, error) {
-	wf := s.handoffWorkflowName(ctx, p, onBehalfOf, plan)
-	text, err := renderHandoffPlan(plan, wf, degraded, s.handoffNow())
+	text, wf, err := s.planText(ctx, p, onBehalfOf, plan, degraded)
 	if err != nil {
 		return nil, err
 	}
@@ -999,7 +1037,8 @@ func (s *Server) handoffAnswer(ctx context.Context, p authn.Principal, onBehalfO
 	}, nil
 }
 
-func renderHandoffPlan(plan intake.Plan, workflow string, degraded bool, now time.Time) (string, error) {
+// renderHandoffPlan is plan with the workflow it runs and its cost in words, in place of roomview.Plan's ceiling.
+func renderHandoffPlan(plan intake.Plan, workflow, cost string, degraded bool, now time.Time) (string, error) {
 	shown := plan
 	shown.Budget.Source = ""
 	shown.Issues = slices.Clone(plan.Issues)
@@ -1015,8 +1054,12 @@ func renderHandoffPlan(plan intake.Plan, workflow string, degraded bool, now tim
 	if err := roomview.Plan(&b, shown, label, roomview.Options{Format: roomview.Markdown, Now: now}); err != nil {
 		return "", err
 	}
-	out := strings.Replace(b.String(), "\nCeiling ", "\nWorkflow "+workflow+"\nBudget up to ", 1)
-	return out, nil
+	if cost != "" {
+		cost = "\nBudget " + cost
+	}
+	head, rest, _ := strings.Cut(b.String(), "\nCeiling ")
+	_, rest, _ = strings.Cut(rest, "\n")
+	return head + "\nWorkflow " + workflow + cost + "\n" + rest, nil
 }
 
 func lastDecisionNumber(p intake.Plan) (int, error) {
@@ -1236,8 +1279,7 @@ func (s *Server) handoffCheckTool(ctx context.Context, p authn.Principal, args j
 	if err != nil {
 		return nil, err
 	}
-	wf := s.handoffWorkflowName(ctx, p, a.OnBehalfOf, checked.Plan)
-	text, err := renderHandoffPlan(checked.Plan, wf, false, s.handoffNow())
+	text, _, err := s.planText(ctx, p, a.OnBehalfOf, checked.Plan, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1294,18 +1336,8 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 			if cat.DefaultWorkflow != "" && !cat.Profiles[cat.DefaultWorkflow].Offered {
 				defaultNotOffered = cat.DefaultWorkflow
 			}
-			choiceOf := func(name string) WorkflowChoice {
-				pr := cat.Profiles[name]
-				return WorkflowChoice{
-					Name:             name,
-					Description:      pr.Description,
-					CeilingUSD:       pr.CeilingUSD,
-					StepUpCeilingUSD: pr.StepUpCeilingUSD,
-					Path:             slices.Clone(pr.Path),
-				}
-			}
 			if cat.DefaultWorkflow != "" {
-				dc := choiceOf(cat.DefaultWorkflow)
+				dc := workflowChoice(cat.DefaultWorkflow, cat.Profiles[cat.DefaultWorkflow])
 				defaultChoice = &dc
 			}
 			if cat.Maintainer {
@@ -1317,7 +1349,7 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 						workflows = offered
 					}
 					for _, name := range workflows {
-						workflowChoices = append(workflowChoices, choiceOf(name))
+						workflowChoices = append(workflowChoices, workflowChoice(name, cat.Profiles[name]))
 					}
 				}
 			}
@@ -1373,14 +1405,8 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 			activeName = plan.Issues[0].Profile
 		}
 		if pr, ok := catProfiles[activeName]; ok {
-			plan.Budget.StepUpCeilingUSD = roomview.PlanStepUpUSD(plan.Budget.CeilingUSD, pr.CeilingUSD, pr.StepUpCeilingUSD, len(plan.Issues))
-			ac := WorkflowChoice{
-				Name:             activeName,
-				Description:      pr.Description,
-				CeilingUSD:       pr.CeilingUSD,
-				StepUpCeilingUSD: pr.StepUpCeilingUSD,
-				Path:             slices.Clone(pr.Path),
-			}
+			ac := workflowChoice(activeName, pr)
+			_, plan.Budget.StepUpCeilingUSD = s.planCost(plan, ac)
 			activeChoice = &ac
 		}
 	}
@@ -1706,8 +1732,7 @@ func (s *Server) handoffCheckRoute(w http.ResponseWriter, r *http.Request) {
 		s.writeHandoffError(w, err)
 		return
 	}
-	wf := s.handoffWorkflowName(ctx, p, "", checked.Plan)
-	text, err := renderHandoffPlan(checked.Plan, wf, false, s.handoffNow())
+	text, wf, err := s.planText(ctx, p, "", checked.Plan, false)
 	if err != nil {
 		s.writeHandoffError(w, err)
 		return
