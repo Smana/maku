@@ -300,7 +300,7 @@ Expected: the build fails with `s.Stage undefined (type WorkflowSetting has no f
  			set("judge", s.Judge, o.Judge != nil)
  			if s.Judge != "" {
  				set("maxRounds", loop.Continuations, o.MaxRounds != nil)
-@@ -111,22 +128,51 @@ func (c *Config) WorkflowSettings(name string) []WorkflowSetting {
+@@ -111,26 +128,51 @@ func (c *Config) WorkflowSettings(name string) []WorkflowSetting {
  		if len(p.Stages) == 0 {
  			at = from(steps)
  		}
@@ -310,9 +310,12 @@ Expected: the build fails with `s.Stage undefined (type WorkflowSetting has no f
  	}
  	models := c.rowOf(row).Models
  	for _, role := range slices.Sorted(maps.Keys(models)) {
--		if p.Models[role] != "" || !slices.Contains(roles, role) { // the workflow's own model wins (ModelFor)
+-		stage := role
+-		if role == "triager" && slices.Contains(roles, "scoper") { // a scoper runs as one
+-			stage = "scoper"
+-		}
 +		stage := changes(role)
-+		if p.Models[role] != "" || p.Models[stage] != "" || !slices.Contains(roles, stage) { // the workflow's own model wins
+ 		if p.Models[role] != "" || p.Models[stage] != "" || !slices.Contains(roles, stage) { // the workflow's own model wins (ModelFor)
  			continue
  		}
  		for _, tier := range slices.Sorted(maps.Keys(models[role])) {

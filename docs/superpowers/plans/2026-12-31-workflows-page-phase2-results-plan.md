@@ -648,7 +648,7 @@ git commit -m "feat(factory): count how each workflow has done"
 ````diff
 --- a/internal/factory/config/resolvedhash_test.go
 +++ b/internal/factory/config/resolvedhash_test.go
-@@ -78,3 +78,18 @@ func TestWorkflowHash(t *testing.T) {
+@@ -80,3 +80,18 @@ func TestWorkflowHash(t *testing.T) {
  		t.Errorf("an unknown workflow has a hash: %s", got)
  	}
  }
@@ -1729,7 +1729,7 @@ new file mode 100644
 +|---|---|
 +| `57 of 93 merged` | 93 tasks ended in this workflow after at least one run, and 57 of them merged. The 93 include the tasks that somebody stopped. A split is one task. A review or a report has nothing to merge, and is left out |
 +| `36 more moved on to careful` | They failed here and went on to the next workflow. They count there, not here |
-+| `Typical cost`, `typical time` | The median of the merged tasks, from ten on: all that one cost, and the time from its first run to its merge |
++| `Typical cost`, `typical time` | The median of the merged tasks, from ten on: all that one cost, and the time from its first run to its merge. Both include what a task did in another workflow before it moved on to this one, so `careful` by itself costs less |
 +| `Before`, then `Since your change` or `Since an upgrade` | The workflow's own settings changed: in your platform's config, or with a release of Maku. The date is the first run on the new settings. Another model for a budget (`tiers`) is not such a change, and neither is a new model behind the same name |
 +| `Too few tasks to compare` | Fewer than 20 tasks, or fewer than 80 on one side of a change, where even 20 points of difference can be chance. The line then has no percentage |
 +| `It gets the harder tasks` | More than half of its tasks had failed in another workflow first |
@@ -1909,6 +1909,7 @@ Then let one small task end in `standard`. Change one setting of `standard` in t
 | Point | What the plan does |
 |---|---|
 | "It gets the harder tasks" | The line says it when more than half of the workflow's tasks had failed in another one first. The design says "a workflow that others step up to". That would include `standard`, because the shipped `quick` steps up to it. On the public record of 23 December, no task of `standard` had failed in `quick`, and 36 of the 42 in `careful` had failed in `standard` |
+| The typical cost of `careful` | It is what its tasks cost, so it includes their runs in `standard` before they moved on. `careful` by itself costs less, and the reader page says so |
 | Where a task moved on to | It comes from the tasks, not from today's `stepUp`, so it stays true after somebody changes that. When they went to several workflows: "36 more moved on" |
 | The date | "3 Jan", with the year when it is not this year's: the one form that the web UI has |
 | Bold | The merged count, on both lines. The design's example has the label in bold |

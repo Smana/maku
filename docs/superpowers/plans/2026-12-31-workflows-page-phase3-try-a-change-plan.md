@@ -38,6 +38,7 @@ This plan starts on 1 April 2027 or later: check it against the code of that day
   - "Maku can't estimate this." and "Maku can't estimate this: it has no price for tier-light."
   - "Maku can't estimate this yet: no finished task shows how many tokens this stage uses."
   - "Maku can't estimate the rest: Reviewer rounds."
+  - "Maku can't estimate this now: GitHub did not say which repositories you can read."
   - "The same cost per task: this changes nothing in what runs."
   - "Your platform's config would refuse this."
   - "Nothing is saved here: to keep a change, put its entry in your platform's config, in place of any `careful` there."
@@ -1107,7 +1108,7 @@ new file mode 100644
 +	steppedUp.Status.RunsBeforeStep = 2
 +	split := ranIn("careful", 3, used("scoper", 10))
 +	part := ranIn("careful", 2, used("implementer", 500), used("reviewer", 60))
-+	part.Spec.Parent = &v1alpha1.Parent{Task: split.Name}
++	part.Spec.Parent, part.Status.Profile = &v1alpha1.Parent{Task: split.Name}, nil // a part runs its parent's workflow, and names none
 +	uncounted := ranIn("careful", 3, used("reviewer", 60))
 +	uncounted.Status.Runs[0].TokensByKind = v1alpha1.TokenKinds{}
 +	running := ranIn("careful", 3, used("reviewer", 60))
@@ -1243,7 +1244,7 @@ Expected: it does not build. `undefined: EstimateOf`.
 
 The tasks are the newest that ended in the workflow. Three rules keep the sum honest:
 
-- **A task that stepped up** counts with its runs after the step, and a split is one task with all of its parts.
+- **A task that stepped up** counts with its runs after the step, and a split is one task with all the runs of its parts. A part runs its parent's workflow and records none of its own, so it has no `status.profile`.
 - **A task whose stage never ran** counts as zero: it failed before the reviewer, and another reviewer would not have changed that.
 - **A task whose tokens nobody can tell apart** is left out, for the stages that change model.
 
@@ -1453,10 +1454,10 @@ new file mode 100644
 +		}
 +		return t.Status.Runs[min(int(t.Status.RunsBeforeStep), len(t.Status.Runs)):]
 +	}
-+	parts := map[string][]v1alpha1.RunRecord{}
++	parts := map[string][]v1alpha1.RunRecord{} // a part runs its parent's workflow, and names none
 +	for i := range tasks {
 +		if p := tasks[i].Spec.Parent; p != nil {
-+			parts[p.Task] = append(parts[p.Task], in(&tasks[i])...)
++			parts[p.Task] = append(parts[p.Task], tasks[i].Status.Runs...)
 +		}
 +	}
 +	var out []taskRuns
@@ -1570,7 +1571,7 @@ The last check of `TestATriedChange` compares the config before and after: a tri
  	"github.com/Smana/maku/internal/factory/stages"
  	"github.com/Smana/maku/internal/policy"
  )
-@@ -126,3 +132,193 @@ workflows:
+@@ -126,3 +132,205 @@ workflows:
  		t.Fatalf("invalid definition: status = %d, want 400 (body=%s)", w3.Code, w3.Body.String())
  	}
  }
@@ -1681,6 +1682,18 @@ The last check of `TestATriedChange` compares the config before and after: a tri
 +			t.Errorf("%d %s", w.Code, w.Body)
 +		}
 +	})
++	t.Run("GitHub does not answer for one of their repositories", func(t *testing.T) {
++		defer func(a WriteChecker) { s.Access = a }(s.Access)
++		s.Access = partlyAnswered{s.Access.(routineReadWriteAccess), "acme/web"}
++		for _, body := range []string{`{"workflow": "standard", "changes": {"reviewer": {"model": "tier-light"}}}`, `{"workflow": "quick", "definition": "{budget: frontier, stepUp: none}"}`} {
++			if w, got := try(t, "human", body); w.Code != http.StatusOK || got.After == nil || got.Estimate != nil { // part of their tasks would read as all
++				t.Errorf("%d %s\nwant it tried, with no estimate", w.Code, w.Body)
++			}
++		}
++		if w, got := try(t, "human", `{"workflow": "standard", "repository": "acme/docs", "changes": {"reviewer": {"model": "tier-light"}}}`); got.Estimate == nil || got.Estimate.Tasks != 1 {
++			t.Errorf("%d %s\nwant an estimate: the one it names did answer", w.Code, w.Body)
++		}
++	})
 +	t.Run("one repository", func(t *testing.T) {
 +		if w, got := try(t, "human", `{"workflow": "standard", "repository": "acme/Docs", "changes": {"reviewer": {"model": "tier-light"}}}`); got.Estimate == nil || got.Estimate.Tasks != 1 {
 +			t.Errorf("%d %s", w.Code, w.Body)
@@ -1778,6 +1791,8 @@ Expected: it does not build. `got.Entry undefined (type stages.DryRunResult has 
 
 **Who may ask.** The people who see the page: anyone signed in who can read one repository. The tasks are those of the repositories they read. A program may not ask.
 
+**When GitHub does not answer for a repository.** The trial still answers, with its entry and without an estimate: one from the other repositories would read as one from all of them. `unverified` keeps that error apart from a refused definition.
+
 **A model's price.** The meter prices the model that served the tokens. `gemini-standard` names one, since the gateway pins it. `agent-default` does not: only the gateway knows what serves it. So `priceOf` looks at the last implementer of a task that asked for that name, and takes the model that answered. When that fails, it looks for the name itself in `meter.prices`. A name with neither has no price.
 
 ````diff
@@ -1805,7 +1820,7 @@ Expected: it does not build. `got.Entry undefined (type stages.DryRunResult has 
  	"github.com/Smana/maku/internal/factory/stages"
  )
  
-@@ -24,79 +24,63 @@ const workflowDryRunRoute = "POST /v1/workflows/dry-run"
+@@ -24,79 +24,67 @@ const workflowDryRunRoute = "POST /v1/workflows/dry-run"
  // maxDryRunBody bounds a POST /v1/workflows/dry-run request body.
  const maxDryRunBody = 128 << 10
  
@@ -1834,7 +1849,7 @@ Expected: it does not build. `got.Entry undefined (type stages.DryRunResult has 
 -	if (s.Groups.Member != "" || s.Groups.Admin != "") &&
 -		!slices.Contains(p.Groups, s.Groups.Member) && !slices.Contains(p.Groups, s.Groups.Admin) {
 -		refuse(w, http.StatusForbidden, "not_permitted")
-+	readable, ok, err := s.readableRepositories(w, r, cfg)
++	readable, ok, unverified := s.readableRepositories(w, r, cfg)
 +	if !ok {
  		return
  	}
@@ -1850,6 +1865,9 @@ Expected: it does not build. `got.Entry undefined (type stages.DryRunResult has 
 -	if req.Workflow == "" {
 +	if req.Repository != "" {
 +		readable = slices.DeleteFunc(readable, func(name string) bool { return !strings.EqualFold(name, req.Repository) })
++		if len(readable) > 0 {
++			unverified = nil // another one's
++		}
 +	}
 +	_, exists := cfg.Workflow(req.Workflow)
 +	defined := strings.TrimSpace(req.Definition) != ""
@@ -1882,7 +1900,7 @@ Expected: it does not build. `got.Entry undefined (type stages.DryRunResult has 
 +	case defined && len(req.Changes) > 0:
 +		refuse(w, http.StatusBadRequest, "changes_or_definition")
 +		return
-+	case len(readable) == 0 && err != nil:
++	case len(readable) == 0 && unverified != nil:
 +		refuse(w, http.StatusServiceUnavailable, reasonLinkUnverified)
 +		return
 +	case len(readable) == 0:
@@ -1910,6 +1928,7 @@ Expected: it does not build. `got.Entry undefined (type stages.DryRunResult has 
 -		}
 +	// What is tried is checked in memory and never stored. Changes are checked as the document to copy, so that it loads.
 +	tried, entry := cfg, ""
++	var err error
 +	if len(req.Changes) > 0 {
 +		entry, err = cfg.ChangedWorkflow(req.Workflow, req.Changes)
 +	}
@@ -1922,7 +1941,7 @@ Expected: it does not build. `got.Entry undefined (type stages.DryRunResult has 
  	}
  
  	reader := s.taskReader()
-@@ -109,16 +93,43 @@ func (s *Server) workflowDryRun(w http.ResponseWriter, r *http.Request) {
+@@ -109,16 +97,44 @@ func (s *Server) workflowDryRun(w http.ResponseWriter, r *http.Request) {
  		refuse(w, http.StatusServiceUnavailable, "tasks_unavailable")
  		return
  	}
@@ -1943,7 +1962,8 @@ Expected: it does not build. `got.Entry undefined (type stages.DryRunResult has 
 +	if tried != cfg {
 +		after, _ := catalogue.WorkflowOf(tried, readable, req.Workflow)
 +		res.Entry, res.After = entry, &after
-+		if before, ok := catalogue.WorkflowOf(cfg, nil, req.Workflow); ok {
++		// GitHub did not answer for a repository: an estimate without its tasks would read as one from all of them.
++		if before, ok := catalogue.WorkflowOf(cfg, nil, req.Workflow); ok && unverified == nil {
 +			res.Estimate = stages.EstimateOf(cfg, before, after, visible, last, priceOf(cfg, visible))
  		}
  	}
@@ -2176,7 +2196,7 @@ go test ./internal/factory/api ./internal/factory/stages ./internal/factory/cata
 +  ended in the workflow, at the `meter.prices` of its new models and not of its present ones. `unknown` are the changes that
 +  past tokens do not price: any setting that is not a model, a model with no price (`unpriced`), and the model of an
 +  implementer whose tokens are counted with its `judge`'s or its code `search`'s (`countedWith`). A new workflow has no
-+  estimate.
++  estimate, and there is none when GitHub did not say whether the caller can read one of the repositories.
 +
 +The broker proxies this route at `POST /api/workflows/dry-run` for `maku workflow dry-run`.
  - **`mode`:** `live`, `shadow` or `off`; `unarmed` for every class while the merge gate is off for the
@@ -2758,7 +2778,7 @@ go test ./internal/humanapi ./internal/app -run 'TestWorkflow|TestStages|TestThe
 +++ b/website/content/docs/reference/api.md
 @@ -2231,7 +2231,9 @@ With `changes` or a `definition`, the answer also has:
    implementer whose tokens are counted with its `judge`'s or its code `search`'s (`countedWith`). A new workflow has no
-   estimate.
+   estimate, and there is none when GitHub did not say whether the caller can read one of the repositories.
  
 -The broker proxies this route at `POST /api/workflows/dry-run` for `maku workflow dry-run`.
 +The broker proxies this route at `POST /api/workflows/dry-run` for the page at `/workflows` and `maku workflow dry-run`,
@@ -3174,7 +3194,7 @@ git commit -m "feat(api): GET /v1/workflows says what a change may name"
 new file mode 100644
 --- /dev/null
 +++ b/web/test/stage-panel.test.ts
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,288 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +import { readFileSync } from "node:fs";
@@ -3395,6 +3415,13 @@ new file mode 100644
 +    t.button("Retry")!.click();
 +    await vi.waitFor(() => expect(t.button("Copy careful")).toBeDefined());
 +    expect([t.panel.querySelector(".fetch-error"), t.sent.length]).toEqual([null, 2]);
++  });
++
++  it("gives the entry without an estimate when the factory sends none", async () => {
++    const t = await open("reviewer", careful(), () => json({ entry: "workflows:\n", after: cheaper }));
++    t.choose("Model", "tier-light");
++    await vi.waitFor(() => expect(t.says()).toBe("Maku can't estimate this now: GitHub did not say which repositories you can read."));
++    expect(t.button("Copy careful")).toBeDefined();
 +  });
 +
 +  it("sets what the factory sends as text", async () => {
@@ -3808,7 +3835,7 @@ new file mode 100644
 +  box.append(says, refusals, failure, entry, acts, where);
 +  const draw = (refused: string[]) => {
 +    const [lead, rest] = t.failed ? ["", ""] : t.refused ? [explain("invalid_definition"), ""] : t.tried?.estimate ? estimateWords(t.tried.estimate)
-+      : ["", t.tried ? "" : "Change a setting to see what it does to the cost of a task."];
++      : t.tried ? ["Maku can't estimate this now", ": GitHub did not say which repositories you can read."] : ["", "Change a setting to see what it does to the cost of a task."];
 +    if (says.textContent !== lead + rest) says.replaceChildren(el("strong", { textContent: lead }), rest);
 +    refusals.replaceChildren(...refused.map((l) => el("li", { textContent: l })));
 +    const held = failure.contains(document.activeElement); // it pressed Retry
@@ -4061,7 +4088,7 @@ new file mode 100644
  ```console
 --- a/website/content/docs/reference/web-ui-settings.md
 +++ b/website/content/docs/reference/web-ui-settings.md
-@@ -150,6 +150,26 @@ cost $0.63, typical time 41 min.` It covers the repositories you can read, so tw
+@@ -150,6 +150,27 @@ cost $0.63, typical time 41 min.` It covers the repositories you can read, so tw
  The [public record]({{< relref "/docs/concepts/record.md#by-workflow" >}}) counts a task in the workflow it **started**
  in, so its numbers differ.
  
@@ -4069,14 +4096,15 @@ new file mode 100644
 +
 +In an open stage of [the Workflows page](#workflows-page), give a setting another value. The page says what that does to
 +the cost of a task, and writes the workflow's entry. **Nothing is saved**: your changes last until you leave or reload the
-+page. To keep them, press **Copy careful** and put the entry in your platform's config, under `workflows`
-+(`spec.workflows` in a `Factory` object), in place of any `careful` there.
++page. To keep them, press **Copy careful**: the entry starts at `workflows:`. Merge it into your platform's config at its
++top level, which is `spec` in a `Factory` object, in place of any `careful` there.
 +
 +| You see | Means |
 +|---|---|
 +| `About $0.12 less per task, if it uses as many tokens as in your last 20 tasks` | The same tokens at the new model's price. The tasks are the last ones that ended in this workflow, in the repositories you can read: two people may see different amounts |
 +| `Maku can't estimate this` | Past tokens don't tell: another effort or judge, more rounds or a split use other ones. Another model has an estimate |
 +| `It has no price for tier-light` | Add the name to [`meter.prices`]({{< relref "/docs/reference/budgets.md" >}}), as you would a served model. Maku knows the price of a name by itself once a task's implementer has run on it |
++| `Maku can't estimate this now` | GitHub did not say whether you can read one of the repositories. An estimate without its tasks would mislead: change the setting again in a moment |
 +| `No finished task shows how many tokens this stage uses` | The stage has not run yet in this workflow, or only before Maku kept its tokens |
 +| The entry | All your settings of this workflow, of its other stages too. The factory has loaded it as it loads its config. What it leaves out [comes from Maku]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}). A workflow of your own is written whole |
 +| `Your platform's config would refuse this` | The reason is under the setting, or under this line, in the words the factory would use at its start |
@@ -4272,7 +4300,6 @@ kubectl get tasks.maku.ogenki.io -A -o json | jq '
 | Point | What the plan does |
 |---|---|
 | The page sends changes, not YAML | The factory writes the entry, so the code that reads a config is the only one that knows its form. `definition` still takes YAML in the short form |
-| "To paste under `spec.workflows`" | The entry starts with `workflows:`, as in the design's picture. It fits a `config.yaml` as it is. In a `Factory` object it goes under `spec`, and the reader page says so |
 | A setting equal to the shipped one | It is not in the entry. `careful: {}` is the answer when nothing differs, and it loads |
 | A workflow written whole under a shipped name | The entry has the short form when that gives the same workflow. What it leaves out then follows Maku's releases. The reader page says so |
 | The workflow of a `loops` row or a template | Its models and efforts can change. For the rest, the page says to write its stages |

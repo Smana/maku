@@ -3628,18 +3628,31 @@ git commit -m "feat(factory): record each run's tokens by kind"
 
 Fault F12. `workflows.<name>.models.scoper` is accepted and documented, and no run reads it. A scoper runs as a `triager`, and `pinModel` looks a model up by that role only. `effort` looks up the stage first, then the role. The model now does the same.
 
+A `loops` row that names a model for `triager` is the other way to give a scoper one. Runs already follow it. Task 4's list left it out, so the workflow's version did not change with it: it is listed now.
+
 **Files:**
-- Modify: `internal/factory/reconciler/implement.go`
+- Modify: `internal/factory/reconciler/implement.go`, `internal/factory/config/workflowsettings.go`
 - Modify: `website/content/docs/reference/config.md`, `website/content/docs/operate/upgrading.md`
-- Test: `internal/factory/reconciler/models_test.go`
+- Test: `internal/factory/reconciler/models_test.go`, `internal/factory/config/resolvedhash_test.go`
 
 **Interfaces:**
 - Consumes: `(*Config).ModelFor(workflow, dataClass, role, tier string) string`, `runs.Spec.Persona` (the stage) and `runs.Spec.Role` (the role its token is minted for)
 - Produces: nothing new. `(*Reconciler).pinModel(cfg *config.Config, t *v1alpha1.Task, s *runs.Spec) string` keeps its signature
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Step 1: Write the failing tests**
 
 ````diff
+--- a/internal/factory/config/resolvedhash_test.go
++++ b/internal/factory/config/resolvedhash_test.go
+@@ -67,6 +67,8 @@ func TestWorkflowHash(t *testing.T) {
+ 		"a budget":             {"workflows: {careful: {budget: standard}}", false},
+ 		"the stall steps":      {"loops: {default: {stallSteps: 90}}", false},
+ 		"a row's model":        {"loops: {careful: {models: {reviewer: {standard: gemini-standard}}}}", false},
++		"its scoper's model, from a triager's row":    {"loops: {default: {models: {triager: {standard: gemini-standard}}}}", false},
++		"a triager's row, but its scoper has a model": {"workflows: {careful: {models: {scoper: gemini-standard}}}\nloops: {default: {models: {triager: {standard: gemini-standard}}}}", false},
+ 	} {
+ 		t.Run(name, func(t *testing.T) {
+ 			if got := mustParse(t, metered+tc.file+"\n").WorkflowHash(WorkflowCareful); (got == was) != tc.same {
 --- a/internal/factory/reconciler/models_test.go
 +++ b/internal/factory/reconciler/models_test.go
 @@ -178,6 +178,37 @@ func TestPinModelForEveryRole(t *testing.T) {
@@ -3682,13 +3695,19 @@ Fault F12. `workflows.<name>.models.scoper` is accepted and documented, and no r
  func investigator(r *Reconciler, t *v1alpha1.Task) runs.Spec {
 ````
 
-- [ ] **Step 2: See it fail**
+- [ ] **Step 2: See them fail**
 
 ```bash
 go test ./internal/factory/reconciler -run TestTheScoperRunsOnTheModelItsWorkflowNames -count=1
 ```
 
 Expected: two cases fail. `named by its stage` says `model "agent-default" source "tier", want "gemini-standard" "classModels"`.
+
+```bash
+go test ./internal/factory/config -run TestWorkflowHash -count=1
+```
+
+Expected: `its scoper's model, from a triager's row` fails: the version is the same with the row and without it.
 
 - [ ] **Step 3: Look the model up by the stage first**
 
@@ -3717,10 +3736,31 @@ A role of the platform's own was already looked up by its name, and still never 
  	}
 ````
 
-- [ ] **Step 4: See it pass**
+And list the row that names it:
+
+````diff
+--- a/internal/factory/config/workflowsettings.go
++++ b/internal/factory/config/workflowsettings.go
+@@ -115,7 +115,11 @@ func (c *Config) WorkflowSettings(name string) []WorkflowSetting {
+ 	}
+ 	models := c.rowOf(row).Models
+ 	for _, role := range slices.Sorted(maps.Keys(models)) {
+-		if p.Models[role] != "" || !slices.Contains(roles, role) { // the workflow's own model wins (ModelFor)
++		stage := role
++		if role == "triager" && slices.Contains(roles, "scoper") { // a scoper runs as one
++			stage = "scoper"
++		}
++		if p.Models[role] != "" || p.Models[stage] != "" || !slices.Contains(roles, stage) { // the workflow's own model wins (ModelFor)
+ 			continue
+ 		}
+ 		for _, tier := range slices.Sorted(maps.Keys(models[role])) {
+````
+
+- [ ] **Step 4: See them pass**
 
 ```bash
 go test ./internal/factory/reconciler -run 'Model|Scoper|Split|Custom|Verifier' -count=1
+go test ./internal/factory/config -run 'Workflow|Shipped' -count=1
 ```
 
 - [ ] **Step 5: Say it on the pages**
@@ -3794,7 +3834,7 @@ bash hack/claims.sh
 - [ ] **Step 6: Commit**
 
 ```bash
-git add internal/factory/reconciler website/content/docs
+git add internal/factory/reconciler internal/factory/config website/content/docs
 git commit -m "fix(factory): run the scoper on the model its workflow names"
 ```
 

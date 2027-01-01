@@ -44,7 +44,8 @@ The merged counts and costs in the picture are the reference platform's, on 23 D
   into up to 4 parts", "with code search", "2 rounds". A stage that runs only where a repository asks is dashed.
 - **"Yours"** marks a setting you wrote. The rest comes from the shipped workflow.
 - **The ceiling**, and where the workflow is the default: "default in 5 repositories".
-- **The arrow** to the next workflow, "If it fails, moves to careful once, up to $13.60", or nothing when a failed task goes to a person.
+- **The arrow** to the next workflow says "if it fails", and the row it points to has the name and the ceiling. When the next one is not the row
+  below, a sentence says it in full: "If it fails, moves to careful once, up to $13.60". Nothing when a failed task goes to a person.
 
 On a phone the stages stack in one column, and nothing scrolls sideways (checked at 390 px).
 
@@ -62,6 +63,7 @@ Once its settings have changed, the row has two lines:
 - **"Moved on"** keeps the percentage honest. On the public record of 23 December, 66 of the 109 tasks that stayed in `standard` merged (61%), but
   145 had started there, which makes 46%.
 - "Typical" is the median of the merged tasks, from ten on, as on the public record. Time runs from the task's first run to its merge.
+  Both include what a task did in another workflow before it moved on, so `careful` by itself costs less than its row says: the reader page says so.
 - A change is a new hash of the workflow (WS13), whether you made it or an upgrade did: "Since an upgrade". Nothing records the day it was made, so
   the line gives its first run. With no task ended before it, there is nothing to compare, and the row keeps one line.
 - A new model behind the same name is not a change: Maku doesn't see it. Nor is another model for a budget (`tiers`): the hash covers the workflow's
@@ -78,7 +80,7 @@ Clicking a stage opens its settings under the row. Changing one shows two things
 
 | Shown | From |
 |---|---|
-| An estimate: "About $0.12 less per task, if it uses as many tokens as in your last 20 tasks. This says nothing about quality." | The dry run, taught to price a model from the tokens each run records (WS13). For an effort, a number of rounds or another judge: "Maku can't estimate this". A model without a price is named |
+| An estimate: "About $0.12 less per task, if it uses as many tokens as in your last 20 tasks. This says nothing about quality." | The dry run, taught to price a model from the tokens each run records (WS13). For an effort, a number of rounds or another judge: "Maku can't estimate this". A model without a price is named. When GitHub does not say whether you can read a repository, there is no estimate: it would miss some of your tasks |
 | The workflow's whole entry, in its short form | The same code that reads the config, so what you copy loads. A change that would be refused shows why |
 
 **Copy careful** copies the entry, which starts with `workflows:`. Paste it under `spec` in the `Factory` object, in place of any `careful` there. **Back to

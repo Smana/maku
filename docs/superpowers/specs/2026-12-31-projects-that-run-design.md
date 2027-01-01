@@ -90,14 +90,15 @@ An issue starts when every row below holds. The page shows the first one that do
 | A place is free | "Next in line" |
 
 **Start anyway** is offered on every row from the circle to the blockers, in the issue's room: one click from its card, so the page itself
-keeps one strong button at a time. A room, its comments and Slack never name an issue of another repository: they say "an issue in
-another repository", because not everybody who reads the room may read that one.
+keeps one strong button at a time. A room, its comments and its Slack thread never name an issue of another repository: they say "an
+issue in another repository", because not everybody who reads the room may read that one. The project's page and its card in Slack do name it, to
+someone who may read it: the broker filters each for its reader, and the card for its channel.
 
 A blocker is done when:
 
 | The blocker is in | It is done once |
 |---|---|
-| The same repository | Merged, or closed as completed by anyone, and not reverted since |
+| The same repository | Merged, or closed as completed by anyone, and not reverted since. Not once it is reopened and a new task works on it |
 | Another repository that publishes releases | A version contains its merge, and that version's checks have passed |
 | Another repository that does not | Same as in the same repository |
 | A repository Maku does not serve | Closed as completed, if Maku can read it |
@@ -162,12 +163,12 @@ labels on. If GitHub fails halfway, pressing it again creates only what is missi
 
 ## Phases
 
-One plan each. Each one is useful alone.
+One plan each, and two for phase 2: the factory first, then the page. Each phase is useful alone.
 
 | Phase | What you get | Done when |
 |---|---|---|
 | [0](../plans/2026-12-31-projects-that-run-phase0-app-links-plan.md) | An answer: can the App link two issues in two repositories? | Tried on two test repositories. If not, your coding agent creates the links with your account, and phase 4 says so |
-| [1](../plans/2026-12-31-projects-that-run-phase1-page-by-step-plan.md) | The page by step, with every reason. Nothing starts yet | A project written by hand on GitHub shows its steps, across two repositories |
+| [1](../plans/2026-12-31-projects-that-run-phase1-page-by-step-plan.md) | The page by step, with every reason that needs no Start. Nothing starts yet | A project written by hand on GitHub shows its steps, across two repositories |
 | 2 | Start, the amount, pause | A project of five issues in one repository runs from one Start |
 | 3 | Releases and the handover | One real feature goes from `maku` to `ai-native-ref` |
 | 4 | One handoff for several repositories | One real feature goes from your coding agent to `cloud-native-ref` with one Start |
@@ -179,7 +180,7 @@ One plan each. Each one is useful alone.
 | A wrong plan spends the whole amount | Every pull request still waits for its repository's rules. Pause stops the rest |
 | A blocker is hidden from Maku, and its issue starts too early | Maku compares GitHub's count with what it can read, and waits when they differ, even once that blocker is closed. You start the issue from its room |
 | Text from one private repository reaches another | Only between repositories this Maku serves, for one owner. The docs say so |
-| A task already running when its blocker is reverted | It keeps running, and its room and the project page say so. You decide |
+| A task already running when its blocker is reverted | It keeps running. The project page shows that the blocker's change was reverted, and you decide |
 
 ## Left out
 
