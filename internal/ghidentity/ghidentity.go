@@ -35,7 +35,11 @@ type Resolver struct {
 	IDOf    func(ctx context.Context, repo, login string) (int64, error)
 	IDPID   string
 	TTL     time.Duration
-	Now     func() time.Time
+	// NegativeTTL caps how long an unlinked (empty login) answer stays cached; zero defaults
+	// to 5s, and values above TTL are clamped to TTL so a link written by another process
+	// takes effect promptly without waiting for the full TTL.
+	NegativeTTL time.Duration
+	Now         func() time.Time
 
 	mu         sync.Mutex
 	sfActive   singleflight.Group
@@ -55,6 +59,24 @@ type entry struct {
 
 // defaultMaxEntries bounds the cache; when it is full the oldest entry is dropped.
 const defaultMaxEntries = 10_000
+
+// defaultNegativeTTL caps unlinked cache entries so linking GitHub in another process is visible
+// quickly while still coalescing short bursts.
+const defaultNegativeTTL = 5 * time.Second
+
+func (r *Resolver) loginTTL(login string) time.Duration {
+	if login != "" {
+		return r.TTL
+	}
+	neg := r.NegativeTTL
+	if neg <= 0 {
+		neg = defaultNegativeTTL
+	}
+	if r.TTL < neg {
+		return r.TTL
+	}
+	return neg
+}
 
 // CheckActive is nil when sub is an active user, ErrInactive when it is not, and another
 // error when the source cannot say. Both answers are cached for TTL; a failure is not, so the caller
@@ -133,15 +155,15 @@ func (r *Resolver) CachedLogin(sub string) (string, bool) {
 	r.mu.Lock()
 	e := r.cache[sub]
 	r.mu.Unlock()
-	if !e.at.IsZero() && now.Sub(e.at) < r.TTL {
+	if !e.at.IsZero() && now.Sub(e.at) < r.loginTTL(e.login) {
 		return e.login, true
 	}
 	return "", false
 }
 
 // Login is sub's current GitHub login, "" when sub has no link to the GitHub IdP, or ErrInactive
-// when sub is not an active user. A cached answer stands for TTL; past it a failure is an error
-// and nothing is cached, so the caller fails closed.
+// when sub is not an active user. A cached login stands for TTL (capped by NegativeTTL when
+// unlinked); past it a failure is an error and nothing is cached, so the caller fails closed.
 func (r *Resolver) Login(ctx context.Context, sub, repo string) (string, error) {
 	if sub == "" || r.IDPID == "" {
 		return "", nil
@@ -152,7 +174,7 @@ func (r *Resolver) Login(ctx context.Context, sub, repo string) (string, error) 
 	r.mu.Lock()
 	e := r.cache[sub]
 	r.mu.Unlock()
-	if !e.at.IsZero() && r.Now().Sub(e.at) < r.TTL {
+	if !e.at.IsZero() && r.Now().Sub(e.at) < r.loginTTL(e.login) {
 		return e.login, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -163,7 +185,7 @@ func (r *Resolver) Login(ctx context.Context, sub, repo string) (string, error) 
 		e := r.cache[sub]
 		gen := r.gen
 		r.mu.Unlock()
-		if !e.at.IsZero() && r.Now().Sub(e.at) < r.TTL {
+		if !e.at.IsZero() && r.Now().Sub(e.at) < r.loginTTL(e.login) {
 			return loginFlightResult{login: e.login, repo: repo}, nil
 		}
 		fctx := context.WithoutCancel(ctx)

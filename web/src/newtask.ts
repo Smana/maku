@@ -272,6 +272,17 @@ export async function readRefusal(r: Response): Promise<RefusalBody> {
   }
 }
 
+const plannerInvalidCopy =
+  "Maku couldn't shape a valid plan for this request. Try rephrasing, pick a repository, or click Plan again.";
+
+function isPlannerInvalid(ref: RefusalBody): boolean {
+  return ref.error === "planner_invalid" || (ref.message?.trimStart().startsWith("the plan is not the shape the contract asks for") ?? false);
+}
+
+function refusalMessage(ref: RefusalBody, fallback: string): string {
+  return isPlannerInvalid(ref) ? plannerInvalidCopy : ref.message || fallback;
+}
+
 // offers is each New task form's way to add repositories to its picker.
 const offers = new WeakMap<HTMLElement, (names: string[]) => void>();
 
@@ -301,8 +312,13 @@ export interface TaskProject {
   title: string;
 }
 
-// projectHooks is each New task form's way to take or drop its project, and to say one line.
-const projectHooks = new WeakMap<HTMLElement, { set: (p: TaskProject | null) => void; say: (msg: string) => void; restore: () => void }>();
+// projectHooks is each New task form's way to take or drop its project, prefill its repository, and say one line.
+const projectHooks = new WeakMap<HTMLElement, {
+  set: (p: TaskProject | null) => void;
+  prefillRepository: (repo: string) => void;
+  say: (msg: string) => void;
+  restore: () => void;
+}>();
 
 // setTaskProject names the project form files into, or with null drops it. The form has no
 // project picker: the project page's New task link is the one way in.
@@ -329,9 +345,10 @@ export async function prefillTaskProject(form: HTMLElement, id: string, get: typ
   try {
     const r = await api(`/api/projects/${encodeURIComponent(id)}`, {}, get);
     if (r.ok) {
-      const v = (await r.json()) as { id?: string; title?: string; state?: string };
+      const v = (await r.json()) as { id?: string; title?: string; state?: string; repository?: string };
       if (v.id === id && v.state === "open") {
         hooks.set({ id, title: v.title ?? "" });
+        if (v.repository) hooks.prefillRepository(v.repository);
         return true;
       }
     }
@@ -571,8 +588,17 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
   dropProject.setAttribute("aria-label", "Remove the project: file this task under no project");
   projectLine.append("Project: ", projectName, " ", dropProject);
   form.insertBefore(projectLine, controlsRow);
+  const prefillRepository = (repo: string) => {
+    const normalized = uniqueRepositories([repo])[0];
+    if (!normalized || repository.value !== "") return;
+    offer([normalized]);
+    repository.value = normalized;
+    syncTips();
+    keep();
+    checkStale();
+  };
   let unread = ""; // the kept draft's plan, until the form opens
-  projectHooks.set(root, { set: setProject, say: showNotice, restore: () => {
+  projectHooks.set(root, { set: setProject, prefillRepository, say: showNotice, restore: () => {
     loadTips();
     if (!unread) return;
     currentId = unread;
@@ -790,7 +816,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
           renderNotLinked();
           return;
         }
-        showNotice(ref.message || `Could not check the plan (${r.status}).`);
+        showNotice(refusalMessage(ref, `Could not check the plan (${r.status}).`));
         return;
       }
       const checked = (await r.json()) as HandoffCheckResponse;
@@ -820,7 +846,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
           renderNotLinked();
           return;
         }
-        showNotice(ref.message || `Could not plan the task (${r.status}).`, near);
+        showNotice(refusalMessage(ref, `Could not plan the task (${r.status}).`), near);
         return;
       }
       const h = (await r.json()) as HandoffCreateResponse;
@@ -875,7 +901,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
           renderNotLinked();
           return;
         }
-        let said = ref.message;
+        let said = isPlannerInvalid(ref) ? plannerInvalidCopy : ref.message;
         let beside = near;
         if (ref.error && STOPPED.has(ref.error)) {
           await checkHandoff(id); // GitHub has some of the issues: the plan shows which, with links

@@ -768,6 +768,98 @@ describe("New task into a project", () => {
     await prefillTaskProject(form, "../etc", never as unknown as typeof fetch);
     expect(never).not.toHaveBeenCalled(); // an id that is none asks nothing
   });
+
+  it("pre-selects the project's repository (lowercased) when on Auto and preserves it across offerServedRepositories", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/projects/lu5ell45") {
+        return jsonResp({ id: "lu5ell45", title: "Project test: v0.68 verification", state: "open", repository: "Smana/maku-agent-ready-demo" });
+      }
+      if (url === "/api/handoffs/repositories") {
+        return jsonResp({ repositories: ["Smana/maku", "Smana/maku-agent-ready-demo"] });
+      }
+      return jsonResp({}, 404);
+    });
+    const root = newTaskForm(get as unknown as typeof fetch);
+    const select = root.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+    expect(select.value).toBe("");
+
+    await prefillTaskProject(root, "lu5ell45", get as unknown as typeof fetch);
+    expect(select.value).toBe("smana/maku-agent-ready-demo");
+    expect([...select.options].map((o) => o.value)).toEqual(["", "smana/maku-agent-ready-demo"]);
+    expect(JSON.parse(sessionStorage.getItem(draftKey) ?? "{}")).toMatchObject({
+      repository: "smana/maku-agent-ready-demo",
+      project: { id: "lu5ell45", title: "Project test: v0.68 verification" },
+    });
+
+    await offerServedRepositories(root, get as unknown as typeof fetch);
+    expect(select.value).toBe("smana/maku-agent-ready-demo");
+    expect([...select.options].map((o) => o.value)).toEqual(["", "smana/maku", "smana/maku-agent-ready-demo"]);
+  });
+
+  it("does not overwrite an already-selected repository when prefilling a project", async () => {
+    const get = vi.fn(async (url: string) =>
+      url === "/api/projects/lu5ell45"
+        ? jsonResp({ id: "lu5ell45", title: "Project test", state: "open", repository: "Smana/maku-agent-ready-demo" })
+        : jsonResp({}, 404));
+    const root = newTaskForm(get as unknown as typeof fetch, ["Smana/maku"]);
+    const select = root.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+    select.value = "smana/maku";
+    select.dispatchEvent(new Event("change"));
+
+    await prefillTaskProject(root, "lu5ell45", get as unknown as typeof fetch);
+    expect(select.value).toBe("smana/maku");
+    expect(root.querySelector(".new-task-project")?.textContent).toContain("Project: Project test");
+  });
+});
+
+describe("friendly planner_invalid error message", () => {
+  const friendly = "Maku couldn't shape a valid plan for this request. Try rephrasing, pick a repository, or click Plan again.";
+  const rawContract = "the plan is not the shape the contract asks for (gaps[0].id: no issue body has a [NEEDS CLARIFICATION: g1 <question>] marker; add it in its section, or remove the gap if nothing needs asking); ask again";
+
+  it("replaces planner_invalid contract diagnostics on POST /api/handoffs with friendly retry copy", async () => {
+    const get = vi.fn(async () => jsonResp({ error: "planner_invalid", message: rawContract }, 400));
+    const root = newTaskForm(get as unknown as typeof fetch);
+    root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "add dark mode";
+    root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+
+    await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toBe(friendly));
+    expect(root.querySelector(".notice")?.textContent).not.toContain("gaps[0].id");
+    expect(root.querySelector(".notice")?.textContent).not.toContain("[NEEDS CLARIFICATION:");
+  });
+
+  it("replaces raw contract-shape error messages even when error code is absent", async () => {
+    const get = vi.fn(async () => jsonResp({ message: rawContract }, 400));
+    const root = newTaskForm(get as unknown as typeof fetch);
+    root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "add dark mode";
+    root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+
+    await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toBe(friendly));
+  });
+
+  it("replaces planner_invalid contract diagnostics on POST /api/handoffs/{id}/check", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true, repository: "acme/web" });
+      return jsonResp({ error: "planner_invalid", message: rawContract }, 400);
+    });
+    const root = newTaskForm(get as unknown as typeof fetch);
+    root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "add dark mode";
+    root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+
+    await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toBe(friendly));
+  });
+
+  it("keeps other actionable refusal messages intact", async () => {
+    for (const [status, error, message] of [
+      [403, "no_write", "You do not have write access to acme/web."],
+      [429, "daily_plans_reached", "You have used today's plans. Try again after 00:00 UTC."],
+    ] as const) {
+      const get = vi.fn(async () => jsonResp({ error, message }, status));
+      const root = newTaskForm(get as unknown as typeof fetch);
+      root.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "add dark mode";
+      root.querySelector<HTMLFormElement>("form.new-task-form")!.requestSubmit();
+      await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toBe(message));
+    }
+  });
 });
 
 describe("from the request to its room", () => {

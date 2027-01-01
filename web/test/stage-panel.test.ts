@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { stagePanel } from "../src/stage-panel";
+import { agentPrompt, stagePanel } from "../src/stage-panel";
 import { estimateWords, type Estimate } from "../src/stage-settings";
 import { mountWorkflows, type Stage, type Workflow } from "../src/workflows-page";
 
@@ -106,12 +106,15 @@ describe("a stage's controls", () => {
 describe("trying a change", () => {
   const cheaper = careful(scoper, tester, implementer, judge, { ...mine, model: "tier-light" });
 
-  it("says what it does to the cost of a task, and gives the entry to copy", async () => {
-    const writeText = vi.fn(async () => {});
+  it("says what it does to the cost of a task, and gives the entry and agent prompt to copy", async () => {
+    const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const t = await open("reviewer", careful(), () => answers(cheaper, { usdPerTask: -0.12 }));
     expect(t.says()).toBe("Change a setting to see what it does to the cost of a task.");
-    expect([t.panel.querySelector("pre")!.hidden, t.button("Copy careful")]).toEqual([true, undefined]);
+    expect([t.panel.querySelector("pre")!.hidden, t.button("Copy careful"), t.button("Copy agent prompt")]).toEqual([true, undefined, undefined]);
+    expect(t.panel.querySelector(".stage-change")?.textContent).toBe(
+      "Nothing is saved here: to keep a change, put this entry under Factory.spec.workflows (replacing any careful entry), or paste the agent prompt into your coding agent. Docs ↗",
+    );
     t.choose("Model", "tier-light");
     await vi.waitFor(() => expect(t.says()).toBe("About $0.12 less per task, if it uses as many tokens as in your last 20 tasks. This says nothing about quality."));
     expect(t.sent).toEqual([{ workflow: "careful", changes: { reviewer: { model: "tier-light" } } }]);
@@ -119,6 +122,11 @@ describe("trying a change", () => {
     expect([t.panel.querySelector("pre")!.hidden, t.panel.querySelector("pre")!.textContent]).toEqual([false, ENTRY]);
     t.button("Copy careful")!.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(ENTRY));
+    t.button("Copy agent prompt")!.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(agentPrompt("careful", ENTRY)));
+    const copiedPrompt = writeText.mock.calls.at(-1)![0];
+    expect(copiedPrompt).toContain("`Factory.spec.workflows.careful`");
+    expect(copiedPrompt).toContain("```yaml\n" + ENTRY.trimEnd() + "\n```");
   });
 
   it("keeps the changes of each stage while the page is open, and drops one that is put back", async () => {
@@ -150,8 +158,10 @@ describe("trying a change", () => {
     await vi.waitFor(() => expect(waiting).toHaveLength(2));
     expect(t.sent.map((b) => b.changes.reviewer)).toEqual([{ maxRounds: 1 }, { maxRounds: 4 }]);
     expect(t.button("Copy careful")?.disabled ?? true).toBe(true);
+    expect(t.button("Copy agent prompt")?.disabled ?? true).toBe(true);
     waiting[1]();
     await vi.waitFor(() => expect(t.button("Copy careful")?.disabled).toBe(false));
+    expect(t.button("Copy agent prompt")?.disabled).toBe(false);
     expect(t.says()).toMatch(/^About \$0\.40 less per task/);
   });
 
@@ -196,7 +206,8 @@ describe("trying a change", () => {
     const splits = t.control("Splits");
     expect([splits.getAttribute("aria-invalid"), splits.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent)])
       .toEqual(["true", ["was into up to 4 parts", line]]);
-    expect([t.says(), t.button("Copy careful"), t.panel.querySelector(".stage-refusals")!.textContent]).toEqual(["Your platform's config would refuse this.", undefined, ""]);
+    expect([t.says(), t.button("Copy careful"), t.button("Copy agent prompt"), t.panel.querySelector(".stage-refusals")!.textContent]).toEqual(["Your platform's config would refuse this.", undefined, undefined, ""]);
+    expect(t.button("Reset")?.classList.contains("btn-warn")).toBe(true);
     expect(t.control("Model").hasAttribute("aria-invalid")).toBe(false);
   });
 
@@ -235,12 +246,17 @@ describe("trying a change", () => {
     await vi.waitFor(() => expect(t.says()).toMatch(/^About \$0\.30 less per task/));
   });
 
-  it("marks edited stage boxes across stages and resets the whole workflow", async () => {
+  it("marks edited stage boxes across stages and resets the whole workflow from card or panel", async () => {
     const t = await open("reviewer", careful(), () => answers(cheaper, { usdPerTask: -0.12 }));
-    const reset = t.app.querySelector<HTMLButtonElement>("button.btn-quiet.workflow-reset")!;
+    const reset = t.app.querySelector<HTMLButtonElement>(".workflow-top button.btn-warn.workflow-reset")!;
+    const panelReset = () => t.panel.querySelector<HTMLButtonElement>(".stage-acts button.btn-warn.stage-reset")!;
     expect(reset).not.toBeNull();
     expect(reset.textContent).toBe("Reset");
     expect(reset.hidden).toBe(true);
+    expect(panelReset()).not.toBeNull();
+    expect(panelReset().dataset.act).toBe("reset-workflow");
+    expect(panelReset().getAttribute("aria-label")).toBe("Reset changes in careful");
+    expect(panelReset().hidden).toBe(true);
     expect(t.box("reviewer").dataset.edited).toBeUndefined();
     expect(t.box("reviewer").querySelector(".stage-edited")).toBeNull();
 
@@ -250,34 +266,53 @@ describe("trying a change", () => {
     expect(t.box("reviewer").querySelector("strong > .stage-edited")?.textContent).toBe("edited");
     expect(t.box("reviewer").querySelector("strong > .stage-edited + .stage-chevron")).not.toBeNull();
     expect(reset.hidden).toBe(false);
+    expect(panelReset().hidden).toBe(false);
 
     t.box("scoper").click();
     t.choose("Splits", "never");
     await vi.waitFor(() => expect(t.sent).toHaveLength(2));
     expect([t.box("reviewer").dataset.edited, t.box("scoper").dataset.edited]).toEqual(["true", "true"]);
     expect(t.box("scoper").querySelector(".stage-edited")?.textContent).toBe("edited");
+    expect(panelReset().hidden).toBe(false);
 
     t.choose("Splits", "into up to 4 parts");
     await vi.waitFor(() => expect(t.box("scoper").dataset.edited).toBeUndefined());
     expect(t.box("scoper").querySelector(".stage-edited")).toBeNull();
     expect(t.box("reviewer").dataset.edited).toBe("true");
     expect(reset.hidden).toBe(false);
+    expect(panelReset().hidden).toBe(false);
 
+    // Reset via the card-level warm-amber Reset button clears all edits.
     t.box("reviewer").click();
     reset.click();
     expect(t.box("reviewer").dataset.edited).toBeUndefined();
     expect(t.box("reviewer").querySelector(".stage-edited")).toBeNull();
     expect(reset.hidden).toBe(true);
+    expect(panelReset().hidden).toBe(true);
     expect(t.control("Model").selectedOptions[0].text).toBe("gemini-standard");
     expect(t.says()).toBe("Change a setting to see what it does to the cost of a task.");
     expect(t.panel.querySelector("pre")!.hidden).toBe(true);
     expect(t.button("Copy careful")).toBeUndefined();
+    expect(t.button("Copy agent prompt")).toBeUndefined();
+
+    // Reset via the stage-panel warm-amber Reset button clears all edits across stages too.
+    t.choose("Model", "tier-light");
+    await vi.waitFor(() => expect(panelReset().hidden).toBe(false));
+    t.box("scoper").click();
+    t.choose("Splits", "never");
+    await vi.waitFor(() => expect(t.box("scoper").dataset.edited).toBe("true"));
+    panelReset().click();
+    expect([t.box("reviewer").dataset.edited, t.box("scoper").dataset.edited]).toEqual([undefined, undefined]);
+    expect(reset.hidden).toBe(true);
+    expect(panelReset().hidden).toBe(true);
+    expect(t.panel.querySelector<HTMLElement>(".stage-acts")!.hidden).toBe(true);
+    expect(t.says()).toBe("Change a setting to see what it does to the cost of a task.");
   });
 
   it("ignores an in-flight dry-run response that settles after Reset", async () => {
     let finish!: () => void;
     const t = await open("reviewer", careful(), () => new Promise((done) => { finish = () => done(answers(cheaper, { usdPerTask: -0.2 })); }));
-    const reset = t.app.querySelector<HTMLButtonElement>("button.btn-quiet.workflow-reset")!;
+    const reset = t.app.querySelector<HTMLButtonElement>(".workflow-top button.btn-warn.workflow-reset")!;
     t.choose("Model", "tier-light");
     await vi.waitFor(() => expect(t.says()).toBe("Estimating…"));
     reset.click();

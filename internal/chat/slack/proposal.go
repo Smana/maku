@@ -926,7 +926,7 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 	// alone are told to start their own.
 	if author := threadAuthor(prev, msgs, a); author != "" && author != ev.User {
 		unlock()
-		return a.orient(ctx, ev.Channel, thread, ev.User, chat.NotAuthorLine, "not_author")
+		return a.orient(ctx, ev, thread, chat.NotAuthorLine, "not_author")
 	}
 	if prev != nil && prev.Rev >= maxProposalRevisions {
 		if !say(proposalCappedLine) {
@@ -960,7 +960,7 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 		}
 		return a.refusedLine(ctx, ev.Channel, thread, noPlannerLine)
 	}
-	if code := a.planFailed(ctx, ev.Channel, thread, ev.User, ch.Repositories, err); code != "" {
+	if code := a.planFailed(ctx, ev, thread, ch.Repositories, err); code != "" {
 		st.failed = true
 		return code
 	}
@@ -1168,7 +1168,7 @@ func (a *App) replan(ctx context.Context, ev slackEvent, ch Channel, thread stri
 	}
 	if p.Author != ev.User {
 		// v5 §4.5: only the author's replies edit their proposal; anyone else is told so, alone.
-		return a.orient(ctx, ev.Channel, thread, ev.User, chat.NotAuthorLine, "not_author")
+		return a.orient(ctx, ev, thread, chat.NotAuthorLine, "not_author")
 	}
 	// The reply is the proposal's own from here on: one action, counted before the cap and the planner
 	// are met, since a refusal answers the person who replied and the flow still ran (CD7).
@@ -1202,7 +1202,7 @@ func (a *App) replan(ctx context.Context, ev slackEvent, ch Channel, thread stri
 		OnBehalfOf: "slack:" + a.TeamID + "/" + ev.User,
 		CeilingUSD: ch.MaxCostUSD,
 	})
-	if code := a.planFailed(ctx, ev.Channel, thread, ev.User, ch.Repositories, err); code != "" {
+	if code := a.planFailed(ctx, ev, thread, ch.Repositories, err); code != "" {
 		st.failed = true
 		return code
 	}
@@ -1422,27 +1422,27 @@ func isNoPlannerErr(err error) bool {
 	return errors.As(err, &r) && strings.TrimSpace(string(r)) == noPlannerLine
 }
 
-func (a *App) planFailed(ctx context.Context, channel, thread, user string, served []string, err error) string {
+func (a *App) planFailed(ctx context.Context, ev slackEvent, thread string, served []string, err error) string {
 	var r Refused
 	switch {
 	case err == nil:
 		return ""
 	case isNoPlannerErr(err):
-		return a.refusedLine(ctx, channel, thread, planUnsupported)
+		return a.refusedLine(ctx, ev.Channel, thread, planUnsupported)
 	case errors.As(err, &r):
-		code, line, passing := notProposed(string(r), user, served...)
+		code, line, passing := notProposed(string(r), ev.User, served...)
 		// The reason, never the request's text.
-		a.log().Info("proposal refused", "reason", code, "channel", channel, "user", user)
+		a.log().Info("proposal refused", "reason", code, "channel", ev.Channel, "user", ev.User)
 		if outcome, ok := orientations[code]; ok {
-			return a.orient(ctx, channel, thread, user, line+orientationTail(code, served, a.pageRoot()), outcome)
+			return a.orient(ctx, ev, thread, line+orientationTail(code, served, a.pageRoot()), outcome)
 		}
 		if passing {
-			return a.refusedWith(ctx, channel, thread, line, "error") // a passing failure: the line states the fix
+			return a.refusedWith(ctx, ev.Channel, thread, line, "error") // a passing failure: the line states the fix
 		}
-		return a.refusedWith(ctx, channel, thread, line, "refused")
+		return a.refusedWith(ctx, ev.Channel, thread, line, "refused")
 	}
 	a.log().Warn("intake_plan failed", "err", err)
-	if !a.sayLine(ctx, channel, thread, "Not proposed: the planner could not be reached; mention me again in a minute.") {
+	if !a.sayLine(ctx, ev.Channel, thread, "Not proposed: the planner could not be reached; mention me again in a minute.") {
 		return "error"
 	}
 	return "error"
@@ -1472,12 +1472,15 @@ func orientationTail(code string, served []string, root string) string {
 }
 
 // orient tells the mentioner alone why nothing was proposed (chat.postEphemeral, covered by chat:write),
-// so the thread stays clean; an ephemeral Slack refuses is said in the thread instead. The outcome is
-// the cause's own word, "error" when neither could be said.
-func (a *App) orient(ctx context.Context, channel, thread, user, line, outcome string) string {
-	if err := a.Slack.PostEphemeral(ctx, channel, user, thread, line); err != nil {
-		a.log().Warn("slack ephemeral post failed, answering in the thread", "channel", channel, "err", err)
-		if !a.sayLine(ctx, channel, thread, line) {
+// so the thread stays clean; an ephemeral Slack refuses is said in the thread instead. PostEphemeral
+// targets ev.ThreadTS (empty on a top-level mention, so Slack shows it in the channel timeline rather
+// than hiding it inside an unopened thread with no reply badge), while the public fallback still posts
+// into fallbackThread so it stays threaded on the mention. The outcome is the cause's own word,
+// "error" when neither could be said.
+func (a *App) orient(ctx context.Context, ev slackEvent, fallbackThread, line, outcome string) string {
+	if err := a.Slack.PostEphemeral(ctx, ev.Channel, ev.User, ev.ThreadTS, line); err != nil {
+		a.log().Warn("slack ephemeral post failed, answering in the thread", "channel", ev.Channel, "err", err)
+		if !a.sayLine(ctx, ev.Channel, fallbackThread, line) {
 			return "error"
 		}
 	}

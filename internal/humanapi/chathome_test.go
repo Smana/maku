@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
@@ -80,8 +82,16 @@ type chatHomeBody struct {
 	Linked bool   `json:"linked"`
 	Login  string `json:"login"`
 	Needs  []struct {
-		Kind, What, URL, Room, Channel, Thread string
+		Kind, What, URL, Room, Repository, Channel, Thread string
+		PR, Issue                                          int
 	} `json:"needs"`
+	Projects []struct {
+		ID, Title, Repository, URL string
+		Done, Total, NeedsYou      int
+		SpentMicroUSD              int64
+		ApprovedMicroUSD           int64
+		Restricted                 bool
+	} `json:"projects"`
 	Rooms []struct {
 		Room, Repository, Title, Phase, URL string
 		Restricted                          bool
@@ -143,8 +153,8 @@ func TestChatHome_RequestedReviewInMineAndPrivateTeammateNoStubLeak(t *testing.T
 	if code != http.StatusOK {
 		t.Fatalf("%d %s", code, raw)
 	}
-	if len(got.Needs) != 1 || got.Needs[0].Room != reviewRoom || got.Needs[0].Kind != summary.NeedReview {
-		t.Fatalf("expected requested PR review in chat home needs: %s", raw)
+	if len(got.Needs) != 1 || got.Needs[0].Room != reviewRoom || got.Needs[0].Kind != summary.NeedReview || got.Needs[0].Repository != "Smana/a" {
+		t.Fatalf("expected requested PR review with repository in chat home needs: %s", raw)
 	}
 	if got.RestrictedCount != 0 || strings.Contains(raw, privTeam) || strings.Contains(raw, "secret") {
 		t.Fatalf("private teammate room leaked stub into mine chat home: %s", raw)
@@ -162,7 +172,7 @@ func TestChatHome_LinkedUserNeedsAndRooms(t *testing.T) {
 		needs[n.Room] = i
 	}
 	i, ok := needs[roomID]
-	if !ok || got.Needs[i].Kind != "merge" || got.Needs[i].URL == "" || got.Needs[i].What == "" {
+	if !ok || got.Needs[i].Kind != "merge" || got.Needs[i].URL == "" || got.Needs[i].What == "" || got.Needs[i].Repository != "Smana/a" {
 		t.Fatalf("dev's merge on %s: %s", roomID, raw)
 	}
 	if got.Needs[i].Channel != "C0DOCS" || got.Needs[i].Thread != "1700000000.000100" {
@@ -423,6 +433,131 @@ func TestChatHome_RestrictedRoomsDoNotHidePublicRooms(t *testing.T) {
 		}
 		if strings.Contains(raw, "secret") {
 			t.Fatalf("secret leaked: %s", raw)
+		}
+	})
+}
+
+func TestChatHome_ProjectsVisibilityLock3AndBounds(t *testing.T) {
+	baseAt := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	mkProj := func(id, repo, title string, issue int32, state string, obs time.Time, members ...factoryv1.ProjectMember) factoryv1.Project {
+		p := testProject(id, repo, issue, state, members...)
+		p.Status.Title = title
+		at := metav1.NewTime(obs)
+		p.Status.ObservedAt = &at
+		return p
+	}
+
+	t.Run("Lock 3 off filters private umbrella, private member, and internal room without leaks", func(t *testing.T) {
+		w := world(map[string][]string{"Smana/a": {"dev"}, "Smana/secret": {"dev"}, "Smana/hidden": {"other"}})
+		w.set(func() { w.writes = map[string][]string{"Smana/a": {"dev"}, "Smana/secret": {"dev"}} })
+
+		pubProj := mkProj("p234567a", "Smana/a", "Public rollout", 10, factoryv1.ProjectOpen, baseAt,
+			testMember("Smana/a", 11, "closed", roomID),
+			testMember("Smana/a", 12, "open"),
+		)
+		startAt := metav1.NewTime(baseAt)
+		pubProj.Status.Record = &factoryv1.ProjectRecord{Starts: []factoryv1.ProjectStart{{By: "dev", At: startAt, AmountMicroUSD: 12_000_000}}}
+		pubProj.Status.SpentMicroUSD = 3_500_000
+
+		privUmbrella := mkProj("p234567b", "Smana/secret", "Top Secret Plan", 20, factoryv1.ProjectOpen, baseAt.Add(time.Minute),
+			testMember("Smana/secret", 21, "open"),
+		)
+		mixedMember := mkProj("p234567c", "Smana/a", "Mixed Secret Member", 30, factoryv1.ProjectOpen, baseAt.Add(2*time.Minute),
+			testMember("Smana/a", 31, "open"),
+			testMember("Smana/secret", 32, "open"),
+		)
+		internalRoomProj := mkProj("p234567d", "Smana/a", "Internal Room Project", 40, factoryv1.ProjectOpen, baseAt.Add(3*time.Minute),
+			testMember("Smana/a", 41, "open", roomC),
+		)
+		unreadable := mkProj("p234567e", "Smana/hidden", "Other Team Project", 50, factoryv1.ProjectOpen, baseAt.Add(4*time.Minute))
+		closed := mkProj("p234567f", "Smana/a", "Old Closed Project", 60, factoryv1.ProjectClosed, baseAt.Add(5*time.Minute))
+
+		e := setup(t, withSponsored(sponsoredP), func(s *Server, _ *fanout.Hub, v *hubView) {
+			chatHomeProvider(s, false)
+			w.gate(s)
+			s.PublicURL = "https://rooms.test"
+			s.Visibility = publicRepos{"smana/a": true, "smana/secret": false}
+			pubRoom := repoRoom(roomID, "Smana/a")
+			pubRoom.Status.Task = &v1alpha1.TaskStatus{Phase: "AwaitingHuman", PR: 11, Issue: 11, IssueTitle: "PR 11", IssueAuthor: "dev"}
+			intRoom := repoRoom(roomC, "Smana/a")
+			intRoom.Spec.DataClass = "internal"
+			intRoom.Status.Task = &v1alpha1.TaskStatus{Phase: "Running", Issue: 41, IssueTitle: "Secret task", IssueAuthor: "dev"}
+			s.Rooms = roomClient(t, pubRoom, intRoom)
+			s.Projects = &fakeProjects{items: []factoryv1.Project{pubProj, privUmbrella, mixedMember, internalRoomProj, unreadable, closed}}
+			v.evs = append(v.evs, needsFacts(roomID, 1, envelope.TaskFacts{Phase: "AwaitingHuman",
+				PR: &envelope.PRFact{Number: 11, URL: "https://github.com/Smana/a/pull/11"}}))
+		})
+
+		code, got, raw := chatHomeOf(t, e, "?user=U02")
+		if code != http.StatusOK || !got.Linked {
+			t.Fatalf("%d %s", code, raw)
+		}
+		for _, leak := range []string{"Top Secret Plan", "Mixed Secret Member", "Internal Room Project", "Other Team Project", "Old Closed Project", "p234567e", "p234567f", "Smana/secret"} {
+			if strings.Contains(raw, leak) {
+				t.Fatalf("leaked %q in chat home: %s", leak, raw)
+			}
+		}
+		if len(got.Projects) != 4 {
+			t.Fatalf("got %d projects, want 4: %s", len(got.Projects), raw)
+		}
+		p0 := got.Projects[0]
+		if p0.ID != "p234567a" || p0.Title != "Public rollout" || p0.Repository != "Smana/a" ||
+			p0.Done != 1 || p0.Total != 2 || p0.NeedsYou != 1 ||
+			p0.SpentMicroUSD != 3_500_000 || p0.ApprovedMicroUSD != 12_000_000 ||
+			p0.URL != "https://rooms.test/projects/p234567a" || p0.Restricted {
+			t.Fatalf("public project mismatch: %+v", p0)
+		}
+		for _, idx := range []int{1, 2, 3} {
+			st := got.Projects[idx]
+			if !st.Restricted || st.Title != "" || st.Repository != "" || st.URL != "https://rooms.test/projects/"+st.ID {
+				t.Fatalf("expected restricted stub at %d, got %+v", idx, st)
+			}
+		}
+	})
+
+	t.Run("Lock 3 open, urgent-first sort, and cap at 5", func(t *testing.T) {
+		w := world(map[string][]string{"Smana/a": {"dev"}, "Smana/secret": {"dev"}})
+		w.set(func() { w.writes = map[string][]string{"Smana/a": {"dev"}, "Smana/secret": {"dev"}} })
+
+		var projs []factoryv1.Project
+		for i := range 7 {
+			id := "p23456" + string(rune('a'+i)) + "a"
+			repo := "Smana/a"
+			if i == 6 {
+				repo = "Smana/secret"
+			}
+			var members []factoryv1.ProjectMember
+			if i == 1 {
+				members = []factoryv1.ProjectMember{testMember(repo, int32(100+i), "open", roomID)}
+			}
+			projs = append(projs, mkProj(id, repo, "Proj "+strconv.Itoa(i), int32(10+i), factoryv1.ProjectOpen, baseAt.Add(time.Duration(i)*time.Minute), members...))
+		}
+
+		e := setup(t, withSponsored(sponsoredP), func(s *Server, _ *fanout.Hub, v *hubView) {
+			chatHomeProvider(s, true)
+			w.gate(s)
+			s.PublicURL = "https://rooms.test"
+			rm := repoRoom(roomID, "Smana/a")
+			rm.Status.Task = &v1alpha1.TaskStatus{Phase: "AwaitingHuman", PR: 101, Issue: 101, IssueAuthor: "dev"}
+			s.Rooms = roomClient(t, rm)
+			s.Projects = &fakeProjects{items: projs}
+			v.evs = append(v.evs, needsFacts(roomID, 1, envelope.TaskFacts{Phase: "AwaitingHuman",
+				PR: &envelope.PRFact{Number: 101, URL: "https://github.com/Smana/a/pull/101"}}))
+		})
+
+		code, got, raw := chatHomeOf(t, e, "?user=U02")
+		if code != http.StatusOK || len(got.Projects) != chatHomeMaxProjects {
+			t.Fatalf("code=%d len=%d: %s", code, len(got.Projects), raw)
+		}
+		// Index 1 has NeedsYou=1 so it sorts first; then most recently observed (6, 5, 4, 3).
+		wantIDs := []string{"p23456ba", "p23456ga", "p23456fa", "p23456ea", "p23456da"}
+		for i, want := range wantIDs {
+			if got.Projects[i].ID != want || got.Projects[i].Restricted {
+				t.Fatalf("project[%d] = %+v, want %s", i, got.Projects[i], want)
+			}
+		}
+		if got.Projects[1].Repository != "Smana/secret" || got.Projects[1].Title != "Proj 6" {
+			t.Fatalf("Lock 3 open should expose private project in full: %+v", got.Projects[1])
 		}
 	})
 }

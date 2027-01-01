@@ -39,8 +39,8 @@ func TestMentionRefusalOrients(t *testing.T) {
 			rig.mention("C03", "1729.0001", "<@U0BOT> "+mentionWords)
 
 			w := rig.slack.whispers()
-			if len(w) != 1 || w[0].channel != "C03" || w[0].user != "U02DEF" || w[0].thread != "1729.0001" {
-				t.Fatalf("want one ephemeral to the mentioner in the thread, got %+v", w)
+			if len(w) != 1 || w[0].channel != "C03" || w[0].user != "U02DEF" || w[0].thread != "" {
+				t.Fatalf("want one top-level channel ephemeral to the mentioner (thread=\"\"), got %+v", w)
 			}
 			for _, s := range tc.want {
 				if !strings.Contains(w[0].text, s) {
@@ -55,6 +55,32 @@ func TestMentionRefusalOrients(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("an in-thread mention posts its ephemeral in that thread", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, refusal, outcome string
+		}{
+			{"repository_not_served_here", "repository_not_served_here: runlore isn't served here (served: Smana/ai-native-ref); an operator adds it to the repositories served here", "repo_not_served"},
+			{"not_linked", "not_linked: your account is not linked to GitHub; link it first", "not_linked"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rig, _ := withProposals(t)
+				rig.broker.handoffErr = Refused(tc.refusal)
+				rig.threadMention("U02DEF", "1729.9001", mentionWords)
+
+				w := rig.slack.whispers()
+				if len(w) != 1 || w[0].channel != "C03" || w[0].user != "U02DEF" || w[0].thread != proposalThreadTS {
+					t.Fatalf("want one ephemeral inside the existing thread %q, got %+v", proposalThreadTS, w)
+				}
+				if posts := rig.posts(); len(posts) != 0 {
+					t.Fatalf("the thread must stay clean, got %+v", posts)
+				}
+				if got := rig.metrics.count("events", tc.outcome); got != 1 {
+					t.Fatalf("outcome %q counted %d times: %v", tc.outcome, got, rig.metrics.counted("events"))
+				}
+			})
+		}
+	})
 
 	t.Run("a failed ephemeral falls back to the thread", func(t *testing.T) {
 		rig, _ := withProposals(t)
