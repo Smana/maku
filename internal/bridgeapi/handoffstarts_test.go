@@ -33,10 +33,10 @@ func TestHandoffStartIsTheFactorysToRead(t *testing.T) {
 	s, _, _ := newServer(t)
 	at := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
 	s.HandoffStarts, s.LinkReader = startTable{"smana/maku#512": {Repository: "smana/maku", Issue: 512, Handoff: "h1", Sub: "zsub1",
-		Login: "dev", Labels: []string{"factory/ready"}, StartedAt: at}}, factory
+		Login: "dev", Labels: []string{"factory/ready"}, StepUpShown: true, StartedAt: at}}, factory
 	h := s.Routes()
 	rec := call(t, h, http.MethodGet, "/v1/handoff-starts?repository=Smana/maku&issue=512", "sys:"+factory, nil)
-	want := `{"handoff":"h1","repository":"smana/maku","issue":512,"sub":"zsub1","labels":["factory/ready"],"startedAt":"2026-11-25T09:00:00Z"}` + "\n"
+	want := `{"handoff":"h1","repository":"smana/maku","issue":512,"sub":"zsub1","labels":["factory/ready"],"stepUpShown":true,"startedAt":"2026-11-25T09:00:00Z"}` + "\n"
 	if rec.Code != http.StatusOK || rec.Body.String() != want {
 		t.Fatalf("the factory's read: %d %s", rec.Code, rec.Body)
 	}

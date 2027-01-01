@@ -5,6 +5,7 @@ package humanapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,4 +108,52 @@ func TestAChannelsCeilingHoldsOnEveryWorkflow(t *testing.T) {
 			t.Errorf("a workflow of $%v under a channel's $2 may spend $%v, want %v", workflow, got, want)
 		}
 	}
+}
+
+// Only a start that showed what a stepped-up task may cost lets its tasks step up by themselves: the record says which.
+func TestAStartRecordsWhetherItShowedTheStepUp(t *testing.T) {
+	shown := func(r planRig) []bool {
+		var out []bool
+		for _, rec := range r.starts.recs {
+			out = append(out, rec.StepUpShown)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name, body string
+		cat        CatalogueSource
+		want       bool
+	}{
+		{"a workflow with a next one", `{}`, pricedCatalogue{}, true},
+		{"a picked workflow with a next one", `{"workflow":"quick"}`, pricedCatalogue{}, true},
+		{"the deepest workflow", `{"workflow":"careful"}`, pricedCatalogue{}, false},
+		{"a factory that names no amount", `{}`, carefulCatalogue{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newPlanRigOn(t, tc.cat, threeSlices[0])
+			readAnswer[handoffStartResponse](t, r.post(t, "dev", "/start", tc.body), http.StatusCreated)
+			if got := shown(r); !slices.Equal(got, []bool{tc.want}) {
+				t.Fatalf("shown = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	t.Run("a coding agent's form", func(t *testing.T) {
+		r := newPlanRigOn(t, pricedCatalogue{}, threeSlices[0])
+		r.askStart(t, "", map[string]any{"action": "accept", "content": map[string]any{"start": true}})
+		if got := shown(r); !slices.Equal(got, []bool{true}) {
+			t.Fatalf("shown = %v, want true", got)
+		}
+	})
+	// GitHub stopped the first press, and the factory named no amount at the second: each issue keeps what its own press showed.
+	t.Run("a start that goes on later", func(t *testing.T) {
+		r := newPlanRigOn(t, pricedCatalogue{}, threeSlices...)
+		r.github.down = func(title string) bool { return title == threeSlices[2] }
+		r.start(t, http.StatusServiceUnavailable)
+		r.github.down = nil
+		r.srv.Catalogue = NewCatalogueCache(carefulCatalogue{}, nil, nil)
+		r.start(t, http.StatusCreated)
+		if got := shown(r); !slices.Equal(got, []bool{true, true, false}) {
+			t.Fatalf("shown = %v, want the first two alone", got)
+		}
+	})
 }

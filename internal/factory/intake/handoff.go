@@ -17,14 +17,16 @@ import (
 
 // HandoffStart is the broker's record of a web New task start (broker-confirmed handoff): the
 // broker filed Issue on Repository through the factory App, which applied Labels, for the signed-in
-// human whose ZITADEL sub is Sub, at StartedAt.
+// human whose ZITADEL sub is Sub, at StartedAt. StepUpShown: the start showed them what a step-up may
+// cost.
 type HandoffStart struct {
-	Handoff    string
-	Repository string
-	Issue      int
-	Sub        string
-	Labels     []string
-	StartedAt  time.Time
+	Handoff     string
+	Repository  string
+	Issue       int
+	Sub         string
+	Labels      []string
+	StepUpShown bool
+	StartedAt   time.Time
 }
 
 // HandoffStarts reads the broker's record of the web start that filed issue on repository; found
@@ -64,10 +66,11 @@ const (
 	handoffGiveUp = 15 * time.Minute
 )
 
-// handoffConfirmation is a broker-confirmed web start: the human it was started for and the
-// workflow the App pinned for them.
+// handoffConfirmation is a broker-confirmed web start: the human it was started for, the workflow the
+// App pinned for them, and whether the start showed them what a step-up may cost.
 type handoffConfirmation struct {
 	Handoff, Login, Workflow string
+	StepUpShown              bool
 }
 
 var workflowName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -135,7 +138,7 @@ func (p *IssuePoller) confirmedHandoff(ctx context.Context, cfg *config.Config, 
 	case !w:
 		return refuse()
 	}
-	c = &handoffConfirmation{Handoff: h.Handoff, Login: login}
+	c = &handoffConfirmation{Handoff: h.Handoff, Login: login, StepUpShown: h.StepUpShown}
 	for _, l := range h.Labels {
 		if name, ok := strings.CutPrefix(l, "workflow:"); ok && workflowName.MatchString(name) {
 			c.Workflow = name

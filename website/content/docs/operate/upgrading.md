@@ -44,6 +44,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [Tasks started from New task move on by themselves](#new-task-steps-up)
 - [A repository picks its workflow](#repository-workflow)
 - [A shipped workflow keeps what you leave out](#shipped-workflow-keys)
 - [Coordination is gone](#coordination-removed)
@@ -130,6 +131,17 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## Tasks started from New task move on by themselves {#new-task-steps-up}
+
+A task that fails in a way a deeper workflow can fix runs once more under it. One started from **New task** asked
+first, although its card had shown the higher cost. Tasks started from New task now move on by themselves, up to the
+amount their card shows. To keep being asked, set `spec.workflow.stepUp: ask` on the `Repository`.
+
+- A task on the repository's default workflow moves on by itself; one whose workflow you picked asks first, as before.
+- The same goes for a task started from a coding agent's form, which now shows that amount too.
+- The broker and the factory can be upgraded in either order. Until both are, tasks ask. The broker adds one column
+  (`20270101100000_handoff_starts_step_up_shown.sql`).
+
 ## A repository picks its workflow {#repository-workflow}
 
 A repository can now choose among the platform's workflows in its own `.github/maku.yaml`
@@ -139,7 +151,6 @@ A repository can now choose among the platform's workflows in its own `.github/m
   stops its automatic merges until the key is gone or the factory is upgraded.
 - **Whoever can merge in a repository can now raise what its tasks may spend**: with `default: careful`, from $5.10 to
   $13.60 a task. To keep the limit, set `spec.workflow.budget: standard` on its `Repository` before you upgrade.
-
 ## A shipped workflow keeps what you leave out {#shipped-workflow-keys}
 
 An entry named `quick`, `standard` or `careful` that writes only some keys now takes the others from the

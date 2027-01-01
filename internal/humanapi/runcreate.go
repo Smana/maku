@@ -587,7 +587,13 @@ func (s *Server) plannedIssues(ctx context.Context, p authn.Principal, a runCrea
 	for _, is := range plan.Issues {
 		out = append(out, plannedTask(is))
 	}
-	return out, plan.Budget.StepUpCeilingUSD > 0 && (a.MaxCost <= 0 || plan.Budget.StepUpCeilingUSD <= a.MaxCost)
+	return out, stepUpShown(plan, a.MaxCost)
+}
+
+// stepUpShown is whether plan says what its tasks may cost once they have stepped up, within the cost that its person
+// confirms with it (0: none). Only then do they step up by themselves.
+func stepUpShown(plan intake.Plan, maxCost float64) bool {
+	return plan.Budget.StepUpCeilingUSD > 0 && (maxCost <= 0 || plan.Budget.StepUpCeilingUSD <= maxCost)
 }
 
 // plannedTask is a planned issue as run_create passes it on.

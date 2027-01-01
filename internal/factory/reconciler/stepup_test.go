@@ -588,6 +588,36 @@ func TestAConfirmedPlanStepsOnlyWhenTheFigureWasShown(t *testing.T) {
 	}
 }
 
+// The amount was shown: a task on the repository's default workflow steps up by itself. A picked workflow still asks, and so
+// does a repository that wants to be asked; one that turned the step off still gets none.
+func TestAShownStepUpIsTakenOnTheDefaultWorkflowAlone(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, stepUp string
+		phase, mode          string
+	}{
+		{"the default workflow", "repository", "", v1alpha1.PhaseQueued, "auto"},
+		{"a picked workflow", "label", "", v1alpha1.PhaseEscalated, "offered"},
+		{"a repository that asks", "repository", "ask", v1alpha1.PhaseEscalated, "offered"},
+		{"a repository without a step", "repository", "off", v1alpha1.PhaseEscalated, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cf := ladderCfg()
+			cf.Repositories[0].Workflow.StepUp = tc.stepUp
+			g, tk := stepRig(t, cf, func(tk *v1alpha1.Task) {
+				tk.Status.Profile.Name, tk.Status.Profile.Source = "standard", tc.source
+				tk.Spec.Intake = &v1alpha1.TaskIntake{StepUpShown: true}
+			})
+			got, mode := g.fail(t, tk, "stalled"), ""
+			if s := got.Status.Profile.StepUp; s != nil {
+				mode = s.Mode
+			}
+			if got.Status.Phase != tc.phase || mode != tc.mode {
+				t.Fatalf("phase %s, step-up %q, want %s and %q", got.Status.Phase, mode, tc.phase, tc.mode)
+			}
+		})
+	}
+}
+
 func TestARepositoryMaySwitchTheStepOffOrToAsk(t *testing.T) {
 	t.Run("off", func(t *testing.T) {
 		cf := ladderCfg()

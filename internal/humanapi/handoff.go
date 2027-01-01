@@ -1863,7 +1863,8 @@ func (s *Server) startHandoff(ctx context.Context, p authn.Principal, id string,
 			return handoffStartResponse{}, startRefused(http.StatusForbidden, checked.CanStartWhy, "Starting tasks from here is not allowed.")
 		}
 	}
-	st := &planStart{id: id, by: p, login: login, draft: draft, toFile: slicesToFile(draft, checked.Plan), filed: map[int]int{}}
+	st := &planStart{id: id, by: p, login: login, stepUpShown: stepUpShown(checked.Plan, 0), draft: draft,
+		toFile: slicesToFile(draft, checked.Plan), filed: map[int]int{}}
 	for i, is := range st.toFile {
 		d, err := s.checkFinalDraft(ctx, is.Title, is.Body)
 		if err != nil {
