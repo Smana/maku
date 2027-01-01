@@ -18,7 +18,7 @@ export async function busy<T>(b: HTMLButtonElement, label: string, fn: () => Pro
     b.removeAttribute("aria-busy");
     b.replaceChildren(...was.children);
     // A browser drops the focus from a button it disables: give it back, unless the reader moved on.
-    if (was.focused && b.isConnected && (document.activeElement === document.body || !document.activeElement)) b.focus();
+    if (was.focused && b.isConnected && (document.activeElement === document.body || !document.activeElement)) b.focus({ preventScroll: true });
   }
 }
 

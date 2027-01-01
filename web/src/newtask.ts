@@ -246,7 +246,7 @@ function linkGitHubNotice(): HTMLElement {
   return p;
 }
 
-function startRefusalCopy(why?: string): string {
+export function startRefusalCopy(why?: string): string {
   switch (why) {
     case "no_write":
       return "You do not have write access to this repository on GitHub.";
@@ -364,6 +364,11 @@ function readDraft(store: Storage | undefined): TaskDraft | undefined {
     const d = JSON.parse(store?.getItem(draftKey) ?? "null") as TaskDraft | null;
     return d && typeof d.text === "string" ? d : undefined;
   } catch { return undefined; }
+}
+
+// forgetTaskPlan drops the kept draft whose plan was started on the plan's own page.
+export function forgetTaskPlan(id: string): void {
+  try { if (readDraft(sessionStorage)?.plan === id) sessionStorage.removeItem(draftKey); } catch { /* storage refused */ }
 }
 
 export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],

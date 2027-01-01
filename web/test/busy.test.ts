@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { busy } from "../src/busy";
 
 const make = () => {
@@ -22,6 +22,19 @@ describe("busy", () => {
     expect([b.disabled, b.hasAttribute("aria-busy"), b.textContent]).toEqual([false, false, "Plan"]);
     expect(b.firstChild).toBe(icon);
     expect(document.activeElement).toBe(b);
+  });
+  it("gives the focus back without moving the page: the button may be pinned over what is read", async () => {
+    const b = make();
+    b.focus();
+    const focus = vi.spyOn(b, "focus");
+    // jsdom leaves the focus on a button that is disabled, where a browser drops it.
+    await busy(b, "Planning…", async () => {
+      const gone = document.createElement("input");
+      document.body.append(gone);
+      gone.focus();
+      gone.remove();
+    });
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
   });
   it("puts the button back when the act fails, and hands its error on", async () => {
     const b = make();

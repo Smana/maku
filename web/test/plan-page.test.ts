@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nav } from "../src/api";
+import { draftKey } from "../src/newtask";
 import { mountPlan, planRoute, type PlanApproval, type PlanCheck, type PlanIssue } from "../src/plan-page";
 
 const P = "acme/platform", W = "acme/web";
@@ -10,6 +12,7 @@ const WORKFLOWS = [
 ];
 const issue = (index: number, repository: string, title: string, over: Partial<PlanIssue> = {}): PlanIssue =>
   ({ index, repository, title, workflow: "standard", microUSD: 5_100_000, ...over });
+const filedAs = (n: number, repository = P) => ({ issue: n, url: `https://github.com/${repository}/issues/${n}` });
 const DOES = "Maku files an umbrella issue and 3 issues in 2 repositories, links them in this order, and starts each one when its turn comes.";
 
 // Three issues of two repositories in three steps; one is for each of the changes a test makes.
@@ -31,22 +34,24 @@ const check = (a: PlanApproval | undefined = approval(), over: Partial<PlanCheck
   issues: [1, 2, 3].map((index) => ({ index, body: `## Goal\nIssue ${index} says <b>why</b>.` })), ...over,
 });
 
-type Answer = PlanCheck | { status: number; body: unknown } | Error;
+type Answer = PlanCheck | { status: number; body: unknown } | Error | Promise<PlanCheck>;
 const no = (status: number, error: string, message = "") => ({ status, body: { error, message } });
+const filed = (body: unknown) => ({ status: 201, body });
 
-// broker answers the plan's check from a list, in order, and keeps what was asked.
-function broker(checks: Answer[]) {
+// broker answers the plan's two routes, each from its own list, in order, and keeps what was asked.
+function broker(checks: Answer[], starts: Answer[] = []) {
   const calls: { url: string; body: Record<string, unknown> }[] = [];
   const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith("/api/handoffs/")) return new Response("", { status: 404 });
     calls.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
-    const next = checks.shift();
+    const next = await (url.endsWith("/start") ? starts : checks).shift();
     if (!next) throw new Error(`no answer left for ${url}`);
     if (next instanceof Error) throw next;
     return "status" in next ? new Response(JSON.stringify(next.body), { status: next.status }) : new Response(JSON.stringify(next));
   }) as typeof fetch;
-  return { get, calls };
+  const asked = (act: string) => calls.filter((c) => c.url.includes(`/${act}`)).map((c) => c.body);
+  return { get, calls, asked };
 }
 
 async function page(b: ReturnType<typeof broker>): Promise<HTMLElement> {
@@ -57,8 +62,23 @@ async function page(b: ReturnType<typeof broker>): Promise<HTMLElement> {
 }
 const text = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 const row = (app: HTMLElement, n: number) => app.querySelector<HTMLElement>(`.plan-issue[data-keep="issue ${n}"]`)!;
+const cost = (app: HTMLElement, n: number) => text(row(app, n).querySelector(".plan-cost"));
+const startButton = (app: HTMLElement) => app.querySelector<HTMLButtonElement>('button[data-act="start-plan"]');
+const said = (app: HTMLElement) => text(app.querySelector(".plan-said"));
+const does = (app: HTMLElement) => [...app.querySelectorAll(".plan-does > *")].map(text);
+const refs = (app: HTMLElement) => [1, 2, 3].map((n) => text(row(app, n).querySelector(".project-ref")));
 
-afterEach(() => document.body.replaceChildren());
+let went: string[];
+beforeEach(() => {
+  went = [];
+  vi.spyOn(nav, "replace").mockImplementation((url) => { went.push(url); });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  sessionStorage.clear();
+  document.body.replaceChildren();
+});
 
 describe("planRoute", () => {
   it("reads a plan's id out of its path alone", () => {
@@ -82,6 +102,9 @@ describe("a plan's page", () => {
       ["web", "<i>factory</i>: light tasks", "standard · $5.10"],
     ]);
     expect(app.querySelector("main b, main i")).toBeNull();
+    expect(does(app)).toEqual([DOES]);
+    expect(startButton(app)?.textContent).toBe("Start 3 issues, up to $15.30");
+    expect(startButton(app)?.getAttribute("aria-describedby")).toBe(app.querySelector(".plan-does")!.id);
   });
 
   it("opens an issue on what it waits for and its text, and the umbrella issue on its own", async () => {
@@ -95,12 +118,40 @@ describe("a plan's page", () => {
   });
 
   it("says which project a plan adds to, and leads there", async () => {
+    const line = "Maku files 3 issues in 2 repositories under this project, links them in this order, adds $15.30 to the project's amount, and starts each one when its turn comes.";
     const project = { id: "k3f7a2qz", title: "SSO for tenants", repository: P, issue: 412, url: `https://github.com/${P}/issues/412` };
-    const app = await page(broker([check(approval({ project }))]));
+    const app = await page(broker([check(approval({ project, does: [line] }))]));
     expect(app.querySelector("h1")?.textContent).toBe("Add to SSO for tenants");
     expect([...app.querySelectorAll(".project-summary a")].map((a) => [text(a), a.getAttribute("href")])).toEqual([
       ["Open the project", "/projects/k3f7a2qz"], ["acme/platform#412 ↗", `https://github.com/${P}/issues/412`]]);
     expect(app.querySelector(".plan-umbrella")).toBeNull();
+    expect(does(app)).toEqual([line]);
+  });
+
+  it("names whoever may start the issues that this Start leaves", async () => {
+    const others = "You can't start tasks in web: its issue waits until @sam or @kim starts it from the project's page.";
+    const app = await page(broker([check(approval({
+      repositories: [{ repository: P, canStart: true, workflows: WORKFLOWS }, { repository: W, canStart: false, canStartWhy: "not_maintainer", starters: ["sam", "kim"] }],
+      issues: 2, microUSD: 10_200_000, does: [DOES, others], label: "Start 2 issues, up to $10.20",
+    }))]));
+    expect([1, 2, 3].map((n) => cost(app, n))).toEqual(["standard · $5.10", "standard · $5.10", "standard · not in this Start"]);
+    expect(does(app)).toEqual([DOES, others]);
+  });
+
+  it("has no Start when there is nothing to press, and says why", async () => {
+    const ask = "You can't start tasks in platform: ask @ann.";
+    for (const [name, over, want] of [
+      ["someone else's to start", { canStart: false, canStartWhy: "not_maintainer" }, [ask]],
+      ["no start from here", { canStart: false, canStartWhy: "repository_not_offered" }, [ask, "Starting tasks from here is not offered on this repository."]],
+      ["nothing left to start", { canStart: true }, [ask]],
+    ] as const) {
+      const a = approval({ label: undefined, issues: 0, microUSD: 0, does: [ask],
+        repositories: [P, W].map((repository) => ({ repository, canStart: false, canStartWhy: "not_maintainer", starters: ["ann"] })) });
+      const app = await page(broker([check(a, over)]));
+      expect(startButton(app), name).toBeNull();
+      expect(does(app), name).toEqual(want);
+      expect(cost(app, 1), name).toBe("standard · $5.10"); // what it would cost
+    }
   });
 
   it("says when there is no such plan, and when it is not a project's", async () => {
@@ -110,7 +161,7 @@ describe("a plan's page", () => {
     ] as const) {
       const app = await page(broker([answer]));
       expect(app.querySelector(".empty-state h2")?.textContent, name).toBe(want);
-      expect(app.querySelector(".plan"), name).toBeNull();
+      expect(app.querySelector(".plan, .plan-start"), name).toBeNull();
     }
   });
 
@@ -144,5 +195,160 @@ describe("a plan's page", () => {
     const app = await page(broker([check(approval({ steps: [] }))]));
     const steps = app.querySelector<HTMLElement>(".project-steps")!;
     expect(steps.style.getPropertyValue("--plan-ref")).toBe("0ch");
+  });
+});
+
+describe("one press", () => {
+  const more = (n: number, issues: unknown[]) => filed({ more: true, text: `${n} of 4 filed`, project: { id: "", ...filedAs(1230) }, issues });
+  const one = { index: 1, ...filedAs(1231) }, two = { index: 2, ...filedAs(1232) }, three = { index: 3, ...filedAs(77, W) };
+  const all = filed({ project: { id: "n3w2pr7j", ...filedAs(1230) }, issues: [one, two, three] });
+  const cut = (...issues: { index: number; issue: number; url: string }[]) => check(
+    approval({ project: { ...approval().project, ...filedAs(1230) }, does: [`${issues.length + 1} of 4 are filed already. Start files the rest, links them in this order, and starts each one when its turn comes.`] },
+      Object.fromEntries(issues.map((i) => [i.index, { filed: { issue: i.issue, url: i.url } }]))),
+    { filed: issues.map((i) => ({ ...i, toStart: true })) });
+  const press = (app: HTMLElement) => startButton(app)!.click();
+
+  it("files the plan in as many requests as it takes, and ends on the project's page", async () => {
+    let last!: (c: PlanCheck) => void;
+    const b = broker([check()], [more(1, []), more(3, [one, two]), new Promise<PlanCheck>((done) => { last = done; })]);
+    const app = await page(b);
+    sessionStorage.setItem(draftKey, JSON.stringify({ text: "runs on spot nodes", plan: "h1" }));
+    press(app);
+    expect([startButton(app)!.textContent, startButton(app)!.disabled]).toEqual(["Starting…", true]);
+    await vi.waitFor(() => expect(said(app)).toBe("3 of 4 filed"));
+    expect(does(app)).toEqual([]);
+    expect(refs(app)).toEqual(["platform#1231", "platform#1232", "web"]);
+    expect(went).toEqual([]);
+    last(all.body as PlanCheck);
+    await vi.waitFor(() => expect(went).toEqual(["/projects/n3w2pr7j"]));
+    expect(b.asked("start")).toEqual([{ hash: "sha256:1" }, { hash: "sha256:1" }, { hash: "sha256:1" }]);
+    expect(sessionStorage.getItem(draftKey)).toBeNull(); // New task does not offer it a second time
+    expect(startButton(app)!.disabled).toBe(true);
+  });
+
+  it("ends on the list of projects when the answer names none", async () => {
+    const app = await page(broker([check()], [filed({ project: { id: "" }, issues: [] })]));
+    press(app);
+    await vi.waitFor(() => expect(went).toEqual(["/projects"]));
+  });
+
+  it("says what is filed when GitHub stops it, numbers those rows, and the next press files the rest", async () => {
+    const message = "2 of 3 issues are filed: #1231 and web#77. GitHub did not take the next one. Start again to file the rest.";
+    const b = broker([check(), cut(one, three)], [no(503, "start_failed", message), all]);
+    const app = await page(b);
+    expect(refs(app)).toEqual(["platform", "platform", "web"]);
+    startButton(app)!.focus();
+    press(app);
+    await vi.waitFor(() => expect(said(app)).toBe(message));
+    expect(refs(app)).toEqual(["platform#1231", "platform", "web#77"]); // the issues of the sentence, in either repository
+    expect(app.querySelector<HTMLElement>(".plan-said")!.dataset.tone).toBe("bad");
+    expect(does(app)).toEqual([]); // the sentence above says it
+    expect([startButton(app)!.textContent, startButton(app)!.disabled]).toEqual(["Start 3 issues, up to $15.30", false]);
+    expect(document.activeElement).toBe(startButton(app));
+    press(app);
+    expect(said(app)).toBe("");
+    await vi.waitFor(() => expect(went).toEqual(["/projects/n3w2pr7j"]));
+  });
+
+  it("waits for another press of the same plan, then goes on by itself", async () => {
+    vi.useFakeTimers();
+    const message = "This plan is already being started. Open it again in a moment.";
+    const b = broker([check()], [no(409, "start_running", message), all]);
+    const app = await page(b);
+    press(app);
+    await vi.advanceTimersByTimeAsync(2_900);
+    expect([said(app), b.asked("start").length, startButton(app)!.disabled]).toEqual(["This plan is already being started, maybe in another tab.", 1, true]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(went).toEqual(["/projects/n3w2pr7j"]);
+  });
+
+  it("gives the button back when the other press never ends", async () => {
+    vi.useFakeTimers();
+    const message = "This plan is already being started. Open it again in a moment.";
+    const app = await page(broker([check(), check()], Array.from({ length: 30 }, () => no(409, "start_running", message))));
+    press(app);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([said(app), startButton(app)!.disabled]).toEqual([message, false]);
+  });
+
+  it("starts nothing when the plan changed since it was read, and shows the new one", async () => {
+    const dearer = check(approval({ label: "Start 3 issues, up to $18.00", microUSD: 18_000_000 }), { hash: "sha256:9" });
+    const b = broker([check(), dearer], [no(409, "plan_changed", "the plan was superseded; the newer one is the one to confirm"), all]);
+    const app = await page(b);
+    press(app);
+    await vi.waitFor(() => expect(said(app)).toBe("The plan changed since you read it. Read it again, then start it."));
+    expect(startButton(app)!.textContent).toBe("Start 3 issues, up to $18.00");
+    expect(does(app)).toEqual([DOES]);
+    expect([b.asked("start").length, went]).toEqual([1, []]);
+    press(app);
+    await vi.waitFor(() => expect(went).toHaveLength(1));
+    expect(b.asked("start").at(-1)).toEqual({ hash: "sha256:9" });
+  });
+
+  it("says why nothing is started, and not that Start would do it", async () => {
+    const message = "Every issue is filed and linked, and nothing is started: web#77 was changed on GitHub after it was filed, so it is not what you approved. Read it there, then start the project from its page.";
+    const b = broker([check(), cut(one, two, three)], [no(409, "edited_issue", message)]);
+    const app = await page(b);
+    press(app);
+    await vi.waitFor(() => expect(said(app)).toBe(message));
+    expect([does(app), refs(app)]).toEqual([[], ["platform#1231", "platform#1232", "web#77"]]);
+  });
+
+  it("has no plan to show any more once it is gone, or the account is unlinked", async () => {
+    for (const [refused, want] of [[no(404, "handoff_expired", "handoff_expired: start a new handoff"), "No such plan"],
+      [no(403, "not_linked", "Link your GitHub account before starting a task."), "Link your GitHub account"]] as const) {
+      const app = await page(broker([check()], [refused]));
+      startButton(app)!.click();
+      await vi.waitFor(() => expect(app.querySelector(".empty-state h2")?.textContent).toBe(want));
+      expect(app.querySelector(".plan, .plan-start"), want).toBeNull();
+    }
+  });
+
+  it("does not overwrite document.title or h1 in paint after 404 handoff_expired or 403 not_linked", async () => {
+    for (const [refused, want] of [[no(404, "handoff_expired", "handoff_expired: start a new handoff"), "No such plan"],
+      [no(403, "not_linked", "Link your GitHub account before starting a task."), "Link your GitHub account"]] as const) {
+      let answer!: (v: PlanCheck) => void;
+      const app = await page(broker([check()], [new Promise<PlanCheck>((done) => { answer = done; })]));
+      startButton(app)!.click();
+      // Mutate document.title and h1 while start is in flight: if .then(paint) ran after instead(),
+      // it would overwrite both back to the plan's title.
+      document.title = "after-gone · Maku";
+      app.querySelector("h1")!.textContent = "after-gone";
+      answer(refused as unknown as PlanCheck);
+      await vi.waitFor(() => expect(app.querySelector(".empty-state h2")?.textContent).toBe(want));
+      await Promise.resolve();
+      expect(document.title, want).toBe("after-gone · Maku");
+      expect(app.querySelector("h1")?.textContent, want).toBe("after-gone");
+    }
+  });
+
+  it("says that a lost connection loses nothing", async () => {
+    const app = await page(broker([check(), new Error("offline")], [new Error("offline")]));
+    press(app);
+    await vi.waitFor(() => expect(said(app)).toBe("Start did not finish: offline. Start again: nothing is filed twice."));
+    expect(startButton(app)!.disabled).toBe(false);
+  });
+
+  it("opens again where it stopped", async () => {
+    const app = await page(broker([cut(one)]));
+    expect(text(row(app, 1).querySelector(".project-ref"))).toBe("platform#1231");
+    expect([...row(app, 1).querySelectorAll("a")].map((a) => [text(a), a.getAttribute("href")])).toEqual([["Open platform#1231 on GitHub ↗", one.url]]);
+    expect(text(app.querySelector(".plan-umbrella a"))).toBe("Open platform#1230 on GitHub ↗");
+    expect(does(app)).toEqual(["2 of 4 are filed already. Start files the rest, links them in this order, and starts each one when its turn comes."]);
+    expect(startButton(app)).not.toBeNull();
+  });
+
+  it("leaves one that somebody filed by hand out of this Start", async () => {
+    const byHand = cut(one);
+    byHand.filed = [{ ...one, toStart: false }];
+    const app = await page(broker([byHand]));
+    expect([1, 2].map((n) => cost(app, n))).toEqual(["standard · not in this Start", "standard · $5.10"]);
+  });
+
+  it("goes to the project's page when the plan is started already", async () => {
+    const started = check(approval({ started: true, label: undefined, project: { id: "n3w2pr7j", title: "Spot", repository: P } }));
+    const app = await page(broker([started]));
+    expect(went).toEqual(["/projects/n3w2pr7j"]);
+    expect(app.querySelector(".plan")).toBeNull(); // nothing flashes on the way
   });
 });

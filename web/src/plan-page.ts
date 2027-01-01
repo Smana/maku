@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One page to approve a plan (/plans/{id}): its project's page before the project runs. The steps, their order, the
-// amounts and the words are the broker's: the page adds nothing up. Titles and texts are somebody's words, set as text,
-// never as markup.
+// amounts and the words are the broker's: the page adds nothing up. Start files the issues, links them and has them
+// started, in as many requests as that takes, and ends on the project's page. Titles and texts are somebody's words,
+// set as text, never as markup.
 
-import { api, SignInRequired } from "./api";
-import { el } from "./controls";
+import { api, nav, SignInRequired } from "./api";
+import { busy } from "./busy";
+import { button, el, named } from "./controls";
 import { usd } from "./format";
 import { icon } from "./icons";
 import { INTROS } from "./intros";
+import { keepPlace } from "./keep";
 import { outLink } from "./links";
-import { readRefusal } from "./newtask";
+import { forgetTaskPlan, readRefusal, startRefusalCopy } from "./newtask";
 import { dotted, markOf, releaseItem, repoIn, type ProjectRelease } from "./projects";
 import { REFUSALS } from "./refusals";
 import { mountShell, tabTitle } from "./shell";
@@ -49,6 +52,11 @@ export interface PlanCheck {
   issues?: { index: number; body: string }[]; filed?: { index: number; toStart?: boolean }[]; approval?: PlanApproval;
 }
 
+interface PlanStarted {
+  more?: boolean; text?: string; project?: { id?: string; issue?: number; url?: string };
+  issues?: { index: number; issue: number; url: string }[];
+}
+
 // planRoute reads a plan's page out of a path: its id, or "" for any other path.
 export const planRoute = (pathname: string): string => pathname.match(/^\/plans\/([^/]+)$/)?.[1] ?? "";
 
@@ -57,10 +65,13 @@ const CHECK = "check?projects=1";
 
 // issueItem is one issue: a line that opens on what it waits for and its text.
 function issueItem(is: PlanIssue, v: PlanCheck, a: PlanApproval): HTMLLIElement {
+  const repo = a.repositories.find((r) => r.repository === is.repository);
   const name = repoIn(a.project.repository, is.repository) + (is.filed ? `#${is.filed.issue}` : "");
+  // A Start leaves the issues of a repository that is not the viewer's to start, and one that somebody filed by hand.
+  const left = !!a.label && (repo?.canStart === false || (!!is.filed && !v.filed?.some((f) => f.index === is.index && f.toStart)));
   const line = el("summary");
   line.append(el("span", { className: "project-ref", textContent: name }), el("span", { className: "project-title", textContent: is.title }),
-    el("span", { className: "plan-cost", textContent: dotted(is.workflow, is.outcome?.replace("-", " ") ?? "", usd(is.microUSD)) }));
+    el("span", { className: "plan-cost", textContent: dotted(is.workflow, is.outcome?.replace("-", " ") ?? "", left ? "not in this Start" : usd(is.microUSD)) }));
   const open = el("div", { className: "plan-open" });
   if (is.waits) {
     const waits = el("p", { className: "plan-waits" });
@@ -97,7 +108,7 @@ function projectPart(p: PlanApproval["project"]): HTMLElement {
   return umbrella;
 }
 
-// planBody is the page: the project, then the steps as the project's page shows them.
+// planBody is the page over its Start: the project, then the steps as the project's page shows them.
 function planBody(v: PlanCheck, a: PlanApproval): Node[] {
   const home = a.project.repository;
   const issues = a.steps.flatMap((s) => s.issues);
@@ -115,7 +126,8 @@ function planBody(v: PlanCheck, a: PlanApproval): Node[] {
   return [projectPart(a.project), steps];
 }
 
-// mountPlan renders /plans/{id}.
+// mountPlan renders /plans/{id}. What Start has filed stays filed whatever stops it, so that the next press, or the next
+// visit, goes on from there.
 export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch = fetch, theme?: ThemeController): Promise<void> {
   const shell = mountShell(app, { section: "projects", title: "Plan", crumbs: [{ label: "Projects", href: "/projects" }, { label: "Plan" }], intro: INTROS.plan, get, theme });
   shell.main.append(loadingSkeleton("Loading the plan"));
@@ -135,26 +147,115 @@ export async function mountPlan(app: HTMLElement, id: string, get: typeof fetch 
     }
   };
   // instead is the page when there is no plan to show: it is gone, or the viewer's account is not linked.
+  let gone = false;
   const instead = (error?: string): boolean => {
     const page = error === "handoff_expired" ? emptyState({ title: "No such plan", action: el("a", { href: "/projects", textContent: "All projects" }),
       body: "A plan is for the person who asked for it, and is kept for 24 hours. Ask your coding agent to hand it off again." })
       : error === "not_linked" ? emptyState({ title: "Link your GitHub account", action: el("a", { href: "/link/github", textContent: "Link your GitHub account" }),
         body: "Maku reads there what you may start. Then open this page again." }) : undefined;
-    if (page) shell.main.replaceChildren(page);
+    if (page) {
+      gone = true;
+      shell.main.replaceChildren(page);
+    }
     return !!page;
   };
+  // leave goes to the project in place of the plan, which Back would only send there again.
+  const leave = (project?: string) => {
+    forgetTaskPlan(id);
+    nav.replace(project ? `/projects/${encodeURIComponent(project)}` : "/projects");
+  };
+
   const first = await send<PlanCheck>(CHECK, {}, (why) => `This plan is unavailable: ${why}.`);
   if (instead(first.error)) return;
   if (!first.is) return shell.main.replaceChildren(renderFetchError(first.message ?? "Signed out.", () => void mountPlan(app, id, get, theme)));
-  const v = first.is, a = v.approval;
-  if (!a) {
+  let v = first.is;
+  if (!v.approval) {
     return shell.main.replaceChildren(emptyState({ title: "This plan makes no project", action: el("a", { href: "/?new=1", textContent: "New task" }),
       body: "Start it where it was made: in New task, or from your coding agent." }));
   }
-  const title = a.project.id ? `Add to ${a.project.title}` : a.project.title;
-  document.title = tabTitle(title);
-  shell.header.querySelector("h1")!.textContent = title;
+  if (v.approval.started) return leave(v.approval.project.id);
+
   const body = el("div", { className: "project plan" });
-  body.append(...planBody(v, a));
-  shell.main.replaceChildren(body);
+  const does = el("div", { className: "plan-does", id: "plan-does" });
+  const said = el("p", { className: "plan-said" });
+  said.setAttribute("role", "status");
+  const startBtn = button("", "start-plan", () => void busy(startBtn, "Starting\u2026", start).then(paint));
+  startBtn.className = "primary";
+  startBtn.setAttribute("aria-describedby", does.id);
+  const press = el("div", { className: "plan-press" }); // what a phone keeps in sight while the plan is read
+  press.append(said);
+  const foot = named(el("section", { className: "plan-start" }), "Start");
+  foot.append(does, press);
+  shell.main.replaceChildren(body, foot);
+
+  // word is what the last press came to. whole: it says what is done and what comes next, in place of the broker's first
+  // sentence.
+  let word: { text?: string; bad?: boolean; whole?: boolean } = {};
+  let pressed = false;
+  const paint = () => {
+    if (gone) return;
+    const a = v.approval!;
+    if (a.started) return leave(a.project.id);
+    const title = a.project.id ? `Add to ${a.project.title}` : a.project.title;
+    document.title = tabTitle(title);
+    shell.header.querySelector("h1")!.textContent = title;
+    keepPlace(body, () => body.replaceChildren(...planBody(v, a)));
+    said.textContent = word.text ?? "";
+    said.dataset.tone = word.bad ? "bad" : "";
+    const lines = (a.does ?? []).slice(word.whole ? 1 : 0);
+    if (!v.canStart && v.canStartWhy !== "not_maintainer") lines.push(startRefusalCopy(v.canStartWhy)); // that one they say
+    does.replaceChildren(...lines.map((textContent) => el("p", { textContent })));
+    if (!a.label) startBtn.remove();
+    else if (!startBtn.isConnected) press.append(startBtn);
+    press.hidden = !a.label && !word.text;
+    if (pressed) return; // the button says so
+    startBtn.textContent = a.label ?? "";
+    startBtn.disabled = false;
+  };
+
+  const reread = async () => { v = (await send<PlanCheck>(CHECK, {}, String)).is ?? v; };
+
+  // note puts on the page what a request filed.
+  const note = (s: PlanStarted) => {
+    const a = v.approval!;
+    if (!a.project.id) Object.assign(a.project, { issue: s.project?.issue, url: s.project?.url });
+    for (const f of s.issues ?? []) {
+      const is = a.steps.flatMap((x) => x.issues).find((x) => x.index === f.index);
+      if (!is || is.filed) continue;
+      is.filed = { issue: f.issue, url: f.url };
+      v.filed = [...(v.filed ?? []), { index: f.index, toStart: true }];
+    }
+  };
+  const start = async (): Promise<void> => {
+    pressed = true;
+    word = {};
+    paint();
+    for (let held = 0; ;) {
+      const sent = await send<PlanStarted>("start", { hash: v.hash }, (why) => `Start did not finish: ${why}. Start again: nothing is filed twice.`);
+      if (sent.is && !sent.is.more) {
+        leave(sent.is.project?.id);
+        return new Promise(() => {}); // the button is busy until the page is gone
+      }
+      if (sent.is) {
+        held = 0;
+        note(sent.is);
+        word = { text: sent.is.text, whole: true };
+        paint();
+        continue;
+      }
+      if (sent.error === "start_running" && ++held <= 10) { // most often this page's own request, cut on its way
+        word = { text: "This plan is already being started, maybe in another tab.", whole: true };
+        paint();
+        await new Promise((done) => setTimeout(done, 3000));
+        continue;
+      }
+      if (instead(sent.error)) return;
+      word = sent.error === "plan_changed" ? { text: "The plan changed since you read it. Read it again, then start it." }
+        : { text: sent.message, bad: true, whole: !!sent.message };
+      await reread();
+      pressed = false;
+      return;
+    }
+  };
+  paint();
 }

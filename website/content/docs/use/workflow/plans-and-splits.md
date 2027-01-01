@@ -15,7 +15,7 @@ workflow or model.
 | You want | Use |
 |---|---|
 | A feature in 2 to 20 pull requests you can describe now | [A whole plan](#whole-plans) |
-| A feature in several repositories | [A handoff into a project]({{< relref "/docs/use/repositories/projects.md#file-work-into-a-project" >}}) |
+| A feature in several repositories | [A plan in a project](#plan-in-a-project) |
 | A plan you approve before any change | [Plan first](#plan-first) |
 | The factory to cut a wide issue into parts | [A split](#splits) |
 | A failed or shallow run tried again, harder | [Run again deeper](#step-up) |
@@ -50,6 +50,17 @@ work is done, remove the line and label the issue again.
 Do not split a single pull request's steps into issues: an intermediate slice that cannot pass CI
 alone fails. Keep those steps in the issue's `## Checklist`
 ([the template]({{< relref "/docs/use/workflow/writing-a-good-task.md#write-an-issue" >}})).
+
+## A plan in a project {#plan-in-a-project}
+
+A plan that goes into [a project]({{< relref "/docs/use/repositories/projects.md#file-work-into-a-project" >}}) has
+its own page, which your agent links to. Each issue shows its workflow and the most it may cost. Open one to read
+its text.
+
+**Start 7 issues, up to $35.70** files and links them all, then starts each one when its turn comes. Where you may
+not start tasks, they are filed and wait for the people the page names.
+
+If it stops halfway, press Start again: nothing is filed twice. The page lasts 24 hours.
 
 ## Plan first {#plan-first}
 

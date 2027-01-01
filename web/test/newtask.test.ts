@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { offerTaskRooms, draftKey, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan, setTaskProject } from "../src/newtask";
+import { offerTaskRooms, draftKey, forgetTaskPlan, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan, setTaskProject } from "../src/newtask";
 
 function jsonResp(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -663,6 +663,15 @@ describe("New task into a project", () => {
     expect(note.textContent).toBe("Not linked under the project: #43 ↗. Add it as a sub-issue of <b>SSO</b> for tenants ↗ on GitHub.");
     expect([...note.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
       "https://github.com/acme/web/issues/43", "https://github.com/acme/platform/issues/412"]);
+  });
+
+  it("drops a draft once its plan is started on the plan's page, and no other", () => {
+    const draft = JSON.stringify({ text: "fix the dead install link", plan: "h1" });
+    sessionStorage.setItem(draftKey, draft);
+    forgetTaskPlan("h2");
+    expect(sessionStorage.getItem(draftKey)).toBe(draft);
+    forgetTaskPlan("h1");
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
   });
 
   it("Remove drops the project, and the plan is sent without it", async () => {

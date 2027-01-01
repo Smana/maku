@@ -492,6 +492,12 @@ GitHub yet.
 - **An issue is one line** of its step (`issueItem`): the repository, the title, then the workflow and the most it
   may cost. It opens on what the issue waits for and on its whole text, so 20 issues stay readable. The repositories'
   names have one width (`--plan-ref`), and the titles line up from step to step.
+- **One button says everything:** **Start 7 issues, up to $35.70**, pinned at the foot of the window beside what it
+  does, in words. No dialog and no second question. A phone pins the button alone, and the words end the page. In a
+  window under 600 px high nothing is pinned.
+- **What the press came to** takes the place of those words: "3 of 8 filed" on the way, or what is filed, what stopped
+  it and what the next press does. A filed issue's number appears on its line.
+- It ends on the project's page, in its own place in the history: Back never leads to a plan that is started.
 
 ### Options
 An **Options** button opens a panel (`disclosure.ts`) for what is set once or rarely; its accessible name

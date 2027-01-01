@@ -3,8 +3,8 @@
 import type { RoomEvent } from "./conn";
 import type { WaitsFor } from "./run-status";
 
-// Where the page goes; an object so tests can replace it (jsdom does not navigate).
-export const nav = { go: (url: string) => location.assign(url) };
+// Where the page goes; an object so tests can replace it (jsdom does not navigate). replace leaves no way Back.
+export const nav = { go: (url: string) => location.assign(url), replace: (url: string) => location.replace(url) };
 
 export class SignInRequired extends Error {
   constructor() { super("Signed out."); }
