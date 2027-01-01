@@ -5,6 +5,7 @@ import { fetchRoomctl } from "./dashboards";
 import { mountInstallBanner } from "./install-banner";
 import { mountProject, mountProjects, projectRoute } from "./projects";
 import { openRoom } from "./open-room";
+import { mountPlan, planRoute } from "./plan-page";
 import { mountRoom } from "./room";
 import { isRoutines, mountRoutines } from "./routines";
 import { canonicalPath, isSettings, learningHref, mountSettings, settingsFrame } from "./settings";
@@ -29,6 +30,7 @@ if (redirected) {
 
 const m = pathname.match(/^\/r\/([a-z2-7]{8})$/);
 const project = projectRoute(pathname);
+const plan = planRoute(pathname);
 // The install's unsafe settings, on the rooms list and every section page (the room has its own
 // per-run "Not sandboxed" banner).
 if (!m) void mountInstallBanner(app, fetch);
@@ -48,4 +50,5 @@ else if (isRoutines(pathname)) void mountRoutines(app, pathname, fetch, theme, l
 else if (isSettings(pathname)) void mountSettings(app, pathname, fetch, theme);
 else if (pathname === "/workflows") void mountWorkflows(app, fetch, theme);
 else if (project) void (project.id === undefined ? mountProjects(app, fetch, theme) : mountProject(app, project.id, fetch, theme));
+else if (plan) void mountPlan(app, plan, fetch, theme);
 else void listRooms(app, fetch, {}, theme);

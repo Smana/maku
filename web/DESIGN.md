@@ -486,6 +486,13 @@ steps, then what is not started.
   word on a card that the heading says.
 - The order and every word come from the broker: the page sorts nothing and explains nothing of its own.
 
+### Plan page
+A project before it runs (`/plans/{id}`, `plan-page.ts`): its page's steps, marks and releases, with nothing on
+GitHub yet.
+- **An issue is one line** of its step (`issueItem`): the repository, the title, then the workflow and the most it
+  may cost. It opens on what the issue waits for and on its whole text, so 20 issues stay readable. The repositories'
+  names have one width (`--plan-ref`), and the titles line up from step to step.
+
 ### Options
 An **Options** button opens a panel (`disclosure.ts`) for what is set once or rarely; its accessible name
 lists what is inside. "More" is the bottom bar's word alone. It is no ARIA menu: it

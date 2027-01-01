@@ -113,7 +113,6 @@ export const REFUSALS: Record<string, string> = {
   project_paused: "The project is paused. Resume it first.",
   project_unknown: "There is no such project, or you may not see it.",
   projects_unavailable: "The project cannot be changed right now. Retry: nothing is started or added twice.",
-
   // Why a workflow asked for was not applied.
   catalogue_unavailable: "The list of workflows could not be read.",
   class_no_profiles: "The policy it ran under took no workflow.",

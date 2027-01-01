@@ -262,7 +262,7 @@ function startRefusalCopy(why?: string): string {
   }
 }
 
-async function readRefusal(r: Response): Promise<RefusalBody> {
+export async function readRefusal(r: Response): Promise<RefusalBody> {
   try {
     return (await r.json()) as RefusalBody;
   } catch {

@@ -1512,6 +1512,35 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   .project-table td:empty { display: none; }
   .project-table td[data-label]::before { content: attr(data-label) " "; color: var(--muted-foreground); font-size: var(--text-small); }
 }
+/* A plan's page (plan-page.ts): the project's page before it runs. An issue is one line of its step, which opens on
+   its text. */
+.plan { max-width: 64rem; box-sizing: border-box; }
+.plan-umbrella { margin: 0 16px; }
+.plan-umbrella > p { margin: 0 0 8px; }
+.plan-issues { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+.plan-issue + .plan-issue { border-top: 1px solid var(--border); }
+/* The repositories' names have one width, in the letters of their font: the summary's own. */
+.plan-issue summary {
+  display: grid; grid-template-columns: auto var(--plan-ref) minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding-inline: 16px;
+  font: 500 var(--text-small)/var(--leading-small) var(--font-mono);
+}
+.plan-issue summary::before { margin: 0; translate: 0 -3px; }
+.plan-issue .project-ref { color: var(--muted-foreground); }
+.plan-issue .project-title { font: 700 var(--text-body)/var(--leading-body) var(--font-sans); }
+.plan-cost { color: var(--muted-foreground); font: 400 var(--text-small)/var(--leading-small) var(--font-sans); font-variant-numeric: tabular-nums; }
+.plan-open { display: grid; gap: 12px; padding: 4px 16px 16px 33px; }
+.plan-open :is(p, pre) { margin: 0; }
+:is(.plan-open, .plan-umbrella) > pre { max-height: none; } /* what is approved is read whole */
+.plan-waits { display: flex; gap: 8px; color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
+.plan-waits .icon { margin-top: 3px; }
+@media (max-width: 640px) {
+  /* A phone puts a title under its repository and its cost, and the cost under the repository when the two do not fit. */
+  .plan-issue summary { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 10px 16px 10px 33px; }
+  .plan-issue summary::before { position: absolute; left: 16px; top: 20px; translate: none; }
+  .plan-issue .project-title { order: 1; flex: 1 0 100%; line-height: 22px; }
+  .plan-cost { line-height: var(--leading-body); }
+  .plan-open { padding-left: 16px; }
+}
 
 /* Approval card: the plain-words block leads, the raw command folds under details. */
 .approval-intent { margin: 0; font-weight: 700; }
