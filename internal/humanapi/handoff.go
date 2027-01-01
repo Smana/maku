@@ -1399,6 +1399,7 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 			}
 		}
 	}
+	plan.Budget.StepUpCeilingUSD = 0
 	if len(catProfiles) > 0 {
 		activeName := catDefault
 		if len(plan.Issues) > 0 && plan.Issues[0].Profile != "" {

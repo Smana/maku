@@ -4,6 +4,7 @@ package humanapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -154,6 +155,34 @@ func TestAStartRecordsWhetherItShowedTheStepUp(t *testing.T) {
 		r.start(t, http.StatusCreated)
 		if got := shown(r); !slices.Equal(got, []bool{true, true, false}) {
 			t.Fatalf("shown = %v, want the first two alone", got)
+		}
+	})
+	// An earlier check saved the step-up ceiling, and the catalogue then fails: neither a later check nor a later start keeps it.
+	t.Run("an unreachable catalogue after a priced check", func(t *testing.T) {
+		down := &fakeFactoryCatalogue{byRepo: map[string]error{"smana/ai-native-ref": errors.New("factory down")}}
+
+		r := newPlanRigOn(t, pricedCatalogue{}, threeSlices[0])
+		r.srv.Intake = &Intake{Classes: intakeClasses()}
+		checked := readAnswer[handoffCheckResponse](t, r.post(t, "dev", "/check", `{}`), http.StatusOK)
+		if got := roomview.Dollars(checked.Plan.Budget.StepUpCeilingUSD); got != "$13.60" {
+			t.Fatalf("first check step-up = %s, want $13.60", got)
+		}
+		r.srv.Catalogue = NewCatalogueCache(down, nil, nil)
+		checked = readAnswer[handoffCheckResponse](t, r.post(t, "dev", "/check", `{}`), http.StatusOK)
+		if checked.Plan.Budget.StepUpCeilingUSD != 0 {
+			t.Fatalf("check while catalogue is down: step-up = %v, want 0", checked.Plan.Budget.StepUpCeilingUSD)
+		}
+
+		// Re-populate the stored step-up ceiling, then go straight to /start while the catalogue is down.
+		r.srv.Catalogue = NewCatalogueCache(pricedCatalogue{}, nil, nil)
+		checked = readAnswer[handoffCheckResponse](t, r.post(t, "dev", "/check", `{}`), http.StatusOK)
+		if got := roomview.Dollars(checked.Plan.Budget.StepUpCeilingUSD); got != "$13.60" {
+			t.Fatalf("re-check step-up = %s, want $13.60", got)
+		}
+		r.srv.Catalogue = NewCatalogueCache(down, nil, nil)
+		readAnswer[handoffStartResponse](t, r.post(t, "dev", "/start", `{}`), http.StatusCreated)
+		if got := shown(r); !slices.Equal(got, []bool{false}) {
+			t.Fatalf("shown = %v, want [false]", got)
 		}
 	})
 }
