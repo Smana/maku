@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Smana/maku/internal/factory/catalogue"
+	"github.com/Smana/maku/internal/factory/catalogue/offer"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/runrequest"
 )
@@ -24,13 +25,14 @@ type fakeWorkflows struct {
 
 func (f *fakeWorkflows) Workflows(_ context.Context, token string) ([]catalogue.Workflow, error) {
 	f.tokens = append(f.tokens, token)
-	return []catalogue.Workflow{{Name: "careful", CeilingUSD: 5.1, From: map[string]string{"budget": "yours"}}}, f.err
+	return []catalogue.Workflow{{Name: "careful", CeilingUSD: 5.1, Results: &offer.Results{Figures: offer.Figures{Tasks: 3, Merged: 1}},
+		From: map[string]string{"budget": "yours"}}}, f.err
 }
 
 // The factory answers for the reader's own token, and its refusal reaches the page. The one person signed in to the
 // broker alone has none: the broker asks with its own (D33), and never for anyone else.
 func TestWorkflowsRoute(t *testing.T) {
-	const served = `{"workflows":[{"name":"careful","ceilingUSD":5.1,"from":{"budget":"yours"}}]}`
+	const served = `{"workflows":[{"name":"careful","ceilingUSD":5.1,"results":{"tasks":3,"merged":1},"from":{"budget":"yours"}}]}`
 	refused := func(status int, reason string) error { return runrequest.ErrRefused{Status: status, Reason: reason} }
 	for name, tc := range map[string]struct {
 		who   http.Header

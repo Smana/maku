@@ -3,13 +3,24 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/catalogue"
@@ -77,6 +88,96 @@ func TestWorkflowsRoute(t *testing.T) {
 			}
 			if got := w.Header().Get("Cache-Control"); got != "no-store" {
 				t.Fatalf("Cache-Control = %q", got)
+			}
+		})
+	}
+}
+
+// partlyAnswered is a GitHub that does not answer for one repository.
+type partlyAnswered struct {
+	routineReadWriteAccess
+	silent string
+}
+
+func (a partlyAnswered) CanRead(ctx context.Context, p authn.Principal, repository string) (bool, error) {
+	if repository == a.silent {
+		return false, errors.New("github unavailable")
+	}
+	return a.routineReadWriteAccess.CanRead(ctx, p, repository)
+}
+
+// WP2: the figures cover the repositories the person can read, and nothing tells them of a task elsewhere. They are
+// left out when the factory cannot know them all: a part of them would read as all.
+func TestAWorkflowsResultsAreTheReadersOwn(t *testing.T) {
+	raw, err := os.ReadFile("../catalogue/testdata/workflows.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sch := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(sch); err != nil {
+		t.Fatal(err)
+	}
+	var tasks []client.Object
+	for i, of := range []struct {
+		repository, phase, version string
+	}{
+		{"acme/docs", v1alpha1.PhaseDone, ""}, {"Acme/Docs", v1alpha1.PhaseDone, ""}, {"acme/web", v1alpha1.PhaseClosed, ""},
+		{"acme/api", v1alpha1.PhaseDone, "0123456789ab"}, {"acme/api", v1alpha1.PhaseDone, cfg.WorkflowHash("standard")},
+		{"acme/gone", v1alpha1.PhaseDone, "0123456789ab"}, // the factory no longer serves it
+	} {
+		at := metav1.NewTime(time.Date(2027, 1, 4, i, 0, 0, 0, time.UTC))
+		tasks = append(tasks, &v1alpha1.Task{
+			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("aaaaaaa%d", i), Namespace: "agent-system", CreationTimestamp: at},
+			Spec:       v1alpha1.TaskSpec{Repository: of.repository, Template: "pair"},
+			Status: v1alpha1.TaskStatus{Phase: of.phase, Runs: []v1alpha1.RunRecord{{Started: &at}},
+				Profile: &v1alpha1.ProfileStatus{Name: "standard", Hash: of.version}},
+		})
+	}
+	s := catalogueServer(false)
+	s.Cfg, s.Namespace, s.Owned = cfg, "agent-system", func(string) bool { return true }
+	readers := routineReadWriteAccess{reads: map[string]bool{"human:291|acme/docs": true, "human:291|acme/web": true, "human:5|acme/web": true}}
+	held := fake.NewClientBuilder().WithScheme(sch).WithObjects(tasks...).Build()
+	broken := interceptor.NewClient(held, interceptor.Funcs{List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+		return errors.New("the cache is not ready")
+	}})
+
+	for name, tc := range map[string]struct {
+		token  string
+		access WriteChecker
+		rooms  client.Client
+		want   string // standard's results
+	}{
+		"a reader of two repositories":           {"human", readers, held, `{"tasks":3,"merged":2}`},
+		"a reader of one":                        {"nonmaint", readers, held, `{"tasks":1,"merged":0}`},
+		"the broker, for the one person it has":  {"system-with-sub", readers, held, `{"tasks":5,"merged":4,"lastChange":{"from":"yours","firstUsed":"2027-01-04T04:00:00Z","before":{"tasks":4,"merged":3},"since":{"tasks":1,"merged":1}}}`},
+		"GitHub does not answer for one of them": {"human", partlyAnswered{readers, "acme/web"}, held, ""},
+		"the tasks cannot be read":               {"human", readers, broken, ""},
+		"there is no reader of tasks":            {"human", readers, nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s.Access, s.Rooms = tc.access, tc.rooms
+			w := getAs(s.Handler(), tc.token, "/v1/workflows")
+			var out struct {
+				Workflows []struct {
+					Name    string          `json:"name"`
+					Results json.RawMessage `json:"results"`
+				} `json:"workflows"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || len(out.Workflows) != 4 {
+				t.Fatalf("%d %s (%v), want the four workflows", w.Code, w.Body, err)
+			}
+			for _, wf := range out.Workflows {
+				want := tc.want
+				if want != "" && wf.Name != "standard" {
+					want = `{"tasks":0,"merged":0}`
+				}
+				if string(wf.Results) != want {
+					t.Errorf("%s: %s, want %s", wf.Name, wf.Results, want)
+				}
 			}
 		})
 	}

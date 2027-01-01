@@ -2873,6 +2873,8 @@ a.workflow-default { display: inline-flex; align-items: center; min-height: var(
 .settings .workflow-next { margin: 4px var(--space-4); font-size: var(--text-small); }
 .settings .workflow-next + .workflow { margin-top: 0; }
 .workflow-next [aria-hidden] { display: inline-flex; align-items: center; gap: 8px; }
+.settings .workflow-results { margin: var(--space-3) 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.settings .workflow-results + .workflow-results { margin-top: 4px; }
 .workflow-elsewhere { margin: var(--space-3) 0 0; font-size: var(--text-small); }
 .workflow-triage { margin: 0; }
 .yours { font: 500 var(--text-small)/var(--leading-small) var(--font-mono); color: var(--link); }

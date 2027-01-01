@@ -2,6 +2,8 @@
 
 package offer
 
+import "time"
+
 // Where a setting of a workflow comes from, in a From.
 const (
 	FromYours   = "yours"   // the platform's own config
@@ -23,6 +25,8 @@ type Workflow struct {
 	Stages []WorkflowStage `json:"stages,omitempty"`
 	// DefaultIn are the repositories that run it when nothing names another, of those the person can read.
 	DefaultIn []string `json:"defaultIn,omitempty"`
+	// Results is how it has done in the repositories the person can read, when the factory knows all of them.
+	Results *Results `json:"results,omitempty"`
 	// From is where each setting of the whole workflow comes from, by its name in the config; stages is their list.
 	From map[string]string `json:"from"`
 }
@@ -41,4 +45,38 @@ type WorkflowStage struct {
 	StallSteps int32 `json:"stallSteps,omitempty"`
 	// From is where each of its settings comes from, by its name in the config.
 	From map[string]string `json:"from"`
+}
+
+// Results is how a workflow has done.
+type Results struct {
+	Figures
+	// LastChange parts them at the last change of its settings, when its tasks show one that a task had ended before.
+	LastChange *LastChange `json:"lastChange,omitempty"`
+}
+
+// LastChange is the last time a workflow's settings changed, and how it did before and since.
+type LastChange struct {
+	// From is who changed it: FromYours is the platform's own config, FromShipped an upgrade of Maku.
+	From string `json:"from"`
+	// FirstUsed is when a task first ran on the settings it has now, a little after the change; zero when none has.
+	FirstUsed time.Time `json:"firstUsed,omitzero"`
+	Before    Figures   `json:"before"`
+	Since     Figures   `json:"since"`
+}
+
+// Figures count a workflow's tasks, each once it has ended after at least one run, in the workflow it ended in. A split
+// is one task, and a review or a report, which has nothing to merge, is none.
+type Figures struct {
+	Tasks  int `json:"tasks"`
+	Merged int `json:"merged"`
+	// SteppedIn are those of Tasks that had failed in another workflow first.
+	SteppedIn int `json:"steppedIn,omitempty"`
+	// SteppedUp are the tasks that failed here and moved on, which are not in Tasks. SteppedUpTo is where they went, ""
+	// for more than one workflow.
+	SteppedUp   int    `json:"steppedUp,omitempty"`
+	SteppedUpTo string `json:"steppedUpTo,omitempty"`
+	// TypicalUSD and TypicalMinutes are the median of the merged tasks: all that one cost, and its time from its first
+	// run to its merge. 0 is not known, or fewer than ten tasks to tell it from.
+	TypicalUSD     float64 `json:"typicalUSD,omitempty"`
+	TypicalMinutes int     `json:"typicalMinutes,omitempty"`
 }

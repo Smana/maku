@@ -180,6 +180,29 @@ func TestStepTable(t *testing.T) {
 	}
 }
 
+// WP2: the step replaces the workflow and its version, and keeps the ones the task leaves.
+func TestAStepKeepsTheVersionItLeaves(t *testing.T) {
+	const was = "0123456789ab"
+	for name, asked := range map[string]bool{"on its own": false, "on a person's request": true} {
+		t.Run(name, func(t *testing.T) {
+			cf := stepCfg()
+			if asked {
+				cf.Repositories[0].Workflow.StepUp = "ask"
+			}
+			g, tk := stepRig(t, cf, func(tk *v1alpha1.Task) { tk.Status.Profile.Hash = was })
+			tk = g.fail(t, tk, "not_met")
+			if asked {
+				if err := g.r.stepUpBy(t.Context(), cf, tk, "smana", 77); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if p := tk.Status.Profile; p.StepUp == nil || p.StepUp.FromHash != was || p.Hash != cf.WorkflowHash("review-search") {
+				t.Fatalf("it runs version %q, and the step says %+v, want it from %q", p.Hash, p.StepUp, was)
+			}
+		})
+	}
+}
+
 func TestStepOnce(t *testing.T) {
 	g, tk := stepRig(t, stepCfg(), func(tk *v1alpha1.Task) {
 		tk.Status.Profile.Name, tk.Status.Profile.Source, tk.Status.Profile.Reason = "review-frontier", "escalation", "out_of_budget"

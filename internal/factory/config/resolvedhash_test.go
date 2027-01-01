@@ -86,3 +86,18 @@ func TestWorkflowHash(t *testing.T) {
 		t.Errorf("an unknown workflow has a hash: %s", got)
 	}
 }
+
+// WP2: tasks of two releases are compared by this hash, so it must read the same workflow the same way for ever.
+func TestAWorkflowKeepsItsHashInALaterRelease(t *testing.T) {
+	releases, err := shippedReleases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := mustParse(t, metered).under(releases[0])
+	for name, want := range map[string]string{WorkflowQuick: "000a7e641769", WorkflowStandard: "1ac3906fad71", WorkflowCareful: "0442e0031885"} {
+		if got := first.WorkflowHash(name); got != want {
+			t.Errorf(`%s, as %s shipped it, has the hash %s, and its tasks recorded %s: the page would show a change nobody made.
+Leave a new setting out of WorkflowHash while it has the value that changes nothing.`, name, releases[0].Version, got, want)
+		}
+	}
+}

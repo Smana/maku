@@ -369,6 +369,9 @@ boxes on the page's surface (`.stage-box`, 6 px corners), each in the column its
 one hairline runs behind them. Dashed is a stage that runs only where a repository asks for it, and its text
 says so. **yours**, in mono and the link's colour, marks what the platform's config sets; a workflow that is
 all the platform's wears it once, beside its name. The arrow between two cards is where a failed task goes.
+How the workflow has done is a line of text under its stages, two once its settings have changed
+(`web/src/workflow-results.ts`): in the card's own ink, the merged count first and bold, with no colour, no bar
+and no arrow up or down. It states facts and never ranks.
 At 900 px and below the boxes stack in one column. A box is a button: it opens its stage at the foot of the
 card, on the page's surface (`.stage-panel`), one in each card, and a 10 % blue tint marks it.
 

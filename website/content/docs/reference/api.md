@@ -2087,8 +2087,8 @@ The broker proxies this route at `GET /api/stages` for `maku stages`.
 
 ### `GET /v1/workflows`
 
-Every workflow of this factory, the shipped ones first: what each stage's runs get, and where each setting comes
-from (`Cache-Control: no-store`). Requires a human token with the member role (or the broker's own system token
+Every workflow of this factory, the shipped ones first: what each stage's runs get, where each setting comes from and
+how the workflow has done (`Cache-Control: no-store`). Requires a human token with the member role (or the broker's own system token
 for a local-mode human); sponsored and other non-human callers get `403 human_only`. One that reads none
 of the repositories gets `404 not_found`, or `503 link_unverified` when GitHub could not be asked.
 
@@ -2109,6 +2109,12 @@ of the repositories gets `404 not_found`, or `503 link_unverified` when GitHub c
          "privateModel": "tier-frontier", "from": {"model": "yours", "effort": "yours", "maxRounds": "shipped"}}
       ],
       "defaultIn": ["acme/docs", "acme/web"],
+      "results": {"tasks": 113, "merged": 69, "steppedUp": 45, "steppedUpTo": "careful", "typicalUSD": 0.62, "typicalMinutes": 40,
+                  "lastChange": {"from": "yours", "firstUsed": "2027-01-03T09:12:44Z",
+                                 "before": {"tasks": 93, "merged": 57, "steppedUp": 36, "steppedUpTo": "careful",
+                                            "typicalUSD": 0.63, "typicalMinutes": 41},
+                                 "since": {"tasks": 20, "merged": 12, "steppedUp": 9, "steppedUpTo": "careful",
+                                           "typicalUSD": 0.58, "typicalMinutes": 38}}},
       "from": {"description": "shipped", "budget": "shipped", "stepUp": "shipped", "stages": "shipped"}
     }
   ]
@@ -2124,7 +2130,19 @@ of the repositories gets `404 not_found`, or `503 link_unverified` when GitHub c
   (Maku), `budget` (the model of the run's tier, when nothing names one) or `agent` (the coding agent's own effort). A
   workflow's `budget` gives its ceiling.
 - **`defaultIn`:** the repositories that run the workflow by default, of those the caller can read.
+- **`results`:** how the workflow has done in the repositories the caller can read. `tasks` are the ones that ended in
+  this workflow after at least one run, whatever ended them: a task that somebody stopped is one of them. A split is one
+  task. A review or a report has nothing to merge, and is left out. `merged` is how many of them merged, and `steppedIn`
+  how many had failed in another workflow first. `steppedUp` counts the tasks that failed here and moved on: they are not
+  in `tasks`. `steppedUpTo` is where they went, when it is one workflow. `typicalUSD` and `typicalMinutes` are the median
+  of the merged tasks, from ten on: all that one cost, earlier workflow included, and its time from its first run to its
+  merge.
+- **`lastChange`:** the same figures before and since the last change of the workflow's settings, when its tasks record
+  one in their [`status.profile.hash`]({{< relref "/docs/reference/task-crd.md" >}}) and one of them had ended before it.
+  `from` is `yours` for a change of the platform's config and `shipped` for an upgrade of Maku. `firstUsed` is when a task
+  first ran on today's settings, absent until one has.
 
+`results` is left out when the factory cannot read its tasks, or when GitHub does not answer for one of the repositories.
 The broker proxies this route at `GET /api/workflows` for the page at `/workflows`, with its own token under
 `human.mode: local`. It answers `503 stages_unavailable` when the factory does not answer. Without `factoryURL` the page
 and the route are a `404`.

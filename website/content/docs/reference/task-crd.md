@@ -71,7 +71,7 @@ stop) can follow almost any phase.
 | `status.reviewRounds`, `status.fixRuns`, `status.retries`, `status.resumes` | Counters behind `maxReviewRounds`, `merge.fixRuns`, `/factory retry` and `resume.maxPerTask`. `status.fixRunsBeforeStep` is `fixRuns` at the escalation step: the cap counts from it. `status.retriedBy` is the maintainer whose retry sent the task back: its later runs are charged to them |
 | `status.modelHolds`, `status.modelHoldUntil` | A reviewer the model provider refused is held, not ended: the task waits in `Queued` until `modelHoldUntil`, and escalates past the bound |
 | `status.plan` | A plan-first task's plan gate: `state` (`skipped` after `/factory plan skip`, by `skippedBy`), `revisions`, `parked`, `revisionNote` |
-| `status.profile` | The workflow frozen at triage (its stages, harness and model) and the evaluation cohort. `hash` is the workflow's version when the task took it: it changes with each of the workflow's settings, never with its description |
+| `status.profile` | The workflow frozen at triage (its stages, harness and model) and the evaluation cohort. `hash` is the workflow's version when the task took it: it changes with each of the workflow's settings, never with its description. After a [step-up]({{< relref "/docs/use/workflow/plans-and-splits.md#step-up" >}}), `stepUp.fromHash` is the version the task left |
 | `status.statusComment` | The issue's one live status comment, edited in place as the task moves |
 | `status.monitor`, `status.published` | The post-merge monitor's readings and verdict; the issue an `investigate` task's proposal was filed as |
 | `status.inputTrust` | What the runs read, by source kind and author trust (never content), while hardening is `audit` or `enforce` |
