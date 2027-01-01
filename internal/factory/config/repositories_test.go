@@ -92,15 +92,15 @@ func TestOneEntryGovernsOnlyTheUnnamed(t *testing.T) {
 }
 
 func TestBadRepositoriesFail(t *testing.T) {
-	nine := good
+	tooMany := good
 	for i := range MaxRepositories {
-		nine += entry(fmt.Sprintf("Smana/r%d", i), "Smana")
+		tooMany += entry(fmt.Sprintf("Smana/r%d", i), "Smana")
 	}
 	emptyList, _, _ := strings.Cut(good, "repositories:")
 	emptyList += "repositories: []\n"
 	sched := "    schedules: [{name: a, cron: \"0 6 * * 1\", class: review, text: fix}]\n"
 	for name, c := range map[string]struct{ raw, err string }{
-		"more than eight":  {nine, "repositories holds 9 entries, at most 8"},
+		"past the limit":   {tooMany, "this factory serves 20 repositories, its limit: 21 are listed"},
 		"a duplicate":      {twoRepos(t) + entry("smana/AI-native-ref", "Smana"), "repository smana/AI-native-ref is listed twice"},
 		"an entry unnamed": {strings.Replace(twoRepos(t), "name: Smana/ai-native-ref", "name: ''", 1), `repository "" is not owner/name`},
 		"no maintainers":   {strings.Replace(twoRepos(t), "maintainers: [Other]", "maintainers: []", 1), "Smana/ai-native-ref: maintainers is empty"},

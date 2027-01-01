@@ -426,7 +426,7 @@ func (c *Config) validateRunTokens(bad func(string, ...any)) {
 
 // MaxRepositories bounds repositories (v2 D1): a repository metric label keeps at most this many
 // values, and every entry is polled on the GitHub budget the whole factory shares.
-const MaxRepositories = 8
+const MaxRepositories = 20
 
 // Repository is one repository the factory works on, with the settings that are its own (v2 D2).
 type Repository struct {
@@ -2349,7 +2349,7 @@ func (c *Config) Validate() error {
 	case len(rs) == 0:
 		bad("repositories is empty: the factory has no repository to work on")
 	case len(rs) > MaxRepositories:
-		bad("repositories holds %d entries, at most %d (v2 D1)", len(rs), MaxRepositories)
+		bad("this factory serves %d repositories, its limit: %d are listed", MaxRepositories, len(rs))
 	}
 	seenRepo, seenSchedule := map[string]bool{}, map[string]bool{}
 	for i := range rs {

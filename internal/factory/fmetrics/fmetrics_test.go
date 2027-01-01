@@ -134,7 +134,6 @@ func TestEverySection7MetricIsExposed(t *testing.T) {
 	s.IntakeError(ctx, "issue")
 	s.LabelEventsTruncated(ctx, "factory/ready")
 	s.Revoked(ctx, "budget-run")
-	s.GitHubRemaining(ctx, 4990)
 	s.GitHubUp(ctx, true)
 	s.TraceExportAbandoned(ctx)
 	s.Resumed(ctx, "Disrupted")
@@ -170,7 +169,6 @@ func TestEverySection7MetricIsExposed(t *testing.T) {
 		`maku_factory_tier_fit_total{classifier="static",control="false",fit="fit",tier="standard"} 1`,
 		`maku_factory_intake_errors_total{repository="other",source="issue"} 1`,
 		`maku_factory_run_revocations_total{principal="other",reason="budget-run"} 1`,
-		`maku_factory_github_rate_remaining 4990`,
 		`maku_factory_github_up 1`,
 		`maku_factory_trace_export_abandoned_total 1`,
 		`maku_factory_skill_reads_total{outcome="pinned",repository="other"} 1`,
@@ -814,4 +812,44 @@ func TestAProvidersModelNameIsALabelValue(t *testing.T) {
 	if body := scrape(); !strings.Contains(body, want+"\n") {
 		t.Errorf("missing %s\n%s", want, body)
 	}
+}
+
+// The allowance is one installation's: it is told by the owner of a listed repository, and by GitHub's own
+// name for what it limits. An owner whose last repository leaves the list leaves the scrape and the map,
+// so its alert clears and removed owners cannot accumulate unbounded entries.
+func TestTheAllowanceIsToldByOwnerAndResource(t *testing.T) {
+	s, scrape := rig(t, fake.NewClientBuilder().WithScheme(scheme()).Build(), func() bool { return false })
+	s.ListRepositories("Smana/maku", "acme/api")
+	s.GitHubAllowance("smana", "core", 900, 5000)
+	s.GitHubAllowance("acme", "graphql", 4000, 5000)
+	s.GitHubAllowance("acme", "a_new_one", 1, 2)
+	s.GitHubAllowance("stranger", "core", 1, 2)
+	body := scrape()
+	for _, want := range []string{
+		`maku_factory_github_rate_remaining{owner="Smana",resource="core"} 900`,
+		`maku_factory_github_rate_limit{owner="Smana",resource="core"} 5000`,
+		`maku_factory_github_rate_remaining{owner="acme",resource="graphql"} 4000`,
+		`maku_factory_github_rate_remaining{owner="acme",resource="other"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %s in the scrape", want)
+		}
+	}
+	if strings.Contains(body, `owner="other"`) {
+		t.Error("an owner of no listed repository is in the scrape")
+	}
+	s.allowanceMu.Lock()
+	if _, kept := s.allowance[[2]string{"stranger", "core"}]; kept {
+		t.Error("an unlisted owner was stored in the allowance map")
+	}
+	s.allowanceMu.Unlock()
+	s.ListRepositories("acme/api")
+	if body := scrape(); strings.Contains(body, `owner="Smana"`) || !strings.Contains(body, `owner="acme",resource="graphql"`) {
+		t.Error("the allowance does not follow the list")
+	}
+	s.allowanceMu.Lock()
+	if _, kept := s.allowance[[2]string{"smana", "core"}]; kept {
+		t.Error("a removed owner was not pruned from the allowance map")
+	}
+	s.allowanceMu.Unlock()
 }

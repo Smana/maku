@@ -29,7 +29,7 @@ human-authored pull request changes it. Source: `internal/factory/config/config.
 | Key | Holds | Default |
 |---|---|---|
 | `factory` | This factory's name, a DNS label such as `prod`: a repository is acted on only while its `.github/maku.yaml` gives it | Required |
-| `repositories` | At most 8 entries, one per repository, names unique (case-insensitive); see the entry table below | Required |
+| `repositories` | At most 20 entries, one per repository, names unique (case-insensitive); see the entry table below | Required |
 | `control` | `{repository, issue}`: the issue whose `factory/stop` is the global stop, on a listed repository | `issue` 0: none |
 | `intake.overlap` | `{mode, scoperEnforcement}`: [outcome-overlap detection]({{< relref "/docs/concepts/factory.md#outcome-overlap-detection" >}}) for issue, sponsored API and scheduled Tasks. `mode` is `off`, `shadow` or `enforce` (a bare YAML `off` reads as the string); `scoperEnforcement` independently selects scoper-confirmed refusal in `enforce` only. Unknown or duplicated keys are refused | `mode: off`, `scoperEnforcement: false` |
 | `factoryLogin`, `agentsLogin` | The factory App's login (narration) and the agents App's (pull requests) | Required |

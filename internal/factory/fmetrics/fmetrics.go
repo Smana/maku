@@ -266,7 +266,6 @@ type Set struct {
 	configWireErrors       metric.Int64Counter
 	eventsTruncated        metric.Int64Counter
 	revocations            metric.Int64Counter
-	githubRemaining        metric.Int64Gauge
 	githubUp               metric.Int64Gauge
 	traceAbandoned         metric.Int64Counter
 	resumes                metric.Int64Counter
@@ -372,6 +371,11 @@ type Set struct {
 	routinePaused    map[[2]string]int64
 	routineMergeRate map[[2]string]float64
 
+	// allowance is what GitHub's last answer left of an installation's allowance, and the whole of it, by the
+	// lowercased owner and what GitHub limits (GitHubAllowance).
+	allowanceMu sync.Mutex
+	allowance   map[[2]string][2]int64
+
 	configInvalidMu sync.Mutex
 	configInvalid   map[[2]string]int64
 
@@ -453,8 +457,9 @@ func (s *Set) APIIntake(ctx context.Context, outcome string) {
 // config.MaxRepositories. Anything else is recorded as other.
 func (s *Set) ListRepositories(names ...string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.repos = slices.Clone(names)
+	s.mu.Unlock()
+	s.pruneAllowance()
 }
 
 // repository is name as the list spells it, other when the list does not hold it.
@@ -465,6 +470,18 @@ func (s *Set) repository(name string) string {
 		return s.repos[i]
 	}
 	return other
+}
+
+// ownerOf is owner as the listed repositories spell it, "" when none is theirs.
+func (s *Set) ownerOf(owner string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, r := range s.repos {
+		if o, _, _ := strings.Cut(r, "/"); strings.EqualFold(o, owner) {
+			return o
+		}
+	}
+	return ""
 }
 
 type repositoryKey struct{}
@@ -595,9 +612,7 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	s.revocations, err = meter.Int64Counter("agent_factory_run_revocations_total",
 		metric.WithDescription("Runs the factory revoked, by reason."))
 	check(err)
-	s.githubRemaining, err = meter.Int64Gauge("agent_factory_github_rate_remaining",
-		metric.WithDescription("The factory App's remaining REST rate limit."))
-	check(err)
+	check(s.registerAllowance(meter))
 	s.githubUp, err = meter.Int64Gauge("agent_factory_github_up",
 		metric.WithDescription("1 while a GitHub call succeeded in the last 3 minutes, else 0. Readiness ignores GitHub, so this is the outage signal (FactoryGitHubUnreachable)."))
 	check(err)
@@ -2020,9 +2035,60 @@ func (s *Set) GitHubUp(ctx context.Context, up bool) {
 	s.githubUp.Record(ctx, v)
 }
 
-// GitHubRemaining sets the factory App's remaining REST rate limit.
-func (s *Set) GitHubRemaining(ctx context.Context, remaining int64) {
-	s.githubRemaining.Record(ctx, remaining)
+// GitHubAllowance sets what is left of the factory App's allowance on owner's installation, and the whole
+// of it, for one of the resources GitHub limits apart. Unlisted owners are ignored so the map stays bounded.
+func (s *Set) GitHubAllowance(owner, resource string, remaining, limit int64) {
+	if s.ownerOf(owner) == "" {
+		return
+	}
+	s.allowanceMu.Lock()
+	defer s.allowanceMu.Unlock()
+	if s.allowance == nil {
+		s.allowance = map[[2]string][2]int64{}
+	}
+	s.allowance[[2]string{strings.ToLower(owner), oneOf(resource, []string{"core", "graphql", "search"})}] = [2]int64{remaining, limit}
+}
+
+// pruneAllowance drops entries for owners no longer in the repository list so removed owners cannot
+// accumulate unbounded entries in s.allowance.
+func (s *Set) pruneAllowance() {
+	s.allowanceMu.Lock()
+	defer s.allowanceMu.Unlock()
+	for k := range s.allowance {
+		if s.ownerOf(k[0]) == "" {
+			delete(s.allowance, k)
+		}
+	}
+}
+
+// registerAllowance exposes what GitHubAllowance keeps, read at each scrape: an owner whose last repository leaves
+// the list leaves the scrape with it, so an alert on it clears.
+func (s *Set) registerAllowance(meter metric.Meter) error {
+	left, err := meter.Int64ObservableGauge("agent_factory_github_rate_remaining",
+		metric.WithDescription("What is left of the factory App's GitHub allowance on one owner's installation, as GitHub's last answer said, by resource (core is REST, by the hour)."))
+	if err != nil {
+		return err
+	}
+	whole, err := meter.Int64ObservableGauge("agent_factory_github_rate_limit",
+		metric.WithDescription("The factory App's whole GitHub allowance on one owner's installation, by resource."))
+	if err != nil {
+		return err
+	}
+	_, err = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+		s.allowanceMu.Lock()
+		defer s.allowanceMu.Unlock()
+		for k, v := range s.allowance {
+			owner := s.ownerOf(k[0])
+			if owner == "" {
+				continue
+			}
+			set := metric.WithAttributes(attribute.String("owner", owner), attribute.String("resource", k[1]))
+			o.ObserveInt64(left, v[0], set)
+			o.ObserveInt64(whole, v[1], set)
+		}
+		return nil
+	}, left, whole)
+	return err
 }
 
 // MeterUsageReadError counts a meter tick whose usage read failed (#54).

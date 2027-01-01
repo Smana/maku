@@ -4465,6 +4465,16 @@ spec:
           for: 10m
           labels:
             severity: warning
+        - alert: AgentFactoryGitHubAllowanceLow
+          annotations:
+            dashboard: /d/agent-factory?viewPanel=45
+            description: 'At zero, GitHub refuses the factory until the hour turns, and nothing advances on {{ $labels.owner }}''s repositories. Look for what reads more than usual: a new repository, many open pull requests, or another tool that uses the same App.'
+            runbook_url: https://maku.build/docs/operate/failures/#factory-failures
+            summary: Under 20% of GitHub's hourly allowance is left for {{ $labels.owner }} ({{ $labels.resource }})
+          expr: min by (owner, resource) (maku_factory_github_rate_remaining{resource=~"core|graphql"} / maku_factory_github_rate_limit) < 0.2
+          for: 5m
+          labels:
+            severity: warning
         - alert: AgentFactoryMeterBlind
           annotations:
             dashboard: /d/agent-factory?viewPanel=44

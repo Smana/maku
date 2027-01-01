@@ -20,12 +20,19 @@ import (
 // connectToMux is a connection to mux over TLS whose every call carries a static token.
 func connectToMux(t *testing.T, mux *http.ServeMux) *GitHub {
 	t.Helper()
+	return connectToMuxWith(t, mux, func(*Options) {})
+}
+
+func connectToMuxWith(t *testing.T, mux *http.ServeMux, with func(*Options)) *GitHub {
+	t.Helper()
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
 	roots := x509.NewCertPool()
 	roots.AddCert(srv.Certificate())
-	g, err := ConnectTokens(t.Context(), Options{Repository: "owner/repo", APIURL: srv.URL + "/", UserAgent: "agent-factory/test",
-		HTTP: httpx.New(5*time.Second, roots), Now: time.Now}, staticToken("ghs_ok"))
+	o := Options{Repository: "owner/repo", APIURL: srv.URL + "/", UserAgent: "agent-factory/test",
+		HTTP: httpx.New(5*time.Second, roots), Now: time.Now}
+	with(&o)
+	g, err := ConnectTokens(t.Context(), o, staticToken("ghs_ok"))
 	if err != nil {
 		t.Fatal(err)
 	}

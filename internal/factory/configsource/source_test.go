@@ -5,11 +5,13 @@ package configsource
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -141,6 +143,42 @@ func TestSyncAddsARepository(t *testing.T) {
 	all := outs(s)
 	if all[0].Kind != resources.KindMergePolicy || all[len(all)-1].Kind != resources.KindRepository {
 		t.Fatalf("outcomes must sort by kind: %+v", all)
+	}
+}
+
+// A repository added past the limit is refused, and every one that was served stays.
+func TestSyncPastTheLimitKeepsWhatIsServed(t *testing.T) {
+	first := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	objs := servedObjs(t, "m00", "Smana/m00", 1, 1)
+	objs[0].SetCreationTimestamp(metav1.NewTime(first))
+	for i := range config.MaxRepositories - 2 { // the file holds one, and m00 is there
+		r := servedObjs(t, fmt.Sprintf("m%02d", i+1), fmt.Sprintf("Smana/m%02d", i+1), 1, 1)[0]
+		r.SetCreationTimestamp(metav1.NewTime(first))
+		objs = append(objs, r)
+	}
+	s, c := source(t, objs...)
+	if err := s.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	served := s.Live.Current().Repos()
+	if len(served) != config.MaxRepositories {
+		t.Fatalf("%d repositories are served, want %d", len(served), config.MaxRepositories)
+	}
+	added := servedObjs(t, "z-new", "Smana/z-new", 1, 1)[0]
+	added.SetCreationTimestamp(metav1.NewTime(first.AddDate(0, 0, 9)))
+	if err := c.Create(t.Context(), added); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.Sync(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if o := outcome(t, s, resources.KindRepository, "z-new"); o.Accepted || !strings.Contains(o.Message, "its limit") {
+			t.Fatalf("the new repository: %+v", o)
+		}
+		if got := s.Live.Current().Repos(); len(got) != len(served) || s.Live.Current().RepositoryFor("Smana/m00") == nil {
+			t.Fatalf("%d repositories are served after the new one, want the %d of before", len(got), len(served))
+		}
 	}
 }
 
