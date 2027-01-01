@@ -108,6 +108,20 @@ func bounded(t *testing.T, path string, s *apiextensionsv1.JSONSchemaProps) {
 	}
 }
 
+// messages is every CEL rule message anywhere under s.
+func messages(s *apiextensionsv1.JSONSchemaProps, into map[string]bool) map[string]bool {
+	for _, v := range s.XValidations {
+		into[v.Message] = true
+	}
+	for _, p := range s.Properties {
+		messages(&p, into)
+	}
+	if s.Items != nil && s.Items.Schema != nil {
+		messages(s.Items.Schema, into)
+	}
+	return into
+}
+
 // Stage 3: a pin's fields carry the spec's bounds: the intake's profile is a profile's name, the
 // status's requested at most 63 and refused at most 32.
 func TestTaskCRDPinFields(t *testing.T) {

@@ -167,18 +167,6 @@ func answerFactory(w http.ResponseWriter, out coordination.CoordinationConfirmat
 	}
 }
 
-func refuseJSON(w http.ResponseWriter, status int, reason string) {
-	refuseJSONBody(w, status, map[string]string{"error": reason})
-}
-
-// refuseJSONBody writes a refusal whose body carries more than its code, such as a not_eligible's
-// blockers; refuseJSON is its one-code shape.
-func refuseJSONBody(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
-}
-
 // coordinationDraftTool is coordination_draft, a sponsored principal's tool only (the Slack App's):
 // coordination_plan's result stored as its parent's draft, forwarded to the factory with the App's
 // own token and the user it drafts for, which the factory resolves to a linked maintainer with live

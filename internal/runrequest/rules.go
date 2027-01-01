@@ -77,7 +77,7 @@ func (f Factory) ProposeRule(ctx context.Context, accessToken string, in RuleReq
 	}
 	_ = json.Unmarshal(raw, &refusal)
 	reason := "refused"
-	if coordinationCode.MatchString(refusal.Error) {
+	if refusalCode.MatchString(refusal.Error) {
 		reason = refusal.Error
 	}
 	return rulebook.Result{}, &RuleRefusedError{Status: resp.StatusCode, Reason: reason, Message: refusal.Message}

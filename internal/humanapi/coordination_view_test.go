@@ -72,14 +72,6 @@ func coordWorld() *gitHubWorld {
 	return world(map[string][]string{"Smana/maku": {"alice", "admin", "bob"}, coordRepoB: {"alice"}}, "carol")
 }
 
-func as(user string, admin bool) http.Header {
-	h := http.Header{"X-Test-User": {user}}
-	if admin {
-		h.Set("X-Test-Admin", "1")
-	}
-	return h
-}
-
 func TestCoordinationRouteUsesPrimaryGateThenFilters(t *testing.T) {
 	f := &fakeCoordinations{views: map[string]coordination.CoordinationView{roomID: coordFamily()}}
 	e := setup(t, coordOn(f, coordWorld()))

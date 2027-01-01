@@ -4,17 +4,13 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"net/http"
 	"slices"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
-	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/coordination"
-	"github.com/Smana/maku/internal/ghidentity"
 )
 
 // CoordinationService is the coordination flow the API serves (v4 MR4, MR5);
@@ -43,9 +39,6 @@ type DraftRequest struct {
 	OnBehalfOf string                              `json:"onBehalfOf,omitempty"`
 }
 
-// maxCoordinationBody bounds a draft or confirmation: the plan's own bound plus its envelope.
-const maxCoordinationBody = coordination.MaxPlanBytes + 8<<10
-
 // coordinationOn is whether the switch serves the coordination routes: off, or unset, is a 404.
 func (s *Server) coordinationOn(cfg *config.Config) bool {
 	m := cfg.Coordination.Mode
@@ -57,7 +50,7 @@ func (s *Server) coordinationOn(cfg *config.Config) bool {
 // onBehalfOf maintainer, as POST /v1/tasks resolves one, holding write there too.
 func (s *Server) draftCoordination(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Cfg.Current()
-	p, ok := s.coordinationCaller(w, r)
+	p, ok := s.caller(w, r)
 	if !ok {
 		return
 	}
@@ -115,7 +108,7 @@ func (s *Server) draftCoordination(w http.ResponseWriter, r *http.Request) {
 // human only, as the login their own token links to. Authority itself is the service's: a
 // configured maintainer with current GitHub write on that repository.
 func (s *Server) confirmCoordination(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.coordinationCaller(w, r)
+	p, ok := s.caller(w, r)
 	if !ok {
 		return
 	}
@@ -153,7 +146,7 @@ func (s *Server) confirmCoordination(w http.ResponseWriter, r *http.Request) {
 // login their own token links to on the repository whose authority that action needs. 204 on
 // success; the service re-reads that authority and binds the current plan version.
 func (s *Server) recoverCoordination(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.coordinationCaller(w, r)
+	p, ok := s.caller(w, r)
 	if !ok {
 		return
 	}
@@ -181,53 +174,6 @@ func (s *Server) recoverCoordination(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// coordinationCaller authenticates and applies the stop object, as every intake does.
-func (s *Server) coordinationCaller(w http.ResponseWriter, r *http.Request) (authn.Principal, bool) {
-	p, err := s.Auth.Authenticate(r)
-	switch {
-	case errors.Is(err, authn.ErrForbidden):
-		refuse(w, http.StatusForbidden, "not_permitted")
-		return p, false
-	case err != nil:
-		refuse(w, http.StatusUnauthorized, "unauthenticated")
-		return p, false
-	}
-	if s.Stopped != nil && s.Stopped(r.Context()) {
-		refuse(w, http.StatusServiceUnavailable, "kill_switch")
-		return p, false
-	}
-	return p, true
-}
-
-func decodeStrict(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCoordinationBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		refuse(w, http.StatusBadRequest, "bad_json")
-		return false
-	}
-	return true
-}
-
-// linkedLogin is a human's GitHub login through their ZITADEL link, resolved on repository's
-// connection: never a login the caller sent.
-func (s *Server) linkedLogin(ctx context.Context, p authn.Principal, repository string) (string, int, string) {
-	if p.Sub == "" || s.Logins == nil {
-		return "", http.StatusForbidden, "not_linked"
-	}
-	login, err := s.Logins.Login(ctx, p.Sub, repository)
-	switch {
-	case errors.Is(err, ghidentity.ErrInactive):
-		return "", http.StatusForbidden, "not_linked"
-	case err != nil:
-		s.logLink(ctx, "the caller's GitHub login is unreadable", err)
-		return "", http.StatusServiceUnavailable, reasonLinkUnverified
-	case login == "":
-		return "", http.StatusForbidden, "not_linked"
-	}
-	return login, 0, ""
 }
 
 // loginWrites is write or higher for a resolved login, through the D4 access check; without one,

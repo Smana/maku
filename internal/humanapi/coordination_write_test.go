@@ -3,9 +3,7 @@
 package humanapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
@@ -13,23 +11,11 @@ import (
 	"testing"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
-	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/runrequest"
 )
-
-// tokenAuth is headerAuth with the caller's access token, tok-<user>, as the verifier keeps it.
-type tokenAuth struct{ headerAuth }
-
-func (a tokenAuth) Authenticate(r *http.Request) (authn.Principal, error) {
-	p, err := a.headerAuth.Authenticate(r)
-	if err == nil {
-		p.AccessToken = "tok-" + p.Sub
-	}
-	return p, err
-}
 
 // fakeGateway is the factory's coordination routes: what each call carried, and a refusal to give.
 type fakeGateway struct {
@@ -63,26 +49,6 @@ func writesOn(g *fakeGateway) option {
 		s.Humans = tokenAuth{}
 		s.CoordinationWrites = g
 	}
-}
-
-func sendJSON(t *testing.T, e env, method, path string, h http.Header, body any) (int, string) {
-	t.Helper()
-	raw, _ := json.Marshal(body)
-	if s, ok := body.(string); ok {
-		raw = []byte(s)
-	}
-	req, err := http.NewRequestWithContext(t.Context(), method, e.ts.URL+path, bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header = h.Clone()
-	resp, err := e.ts.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	out, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(out)
 }
 
 func confirmation(child string) coordination.CoordinationConfirmation {

@@ -178,20 +178,6 @@ func TestCoordinationCRD(t *testing.T) {
 	}
 }
 
-// messages is every CEL rule message anywhere under s.
-func messages(s *apiextensionsv1.JSONSchemaProps, into map[string]bool) map[string]bool {
-	for _, v := range s.XValidations {
-		into[v.Message] = true
-	}
-	for _, p := range s.Properties {
-		messages(&p, into)
-	}
-	if s.Items != nil && s.Items.Schema != nil {
-		messages(s.Items.Schema, into)
-	}
-	return into
-}
-
 func enum(s apiextensionsv1.JSONSchemaProps) []string {
 	var out []string
 	for _, e := range s.Enum {

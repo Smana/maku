@@ -378,9 +378,6 @@ func validCheckoutDocument(d coordinationview.CheckoutDocument) error {
 	return nil
 }
 
-// ValidRepository is whether s is an owner/name, as a checkout's --workspace names one.
-func ValidRepository(s string) bool { return repoRE.MatchString(s) }
-
 // coordination_checkout's tools/list entry: closed input, and nothing in it confirms, files, merges
 // or recovers.
 var coordinationCheckoutEntry = map[string]any{

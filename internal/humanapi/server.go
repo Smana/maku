@@ -906,6 +906,19 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// refuseJSON writes a refusal: its status and its one code.
+func refuseJSON(w http.ResponseWriter, status int, reason string) {
+	refuseJSONBody(w, status, map[string]string{"error": reason})
+}
+
+// refuseJSONBody writes a refusal whose body carries more than its code, such as a not_eligible's
+// blockers; refuseJSON is its one-code shape.
+func refuseJSONBody(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
 // logReplacer strips line breaks from request-derived values before they reach slog.
 var logReplacer = strings.NewReplacer("\r", "", "\n", "")
 
