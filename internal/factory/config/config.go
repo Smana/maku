@@ -217,6 +217,8 @@ type Config struct {
 	Warnings []string `json:"-"`
 	// classSource is a cut-over repository's classes (SetClassSource).
 	classSource func(repository string) (map[string]Class, bool)
+	// workflowSource is each repository's own choice of workflow (SetWorkflowSource).
+	workflowSource func(repository string) (WorkflowChoice, bool)
 	// privateRefused reports a private repository whose acknowledgement is absent (SetPrivateRefused).
 	privateRefused func(repository string) bool
 	// configDir is the directory containing the config file (for loading role briefs, WR11).
@@ -542,8 +544,9 @@ func (r *Repository) AnyLive() bool {
 	return false
 }
 
-// Repos is the repository list, each cut-over repository's classes read from its source.
-func (c *Config) Repos() []Repository { return c.withSource(c.Repositories) }
+// Repos is the repository list, each cut-over repository's classes read from its source, and each
+// repository's own choice of workflow over the platform's.
+func (c *Config) Repos() []Repository { return c.withChoices(c.withSource(c.Repositories)) }
 
 // withSource is rs with each cut-over repository's classes read from the source, on a copy: the
 // config itself is never written. Without a cut-over repository it is rs.

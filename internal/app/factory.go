@@ -517,19 +517,14 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			m.ForgetPolicyDivergence(repo)
 		}
 	}
-	fenced.OnValid = func(ctx context.Context, repo string, body []byte) {
-		configFiles.RecordValid(ctx, repo, repofiles.FileFence, fenced.File(repo), repofiles.BlobSHA(body), "")
-	}
-	fenced.OnInvalid = func(ctx context.Context, repo string, _ []byte, err error, fallback bool) {
-		configFiles.RecordInvalid(ctx, repo, repofiles.FileFence, fenced.File(repo), err.Error(), fallback)
-	}
-	fenced.OnDisowned = func(ctx context.Context, repo string) {
-		configFiles.RecordAbsent(ctx, repo, repofiles.FileFence, fenced.File(repo))
-	}
+	choices := &workflowChoices{cfg: live}
+	live.Prepare(func(c *config.Config) { c.SetWorkflowSource(choices.of) }) // every published config
+	followOwnFile(fenced, configFiles, choices)
 	fenced.OnForget = func(_ context.Context, repo string) {
 		m.ForgetRepository(repo)
 		privateCode.Forget(repo)
 		configFiles.Forget(repo)
+		choices.drop(repo)
 	}
 	// Stages 1, 3 and 5 (merge policy): observed and compared, each merge decision decided again
 	// under it, and its approval subset's grants consulted there. Stage 4: a cut-over repository
@@ -558,7 +553,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			authority = w.Authority
 		}
 	}
-	seedLastValidFromRepositories(ctx, mgr.GetAPIReader(), ns, configFiles, fenced, policyWatch, conns, log)
+	seedLastValidFromRepositories(ctx, mgr.GetAPIReader(), ns, configFiles, fenced, policyWatch, choices, conns.blob, log)
 	// The api intake and factory/publish scan what they publish, and both fail closed without it;
 	// the hardening shadow pass scans with it too (T3).
 	redactor, err := redact.New()

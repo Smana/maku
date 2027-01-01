@@ -191,10 +191,10 @@ func listRepositories(ctx context.Context, r client.Reader, ns string, first tim
 }
 
 // seedLastValidFromRepositories restores persisted Repository.status.config.lastValid[] entries
-// at startup so a restart keeps the last valid fence, merge policy, steering, upkeep, and checks
-// revisions (D6).
-func seedLastValidFromRepositories(ctx context.Context, r client.Reader, ns string,
-	tracker *repofiles.Tracker, fenced *fence.Fence, w *mergepolicy.Watch, conns *repoConns, log *slog.Logger) {
+// at startup so a restart keeps the last valid fence, merge policy, choice of workflow, steering, upkeep,
+// and checks revisions (D6). blob reads one file of a repository, nil when the repository is not wired.
+func seedLastValidFromRepositories(ctx context.Context, r client.Reader, ns string, tracker *repofiles.Tracker, fenced *fence.Fence,
+	w *mergepolicy.Watch, choices *workflowChoices, blob func(ctx context.Context, repository, sha string) ([]byte, error), log *slog.Logger) {
 	if r == nil || tracker == nil {
 		return
 	}
@@ -211,7 +211,7 @@ func seedLastValidFromRepositories(ctx context.Context, r client.Reader, ns stri
 			continue
 		}
 		entries := make([]repofiles.LastValid, 0, len(repo.Status.Config.LastValid))
-		var fenceBlobSHA string
+		var fencePath, fenceBlobSHA string
 		for _, lv := range repo.Status.Config.LastValid {
 			e := repofiles.LastValid{
 				Path:    lv.Path,
@@ -223,19 +223,28 @@ func seedLastValidFromRepositories(ctx context.Context, r client.Reader, ns stri
 			}
 			entries = append(entries, e)
 			if repopath.IsFile(lv.Path) {
-				fenceBlobSHA = lv.BlobSHA
+				fencePath, fenceBlobSHA = lv.Path, lv.BlobSHA
 			}
 		}
 		tracker.Seed(repo.Spec.Repository, entries)
 		if fenceBlobSHA != "" && fenced != nil {
 			fenced.SeedLastValid(repo.Spec.Repository)
-			if w != nil && conns != nil {
-				if c, ok := conns.get(repo.Spec.Repository); ok && c.gh != nil {
-					if raw, err := c.gh.Blob(ctx, fenceBlobSHA); err == nil {
-						w.SeedValid(ctx, repo.Spec.Repository, raw)
-					} else if log != nil {
-						log.Warn("config fallback: last valid fence blob not read for merge policy seed",
+			if blob != nil && (w != nil || choices != nil) {
+				switch raw, err := blob(ctx, repo.Spec.Repository, fenceBlobSHA); {
+				case err != nil:
+					if log != nil {
+						log.Warn("config fallback: last valid fence blob not read",
 							"repository", repo.Spec.Repository, "sha", fenceBlobSHA, "error", err)
+					}
+				case raw != nil:
+					if w != nil {
+						w.SeedValid(ctx, repo.Spec.Repository, raw)
+					}
+					if choices != nil {
+						if err := choices.read(repo.Spec.Repository, fencePath, raw); err != nil && log != nil {
+							log.Warn("config fallback: the last valid choice of workflow is not taken",
+								"repository", repo.Spec.Repository, "sha", fenceBlobSHA, "error", err)
+						}
 					}
 				}
 			}
