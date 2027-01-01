@@ -181,7 +181,7 @@ func TestProjectsAreServedOnlyWhileOn(t *testing.T) {
 	if !projectsCapability(t, on) || projectsCapability(t, off) {
 		t.Fatal("capabilities.projects must follow the wired source")
 	}
-	for _, path := range []string{"/projects", "/projects/" + projectSSO} {
+	for _, path := range []string{"/projects", "/projects/" + projectSSO, "/plans/mfrggzdfmztwq2lknnwg23tpoa"} {
 		if code, _, body := getUI(t, on.ts, path); code != http.StatusOK || body != "<html>" {
 			t.Errorf("on, %s: %d %q", path, code, body)
 		}

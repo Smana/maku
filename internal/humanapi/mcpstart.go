@@ -5,6 +5,7 @@ package humanapi
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,17 +37,29 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 	if w := strings.TrimSpace(a.Workflow); w != "" {
 		wf = &w
 	}
-	checked, draft, err := s.handoffCheckFor(ctx, p, a.ID, wf, nil, "")
+	// Check first without mutating: for a plan in a project, workflow is not read here (the developer
+	// changes each issue's workflow on the plan's page).
+	checked, draft, err := s.handoffCheckFor(ctx, p, a.ID, handoffChange{}, "")
 	if err != nil {
 		return nil, err
+	}
+	if wf != nil && draft.Approval == nil {
+		checked, draft, err = s.handoffCheckFor(ctx, p, a.ID, handoffChange{Workflow: wf}, "")
+		if err != nil {
+			return nil, err
+		}
 	}
 	if !strings.EqualFold(draft.Repository, a.Repository) {
 		return nil, toolError("repository_mismatch: the plan files into " + draft.Repository + ", and this session is in " + a.Repository)
 	}
-	if len(draft.Filed) > 0 && len(draft.Filed) >= len(slicesToFile(draft, checked.Plan)) {
+	begun, left := startBegun(draft, checked.Plan)
+	if len(draft.Filed) > 0 && !left {
 		return s.startedResult(ctx, p, draft, filedResponse(draft), roomview.BlockIn{
 			Lines: []string{"This plan is filed already: " + issueRefs(draft.Filed) + ". Nothing was filed again."},
 		}), nil
+	}
+	if begun { // the developer confirmed it once, and the plan cannot change: the rest needs no second form
+		return s.startConfirmed(ctx, p, a.ID, draft, handoffStartIn{})
 	}
 	c, key := mcpClientFrom(ctx), formKey(p, mcpwire.Start, a.ID)
 	ans, answered := c.form(formConfirm)
@@ -101,12 +114,31 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 			in.Outcome, in.Hash = &outcome, ""
 		}
 	}
-	resp, no := s.startHandoff(ctx, p, a.ID, in)
+	return s.startConfirmed(ctx, p, a.ID, draft, in)
+}
+
+// startBegun is how far an earlier start of a plan went. left is whether a start has something to do, and begun
+// whether it goes on with one in a project: the App filed its umbrella issue, or an issue of it.
+func startBegun(draft handoffDraft, plan intake.Plan) (begun, left bool) {
+	if draft.Approval == nil {
+		return false, len(draft.Filed) < len(slicesToFile(draft, plan))
+	}
+	left = !draft.Approval.Started
+	return left && (makesProject(plan) && draft.Project != nil ||
+		slices.ContainsFunc(draft.Filed, func(f handoffFiled) bool { return f.ToStart })), left
+}
+
+// startConfirmed starts the plan that the developer confirmed. One call may not have time for a plan in a
+// project: the answer then tells the agent to call again.
+func (s *Server) startConfirmed(ctx context.Context, p authn.Principal, id string, draft handoffDraft, in handoffStartIn) (any, error) {
+	resp, no := s.startHandoff(ctx, p, id, in)
 	switch {
 	case no != nil && no.err != nil:
 		return nil, no.err
 	case no != nil:
 		return nil, toolError(no.code + ": " + no.message)
+	case resp.More:
+		return startGoesOn(draft, resp), nil
 	}
 	return s.startedResult(ctx, p, draft, resp, roomview.BlockIn{
 		Status:  "Planning",
@@ -115,11 +147,30 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 	}), nil
 }
 
+// startGoesOn is start's answer while there is more to file, link or start.
+func startGoesOn(draft handoffDraft, resp handoffStartResponse) blockResult {
+	filed := make([]handoffFiled, len(resp.Issues))
+	for i, is := range resp.Issues {
+		filed[i] = handoffFiled{Repository: is.Repository, Issue: is.Issue}
+	}
+	said := "The project's umbrella issue is filed."
+	if len(filed) > 0 {
+		said = filedCount(filed, len(draft.Issues))
+	}
+	return blockResult{
+		state: roomview.BlockStarted,
+		block: roomview.Block(roomview.BlockIn{State: roomview.BlockStarted, Status: "Filing the plan", Title: draft.Title, Lines: []string{said}}),
+		agent: "This start is not over: call start again now, with the same id and repository. The developer is not asked again.",
+		data: map[string]any{"state": string(roomview.BlockStarted), "filed": false, "started": false, "more": true,
+			"repository": resp.Repository, "issues": resp.Issues, "project": resp.Project},
+	}
+}
+
 // filedResponse is a start's answer for a plan whose every issue is filed already.
 func filedResponse(draft handoffDraft) handoffStartResponse {
 	resp := handoffStartResponse{Repository: draft.Repository, Issue: draft.Filed[0].Issue, URL: draft.Filed[0].URL, Project: draft.Project}
 	for _, f := range draft.Filed {
-		resp.Issues = append(resp.Issues, handoffStartIssue{Index: f.Index, Issue: f.Issue, URL: f.URL, Labels: []string{}})
+		resp.Issues = append(resp.Issues, handoffStartIssue{Index: f.Index, Repository: f.Repository, Issue: f.Issue, URL: f.URL, Labels: []string{}})
 	}
 	return resp
 }

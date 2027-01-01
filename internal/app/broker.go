@@ -456,7 +456,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		// The factory links a filed issue under its project's umbrella and keeps what people decide about the
 		// project, asked with the caller's own token. The URL is the config's, never a request's.
 		factory := runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
-		humans.ProjectLinks, humans.ProjectActs = factory, factory
+		humans.ProjectLinks, humans.ProjectActs, humans.ProjectStarts = factory, factory, factory
 	}
 	if humans.IssueStarter != nil { // broker-confirmed handoff: the factory reads the record of a web start
 		api.HandoffStarts, api.LinkReader = st, fconfig.PrincipalFactory

@@ -19,15 +19,25 @@ import (
 	"github.com/Smana/maku/internal/runrequest"
 )
 
-// acmeCatalogue is a factory that serves four repositories of acme, where a task costs 8, 5, 2 and 1
-// dollars at most, and one of another owner.
-type acmeCatalogue struct{}
+// acmeCatalogue is a factory that serves four repositories of acme, with the workflows that Maku ships and the
+// amount of each, and one of another owner. acme/docs has chosen careful for its own. change is what a test makes of
+// an answer.
+type acmeCatalogue struct{ change func(*catalogue.Catalogue) }
 
-func (acmeCatalogue) Catalogue(_ context.Context, _, repository, _ string) (catalogue.Catalogue, error) {
+func (f acmeCatalogue) Catalogue(_ context.Context, _, repository, _ string) (catalogue.Catalogue, error) {
 	cat := aiNativeRef(true)
-	cat.Repository = repository
+	cat.Repository = strings.Replace(repository, "acme/app", "Acme/app", 1) // as the factory spells it
+	cat.Profiles = map[string]catalogue.Profile{
+		"quick":    {Offered: true, CeilingUSD: 5.1, Description: "One implementer. For changes a check can verify."},
+		"standard": {Offered: true, CeilingUSD: 5.1, Description: "An implementer and a reviewer. The default."},
+		"careful":  {Offered: true, CeilingUSD: 13.6, Description: "Planned first, judged before review. For wide or unclear tasks."},
+	}
+	cat.DefaultWorkflow = map[bool]string{true: "careful", false: "standard"}[repository == "acme/docs"]
 	for i := range cat.Classes {
 		cat.Classes[i].CeilingUSD = map[string]float64{"acme/app": 8, "acme/web": 5, "acme/docs": 2}[repository]
+	}
+	if f.change != nil {
+		f.change(&cat)
 	}
 	return cat, nil
 }
@@ -77,8 +87,8 @@ func TestAHandoffTakesIssuesOfSeveralRepositories(t *testing.T) {
 	if got.isError || json.Unmarshal(got.structured, &out) != nil || !out.Ready {
 		t.Fatalf("handoff: %+v", got)
 	}
-	if out.Budget != 8+5+2 {
-		t.Fatalf("budget = %v, want each repository's own ceiling", out.Budget)
+	if out.Budget != 23.8 {
+		t.Fatalf("budget = %v, want what each issue may cost with its repository's own workflow", out.Budget)
 	}
 	for _, want := range []string{"New project `Ship the importer`, an umbrella issue in acme/app", "One importer, its page and its guide.",
 		"2. `pages: a page to import` · in acme/web · waits for #1"} {
@@ -87,10 +97,10 @@ func TestAHandoffTakesIssuesOfSeveralRepositories(t *testing.T) {
 		}
 	}
 
-	check := call(t, e, asUser("dev"), "handoff_check", map[string]any{"id": out.ID})
-	var checked handoffChecked
-	if check.isError || json.Unmarshal(check.structured, &checked) != nil || !checked.CanStart {
-		t.Fatalf("check: %+v", check)
+	code, body := sendJSON(t, e, http.MethodPost, "/api/handoffs/"+out.ID+"/check?projects=1", header("dev", "X-Test-Token", "tok-dev"), `{}`)
+	var checked handoffCheckResponse
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &checked) != nil || !checked.CanStart {
+		t.Fatalf("check = %d %s", code, body)
 	}
 	if got := checked.Plan.Repositories(); !slices.Equal(got, []string{"acme/app", "acme/web", "acme/docs"}) {
 		t.Fatalf("the plan files in %q", got)
@@ -158,6 +168,7 @@ func TestAHandoffOverSeveralRepositoriesSaysWhatToChange(t *testing.T) {
 		{name: "projects are off at the factory", opt: noLabel, code: "projects_off"},
 		{name: "projects are off at the broker", opt: func(s *Server, _ *fanout.Hub, _ *hubView) { s.Projects = nil }, code: "projects_off"},
 		{name: "one issue a plan", opt: func(s *Server, _ *fanout.Hub, _ *hubView) { s.WholePlans = new(bool) }, code: "projects_off"},
+		{name: "a factory without model prices", opt: acmeWith(func(c *catalogue.Catalogue) { c.Profiles = nil }), code: "meter_unpriced"},
 		{name: "the factory does not answer", opt: func(s *Server, _ *fanout.Hub, _ *hubView) {
 			s.FactoryInstall = func(context.Context, string) (runrequest.InstallInfo, error) {
 				return runrequest.InstallInfo{}, errors.New("down")

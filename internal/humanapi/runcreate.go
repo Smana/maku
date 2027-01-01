@@ -515,7 +515,7 @@ func (s *Server) fromHandoff(ctx context.Context, p authn.Principal, a *runCreat
 	case a.PlanHash != "" && !hashRE.MatchString(a.PlanHash):
 		return toolError("invalid_arguments: plan_hash is the sha256: value the plan was shown with")
 	}
-	checked, _, err := s.handoffCheckFor(ctx, p, a.Handoff, nil, nil, a.OnBehalfOf)
+	checked, _, err := s.handoffCheckFor(ctx, p, a.Handoff, handoffChange{}, a.OnBehalfOf)
 	if err != nil {
 		return err
 	}

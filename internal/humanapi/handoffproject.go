@@ -43,10 +43,18 @@ type handoffProject struct {
 const (
 	errProjectUnknown     = toolError("project_unknown: there is no such project, or you may not see it; maku projects lists the ones you may")
 	errProjectClosed      = toolError("project_closed: the project's umbrella issue is closed; reopen it on GitHub, or hand off without project")
+	errProjectPaused      = toolError("project_paused: someone paused this project: resume it on its page, then try again")
 	errProjectOtherOwner  = toolError("project_other_owner: a project's issues share its umbrella's GitHub owner; hand off without project, or name a project of that owner")
 	errProjectUnavailable = toolError("project_unavailable: projects cannot be read or linked right now; try again, or hand off without project")
 	errProjectsOff        = toolError("projects_off: Maku makes no project here: projects are off, or a plan files one issue only")
+	errMeterUnpriced      = toolError("meter_unpriced: a project starts within an amount, and this factory has no model prices to count one with: ask whoever runs Maku to set them, or hand off the issues of one repository at a time without newProject")
 )
+
+// errUpdateMaku refuses an older client a plan that makes a project or spans repositories: it files with the
+// developer's own gh, and knows one repository. page is where the plan starts without it.
+func errUpdateMaku(page string) toolError {
+	return toolError("update_maku: this plan makes a project or spans repositories, and this maku is too old to start it: update maku, or start it on " + page)
+}
 
 // errProjectReadOnly refuses a caller who sees the project and may not add to it: adding changes
 // the umbrella issue, for which GitHub asks triage on its repository, and write is the nearest
@@ -63,13 +71,13 @@ func handoffProjectStatus(e toolError) int {
 	switch code {
 	case "project_unknown":
 		return http.StatusNotFound
-	case "project_closed", "projects_off":
+	case "project_closed", "project_paused", "projects_off", "update_maku":
 		return http.StatusConflict
 	case "project_other_owner":
 		return http.StatusBadRequest
 	case "project_read_only":
 		return http.StatusForbidden
-	case "project_unavailable":
+	case "project_unavailable", "meter_unpriced":
 		return http.StatusServiceUnavailable
 	}
 	return 0
@@ -146,6 +154,8 @@ func (s *Server) handoffProjectFor(ctx context.Context, p authn.Principal, id, r
 		return nil, errProjectUnknown
 	case view.State != factoryv1.ProjectOpen:
 		return nil, errProjectClosed
+	case view.Paused != nil:
+		return nil, errProjectPaused
 	}
 	adds, err := s.writesRepository(ctx, view.Repository, p)
 	switch {

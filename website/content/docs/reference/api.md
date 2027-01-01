@@ -1379,9 +1379,10 @@ result carries `link`:
 | `linked` | the issue is a sub-issue of the umbrella issue |
 | `project_link_failed` | the issue is filed, and is not linked: GitHub or the factory refused, or the issue already has a parent. Add it under the umbrella issue by hand |
 
-`link` is absent when the handoff names no project. It is on
-`POST /api/handoffs/{id}/start`'s answer (beside `project`, and on each entry of `issues` for a
-whole plan) and on `maku mcp`'s `start` result in the same places.
+`link` is absent when the handoff has no project. It is on
+`POST /api/handoffs/{id}/start`'s answer (beside `project`, and on each entry of `issues`) and on
+`maku mcp`'s `start` result in the same places. Only an issue that the developer's own `gh` filed can be
+`project_link_failed`: the broker [links before it starts](#several-repositories).
 
 `POST /api/handoffs/{id}/links` links issues that the developer's own `gh` filed. Its body is
 `{"issues": [n, ...]}`, 1 to 5 distinct issue numbers of the handoff's repository; the project and
@@ -1406,19 +1407,63 @@ such as `no_write: issue 3: you cannot write to acme/web`.
 The plan keeps `issues[].repository`, absent on an issue of its own repository, and `newProject: {title,
 body}`. Each issue takes its class, its roles and its ceiling from its own repository's catalogue.
 
+A start of a plan in a project, new or not, works in this order: the new project's umbrella issue, the
+issues, their links, and last the [project's Start](#post-v1projects), which the factory records with who
+pressed it, the issues and what they may cost together as their amount. It covers the repositories where
+the caller may start tasks. The issues of another repository are filed and linked, and wait until someone
+who may starts them from the project's page. The links are GitHub's own: each
+issue becomes a sub-issue of the umbrella issue, and is marked as blocked by the issues it depends on. Its
+text carries no marker of that order, so you can change the order on GitHub. Each start looks at what
+exists and adds the rest. An issue that the developer's own `gh` filed is linked, and not started.
+
+One request files for about 3 seconds, or 15 on `/mcp`. When more is left, the answer carries `more: true`,
+`text` (`2 of 4 filed`) and the issues filed so far: send the same request again. `start` on `/mcp` tells the
+agent to, and asks the developer nothing a second time.
+
+| Reason | HTTP on `/api/handoffs` | One line |
+|---|---|---|
+| `edited_issue` | `409` | someone changed an issue on GitHub after it was filed, and before it was started. Nothing is started: read it, then start the project from its page |
+| `plan_changed` | `409` | the amount or the plan is no longer the one that was approved: check it again |
+| `project_changed`, `project_closed`, `project_full`, `project_paused`, `projects_full`, `may_not_start`, `private_code_unacknowledged`, `meter_unpriced` | the [factory's](#post-v1projects) | every issue is filed, and the factory started none. The message says what to do |
+
+#### A plan before it runs {#plan-approval}
+
+`POST /api/handoffs/{id}/check` of a plan in a project carries `approval`, which is the project's page before it
+runs. The broker writes the steps, the amounts and the words, so the web page, `maku start` and the coding
+agent say the same.
+
+| Field | Meaning |
+|---|---|
+| `project` | `{id?, title, body?, repository, url?, issue?}`: `id` once the project exists, `body` when the plan makes it |
+| `steps` | `[{number, releases?, issues}]`. An issue is `{index, repository, title, workflow, microUSD, outcome?, waits?, filed?}`; its text is in the check's own `issues`, by `index` |
+| `repositories` | `[{repository, canStart, canStartWhy?, starters?, workflows?}]`: where the caller may start tasks, who may when they may not, and the workflows they may give an issue, each with its amount |
+| `issues`, `microUSD` | What Start starts, and the most that may cost |
+| `does`, `label` | What Start does, a sentence each, and the button's words. Without `label` there is nothing to press |
+| `started` | Nothing of it is left for the caller to start |
+
+- **One issue.** `{"issue": 3, "workflow": "careful"}` or `{"issue": 3, "outcome": "plan-first"}` changes that issue and
+  answers the whole plan again, with its new amount. `"workflow": ""` is its repository's default. Without `issue`, every
+  issue changes. Nothing changes once an issue is filed.
+- **`?projects=1`** says that the caller understands such a plan. Without it the answer is `409 update_maku`: an older
+  `maku` would file every issue in one repository.
+- **Prices.** A factory without `meter.prices` counts no amount: a plan that makes a project or covers several
+  repositories is refused there with `503 meter_unpriced`.
+- A plan into a paused project is `409 project_paused`.
+
 ### A plan is filed once {#filed-once}
 
 The broker keeps which issues of a handoff are filed, for as long as the handoff itself.
-`POST /api/handoffs/{id}/check` lists them as `filed: [{index, issue, url}]`, and
+`POST /api/handoffs/{id}/check` lists them as `filed: [{index, repository, issue, url, toStart}]`
+(`repository` when it is not the plan's own; `toStart` when its start is still to come), and
 `POST /api/handoffs/{id}/start` files only the others, whoever filed the first ones. Pressed again on a
 plan that is filed, it files nothing and answers with the same issues. A handoff with a filed issue no
 longer changes: an answer, another workflow or another outcome is refused.
 
 | Reason | HTTP on `/api/handoffs` | One line |
 |---|---|---|
-| `start_failed` | `503` | GitHub did not take an issue. The message names the issues that are filed; start again to file the rest |
+| `start_failed` | `503` | GitHub did not take an issue or a link, or the factory did not answer. The message says what is done; start again for the rest |
 | `start_running` | `409` | another start is filing this plan now |
-| `start_unrecorded` | `503` | an issue is filed and the factory does not know its start. The message says what to do |
+| `start_unrecorded` | `503` | an issue is filed, and Maku could not record it or its start. The message says what to do |
 | `plan_filed` | `409` | the plan has a filed issue: send a new one to change it |
 
 `POST /api/handoffs/{id}/filed` with `{"slice": n, "issue": n}` records the issue that the developer's own

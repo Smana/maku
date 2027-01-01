@@ -113,7 +113,7 @@ func (s *Store) RecordHandoffStart(ctx context.Context, h HandoffStart) error {
 		return fmt.Errorf("store: record handoff start: %w", err)
 	}
 	if h.Slice > 0 {
-		if err := recordSlice(ctx, tx, h.Handoff, h.Slice, h.Issue, h.StartedAt); err != nil {
+		if err := recordSlice(ctx, tx, h.Handoff, FiledSlice{Slice: h.Slice, Issue: h.Issue}, h.StartedAt); err != nil {
 			return fmt.Errorf("store: record handoff start: %w", err)
 		}
 	}

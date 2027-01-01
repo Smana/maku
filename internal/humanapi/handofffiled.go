@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -36,41 +35,69 @@ const (
 	startFailed     = "start_failed"     // GitHub did not take an issue
 	startUnrecorded = "start_unrecorded" // an issue is filed, and the factory does not know its start
 	startRunning    = "start_running"    // another press is filing this plan
+	editedIssue     = "edited_issue"     // someone changed an issue between its filing and its start
 	planFiled       = "plan_filed"
 )
 
+const planRunning = "This plan is already being started. Open it again in a moment."
+
 // handoffFiled is one issue of a plan that is filed already, by the App or by the developer's own gh.
 type handoffFiled struct {
-	Index int    `json:"index"`
-	Issue int    `json:"issue"`
-	URL   string `json:"url"`
+	Index int `json:"index"`
+	// Repository is where it is filed when that is not the plan's own repository.
+	Repository string `json:"repository,omitempty"`
+	Issue      int    `json:"issue"`
+	URL        string `json:"url"`
+	// ToStart: the App filed it in a project, and its start is still to come.
+	ToStart bool `json:"toStart,omitempty"`
 }
 
-// filedIssues are the issues of handoff id that are filed already, in the plan's order.
-func (s *Server) filedIssues(ctx context.Context, id, repository string) ([]handoffFiled, error) {
+// ref is the issue as a sentence about its plan names it: #101, or web#7 in another repository.
+func (f handoffFiled) ref() string {
+	_, name, _ := strings.Cut(f.Repository, "/")
+	return fmt.Sprintf("%s#%d", name, f.Issue)
+}
+
+// filedIssues are the issues of handoff id that are filed already, in the plan's order, and the umbrella
+// issue of the project it makes, 0 until that is filed.
+func (s *Server) filedIssues(ctx context.Context, id string, plan intake.Plan) (out []handoffFiled, umbrella int, err error) {
 	if s.HandoffStarts == nil {
-		return nil, nil
+		return nil, 0, nil
 	}
 	filed, err := s.HandoffStarts.FiledSlices(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	out := make([]handoffFiled, len(filed))
-	for i, f := range filed {
-		out[i] = handoffFiled{Index: f.Slice, Issue: f.Issue, URL: issueURL(repository, f.Issue)}
+	for _, f := range filed {
+		if f.Slice == store.UmbrellaSlice {
+			umbrella = f.Issue
+			continue
+		}
+		is := planIssue(plan, f.Slice)
+		out = append(out, handoffFiled{Index: f.Slice, Repository: is.Repository, Issue: f.Issue,
+			URL: issueURL(plan.Home(is), f.Issue), ToStart: f.ToStart})
 	}
-	return out, nil
+	return out, umbrella, nil
+}
+
+// planIssue is the plan's nth issue, from 1. For any other n, as the umbrella issue's, it is one that says nothing,
+// whose home is the plan's own repository.
+func planIssue(plan intake.Plan, n int) intake.Issue {
+	if n < 1 || n > len(plan.Issues) {
+		return intake.Issue{}
+	}
+	return plan.Issues[n-1]
 }
 
 func issueURL(repository string, n int) string {
 	return fmt.Sprintf("https://github.com/%s/issues/%d", repository, n)
 }
 
-// issueRefs names issues as a sentence does: "#101", "#101 and #102", "#101, #102 and #103".
+// issueRefs names issues as a sentence does: "#101", "#101 and #102", "#101, #102 and web#7".
 func issueRefs(filed []handoffFiled) string {
 	refs := make([]string, len(filed))
 	for i, f := range filed {
-		refs[i] = fmt.Sprintf("#%d", f.Issue)
+		refs[i] = f.ref()
 	}
 	if len(refs) < 2 {
 		return strings.Join(refs, "")
@@ -84,8 +111,11 @@ func filedCount(filed []handoffFiled, all int) string {
 	return fmt.Sprintf("%d of %d issues are filed: %s.", len(filed), all, issueRefs(filed))
 }
 
-// errPlanFiled refuses a change to plan, which has filed issues.
+// errPlanFiled refuses a change to plan, which has filed issues or a filed umbrella issue.
 func (s *Server) errPlanFiled(plan intake.Plan, filed []handoffFiled) error {
+	if len(filed) == 0 {
+		return toolError(planFiled + ": the project's umbrella issue is filed and this plan can no longer change: start it to file the rest, or send a new one")
+	}
 	if all := len(slicesToFile(handoffDraft{WholePlans: s.wholePlans()}, plan)); len(filed) < all {
 		return toolError(planFiled + ": " + filedCount(filed, all) + " This plan can no longer change: start it to file the rest, or send a new one")
 	}
@@ -115,9 +145,22 @@ type planStart struct {
 	by          authn.Principal
 	login       string // by's, on GitHub
 	stepUpShown bool
+	plan        intake.Plan
 	draft       handoffDraft
 	toFile      []intake.Issue
-	filed       map[int]int // slice to issue
+	filed       map[int]int   // slice to issue, the umbrella issue that the plan makes included
+	toStart     map[int]bool  // the slices that the App filed in a project, and that are not started yet
+	work        time.Duration // how long this press files issues, in a project
+}
+
+// takes reports whether issue n of repository is filed for a slice of this plan.
+func (st *planStart) takes(repository string, n int) bool {
+	for i, issue := range st.filed {
+		if issue == n && strings.EqualFold(st.plan.Home(planIssue(st.plan, i)), repository) {
+			return true
+		}
+	}
+	return false
 }
 
 // already is slice's result when it was filed before this press.
@@ -130,7 +173,7 @@ func (st *planStart) failedText() string {
 	var filed []handoffFiled
 	for _, is := range st.toFile {
 		if n := st.filed[is.Index]; n > 0 {
-			filed = append(filed, handoffFiled{Issue: n})
+			filed = append(filed, handoffFiled{Repository: is.Repository, Issue: n})
 		}
 	}
 	if len(filed) == 0 {
@@ -151,39 +194,59 @@ func (st *planStart) dependsOn(is intake.Issue) []int32 {
 }
 
 // startLabels are the labels is is filed with: factory/ready, last, starts the task.
-func startLabels(is intake.Issue) []string {
-	var labels []string
+func startLabels(is intake.Issue) []string { return append(planLabels(is), "factory/ready") }
+
+// planLabels are the labels that say what is asks for. In a project an issue is filed with these alone.
+func planLabels(is intake.Issue) []string {
+	labels := []string{}
 	if is.Profile != "" {
 		labels = append(labels, "workflow:"+is.Profile)
 	}
 	if is.Outcome == intake.OutcomePlanFirst || is.Outcome == intake.OutcomeReport {
 		labels = append(labels, is.Outcome)
 	}
-	return append(labels, "factory/ready")
+	return labels
 }
 
-// takeIssue files is on GitHub with labels. A slice that was tried since since may be filed all the same: its
-// issue is looked for first, and late says that the factory no longer waits for the start of the one found.
-func (s *Server) takeIssue(ctx context.Context, st *planStart, is intake.Issue, labels []string, since time.Time) (issue StartIssueResult, late bool, err error) {
+// takeIssue files req for the plan's slice on GitHub. A slice that was tried since since may be filed all the
+// same: its issue is looked for first, and late says that the factory no longer waits for the start of the one
+// found.
+func (s *Server) takeIssue(ctx context.Context, st *planStart, req StartIssueRequest, since time.Time) (issue StartIssueResult, late bool, err error) {
 	if !since.IsZero() {
-		found, ok, err := s.IssueStarter.FindIssue(ctx, st.draft.Repository, is.Title, since)
+		found, ok, err := s.IssueStarter.FindIssue(ctx, req.Repository, req.Title, since)
 		if err != nil {
 			return StartIssueResult{}, false, err
 		}
 		// Two slices may have one title: the issue of another slice is not this one's.
-		if ok && !slices.Contains(slices.Collect(maps.Values(st.filed)), found.Number) {
+		if ok && !st.takes(req.Repository, found.Number) {
 			return found, s.handoffNow().Sub(found.CreatedAt) >= recordGrace, nil
 		}
 	}
-	issue, err = s.IssueStarter.StartIssue(ctx, StartIssueRequest{
-		Repository: st.draft.Repository,
-		Title:      is.Title,
-		Body:       appendDependsOn(is.Body, st.dependsOn(is)),
-		Labels:     labels,
-		Viewer:     st.login,
-		Principal:  st.by.ID,
-	})
+	req.Viewer, req.Principal = st.login, st.by.ID
+	issue, err = s.IssueStarter.StartIssue(ctx, req)
 	return issue, false, err
+}
+
+// claimSlice takes a slice for this press alone. since is when an earlier press tried it, zero before. issue is
+// the one that another press filed for it since this one read the plan: then nothing is taken.
+func (s *Server) claimSlice(ctx context.Context, st *planStart, n int) (since time.Time, issue int, no *startRefusal) {
+	now := s.handoffNow()
+	since, ok, err := s.HandoffStarts.ClaimHandoffSlice(ctx, st.id, n, now, now.Add(startLease))
+	switch {
+	case err != nil:
+		s.log().Error("handoff slice not claimed", "handoff", st.id, "slice", n, "err", err)
+		return time.Time{}, 0, startRefused(http.StatusServiceUnavailable, "start_unavailable", "This plan cannot be started right now.")
+	case ok:
+		return since, 0, nil
+	}
+	if filed, err := s.HandoffStarts.FiledSlices(ctx, st.id); err == nil {
+		for _, f := range filed {
+			if f.Slice == n {
+				return time.Time{}, f.Issue, nil
+			}
+		}
+	}
+	return time.Time{}, 0, startRefused(http.StatusConflict, startRunning, planRunning)
 }
 
 // fileSlice files one issue of the plan through the factory App, with its labels, and records it. A slice
@@ -193,30 +256,23 @@ func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue) 
 		return st.already(is.Index, n), nil
 	}
 	now := s.handoffNow()
-	since, ok, err := s.HandoffStarts.ClaimHandoffSlice(ctx, st.id, is.Index, now, now.Add(startLease))
-	if err != nil {
-		s.log().Error("handoff slice not claimed", "handoff", st.id, "slice", is.Index, "err", err)
-		return handoffStartIssue{}, startRefused(http.StatusServiceUnavailable, "start_unavailable", "This plan cannot be started right now.")
-	}
-	if !ok { // another press holds the slice, or has filed it since this one read the plan
-		if filed, err := s.filedIssues(ctx, st.id, st.draft.Repository); err == nil {
-			for _, f := range filed {
-				if f.Index == is.Index {
-					return st.already(f.Index, f.Issue), nil
-				}
-			}
-		}
-		return handoffStartIssue{}, startRefused(http.StatusConflict, startRunning, "This plan is already being started. Open it again in a moment.")
+	since, filed, no := s.claimSlice(ctx, st, is.Index)
+	switch {
+	case no != nil:
+		return handoffStartIssue{}, no
+	case filed > 0:
+		return st.already(is.Index, filed), nil
 	}
 	labels := startLabels(is)
-	issue, late, err := s.takeIssue(ctx, st, is, labels, since)
+	issue, late, err := s.takeIssue(ctx, st, StartIssueRequest{Repository: st.draft.Repository, Title: is.Title,
+		Body: appendDependsOn(is.Body, st.dependsOn(is)), Labels: labels}, since)
 	if err != nil {
 		s.log().Warn("handoff start failed", "handoff", st.id, "repository", st.draft.Repository, "err", err)
 		s.releaseSlice(ctx, st.id, is.Index)
 		return handoffStartIssue{}, startRefused(http.StatusServiceUnavailable, startFailed, st.failedText())
 	}
 	if late {
-		if err := s.HandoffStarts.RecordHandoffSlice(ctx, st.id, is.Index, issue.Number, now); err != nil {
+		if err := s.HandoffStarts.RecordHandoffSlice(ctx, st.id, store.FiledSlice{Slice: is.Index, Issue: issue.Number}, now); err != nil {
 			s.log().Error("handoff slice not recorded", "handoff", st.id, "slice", is.Index, "issue", issue.Number, "err", err)
 			s.releaseSlice(ctx, st.id, is.Index)
 		}
@@ -285,8 +341,8 @@ func (s *Server) handoffFiledRoute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"filed": filed})
 }
 
-// recordFiled records issue as slice of p's handoff id, and answers what is filed of it.
-func (s *Server) recordFiled(ctx context.Context, p authn.Principal, id string, slice, issue int) ([]handoffFiled, error) {
+// recordFiled records issue as slice n of p's handoff id, and answers what is filed of it.
+func (s *Server) recordFiled(ctx context.Context, p authn.Principal, id string, n, issue int) ([]handoffFiled, error) {
 	if s.Handoffs == nil || s.HandoffStarts == nil {
 		return nil, errors.New("humanapi: no handoff store wired")
 	}
@@ -294,11 +350,12 @@ func (s *Server) recordFiled(ctx context.Context, p authn.Principal, id string, 
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(slicesToFile(handoffDraft{WholePlans: true}, plan), func(is intake.Issue) bool { return is.Index == slice }) {
+	if !slices.ContainsFunc(slicesToFile(handoffDraft{WholePlans: true}, plan), func(is intake.Issue) bool { return is.Index == n }) {
 		return nil, toolError(badFiledArgs)
 	}
-	if err := s.HandoffStarts.RecordHandoffSlice(ctx, id, slice, issue, s.handoffNow()); err != nil {
+	if err := s.HandoffStarts.RecordHandoffSlice(ctx, id, store.FiledSlice{Slice: n, Issue: issue}, s.handoffNow()); err != nil {
 		return nil, err
 	}
-	return s.filedIssues(ctx, id, plan.Repository)
+	filed, _, err := s.filedIssues(ctx, id, plan)
+	return filed, err
 }

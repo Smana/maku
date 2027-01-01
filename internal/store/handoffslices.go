@@ -12,13 +12,20 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// FiledSlice is one slice of a stored handoff and the GitHub issue it was filed as. It goes with the
-// handoff.
-type FiledSlice struct{ Slice, Issue int }
+// UmbrellaSlice is the slice of a handoff that is no issue of its plan: the umbrella issue of the project that the
+// plan makes.
+const UmbrellaSlice = 100
+
+// FiledSlice is one slice of a stored handoff and the GitHub issue it was filed as. ToStart: the App filed it in a
+// project, and its start is still to come. It goes with the handoff.
+type FiledSlice struct {
+	Slice, Issue int
+	ToStart      bool
+}
 
 // FiledSlices are the slices of handoff that are filed, in order.
 func (s *Store) FiledSlices(ctx context.Context, handoff string) ([]FiledSlice, error) {
-	rows, err := s.pool.Query(ctx, `SELECT slice, issue FROM handoff_slices WHERE handoff = $1 AND issue IS NOT NULL ORDER BY slice`, handoff)
+	rows, err := s.pool.Query(ctx, `SELECT slice, issue, to_start FROM handoff_slices WHERE handoff = $1 AND issue IS NOT NULL ORDER BY slice`, handoff)
 	if err != nil {
 		return nil, fmt.Errorf("store: filed slices: %w", err)
 	}
@@ -59,9 +66,9 @@ func (s *Store) ReleaseHandoffSlice(ctx context.Context, handoff string, slice i
 	return nil
 }
 
-// RecordHandoffSlice gives slice its issue, whoever filed it. A slice keeps its first issue.
-func (s *Store) RecordHandoffSlice(ctx context.Context, handoff string, slice, issue int, now time.Time) error {
-	if err := recordSlice(ctx, s.pool, handoff, slice, issue, now); err != nil {
+// RecordHandoffSlice keeps which issue a slice was filed as, whoever filed it. A slice keeps its first issue.
+func (s *Store) RecordHandoffSlice(ctx context.Context, handoff string, f FiledSlice, now time.Time) error {
+	if err := recordSlice(ctx, s.pool, handoff, f, now); err != nil {
 		return fmt.Errorf("store: record handoff slice: %w", err)
 	}
 	return nil
@@ -72,10 +79,18 @@ type execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
-func recordSlice(ctx context.Context, db execer, handoff string, slice, issue int, now time.Time) error {
-	_, err := db.Exec(ctx, `INSERT INTO handoff_slices AS h (handoff, slice, issue, tried_at, claimed_until)
-		VALUES ($1, $2, $3, $4, $4)
-		ON CONFLICT (handoff, slice) DO UPDATE SET issue = EXCLUDED.issue WHERE h.issue IS NULL`,
-		handoff, slice, issue, now.UTC())
+func recordSlice(ctx context.Context, db execer, handoff string, f FiledSlice, now time.Time) error {
+	_, err := db.Exec(ctx, `INSERT INTO handoff_slices AS h (handoff, slice, issue, to_start, tried_at, claimed_until)
+		VALUES ($1, $2, $3, $4, $5, $5)
+		ON CONFLICT (handoff, slice) DO UPDATE SET issue = EXCLUDED.issue, to_start = EXCLUDED.to_start WHERE h.issue IS NULL`,
+		handoff, f.Slice, f.Issue, f.ToStart, now.UTC())
 	return err
+}
+
+// RecordSlicesStarted notes that slices of handoff have been started.
+func (s *Store) RecordSlicesStarted(ctx context.Context, handoff string, slices []int) error {
+	if _, err := s.pool.Exec(ctx, `UPDATE handoff_slices SET to_start = false WHERE handoff = $1 AND slice = ANY($2)`, handoff, slices); err != nil {
+		return fmt.Errorf("store: record slices started: %w", err)
+	}
+	return nil
 }
