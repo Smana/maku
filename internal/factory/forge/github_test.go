@@ -493,6 +493,13 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 				`"labels":{"nodes":[{"name":"factory/proposed"}]},"timelineItems":{"nodes":[]}}}}}`)
 			return
 		}
+		if strings.Contains(string(b), `"number":19`) { // edited since it was opened: its body by a person, its title by the App
+			_, _ = io.WriteString(w, strings.NewReplacer(
+				`"lastEditedAt":null`, `"lastEditedAt":"2026-09-27T10:00:00Z","editor":{"__typename":"User","login":"dev1"}`,
+				`{"createdAt":"2026-09-27T09:04:00Z"}`, `{"createdAt":"2026-09-27T09:04:00Z","actor":{"__typename":"Bot","login":"ogenki-agent-factory"}}`,
+			).Replace(issueJSON))
+			return
+		}
 		_, _ = io.WriteString(w, issueJSON)
 	}))
 	// #644: an issue read for its deletion, a branch deleted, an issue closed as not planned.
@@ -1461,6 +1468,31 @@ func TestIssueAuthorIsItsLogin(t *testing.T) {
 	r := newRig(t)
 	if iss, err := r.g.Issue(t.Context(), 7); err != nil || iss.Author != "dev1" {
 		t.Fatalf("author %q %v", iss.Author, err)
+	}
+}
+
+// The body and the title of an issue are edited apart, and GitHub names who last changed each.
+func TestWhoEditedAnIssue(t *testing.T) {
+	iss, err := newRig(t).g.Issue(t.Context(), 19)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const app = "ogenki-agent-factory[bot]"
+	for name, tc := range map[string]struct {
+		since time.Time
+		want  []string
+	}{
+		"both changed since":             {iss.TitleEditedAt.Add(-time.Minute), []string{"dev1", app}},
+		"only the body changed since":    {iss.TitleEditedAt, []string{"dev1"}},
+		"nothing changed since the last": {iss.LastEditedAt, nil},
+	} {
+		if got := iss.EditedSince(tc.since); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+	iss.EditedBy = "" // the account is gone
+	if got := iss.EditedSince(iss.TitleEditedAt); !slices.Equal(got, []string{""}) {
+		t.Errorf("an edit by nobody GitHub names is still an edit: %q", got)
 	}
 }
 

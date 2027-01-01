@@ -1171,7 +1171,7 @@ func (g *GitHub) vars(number int) (map[string]any, error) {
 }
 
 // Issue is one GraphQL snapshot of an issue: text, labels, the body's last edit and the last
-// title rename.
+// title rename, each with its author.
 func (g *GitHub) Issue(ctx context.Context, number int) (Issue, error) {
 	var q struct {
 		Repository struct {
@@ -1187,10 +1187,14 @@ func (g *GitHub) Issue(ctx context.Context, number int) (Issue, error) {
 				CreatedAt         *githubv4.DateTime
 				ClosedAt          *githubv4.DateTime
 				LastEditedAt      *githubv4.DateTime
+				Editor            *actor
 				Labels            struct{ Nodes []struct{ Name string } } `graphql:"labels(first: 50)"`
 				Renames           struct {
 					Nodes []struct {
-						RenamedTitleEvent struct{ CreatedAt githubv4.DateTime } `graphql:"... on RenamedTitleEvent"`
+						RenamedTitleEvent struct {
+							CreatedAt githubv4.DateTime
+							Actor     *actor
+						} `graphql:"... on RenamedTitleEvent"`
 					}
 				} `graphql:"timelineItems(itemTypes: [RENAMED_TITLE_EVENT], last: 1)"`
 			} `graphql:"issue(number: $number)"`
@@ -1218,10 +1222,10 @@ func (g *GitHub) Issue(ctx context.Context, number int) (Issue, error) {
 		out.ClosedAt = i.ClosedAt.Time
 	}
 	if i.LastEditedAt != nil {
-		out.LastEditedAt = i.LastEditedAt.Time
+		out.LastEditedAt, out.EditedBy = i.LastEditedAt.Time, i.Editor.login()
 	}
 	if n := i.Renames.Nodes; len(n) == 1 {
-		out.TitleEditedAt = n[0].RenamedTitleEvent.CreatedAt.Time
+		out.TitleEditedAt, out.TitleEditedBy = n[0].RenamedTitleEvent.CreatedAt.Time, n[0].RenamedTitleEvent.Actor.login()
 	}
 	for _, l := range i.Labels.Nodes {
 		out.Labels = append(out.Labels, l.Name)

@@ -614,6 +614,10 @@ describe("a need's one action", () => {
     expect(card().querySelector(".need-why")?.textContent).toBe("This task was waiting for it, and 2 more wait behind this one.");
     expect(card().querySelector('[data-act="need-drop"]')?.textContent).toBe("Drop all 3");
     expect([...card().querySelectorAll(".need-starts")].at(-1)?.textContent).toBe("They stop, and their issues close as not planned.");
+    // A room does not name an issue in another repository.
+    const other = needCard({ kind: "recovery", id: "dependency_dropped", what: "w", waitsFor: { elsewhere: true, why: "dropped" } }, { hands: { retry() {} } });
+    expect(other.querySelector(".need-title")?.textContent).toBe("An issue in another repository was dropped");
+    expect(other.querySelector(".need-starts")?.textContent).toBe("It starts now, without waiting for any other issue. Cost not known.");
     // Someone who may start it but not stop it sees one button.
     const one = needCard({ kind: "recovery", id: "dependency_dropped", what: "w", why: "this task was waiting for it", waitsFor: { issue: 12, why: "dropped" } }, { hands: { retry() {} } });
     expect([...one.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Start anyway"]);
@@ -628,6 +632,11 @@ describe("a need's one action", () => {
     expect([...card.querySelectorAll(".need-starts")].map((b) => b.textContent)).toEqual(
       ["The other parts go on without #501.", "It stops with its open parts, and their issues close as not planned. What merged stays merged."]);
     expect(ackText({ kind: "retry" }, { kind: "recovery", id: "child_dropped", what: "w", waitsFor: { issue: 501, why: "reverted" } })).toBe("✓ Requested — the other parts go on.");
+  });
+  it("asks to run an issue that was edited since its project's Start with its new text", () => {
+    const edited = needCard({ kind: "recovery", type: "blocked", act: "retry", id: "issue_edited", what: "w", issue: 13 }, { hands: { retry() {} } });
+    expect(edited.querySelector(".need-title")?.textContent).toBe("Run it with its new text?");
+    expect([...edited.querySelectorAll("button")].map((b) => b.textContent)).toContain("Retry");
   });
   it("a recovery card offers only what the factory takes: no Retry at a held task cap, and no deeper promise without one", () => {
     const retries: boolean[] = [];

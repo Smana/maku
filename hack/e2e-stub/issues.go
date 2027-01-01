@@ -635,8 +635,8 @@ func (s *Stub) editComment(w http.ResponseWriter, r *http.Request) {
 }
 
 const issueSnapshotSelection = "repository(owner:$owner,name:$name){issue(number:$number){" +
-	"number,url,title,body,state,stateReason,author{__typename,login},authorAssociation,createdAt,closedAt,lastEditedAt,labels(first:50){nodes{name}}," +
-	"timelineItems(itemTypes:[RENAMED_TITLE_EVENT],last:1){nodes{... on RenamedTitleEvent{createdAt}}}}}}"
+	"number,url,title,body,state,stateReason,author{__typename,login},authorAssociation,createdAt,closedAt,lastEditedAt,editor{__typename,login},labels(first:50){nodes{name}}," +
+	"timelineItems(itemTypes:[RENAMED_TITLE_EVENT],last:1){nodes{... on RenamedTitleEvent{createdAt,actor{__typename,login}}}}}}}"
 
 var graphQLPunctuation = regexp.MustCompile(`\s*([{}():])\s*`)
 

@@ -300,6 +300,25 @@ spec:
                   policy-bot merges (§2).'
                 maxLength: 64
                 type: string
+              project:
+                description: |-
+                  Project is the Start of a project that began this task: it starts when everything before it is done and
+                  while the amount approved lasts. The issue poller sets it from the Project's record, never from an issue.
+                properties:
+                  name:
+                    description: Name is the project's id.
+                    maxLength: 8
+                    pattern: ^[a-z2-7]{8}$
+                    type: string
+                  start:
+                    description: Start is the Start's time, which no other Start of
+                      the project has.
+                    format: date-time
+                    type: string
+                required:
+                - name
+                - start
+                type: object
               repository:
                 maxLength: 140
                 pattern: ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$
@@ -681,6 +700,9 @@ spec:
                 || self.parent == oldSelf.parent)
             - message: spec.origin is fixed at creation
               rule: has(self.origin) == has(oldSelf.origin)
+            - message: spec.project is fixed at creation
+              rule: has(self.project) == has(oldSelf.project) && (!has(self.project)
+                || self.project == oldSelf.project)
             - message: spec.scope never changes once set
               rule: '!has(oldSelf.scope) || (has(self.scope) && self.scope == oldSelf.scope)'
             - message: spec.intake is fixed at creation
@@ -876,6 +898,13 @@ spec:
                 - ids
                 - runId
                 type: object
+              editedText:
+                description: |-
+                  The sha256 of the issue's text as it was edited after the project's Start, for a task that has not run yet:
+                  the text it reads next, or the one it asks about (issue_edited).
+                maxLength: 64
+                pattern: ^[0-9a-f]{64}$
+                type: string
               endedAt:
                 description: |-
                   The task's first end (R34): the settle window counts from it, and Outcome is what it ended
@@ -2468,19 +2497,27 @@ spec:
                     format: int32
                     type: integer
                   issue:
-                    description: The issue's number, in the task's repository.
+                    description: The issue's number. Absent for one that GitHub counts
+                      and does not show (hidden).
                     format: int32
                     minimum: 1
                     type: integer
+                  repository:
+                    description: The issue's repository, when it is not the task's
+                      own.
+                    maxLength: 140
+                    pattern: ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$
+                    type: string
                   why:
                     enum:
                     - open
                     - reverted
                     - dropped
                     - missing
+                    - circle
+                    - hidden
                     type: string
                 required:
-                - issue
                 - why
                 type: object
             type: object

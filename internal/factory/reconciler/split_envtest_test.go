@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -17,7 +18,8 @@ import (
 )
 
 // Splitter design SL5: the API server holds a child's parent fixed from creation and its scope fixed
-// once set. Installing the CRD here proves the new rules' CEL cost is within the API server's budget.
+// once set, and the project's Start that began a task fixed from creation too. Installing the CRD here
+// proves the new rules' CEL cost is within the API server's budget.
 func TestEnvtestAChildsParentAndScopeAreFixed(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS unset: run `task test`, which sets it")
@@ -40,6 +42,7 @@ func TestEnvtestAChildsParentAndScopeAreFixed(t *testing.T) {
 		tk := issueTask(name, 501, "# The whole task")
 		tk.CreationTimestamp = metav1.Time{}
 		tk.Spec.Parent = &p
+		tk.Spec.Project = &v1alpha1.TaskProject{Name: "zrhrt6hq", Start: metav1.NewTime(now)}
 		return tk
 	}
 	if err := c.Create(ctx, child("chldbadx", v1alpha1.Parent{Task: "3buqdlot", Issue: 7, Index: 3, Of: 2})); err == nil ||
@@ -63,6 +66,9 @@ func TestEnvtestAChildsParentAndScopeAreFixed(t *testing.T) {
 		"the scope removed":  {func(t *v1alpha1.Task) { t.Spec.Scope = nil }, "spec.scope never changes once set"},
 		"the parent changed": {func(t *v1alpha1.Task) { t.Spec.Parent.Index = 2 }, "spec.parent is fixed at creation"},
 		"the parent removed": {func(t *v1alpha1.Task) { t.Spec.Parent = nil }, "spec.parent is fixed at creation"},
+		"another Start": {func(t *v1alpha1.Task) { t.Spec.Project.Start = metav1.NewTime(now.Add(time.Second)) },
+			"spec.project is fixed at creation"},
+		"the project removed": {func(t *v1alpha1.Task) { t.Spec.Project = nil }, "spec.project is fixed at creation"},
 	} {
 		var cur v1alpha1.Task
 		if err := c.Get(ctx, client.ObjectKeyFromObject(tk), &cur); err != nil {
@@ -81,5 +87,9 @@ func TestEnvtestAChildsParentAndScopeAreFixed(t *testing.T) {
 	plain.Spec.Parent = &v1alpha1.Parent{Task: "3buqdlot", Issue: 7, Index: 1, Of: 2}
 	if err := c.Update(ctx, plain); err == nil || !strings.Contains(err.Error(), "spec.parent is fixed at creation") {
 		t.Errorf("a parent added later: %v", err)
+	}
+	plain.Spec.Parent, plain.Spec.Project = nil, &v1alpha1.TaskProject{Name: "zrhrt6hq", Start: metav1.NewTime(now)}
+	if err := c.Update(ctx, plain); err == nil || !strings.Contains(err.Error(), "spec.project is fixed at creation") {
+		t.Errorf("a project added later: %v", err)
 	}
 }

@@ -344,6 +344,9 @@ func OfferedDeeper(p *envelope.ProfileFact) *DeeperOffer {
 	return &DeeperOffer{Workflow: su.To, CeilingMicroUSD: su.CeilingMicroUSD}
 }
 
+// reasonIssueEdited is a project's task whose issue someone edited since its Start.
+const reasonIssueEdited = "issue_edited"
+
 // recoveryNeed is an escalated task: a maintainer decides whether to retry it or to close it. It offers
 // what the factory accepts: a retry, unless the task's cap holds (RetryHeld) or its reason takes none.
 func recoveryNeed(in NeedsIn, f *envelope.TaskFacts) Need {
@@ -359,6 +362,12 @@ func recoveryNeed(in NeedsIn, f *envelope.TaskFacts) Need {
 		n.WaitsFor, n.Type, n.Deeper, n.Why = f.WaitsFor, TypeBlocked, nil, lost
 		n.What = clipWhat(fmt.Sprintf("%s: a maintainer comments `/factory retry` on issue #%d to %s, or drops %s from its room", w, n.Issue, retry, DropWords(f.WaitsFor)))
 		n.Action.Label = retry + " or drop " + DropWords(f.WaitsFor)
+		return stamp(n, in, NeedSource{Kind: "facts", Reason: f.Reason})
+	}
+	if f.Reason == reasonIssueEdited && n.Issue > 0 { // no run failed: nobody who may start the task has read its text
+		n.Type, n.Deeper = TypeBlocked, nil
+		n.What = clipWhat(fmt.Sprintf("a maintainer reads issue #%d as it is now, then comments `/factory retry` on it to run it, or closes the room", n.Issue))
+		n.Action.Label = "run it with its new text or close the room"
 		return stamp(n, in, NeedSource{Kind: "facts", Reason: f.Reason})
 	}
 	if do := notRetried(f.Reason); do != "" {
@@ -513,6 +522,8 @@ func (n Need) Ask() (label, text string) {
 		return "Retry", "Run the failed check again"
 	case NeedRecovery:
 		switch {
+		case n.ID == reasonIssueEdited:
+			return "Review", fmt.Sprintf("Read the new text of issue #%d", n.Issue)
 		case n.Type == TypeBlocked: // nothing failed: what the task waited for is not coming
 			return "Decide", "Start the task anyway, or drop it"
 		case n.RetryHeld:

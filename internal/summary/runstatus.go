@@ -102,6 +102,7 @@ func failureWords() map[string]string {
 		"not_met": "the acceptance checks are unmet", "judge_impossible": "cannot be done as asked", "pod_lost": "the sandbox was lost",
 		"run_unschedulable": "no capacity for the run", "secret_scan_red": "the secret scan failed",
 		"review_rounds_exhausted": "the review did not settle", "no_verdict": "no review verdict",
+		reasonIssueEdited: "its issue was edited",
 	}
 }
 
@@ -162,10 +163,17 @@ func StatusLine(in StatusIn) RunStatus {
 		return s(KindWaiting, "⏳", "Waiting on a maintainer")
 	case in.State == StateWaiting:
 		return s(KindWaiting, "⏳", "Waiting — for the next message or run")
-	case in.Phase == "Triaged" && in.WaitsFor != nil && in.WaitsFor.Why == envelope.WaitReverted:
-		return s(KindWaiting, "⏳", fmt.Sprintf("Waits for #%d: its change was reverted", in.WaitsFor.Issue))
 	case in.Phase == "Triaged" && in.WaitsFor != nil:
-		return s(KindWaiting, "⏳", fmt.Sprintf("Waits for #%d", in.WaitsFor.Issue))
+		w := "Waits for " + AwaitedWords(*in.WaitsFor)
+		switch in.WaitsFor.Why {
+		case envelope.WaitReverted:
+			w += ": its change was reverted"
+		case envelope.WaitCircle:
+			w += ", which waits for it too"
+		}
+		return s(KindWaiting, "⏳", w)
+	case in.Phase == "Triaged" && waitWords()[in.ReasonCode] != "":
+		return s(KindWaiting, "⏳", "Waiting — "+waitWords()[in.ReasonCode])
 	case in.State == StateQueued:
 		return s(KindQueued, "○", "Queued")
 	case in.State == StateRunning && in.RunPresent:
@@ -260,5 +268,11 @@ func ClosedLine(in StatusIn, by string) RunStatus {
 
 // stopWords are the stops the status line names (#644); web/src/run-status.ts holds the same.
 func stopWords() map[string]string {
-	return map[string]string{"cancelled": "cancelled", "discarded": "discarded", "issue_deleted": "issue deleted"}
+	return map[string]string{"cancelled": "cancelled", "discarded": "discarded", "issue_deleted": "issue deleted", "project_stopped": "its project was stopped"}
+}
+
+// waitWords is what holds back a task that waits for no issue and may not start yet; web/src/run-status.ts holds the same.
+func waitWords() map[string]string {
+	return map[string]string{"waiting_project_paused": "its project is paused", "waiting_project_amount": "its project's amount is used up",
+		"waiting_task_limit": "today's tasks are used"}
 }

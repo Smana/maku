@@ -67,6 +67,9 @@ type deeper struct {
 func deeperUnder(cfg *config.Config, t *v1alpha1.Task, target string) deeper {
 	v, _ := cfg.Workflow(target)
 	d := deeper{trial: t.DeepCopy()}
+	if t.Spec.Project != nil { // its cap may be what its project had left: the workflow's own is the one to quote
+		d.trial.Spec.Budget = ownBudget(cfg, t)
+	}
 	profileSpec(cfg, d.trial, target, v)
 	d.CeilingMicroUSD = d.trial.Spec.Budget.TaskMicroUSD
 	tier := cfg.TaskTier(cfg.RepositoryFor(t.Spec.Repository), target, t.Spec.Budget.Tier)
@@ -183,6 +186,19 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 	}
 	if t.Spec.Intake != nil && !t.Spec.Intake.StepUpShown {
 		return offer("not_shown")
+	}
+	if t.Spec.Project != nil { // whoever pressed Start agreed to a step within the project's amount (PJ6)
+		pr, err := r.project(ctx, t)
+		if err != nil {
+			return false, err
+		}
+		share, err := r.share(ctx, t, pr)
+		if err != nil {
+			return false, err
+		}
+		if share < ceiling {
+			return offer("amount")
+		}
 	}
 	// TestFirst stays: the tester branches from main, which an implementer run has already left.
 	su := &v1alpha1.StepUpStatus{

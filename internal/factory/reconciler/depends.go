@@ -8,13 +8,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
-	"github.com/Smana/maku/internal/factory/evidence"
+	"github.com/Smana/maku/internal/factory/dependency"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/narrate"
 )
@@ -25,33 +25,30 @@ const (
 	ReasonDependencyDropped = "dependency_dropped"
 )
 
-// dependency is one issue a task's work comes after, as this pass read it.
-type dependency struct {
-	issue    int
-	why      string    // v1alpha1.Wait*, "" once its work is done
-	done     time.Time // when its work was last done
-	merged   time.Time // when one of its pull requests last merged, zero for none known
-	reverted time.Time // when one of them was last reverted, zero for never
-	begun    time.Time // when the last of its tasks without a merge began, zero for none
-	pulls    []int     // its pull requests, as far as they are known
-	closed   string    // who closed it as completed, in words, when no merge Maku knows of did the work
-	open     bool      // its issue is open, as this pass read it
-}
-
-// awaitDependencies reports whether t still waits for an issue it depends on, and records which: it holds
-// no run and no slot until then, or until a maintainer starts it anyway (WS12). One that is dropped or
-// missing is asked about (WS6). A read that fails leaves it waiting, and the retried pass asks again.
-func (r *Reconciler) awaitDependencies(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) (bool, error) {
-	if len(t.Spec.DependsOn) == 0 || t.Status.StartAnyway {
+// awaitDependencies reports whether t, a task of pr when that is set, still waits for an issue its work comes
+// after, and records which: it holds no run and no slot until then, or until a maintainer starts it anyway
+// (WS12). One that is dropped or missing is asked about (WS6). A read that fails leaves it waiting, and the
+// retried pass asks again.
+func (r *Reconciler) awaitDependencies(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr *v1alpha1.Project) (bool, error) {
+	if t.Status.StartAnyway || len(t.Status.Runs) > 0 {
 		return false, nil
 	}
-	if t.Status.WaitsFor == nil {
-		t.Status.WaitsFor = &v1alpha1.WaitsFor{Issue: t.Spec.DependsOn[0], Why: v1alpha1.WaitOpen}
-	} else if started, err := r.startedAnyway(ctx, cfg, t); started || err != nil {
-		return !started, err
+	if t.Status.WaitsFor != nil {
+		if started, err := r.startedAnyway(ctx, cfg, t); started || err != nil {
+			return !started, err
+		}
+	}
+	if pr != nil && !meta.IsStatusConditionTrue(pr.Status.Conditions, v1alpha1.ConditionProjectSynced) {
+		return true, nil // GitHub could not be read: its links may have changed since
+	}
+	if first := firstNamed(pr, t); first == nil {
+		t.Status.WaitsFor = nil
+		return false, nil
+	} else if t.Status.WaitsFor == nil {
+		t.Status.WaitsFor = first
 	}
 	t.Status.Reason = ReasonWaitingDependency
-	w, err := r.waitsFor(ctx, t)
+	w, err := r.waitsFor(ctx, t, pr)
 	if err != nil {
 		return true, err
 	}
@@ -64,13 +61,32 @@ func (r *Reconciler) awaitDependencies(ctx context.Context, cfg *config.Config, 
 	return w != nil, nil
 }
 
+// firstNamed is the first that t waits for before any is read, nil when its work comes after none.
+func firstNamed(pr *v1alpha1.Project, t *v1alpha1.Task) *v1alpha1.WaitsFor {
+	own, others := comesAfter(pr, t)
+	switch w := heldByLinks(pr, t); {
+	case w != nil:
+		return w
+	case len(own) > 0:
+		return &v1alpha1.WaitsFor{Issue: int32(own[0]), Why: v1alpha1.WaitOpen} //nolint:gosec // an int32 of spec.dependsOn, or of a link
+	case len(others) > 0:
+		return awaited(t, others[0])
+	}
+	return nil
+}
+
 // dependencyReturn sends t, which asks about a dependency, back to Triaged once that issue is open again or
-// done after all, and reports whether it did. A read that fails is no answer: the question stays.
+// done after all, or once its project was stopped, and reports whether it did. A read that fails is no answer:
+// the question stays.
 func (r *Reconciler) dependencyReturn(ctx context.Context, t *v1alpha1.Task) bool {
 	if t.Status.Reason != ReasonDependencyDropped {
 		return false
 	}
-	w, err := r.waitsFor(ctx, t)
+	pr, err := r.project(ctx, t)
+	var w *v1alpha1.WaitsFor
+	if err == nil && (t.Spec.Project == nil || stillAsked(pr, t)) {
+		w, err = r.waitsFor(ctx, t, pr)
+	}
 	if err != nil {
 		r.log().Warn("dependency unreadable", "task.id", t.Name, "err", err)
 		return false
@@ -115,10 +131,10 @@ func startAnyway(t *v1alpha1.Task, reason string) {
 // sayWhoDidTheWork posts in t's room who closed the issues it waited for, once each: no merge of Maku's
 // tells a reader why the task starts. It comes after the snapshot, the room's first message.
 func (r *Reconciler) sayWhoDidTheWork(ctx context.Context, t *v1alpha1.Task) error {
-	if len(t.Spec.DependsOn) == 0 || t.Status.StartAnyway { // started anyway, it waited for nobody's work
+	if t.Status.StartAnyway { // it waited for nobody's work
 		return nil
 	}
-	deps, err := r.readDependencies(ctx, t.Spec.Repository, dependsOn(t))
+	deps, err := r.blockers(ctx, t)
 	if err != nil {
 		return err
 	}
@@ -132,11 +148,11 @@ func (r *Reconciler) sayWhoDidTheWork(ctx context.Context, t *v1alpha1.Task) err
 
 // sayClosed posts in t's room, once, who closed d's issue as completed, when nobody's merge says it. It
 // writes a copy of t, since an update replaces what its caller still points into.
-func (r *Reconciler) sayClosed(ctx context.Context, t *v1alpha1.Task, d dependency) error {
-	if d.closed == "" {
+func (r *Reconciler) sayClosed(ctx context.Context, t *v1alpha1.Task, d dependency.Issue) error {
+	if d.Closed == "" {
 		return nil
 	}
-	return narrate.Room(ctx, r.Rooms, t, "dependency-"+strconv.Itoa(d.issue), d.closed+".", func(ctx context.Context) error {
+	return narrate.Room(ctx, r.Rooms, t, "dependency-"+strconv.Itoa(d.Number), d.Closed+".", func(ctx context.Context) error {
 		written := t.DeepCopy()
 		err := r.Client.Status().Update(ctx, written)
 		t.ResourceVersion = written.ResourceVersion
@@ -144,17 +160,41 @@ func (r *Reconciler) sayClosed(ctx context.Context, t *v1alpha1.Task, d dependen
 	})
 }
 
-// waitsFor is the dependency that holds t back (spec.dependsOn), nil when none does. A dropped or a
-// missing one comes before one still waited for, then the order the issue names them in.
-func (r *Reconciler) waitsFor(ctx context.Context, t *v1alpha1.Task) (*v1alpha1.WaitsFor, error) {
-	deps, err := r.dependencies(ctx, t.Spec.Repository, dependsOn(t))
+// blockers are the issues that t's work comes after, with what became of each: its merge commit and time, or its
+// closing time when nobody merged anything. It doesn't look for a person's revert, and says no more than that it is
+// done for one of another repository.
+func (r *Reconciler) blockers(ctx context.Context, t *v1alpha1.Task) ([]dependency.Issue, error) {
+	pr, err := r.project(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	own, others := comesAfter(pr, t)
+	if len(own) == 0 {
+		return others, nil
+	}
+	deps, err := r.readDependencies(ctx, t.Spec.Repository, own)
+	return append(deps, others...), err
+}
+
+// waitsFor is what holds t back among the issues its work comes after, nil when none does. A dropped or a
+// missing one comes before one still waited for, then the order they are named in.
+func (r *Reconciler) waitsFor(ctx context.Context, t *v1alpha1.Task, pr *v1alpha1.Project) (*v1alpha1.WaitsFor, error) {
+	if w := heldByLinks(pr, t); w != nil {
+		return w, nil
+	}
+	own, others := comesAfter(pr, t)
+	read := r.dependencies
+	if slices.ContainsFunc(others, unmet) {
+		read = r.readDependencies // it waits whatever a search for reverts says
+	}
+	deps, err := read(ctx, t.Spec.Repository, own)
 	if err != nil {
 		return nil, err
 	}
 	var w *v1alpha1.WaitsFor
-	for _, d := range deps {
-		if d.why != "" && (w == nil || lost(d.why) && !lost(w.Why)) {
-			w = &v1alpha1.WaitsFor{Issue: int32(d.issue), Why: d.why} //nolint:gosec // an int32 of spec.dependsOn
+	for _, d := range append(deps, others...) {
+		if unmet(d) && (w == nil || lost(d.Why) && !lost(w.Why)) {
+			w = awaited(t, d)
 		}
 	}
 	if w != nil && lost(w.Why) {
@@ -173,17 +213,46 @@ func (r *Reconciler) behind(ctx context.Context, t *v1alpha1.Task) ([]*v1alpha1.
 	if err := r.Client.List(ctx, &tasks, client.InNamespace(r.Namespace)); err != nil {
 		return nil, fmt.Errorf("list the tasks that wait behind one: %w", err)
 	}
+	projects := map[string]*v1alpha1.Project{} // each read once
+	after := make([][]string, len(tasks.Items))
+	for i := range tasks.Items {
+		b := &tasks.Items[i]
+		if b.Name == t.Name || len(b.Status.Runs) > 0 || b.Status.StartAnyway || v1alpha1.TerminalPhase(b.Status.Phase) {
+			continue
+		}
+		var pr *v1alpha1.Project
+		if b.Spec.Project != nil {
+			known := false
+			if pr, known = projects[b.Spec.Project.Name]; !known {
+				var err error
+				if pr, err = r.project(ctx, b); err != nil {
+					return nil, err
+				}
+				projects[b.Spec.Project.Name] = pr
+			}
+		}
+		own, others := comesAfter(pr, b)
+		for _, n := range own {
+			after[i] = append(after[i], issueName(b.Spec.Repository, n))
+		}
+		for _, d := range others {
+			after[i] = append(after[i], issueName(d.Repository, d.Number))
+		}
+	}
 	var out []*v1alpha1.Task
-	for issues := []int{t.Spec.Issue}; len(issues) > 0; issues = issues[1:] {
+	for issues := []string{issueName(t.Spec.Repository, t.Spec.Issue)}; len(issues) > 0; issues = issues[1:] {
 		for i := range tasks.Items {
-			b := &tasks.Items[i]
-			waits := len(b.Status.Runs) == 0 && !b.Status.StartAnyway && !v1alpha1.TerminalPhase(b.Status.Phase) && slices.Contains(dependsOn(b), issues[0])
-			if waits && b.Name != t.Name && strings.EqualFold(b.Spec.Repository, t.Spec.Repository) && !slices.Contains(out, b) {
-				out, issues = append(out, b), append(issues, b.Spec.Issue)
+			if b := &tasks.Items[i]; slices.Contains(after[i], issues[0]) && !slices.Contains(out, b) {
+				out, issues = append(out, b), append(issues, issueName(b.Spec.Repository, b.Spec.Issue))
 			}
 		}
 	}
 	return out, nil
+}
+
+// issueName is an issue across repositories, whose names GitHub compares without case.
+func issueName(repository string, n int) string {
+	return strings.ToLower(repository) + "#" + strconv.Itoa(n)
 }
 
 // dropBehind discards what waits behind t with it, while t asks about a dropped dependency or a lost part
@@ -223,159 +292,40 @@ func dependsOn(t *v1alpha1.Task) []int {
 	return out
 }
 
+// unmet reports a dependency whose work is not done.
+func unmet(d dependency.Issue) bool { return d.Why != "" }
+
 // lost reports a dependency no wait brings back on its own: a person decides.
 func lost(why string) bool { return why == v1alpha1.WaitDropped || why == v1alpha1.WaitMissing }
 
 // dependencies are issues of repository, in their order. It looks for a revert on GitHub only when every
 // one of them reads as done, since only then is their task about to start.
-func (r *Reconciler) dependencies(ctx context.Context, repository string, issues []int) ([]dependency, error) {
-	deps, err := r.readDependencies(ctx, repository, issues)
-	if err != nil || slices.ContainsFunc(deps, func(d dependency) bool { return d.why != "" }) {
+func (r *Reconciler) dependencies(ctx context.Context, repository string, numbers []int) ([]dependency.Issue, error) {
+	rd, err := r.dependencyReader(ctx, repository)
+	if err != nil {
+		return nil, err
+	}
+	deps, err := rd.Read(ctx, numbers)
+	if err != nil || slices.ContainsFunc(deps, unmet) {
 		return deps, err
 	}
-	return deps, r.readReverts(ctx, repository, deps)
+	return deps, rd.Reverts(ctx, deps)
 }
 
 // readDependencies is dependencies without the search for a person's revert.
-func (r *Reconciler) readDependencies(ctx context.Context, repository string, issues []int) ([]dependency, error) {
+func (r *Reconciler) readDependencies(ctx context.Context, repository string, numbers []int) ([]dependency.Issue, error) {
+	rd, err := r.dependencyReader(ctx, repository)
+	if err != nil {
+		return nil, err
+	}
+	return rd.Read(ctx, numbers)
+}
+
+// dependencyReader reads the issues of repository, the one this pass serves.
+func (r *Reconciler) dependencyReader(ctx context.Context, repository string) (dependency.Reader, error) {
 	var tasks v1alpha1.TaskList
 	if err := r.Client.List(ctx, &tasks, client.InNamespace(r.Namespace)); err != nil {
-		return nil, fmt.Errorf("list the tasks a task waits for: %w", err)
+		return dependency.Reader{}, fmt.Errorf("list the tasks a task waits for: %w", err)
 	}
-	deps := make([]dependency, 0, len(issues))
-	for _, n := range issues {
-		d := dependency{issue: n, pulls: []int{n}} // the number may be a pull request's own
-		for i := range tasks.Items {
-			if dt := &tasks.Items[i]; dt.Spec.Issue == n && strings.EqualFold(dt.Spec.Repository, repository) {
-				if err := r.readTask(ctx, dt, &d); err != nil {
-					return nil, err
-				}
-			}
-		}
-		if err := r.settleDependency(ctx, &d); err != nil {
-			return nil, err
-		}
-		deps = append(deps, d)
-	}
-	return deps, nil
-}
-
-// readTask adds to d what dt, a task on its issue, says: when its pull request merged, else when the task began,
-// and when Maku reverted it.
-func (r *Reconciler) readTask(ctx context.Context, dt *v1alpha1.Task, d *dependency) error {
-	ref, merged := dt.Status.PullRequest, v1alpha1.MergedAt(dt, r.Now())
-	if ref != nil && ref.Number > 0 {
-		d.pulls = append(d.pulls, ref.Number)
-		if merged.IsZero() { // a person may merge it after its task ended
-			pr, err := r.gh(ctx).PullRequest(ctx, ref.Number)
-			if err != nil {
-				return fmt.Errorf("read the pull request a task waits for: %w", err)
-			}
-			if pr.State == "MERGED" {
-				merged = pr.MergedAt
-			}
-		}
-	}
-	if merged.IsZero() {
-		d.begun = latest(d.begun, dt.CreationTimestamp.Time)
-	}
-	d.merged, d.reverted = latest(d.merged, merged), latest(d.reverted, v1alpha1.RevertedAt(dt, r.Now()))
-	return nil
-}
-
-// settleDependency says from what d holds, and from its issue unless a merge already settles it, whether
-// its work is done. A revert comes first: Maku's own leaves the issue closed as completed. A merge with a
-// later task settles nothing by itself: the issue may be open again.
-func (r *Reconciler) settleDependency(ctx context.Context, d *dependency) error {
-	d.why, d.closed, d.open, d.done = "", "", false, d.merged
-	if d.merged.After(d.reverted) && !d.begun.After(d.merged) {
-		return nil
-	}
-	st, err := r.gh(ctx).IssueState(ctx, d.issue)
-	if err != nil {
-		return fmt.Errorf("read the issue a task waits for: %w", err)
-	}
-	d.open = !st.Closed && !st.Gone && !st.Moved
-	switch work := v1alpha1.WorkOf(d.merged, d.reverted, d.begun, st.Closed, st.ClosedAt, st.Reason); {
-	case st.Gone, st.Moved:
-		d.why = v1alpha1.WaitMissing
-	case work == v1alpha1.WorkDone && d.merged.After(d.reverted) && st.Reason != "completed": // what began since was dropped
-	case work == v1alpha1.WorkDone:
-		d.done, d.closed = st.ClosedAt, fmt.Sprintf("#%d was closed as completed", d.issue)
-		if st.ClosedBy != "" {
-			d.closed += " by @" + st.ClosedBy
-		}
-	case work == "":
-		d.why = v1alpha1.WaitOpen
-	default: // dropped or reverted: the wait has the same word
-		d.why = work
-	}
-	return nil
-}
-
-// readReverts settles again each of deps, all done, that a merged revert took back: one a person made
-// with GitHub's button too, which no task records. An issue's linked pull requests are read only when
-// some revert merged since the work was done.
-func (r *Reconciler) readReverts(ctx context.Context, repository string, deps []dependency) error {
-	since := r.Now()
-	for _, d := range deps {
-		if !d.done.IsZero() && d.done.Before(since) {
-			since = d.done
-		}
-	}
-	rs, err := r.gh(ctx).MergedReverts(ctx, since)
-	if err != nil {
-		return fmt.Errorf("look for a revert of what a task waits for: %w", err)
-	}
-	reverts := standingReverts(rs, repository)
-	if len(reverts) == 0 {
-		return nil
-	}
-	for i := range deps {
-		d := &deps[i]
-		if _, own := reverts[d.issue]; !own { // a pull request's number has no linked ones
-			linked, err := r.gh(ctx).LinkedPullRequests(ctx, d.issue)
-			if err != nil {
-				return fmt.Errorf("read the pull requests of an issue a task waits for: %w", err)
-			}
-			for _, l := range linked {
-				if l.State == "merged" && strings.EqualFold(l.Repository, repository) {
-					d.pulls, d.merged = append(d.pulls, l.Number), latest(d.merged, l.MergedAt)
-				}
-			}
-		}
-		for _, n := range d.pulls {
-			d.reverted = latest(d.reverted, reverts[n])
-		}
-		if !d.reverted.IsZero() {
-			if err := r.settleDependency(ctx, d); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// standingReverts are the pull requests a merged revert took back, and when, by the merge gate's rule
-// (evidence.Reverted). A revert that was itself reverted since takes nothing back.
-func standingReverts(rs []evidence.Revert, repository string) map[int]time.Time {
-	slices.SortFunc(rs, func(a, b evidence.Revert) int { return b.MergedAt.Compare(a.MergedAt) }) // newest first
-	out := map[int]time.Time{}
-	for _, rv := range rs {
-		if _, undone := out[rv.Number]; undone {
-			continue
-		}
-		for n, at := range evidence.Reverted([]evidence.Revert{rv}, repository) {
-			out[n] = latest(out[n], at)
-		}
-	}
-	return out
-}
-
-// latest is the later of two times; the zero one is before every other.
-func latest(a, b time.Time) time.Time {
-	if b.After(a) {
-		return b
-	}
-	return a
+	return dependency.Reader{Forge: r.gh(ctx), Repository: repository, Tasks: tasks.Items, Now: r.Now()}, nil
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/fanout"
 )
 
@@ -61,12 +62,20 @@ func TestEverydayToolsReturnUserAudienceBlocks(t *testing.T) {
 	}
 }
 
-// Nobody works on a task that waits for another issue: its block says what comes first.
+// Nobody works on a task that waits for another issue, or for its paused project: its block says what comes first.
 func TestTheTaskBlockSaysWhatATaskWaitsFor(t *testing.T) {
-	e := setup(t, mcpDirectOn, func(s *Server, _ *fanout.Hub, v *hubView) { s.Rooms = roomClient(t, waitingRoom(v, roomID, "Smana/a")) })
-	_, out := rpc(t, e, viaMCP("dev"), "tools/call", map[string]any{"name": "task", "arguments": map[string]any{"task": roomID}})
-	b, _ := json.Marshal(out["result"])
-	if got := string(b); !strings.Contains(got, "Waits for #12") || !strings.Contains(got, "it starts once #12 is merged") || strings.Contains(got, "is working on it") {
-		t.Fatalf("%s", got)
+	for _, tc := range []struct {
+		room        func(v *hubView, id, repo string) *v1alpha1.Room
+		waits, next string
+	}{
+		{waitingRoom, "Waits for #12", "it starts once #12 is merged"},
+		{pausedRoom, "Waiting — its project is paused", "it starts once someone resumes the project"},
+	} {
+		e := setup(t, mcpDirectOn, func(s *Server, _ *fanout.Hub, v *hubView) { s.Rooms = roomClient(t, tc.room(v, roomID, "Smana/a")) })
+		_, out := rpc(t, e, viaMCP("dev"), "tools/call", map[string]any{"name": "task", "arguments": map[string]any{"task": roomID}})
+		b, _ := json.Marshal(out["result"])
+		if got := string(b); !strings.Contains(got, tc.waits) || !strings.Contains(got, tc.next) || strings.Contains(got, "is working on it") {
+			t.Fatalf("%s: %s", tc.waits, got)
+		}
 	}
 }

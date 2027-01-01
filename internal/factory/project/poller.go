@@ -19,8 +19,10 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/dependency"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/taskid"
+	"github.com/Smana/maku/internal/projectstart"
 )
 
 // A project's result in one pass, the sync counter's label.
@@ -39,13 +41,17 @@ const maxReadsPerPass = 60
 // errNoForge is a read on a repository this factory has no connection to.
 var errNoForge = errors.New("project: no forge for the repository")
 
-// Forge is what the poller reads on one repository. *forge.GitHub implements it.
+// Forge is what the poller reads and writes on one repository. *forge.GitHub implements it.
 type Forge interface {
+	dependency.Forge
 	Labeled(ctx context.Context, label string) ([]forge.Item, error)
-	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
 	SubIssues(ctx context.Context, number int) ([]forge.SubIssue, error)
 	Blockers(ctx context.Context, ids []string) (map[string][]forge.Blocker, error)
-	LinkedPullRequests(ctx context.Context, number int) ([]forge.LinkedPR, error)
+	// What a Start takes to GitHub (starts.go).
+	RecentComments(ctx context.Context, number int) ([]forge.Comment, error)
+	Comment(ctx context.Context, number int, body string) error
+	AddLabels(ctx context.Context, number int, labels ...string) error
+	Public(ctx context.Context) (bool, error)
 }
 
 // counter is the part of fmetrics.Set the poller counts on.
@@ -69,6 +75,8 @@ type Poller struct {
 	Tasks client.Reader
 	// Projects reads and writes Projects: an uncached client, so no informer needs the CRD.
 	Projects client.Client
+	// Stopped is the stop of the whole factory: while it holds, no Start reaches GitHub. nil never holds.
+	Stopped func(context.Context) bool
 	// Namespace is where Tasks and Projects live.
 	Namespace string
 	// Now is the clock; nil means time.Now.
@@ -97,6 +105,7 @@ type linkedRead struct {
 
 // pass is what one Poll shares between its projects.
 type pass struct {
+	cfg    *config.Config
 	label  string
 	now    time.Time
 	period time.Duration
@@ -106,6 +115,7 @@ type pass struct {
 	linked map[key]linkedRead
 	reads  int // GraphQL reads so far
 	failed int // GraphQL reads that failed
+	labels int // start labels put on so far
 }
 
 func (ps *pass) servedName(repository string) (string, bool) {
@@ -182,7 +192,7 @@ func (p *Poller) Poll(ctx context.Context) error {
 	if err := p.Tasks.List(ctx, &tasks, client.InNamespace(p.Namespace)); err != nil {
 		return fmt.Errorf("list tasks: %w", err)
 	}
-	ps := &pass{label: cfg.Projects.Label, now: now(), period: cfg.Poll.ProjectsInterval(), served: map[string]string{},
+	ps := &pass{cfg: cfg, label: cfg.Projects.Label, now: now(), period: cfg.Poll.ProjectsInterval(), served: map[string]string{},
 		tasks: tasks.Items, live: byIssue(tasks.Items), linked: map[key]linkedRead{}}
 
 	var found []umbrella
@@ -304,21 +314,36 @@ func (p *Poller) sync(ctx context.Context, ps *pass, pr *v1alpha1.Project, title
 		p.mark(ctx, pr, v1alpha1.ReasonProjectGitHubUnavailable, ps.now)
 		return resultError
 	}
-	built := v1alpha1.ProjectStatus{Title: clip(title, maxTitle), URL: link(url), State: st, ClosedAt: closedAt,
-		Members: t.members, Unserved: t.unserved, Truncated: t.truncated}
-	changed := visibleChanged(pr.Status, built)
-	next, write := synced(pr.Status, built, ps.now, ps.period)
-	if write {
-		pr.Status = next
-		if err := p.Projects.Status().Update(ctx, pr); err != nil {
-			p.log().Warn("project status write failed", "project", pr.Name, "err", err)
-			return resultError
-		}
-		if changed && p.NotifyProjectUpdated != nil {
-			if err := p.NotifyProjectUpdated(ctx, pr.Name, pr.Spec.Repository, pr.Status.State); err != nil {
-				p.log().Warn("project updated notification failed", "project", pr.Name, "repository", pr.Spec.Repository, "err", err)
+	for i := range t.members {
+		m, k := &t.members[i], keyOf(t.members[i].Repository, int(t.members[i].Issue))
+		m.CeilingMicroUSD = ceiling(ps.cfg, m.Repository, t.subs[k].Labels)
+		for _, tk := range ps.live[k] { // one that runs may have stepped up since
+			if v1alpha1.TerminalPhase(tk.Status.Phase) {
+				continue
 			}
+			m.CeilingMicroUSD = max(m.CeilingMicroUSD, config.MicroUSD(ps.cfg.Tiers[tk.Spec.Budget.Tier].TaskUSD))
 		}
+	}
+	built := v1alpha1.ProjectStatus{Title: clip(title, maxTitle), URL: link(url), State: st, ClosedAt: closedAt,
+		Members: t.members, Unserved: t.unserved, Truncated: t.truncated, TasksPerDay: int32(ps.cfg.Caps.TasksPerDay)} //nolint:gosec // a day's tasks
+	changed := false
+	if err := Change(ctx, p.Projects, pr, func(pr *v1alpha1.Project) error {
+		built.SpentMicroUSD, built.HeldMicroUSD = projectstart.Totals(pr, ps.tasks)
+		changed = visibleChanged(pr.Status, built)
+		pr.Status, _ = synced(pr.Status, built, ps.now, ps.period)
+		return nil
+	}); err != nil {
+		p.log().Warn("project status write failed", "project", pr.Name, "err", err)
+		return resultError
+	}
+	if changed && p.NotifyProjectUpdated != nil {
+		if err := p.NotifyProjectUpdated(ctx, pr.Name, pr.Spec.Repository, pr.Status.State); err != nil {
+			p.log().Warn("project updated notification failed", "project", pr.Name, "repository", pr.Spec.Repository, "err", err)
+		}
+	}
+	if err := p.carry(ctx, ps, pr); err != nil {
+		p.log().Warn("a project's start is not all on GitHub yet", "project", pr.Name, "err", err)
+		return resultError
 	}
 	if built.Truncated > 0 {
 		return resultTruncated
@@ -353,7 +378,7 @@ func (p *Poller) members(ctx context.Context, ps *pass, pr *v1alpha1.Project) (t
 		}
 	}
 	t.members = join(t.members, ps.tasks, pr.Status.Members, linked)
-	return t, nil
+	return t, p.across(ctx, ps, t.members)
 }
 
 // linkedFor is the linked pull requests of a member no task works on. They are read again when
@@ -451,12 +476,10 @@ func (p *Poller) retire(ctx context.Context, ps *pass, pr *v1alpha1.Project, unr
 
 // mark records that pr was not refreshed and why, keeping its last mirror.
 func (p *Poller) mark(ctx context.Context, pr *v1alpha1.Project, reason string, now time.Time) {
-	next, write := unsynced(pr.Status, reason, now)
-	if !write {
-		return
-	}
-	pr.Status = next
-	if err := p.Projects.Status().Update(ctx, pr); err != nil {
+	if err := Change(ctx, p.Projects, pr, func(pr *v1alpha1.Project) error {
+		pr.Status, _ = unsynced(pr.Status, reason, now)
+		return nil
+	}); err != nil {
 		p.log().Warn("project status write failed", "project", pr.Name, "err", err)
 	}
 }

@@ -22,9 +22,9 @@ const (
 	ReasonProjectOverLimit         = "over_limit"
 )
 
-// Project mirrors one GitHub umbrella issue and its sub-issue tree (projects design): the factory
-// writes it, nobody edits it, and it groups and reports only. Its name is
-// taskid.Name(taskid.ProjectKey(repository, issue)), the project's id everywhere.
+// Project mirrors one GitHub umbrella issue and its sub-issue tree (projects design), and keeps what people
+// decided about it: who started which issues with how much. The factory writes it and nobody edits it. Its
+// name is taskid.Name(taskid.ProjectKey(repository, issue)), the project's id everywhere.
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
@@ -64,7 +64,8 @@ type ProjectSpec struct {
 	Issue int32 `json:"issue"`
 }
 
-// ProjectStatus is the mirror: the umbrella, its members, and how the last pass went.
+// ProjectStatus is the mirror: the umbrella, its members, and how the last pass went. record alone is not
+// read from GitHub.
 type ProjectStatus struct {
 	// +kubebuilder:validation:MaxLength=256
 	// +optional
@@ -93,11 +94,83 @@ type ProjectStatus struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	Truncated int32 `json:"truncated,omitempty"`
+	// Record is what people decided about the project, unset until its first Start. Only it proves that an
+	// issue was started: a label, a comment or an issue's text never does.
+	// +optional
+	Record *ProjectRecord `json:"record,omitempty"`
+	// SpentMicroUSD is what the tasks its Starts began have cost, those of a stopped Start left out.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	SpentMicroUSD int64 `json:"spentMicroUSD,omitempty"`
+	// HeldMicroUSD is what those tasks take from the amount approved: one that runs counts at its full cap
+	// until it ends, any other at what it cost.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	HeldMicroUSD int64 `json:"heldMicroUSD,omitempty"`
+	// TasksPerDay is how many tasks the factory may start in a day (caps.tasksPerDay), for the page to say why an
+	// issue starts tomorrow.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	TasksPerDay int32 `json:"tasksPerDay,omitempty"`
 	// +listType=map
 	// +listMapKey=type
 	// +kubebuilder:validation:MaxItems=4
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// ProjectRecord is what people decided about a project: its Starts, the amounts, a pause. The factory's API
+// writes it. The poller only notes on it what reached GitHub.
+type ProjectRecord struct {
+	// Starts are each Start and each amount added since, oldest first.
+	// +kubebuilder:validation:MaxItems=100
+	// +optional
+	Starts []ProjectStart `json:"starts,omitempty"`
+	// Paused is who paused the project: nothing new starts until someone resumes it, and running work goes on.
+	// +optional
+	Paused *ProjectAct `json:"paused,omitempty"`
+}
+
+// ProjectAct is who did something to a project, and when.
+type ProjectAct struct {
+	// By is their GitHub login.
+	// +kubebuilder:validation:MaxLength=64
+	By string      `json:"by"`
+	At metav1.Time `json:"at"`
+}
+
+// ProjectStart is one Start: the issues it approved and what they may spend. One that names no issue adds its
+// amount to the project's.
+type ProjectStart struct {
+	// By is the GitHub login of whoever pressed it: its tasks are theirs.
+	// +kubebuilder:validation:MaxLength=64
+	By string `json:"by"`
+	// At is when. No two Starts of a project share it, so it names this one on the tasks it began.
+	At metav1.Time `json:"at"`
+	// AmountMicroUSD is what it adds to the project's amount.
+	// +kubebuilder:validation:Minimum=0
+	AmountMicroUSD int64 `json:"amountMicroUSD"`
+	// +kubebuilder:validation:MaxItems=100
+	// +optional
+	Issues []ProjectStartIssue `json:"issues,omitempty"`
+	// Said: the umbrella issue has the comment that says so.
+	// +optional
+	Said bool `json:"said,omitempty"`
+	// Stopped is who stopped the project after it: an issue that had not started by then needs another Start.
+	// +optional
+	Stopped *ProjectAct `json:"stopped,omitempty"`
+}
+
+// ProjectStartIssue is an issue that a Start approved.
+type ProjectStartIssue struct {
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`
+	// +kubebuilder:validation:MaxLength=140
+	Repository string `json:"repository"`
+	// +kubebuilder:validation:Minimum=1
+	Issue int32 `json:"issue"`
+	// LabelledAt is when the factory put the start label on it. It does so once.
+	// +optional
+	LabelledAt *metav1.Time `json:"labelledAt,omitempty"`
 }
 
 // ProjectMember is one issue under the umbrella.
@@ -141,6 +214,14 @@ type ProjectMember struct {
 	// +kubebuilder:validation:MaxLength=8
 	// +optional
 	Project string `json:"project,omitempty"`
+	// Parent: it has sub-issues of its own, and they carry its work. A Start leaves it out.
+	// +optional
+	Parent bool `json:"parent,omitempty"`
+	// CeilingMicroUSD is the most a task on it may spend under the workflow it runs, or would run: what a Start
+	// counts for it.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	CeilingMicroUSD int64 `json:"ceilingMicroUSD,omitempty"`
 	// Tasks are the member's tasks, newest first: the first is its room.
 	// +kubebuilder:validation:MaxItems=8
 	// +optional
@@ -175,9 +256,17 @@ type ProjectTask struct {
 	// Ended: the Task reached a terminal phase, or is gone.
 	// +optional
 	Ended bool `json:"ended,omitempty"`
-	// Waiting: the Task has not started, because an issue it depends on is not done.
+	// Waiting: the Task has not started, because something it waits for is not done.
 	// +optional
 	Waiting bool `json:"waiting,omitempty"`
+	// Reason is the Task's own code for what it waits for before a run ("waiting_dependency").
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	Reason string `json:"reason,omitempty"`
+	// Start is the Start that began it, by its time. Unset for a task started in any other way, which is not
+	// in the project's amount.
+	// +optional
+	Start *metav1.Time `json:"start,omitempty"`
 }
 
 // ProjectPullRequest is a pull request that carries a member.

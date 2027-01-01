@@ -18,7 +18,7 @@ import type { Frame, Snapshot } from "./conn";
 import { answers, busy } from "./busy";
 import { act, approvalAnchor, approvalCard, button, confirmButton, el, keyed, named, rejection, renderFetchError, type Sender } from "./controls";
 import type { RoomState } from "./room-state";
-import { lostWords } from "./run-status";
+import { anywayWords, awaitedWords, lostWords } from "./run-status";
 import { inlineCode, needsItems, spendWords, type ProposedPlan, type Summary } from "./summary";
 
 // routeEvery is how often the panel asks the route. refresh runs on every frame the page draws — the
@@ -151,7 +151,8 @@ const lostPart = (n: NeedItem) => n.id === "child_dropped";
 // recoveryTitle names only what the card offers: Retry unless the task cap holds (F-4), and Run
 // again deeper only when a deeper workflow is offered. A dropped dependency's says what happened.
 export function recoveryTitle(n: NeedItem): string {
-  if (n.waitsFor) return lostWords(n.waitsFor);
+  if (n.waitsFor) return cap(lostWords(n.waitsFor));
+  if (n.id === "issue_edited") return "Run it with its new text?";
   if (n.retryHeld) return n.deeper?.workflow ? "Run this task again, deeper?" : n.id === "budget-task" ? "Close this room?" : "The task cannot run again";
   return "Run this task again?";
 }
@@ -327,7 +328,7 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     const start = actEnabled("retry") && ctx.hands.retry, drop = ctx.hands.drop;
     performed = !!(start || drop);
     if (start) bar.append(choice(confirmButton("Start anyway", "need-retry", () => start(false), undefined, { tone: "primary" }),
-      lostPart(n) ? `The other parts go on without #${n.waitsFor.issue}.` : `It starts now, without waiting for #${n.waitsFor.issue} or any other issue. ${leftWords(ctx.left)}`));
+      lostPart(n) ? `The other parts go on without ${awaitedWords(n.waitsFor)}.` : `It starts now, without waiting for ${anywayWords(n.waitsFor)}. ${leftWords(ctx.left)}`));
     const all = 1 + (n.waitsFor.behind ?? 0); // with what waits behind it
     if (drop) bar.append(choice(confirmButton(all > 1 ? `Drop all ${all}` : "Drop this task", "need-drop", drop, undefined, { tone: "destructive" }),
       lostPart(n) ? "It stops with its open parts, and their issues close as not planned. What merged stays merged."

@@ -342,6 +342,10 @@ func TestTheChatProjectCardSaysWhatAMemberWaitsFor(t *testing.T) {
 	if live := e.srv.chatProjectRoomLive(t.Context(), room); live.Status == nil || live.Status.Text != "Waits for #12" {
 		t.Fatalf("%+v", live.Status)
 	}
+	e = setup(t, func(_ *Server, _ *fanout.Hub, v *hubView) { room = pausedRoom(v, roomID, "Smana/a") })
+	if live := e.srv.chatProjectRoomLive(t.Context(), room); live.Status == nil || live.Status.Text != "Waiting — its project is paused" {
+		t.Fatalf("%+v", live.Status)
+	}
 }
 
 func TestChatProjectCards(t *testing.T) {

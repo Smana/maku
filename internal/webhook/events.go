@@ -289,8 +289,8 @@ func (t *Tracker) task(room, repo string, f envelope.TaskFacts) []Event {
 		})
 	}
 	phase := f.Phase
-	if phase == "Triaged" && f.WaitsFor != nil {
-		phase = "" // another issue comes first: it is triaged, to a subscriber, once nothing holds it back
+	if phase == "Triaged" && (f.WaitsFor != nil || f.Reason != "") {
+		phase = "" // something comes first: it is triaged, to a subscriber, once nothing holds it back
 	}
 	if phase == t.phase {
 		return out // the factory rewrites a phase's facts (budget, run, PR): no new event

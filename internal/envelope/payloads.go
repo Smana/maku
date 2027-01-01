@@ -622,8 +622,12 @@ type TaskFacts struct {
 
 // WaitsForFact is an issue a task waits for, and what became of it: one of the Wait words.
 type WaitsForFact struct {
-	Issue int    `json:"issue"`
+	// Issue is its number in the room's repository, absent for one of another (Elsewhere) and for WaitHidden.
+	Issue int    `json:"issue,omitempty"`
 	Why   string `json:"why"`
+	// Elsewhere: it is an issue in another repository, which the room's readers may not be able to read. The
+	// fact does not name it: the project's page does, to whoever may.
+	Elsewhere bool `json:"elsewhere,omitempty"`
 	// Behind counts the tasks that wait behind the one that asks about a dropped or a missing issue, and
 	// never ran: a discard drops them with it.
 	Behind int `json:"behind,omitempty"`
@@ -635,10 +639,14 @@ const (
 	WaitReverted = "reverted" // its work was done, then its change was reverted
 	WaitDropped  = "dropped"  // it was closed as not planned, or as a duplicate
 	WaitMissing  = "missing"  // it was deleted, or moved to another repository
+	WaitCircle   = "circle"   // it waits for the task's own issue, directly or through others
+	WaitHidden   = "hidden"   // GitHub counts it and does not show it
 )
 
 func (w WaitsForFact) valid() bool {
-	return w.Issue > 0 && w.Behind >= 0 && slices.Contains([]string{WaitOpen, WaitReverted, WaitDropped, WaitMissing}, w.Why)
+	named := w.Issue > 0
+	return w.Issue >= 0 && w.Behind >= 0 && named != (w.Elsewhere || w.Why == WaitHidden) &&
+		slices.Contains([]string{WaitOpen, WaitReverted, WaitDropped, WaitMissing, WaitCircle, WaitHidden}, w.Why)
 }
 
 var (

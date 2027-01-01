@@ -24,3 +24,24 @@ func TestCeilingFloorsEveryCapAtOne(t *testing.T) {
 		t.Errorf("unpriced class: %+v", b)
 	}
 }
+
+// What a project has left cuts the task's cap and no run's: a run then fits, or the task waits for more.
+func TestShareCutsTheTaskAndNoRun(t *testing.T) {
+	own := v1alpha1.Budget{Tier: "standard", RunTokens: 1_500_000, TaskTokens: 3_000_000, RunMicroUSD: 2_550_000, TaskMicroUSD: 5_100_000}
+	cut := func(tokens, microUSD int64) v1alpha1.Budget {
+		b := own
+		b.TaskTokens, b.TaskMicroUSD = tokens, microUSD
+		return b
+	}
+	for left, want := range map[int64]v1alpha1.Budget{
+		9_000_000: own,
+		5_100_000: own,
+		3_400_000: cut(2_000_000, 3_400_000),
+		0:         cut(1, 1), // 0 reads as unset
+		-50_000:   cut(1, 1),
+	} {
+		if got := Share(own, left); got != want {
+			t.Errorf("%d left: %+v, want %+v", left, got, want)
+		}
+	}
+}

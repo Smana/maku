@@ -201,6 +201,7 @@ flowchart LR
 | Viewers | `internal/roomview` | the factory's four room views as `maku` renders them; the one place that makes untrusted text inert |
 | Viewers | `internal/projectwire` | a maku project's filtered view as its JSON reads: `project/v1`, an index row and the reference a room row and `summary/v1` carry; standard library only, so the CLI and the MCP relay share it; `ParseSelector`, the three spellings of a project a caller may use, and `SameOwner`, the limit on a project's members |
 | Viewers | `internal/projectorder` | the order of a project's issues: each one's step and what its links say holds it back (a circle, a blocker Maku cannot see, one that is not done); pure, over the Project's members, the same whoever looks |
+| Viewers | `internal/projectstart` | what a project's Start means: the issues it covers, what its tasks take from the amount approved, what the next one would cover and cost, and the first thing an issue still waits for; pure, over the Project and its Tasks, one rule for the factory and whoever looks |
 | Viewers | `internal/projectview` | the factory's `Project` objects read live (uncached, get and list) and the pure per-viewer `Filter`: the umbrella's repository gates the project, each member gates on its own, and the unfiltered object never leaves the broker |
 | Viewers | `internal/ghidentity`, `internal/repoaccess` | a member's GitHub login from their GitHub account link; whether it may read a room's repository, cached, failing closed |
 | Viewers | `internal/humanapi` + `ui/dist/` | `:8080` WebSocket, room list, the Projects view, actions, embedded UI; `POST /mcp`, the humans' MCP server, which also serves the maku-handoff skill (skills over MCP) |
@@ -214,7 +215,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 |---|---|---|
 | Entry | `cmd/maku-factory` | the binary; `FACTORY_CONFIG`, `POD_NAMESPACE` |
 | Entry | `internal/factory/config` | the factory's config file: strict decode, defaults, validation, its hash |
-| Intake | `internal/factory/intake` | the issue poller: maintainer labels, snapshots, dedup, stop labels |
+| Intake | `internal/factory/intake` | the issue poller: maintainer labels, the App's own on an issue that a project's Start or a confirmed handoff covers, snapshots, dedup, stop labels |
 | Intake | `internal/factory/sanitize`, `internal/factory/taskid` | untrusted text defused to a fixpoint; task names and room ids |
 | Intake | `internal/factory/fence` | the single-owner fence: a repository is acted on only by the factory its default branch's `.github/maku.yaml` names |
 | Intake | `internal/factory/finding` | what both RunLore intakes write the same way: the task text, the public stub issue, the label charset that keeps attacker-influenced identifiers inert |
@@ -226,7 +227,8 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Tasks | `internal/factory/runs`, `internal/factory/killswitch` | the `AgentRun` claim; the stop object |
 | Tasks | `internal/factory/steering` | a task class's steering note, read on the default branch at triage; an agent pull request that changes one is refused |
 | Tasks | `internal/factory/ledger` | the budget ledger: one ConfigMap per UTC day, its resourceVersion the transaction; admission reserves a run's ceiling, the run's end releases it, the meter owns the spent and settled columns; `api`, `intake`, `meter` and `reconciler` import it |
-| Tasks | `internal/factory/project` | the project poller: each open issue carrying `projects.label` in an owned repository mirrored, with its sub-issue tree, into a `Project` (`api/factory/v1alpha1`), its members joined to the Tasks that work on them, each with what became of it and the issues it comes after (GitHub's "blocked by" links); starts nothing, leader-only, bounded (20 open projects, 100 members, depth 8, 50 blockers a member); the walk, the join and the write rule are pure |
+| Tasks | `internal/factory/dependency` | whether the work on an issue is done, for what comes after it: merged, or closed as completed, and not reverted since, GitHub's own button included; one rule for a task that waits in the issue's repository (the reconciler) and for a project's issue that waits in another one (the project poller); reads only |
+| Tasks | `internal/factory/project` | the project poller: each open issue carrying `projects.label` in an owned repository mirrored, with its sub-issue tree, into a `Project` (`api/factory/v1alpha1`), its members joined to the Tasks that work on them, each with what became of it and the issues it comes after (GitHub's "blocked by" links), those of another repository checked for a revert too, beside the record of its Starts, which no pass loses (`Change`); takes each Start to GitHub once, the comment on the umbrella first and the start labels last (`starts.go`); leader-only, bounded (20 open projects, 100 members, depth 8, 50 blockers a member); the walk, the join and the write rule are pure |
 | Gate | `internal/factory/filefence`, `internal/factory/mdlinks`, `internal/factory/semverdiff` | a class's file conditions on a diff, one implementation for the gate and the adopt poller; Markdown link targets as the links-only shape reads them; whether a diff is a dependency bump of one kind |
 | Gate | `internal/factory/skillref` | the paths and `task`/`make` targets a skill cites, found or missing at a pull request's head; informs, never blocks |
 | Gate | `internal/factory/skillpin` | the run skills a role is offered on the default branch: head commit, each skill validated once per git tree, at most 20 by name |
@@ -242,7 +244,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Out | `internal/factory/skillremove` | a `skill: remove` request's pull request: one commit deleting `.agents/skills/<name>/` on `maku/skill-remove-<name>`, no model, no run; reused when open, refused on a leftover branch, held for a human |
 | Out | `internal/factory/applier` | hardening H2's safe-output applier: checks each `output_requested` and applies it as the publisher (the agents App, its token from `PublisherTokens`, the minter's) or the factory App, answered exactly once; not started until `enforceOutputs` exists |
 | Ops | `internal/factory/meter`, `internal/factory/fmetrics`, `internal/factory/tracing` | the run meter; the §7 metrics; one root span per task |
-| API | `internal/factory/api` | the run-request API, `POST /v1/runs` (the chart's `api` port, `:8082`; TLS 1.3 with `api.tls`) |
+| API | `internal/factory/api` | the run-request API, `POST /v1/runs` (the chart's `api` port, `:8082`; TLS 1.3 with `api.tls`), and what a person does with a task or with a project that runs: a Start is recorded here (`project_acts.go`), and nowhere else |
 
 ## Seams
 

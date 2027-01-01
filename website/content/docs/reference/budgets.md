@@ -78,6 +78,17 @@ Each tick the meter charges a run's priced increase, or its token increase at $1
 
 The meter deletes the ledgers after 35 days, and the token ledgers `agent-factory-ledger-<YYYYMMDD>` they replaced the same way. A run the meter first sees ended, with its usage annotated, is taken as charged for what it has spent so far when nothing is settled for it, or when it began before the oldest retained ledger: that spend was charged in the token ledgers, or partly in a day since deleted. The meter keeps that amount pending and writes it into the run's `settled.<runId>` with the run's next charge, so a new leader after a failover does not charge it again. Only that first sighting is judged so: what the run's later readings add is charged. So the day of the switch to USD starts at $0: runs that ended before it are not charged again, and runs in flight are charged their whole cost.
 
+## A project's amount {#project-amount}
+
+A Start of a project carries an amount, and every task it begins spends from the project's amount:
+
+- **What is left** is the sum of the project's Starts, less what its ended tasks cost and the whole cap of each task under way. A task holds its cap from the moment it may run until it ends, so tasks side by side never pass the amount together.
+- **A task's cap** is the lower of its workflow's ceiling and what is left. The factory counts it again before every run: a retry, a review, a fix and a step-up spend the same amount. The cap holds with `budgets.enforceTask: false` too.
+- **When what is left does not cover the next run**, the task waits (`waiting_project_amount`) and holds only what it cost so far. It goes on by itself once another task ends below its cap, or once someone adds to the amount.
+- **A project's task is never split**: its parts would spend a cap of their own.
+
+A task that someone started by hand on a project's issue spends nothing of the amount.
+
 ## Per-person caps
 
 Off by default (`budgets.perPerson.enabled: false`): every run is admitted exactly as before. On, each run is charged to the person who caused it **and** to the fleet (`system:factory`), in one ledger entry, so no run holds one reservation without the other.
@@ -106,5 +117,7 @@ When admission reserves a linked chat task through `ledger.ReserveSponsored`, it
 | `budgets.perPerson.enabled` | Charge the person beside the fleet. Alone it only counts: a run past a person's day is admitted and counted as `budget-principal-shadow{principal}` |
 | `budgets.perPerson.dailyUSD` | Every person's day, in USD. Default: `humanDailyUSD` |
 | `budgets.enforcePrincipal` | With `enabled`, refuse: intake comments and drops the label, Queued escalates `budget-person`, the API answers `429 person_budget_exhausted`, and the meter revokes a live run once its person's day is spent (`budget-principal`). The fleet's day keeps its wait |
+
+A project's task never escalates for its person's day: its Start may be days old, so it waits for the next one (`waiting_daily_budget`).
 
 The person's day is in USD, like the fleet's ([Daily budgets](#daily-budgets)). Turning it on: set `enabled` and watch `budget-principal-shadow{principal}` for a week, then set `enforcePrincipal`.

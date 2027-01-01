@@ -17,11 +17,15 @@ export interface StatusIn {
   runRole?: string; runStartedAt?: string; runPresent?: boolean;
   pr?: number; issue?: number;
   mergedByHand?: boolean; // a person merged the pull request, not Maku and not another App
-  waitsFor?: { issue: number; why: string }; // the issue the task waits for or asks about, and what became of it
+  waitsFor?: WaitsFor; // the issue the task waits for or asks about, and what became of it
   mine?: number; others?: number; // live approvals the viewer may decide, and those only others may
   step?: { kind: string; label?: string; approve?: boolean } | null; // approve: an approval settles the PR
   now?: number; // ms since the epoch
 }
+
+// WaitsFor names an issue by its number in the room's repository. One of another repository (elsewhere), or one that
+// Maku can't see (hidden), has no number here.
+export interface WaitsFor { issue?: number; why: string; elsewhere?: boolean; behind?: number; url?: string }
 
 // FAILURES is why a task failed, in words, by the factory's reason code.
 const FAILURES: Record<string, string> = {
@@ -31,17 +35,32 @@ const FAILURES: Record<string, string> = {
   not_met: "the acceptance checks are unmet", judge_impossible: "cannot be done as asked", pod_lost: "the sandbox was lost",
   run_unschedulable: "no capacity for the run", secret_scan_red: "the secret scan failed",
   review_rounds_exhausted: "the review did not settle", no_verdict: "no review verdict",
+  issue_edited: "its issue was edited",
 };
 
 // The stops the status line names (#644), as internal/summary/runstatus.go's stopWords.
-const STOPS: Record<string, string> = { cancelled: "cancelled", discarded: "discarded", issue_deleted: "issue deleted" };
+const STOPS: Record<string, string> = { cancelled: "cancelled", discarded: "discarded", issue_deleted: "issue deleted", project_stopped: "its project was stopped" };
+
+// What holds back a task that waits for no issue and may not start yet, as internal/summary/runstatus.go's waitWords.
+const WAITS: Record<string, string> = {
+  waiting_project_paused: "its project is paused", waiting_project_amount: "its project's amount is used up",
+  waiting_task_limit: "today's tasks are used",
+};
 
 const ROLE = /^[a-z][a-z0-9-]{0,23}$/;
 
+// awaitedWords names the issue w is about: internal/summary/waiting.go's AwaitedWords.
+export const awaitedWords = (w: WaitsFor): string =>
+  w.why === "hidden" ? "an issue Maku can't see" : w.elsewhere ? "an issue in another repository" : `#${w.issue}`;
+
+// anywayWords is what a task no longer waits for once it starts anyway: internal/summary/waiting.go's AnywayWords.
+export const anywayWords = (w?: WaitsFor): string =>
+  !w || w.why === "hidden" || w.elsewhere ? "any other issue" : `${awaitedWords(w)} or any other issue`;
+
 // lostWords is what became of the issue a task asks about, "" for one that is open: internal/summary/waiting.go's LostWords.
-export function lostWords(w?: { issue: number; why: string }): string {
-  if (w?.why === "missing") return `Maku can't find #${w.issue} any more`;
-  return w?.why === "dropped" || w?.why === "reverted" ? `#${w.issue} was ${w.why}` : "";
+export function lostWords(w?: WaitsFor): string {
+  if (w?.why === "missing") return `Maku can't find ${awaitedWords(w)} any more`;
+  return w?.why === "dropped" || w?.why === "reverted" ? `${awaitedWords(w)} was ${w.why}` : "";
 }
 
 export function statusLine(i: StatusIn): RunStatus {
@@ -70,7 +89,11 @@ export function statusLine(i: StatusIn): RunStatus {
   }
   if (i.phase === "AwaitingHuman") return s("waiting", "⏳", "Waiting on a maintainer");
   if (i.state === "waiting_for_human") return s("waiting", "⏳", "Waiting — for the next message or run");
-  if (i.phase === "Triaged" && i.waitsFor) return s("waiting", "⏳", `Waits for #${i.waitsFor.issue}${i.waitsFor.why === "reverted" ? ": its change was reverted" : ""}`);
+  if (i.phase === "Triaged" && i.waitsFor) {
+    const { why } = i.waitsFor;
+    return s("waiting", "⏳", `Waits for ${awaitedWords(i.waitsFor)}${why === "reverted" ? ": its change was reverted" : why === "circle" ? ", which waits for it too" : ""}`);
+  }
+  if (i.phase === "Triaged" && i.reasonCode && Object.hasOwn(WAITS, i.reasonCode)) return s("waiting", "⏳", `Waiting — ${WAITS[i.reasonCode]}`);
   if (i.state === "queued") return s("queued", "○", "Queued");
   if (i.state === "running") {
     if (i.runPresent) {

@@ -1506,9 +1506,15 @@ describe("the room page", () => {
     s.recv({ type: "ack", clientSeq: s.sent.at(-1)!.clientSeq as number, rejected: "not_maintainer" });
     await vi.advanceTimersByTimeAsync(0);
     expect([start.disabled, slot.textContent]).toEqual([false, expect.stringContaining("Only a maintainer of the repository, or whoever asked for the task")]);
+    // One it cannot name is waited for as well.
+    sum.status = { ...sum.status, waitsFor: { why: "hidden" } };
+    s.recv(event(1, "state_changed", { kind: "task", phase: "Triaged" }));
+    await vi.advanceTimersByTimeAsync(1000);
+    start.click();
+    expect([!!start.closest("[hidden]"), slot.textContent]).toEqual([false, expect.stringContaining("It starts now, without waiting for any other issue.")]);
     // It has started: nothing is left to start.
     sum.status = { ...sum.status, phase: "Queued", waitsFor: undefined };
-    s.recv(event(1, "state_changed", { kind: "task", phase: "Queued" }));
+    s.recv(event(2, "state_changed", { kind: "task", phase: "Queued" }));
     await vi.advanceTimersByTimeAsync(1000);
     expect(!!start.closest("[hidden]")).toBe(true);
   });

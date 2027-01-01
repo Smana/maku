@@ -5,7 +5,10 @@ package v1alpha1
 import (
 	"strings"
 	"testing"
+	"time"
 
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -57,11 +60,13 @@ func TestProjectCRDBoundsEveryStringAndList(t *testing.T) {
 	bounded(t, "projects.status", &status)
 	members := status.Properties["members"]
 	member := members.Items.Schema.Properties
+	starts := status.Properties["record"].Properties["starts"]
 	for name, got := range map[string]*int64{
 		"members": members.MaxItems, "members[].tasks": member["tasks"].MaxItems, "members[].pullRequests": member["pullRequests"].MaxItems,
-		"members[].blockedBy": member["blockedBy"].MaxItems,
+		"members[].blockedBy": member["blockedBy"].MaxItems, "record.starts": starts.MaxItems, "record.starts[].issues": starts.Items.Schema.Properties["issues"].MaxItems,
 	} {
-		want := map[string]int64{"members": 100, "members[].tasks": 8, "members[].pullRequests": 5, "members[].blockedBy": 50}[name]
+		want := map[string]int64{"members": 100, "members[].tasks": 8, "members[].pullRequests": 5, "members[].blockedBy": 50,
+			"record.starts": 100, "record.starts[].issues": 100}[name]
 		if got == nil || *got != want {
 			t.Errorf("status.%s maxItems = %v, want %d", name, got, want)
 		}
@@ -122,6 +127,30 @@ func TestProjectAdmission(t *testing.T) {
 			if err := a.c.Status().Update(ctx, u); (err == nil) != tc.ok {
 				t.Errorf("work %q: %v, want it stored: %v", tc.work, err, tc.ok)
 			}
+		}
+	})
+	// A Start's time names it on the tasks it began, so it must come back as it was written.
+	t.Run("a Start is read back as it was written", func(t *testing.T) {
+		at := metav1.NewTime(time.Date(2027, 4, 1, 9, 0, 7, 0, time.UTC))
+		typed := func(u *unstructured.Unstructured) Project {
+			var p Project
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &p); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+		p := typed(get())
+		p.Status.Record = &ProjectRecord{Starts: []ProjectStart{{By: "sam", At: at, AmountMicroUSD: 35_700_000,
+			Issues: []ProjectStartIssue{{Repository: "acme/web", Issue: 7, LabelledAt: &at}}}}}
+		raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.c.Status().Update(ctx, &unstructured.Unstructured{Object: raw}); err != nil {
+			t.Fatal(err)
+		}
+		if got := typed(get()).Status.Record; !apiequality.Semantic.DeepEqual(got, p.Status.Record) {
+			t.Fatalf("record = %+v, want %+v", got, p.Status.Record)
 		}
 	})
 	t.Run("the status keeps at most 100 members", func(t *testing.T) {

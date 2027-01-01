@@ -13,6 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/projectwire"
 )
@@ -66,16 +67,9 @@ var projectRepository = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 // broker named, and share its owner with the member (projectwire.SameOwner).
 func (s *Server) linkProjectMember(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Cfg.Current()
-	p, ok := s.caller(w, r)
-	if !ok {
-		return
-	}
-	if p.Sponsored || p.Internal || p.Kind != envelope.ActorHuman {
-		refuse(w, http.StatusForbidden, "human_only")
-		return
-	}
 	var in ProjectMemberRequest
-	if !decodeStrict(w, r, &in) {
+	p, ok := s.humanAct(w, r, &in)
+	if !ok {
 		return
 	}
 	id := r.PathValue("project")
@@ -85,19 +79,8 @@ func (s *Server) linkProjectMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	var project factoryv1.Project
-	err := s.Rooms.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: id}, &project)
-	switch {
-	case apierrors.IsNotFound(err):
-		refuse(w, http.StatusNotFound, reasonProjectUnknown)
-		return
-	case err != nil:
-		s.failAct(ctx, w, p.ID, "projects_unavailable", err)
-		return
-	}
-	// Before anything about the project is told. A check that could not run hides it too.
-	if reads, err := s.reads(ctx, p, project.Spec.Repository); err != nil || !reads {
-		refuse(w, http.StatusNotFound, reasonProjectUnknown)
+	project, ok := s.visibleProject(ctx, w, p, id)
+	if !ok {
 		return
 	}
 	switch {
@@ -165,4 +148,23 @@ func (s *Server) linkProjectMember(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log().InfoContext(ctx, "project member linked", "project", id, "repository", in.Repository, "issue", in.Issue)
 	reply(w, http.StatusOK, ProjectMemberResult{Result: ProjectMemberLinked})
+}
+
+// visibleProject is the project id, read live, for someone who may read its umbrella's repository. Anyone else gets
+// the answer of a project that does not exist, before anything about it is told; a check that could not run hides it
+// too.
+func (s *Server) visibleProject(ctx context.Context, w http.ResponseWriter, p authn.Principal, id string) (*factoryv1.Project, bool) {
+	var pr factoryv1.Project
+	switch err := s.Rooms.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: id}, &pr); {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		s.failAct(ctx, w, p.ID, "projects_unavailable", err)
+		return nil, false
+	default:
+		if reads, err := s.reads(ctx, p, pr.Spec.Repository); err == nil && reads {
+			return &pr, true
+		}
+	}
+	refuse(w, http.StatusNotFound, reasonProjectUnknown)
+	return nil, false
 }

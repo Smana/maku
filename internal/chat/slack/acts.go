@@ -28,8 +28,8 @@ const (
 	actStopPromptNoIssue  = "<@%s>: stop this task? Its run ends now and the pull request stays open."
 	actRetryPrompt        = "<@%s>: retry task #%d? It runs again from where it stopped."
 	actRetryPromptNoIssue = "<@%s>: retry this task? It runs again from where it stopped."
-	actStartAnywayPrompt  = "<@%s>: start task #%d without waiting for #%d or any other issue?"
-	actGoOnWithoutPrompt  = "<@%s>: go on with task #%d without #%d?"
+	actStartAnywayPrompt  = "<@%s>: start task #%d without waiting for %s?"
+	actGoOnWithoutPrompt  = "<@%s>: go on with task #%d without %s?"
 
 	actConfirmStopLabel        = "Stop the task"
 	actConfirmRetryLabel       = "Retry the task"
@@ -253,11 +253,10 @@ func (a *App) actConfirm(ctx context.Context, th Thread, action, room, user stri
 		confirmLabel, style = actConfirmRetryLabel, "primary"
 		switch w := sum.Status.WaitsFor; {
 		case w != nil && issue > 0:
-			prompt := actStartAnywayPrompt
+			confirmLabel, text = actStartAnywayLabel, fmt.Sprintf(actStartAnywayPrompt, user, issue, summary.AnywayWords(w.WaitsForFact))
 			if sum.Status.ReasonCode == reasonChildDropped {
-				prompt = actGoOnWithoutPrompt
+				text = fmt.Sprintf(actGoOnWithoutPrompt, user, issue, summary.AwaitedWords(w.WaitsForFact))
 			}
-			confirmLabel, text = actStartAnywayLabel, fmt.Sprintf(prompt, user, issue, w.Issue)
 		case issue > 0:
 			text = fmt.Sprintf(actRetryPrompt, user, issue)
 		default:

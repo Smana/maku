@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -183,6 +184,7 @@ func TestPollKeepsWhatBlocksAMember(t *testing.T) {
 
 	written := r.must("acme/platform", 412).ResourceVersion
 	platform.SetSubIssues(412, ended(sub("acme/platform", 413, 0), "completed"), blockedSub("acme/web", 7, 1), blockedSub("acme/platform", 414, 2), blockedSub("acme/platform", 415, 1))
+	platform.SetIssue(forge.Issue{Number: 413, State: "CLOSED", StateReason: "COMPLETED", ClosedAt: t0})
 	r.after(time.Second)
 	if got := r.must("acme/platform", 412); got.ResourceVersion == written || !strings.HasPrefix(members(), "#413 done; #7 to do, after acme/platform#413 done; ") {
 		t.Fatalf("a blocker that is done is written at once: %s", members())
@@ -194,5 +196,49 @@ func TestPollKeepsWhatBlocksAMember(t *testing.T) {
 	r.after(time.Minute)
 	if c := r.synced(r.must("acme/platform", 412)); c.Status != metav1.ConditionFalse || c.Reason != v1alpha1.ReasonProjectGitHubUnavailable || members() != last {
 		t.Fatalf("a failed read keeps the last mirror: %+v, %s", c, members())
+	}
+}
+
+// An issue may wait for one of another repository, and the check before its start reads the Project, not GitHub
+// again. So the poller looks there for what no task records: a revert made with GitHub's button.
+func TestPollLooksForARevertInAnotherRepository(t *testing.T) {
+	merged := func(t *v1alpha1.Task) {
+		at := metav1.NewTime(t0.Add(-2 * time.Hour))
+		t.Status.Phase, t.Status.PullRequest = v1alpha1.PhaseDone, &v1alpha1.PullRequestRef{Number: 31, MergedAt: &at, MergeCommitSHA: "abc"}
+	}
+	web7 := task("aaaaaaa2", "acme/web", 7, 90, merged)
+	r := sso(t, &web7)
+	platform, web := r.gh["acme/platform"], r.gh["acme/web"]
+	platform.SetSubIssues(412, sub("acme/platform", 413, 0), sub("acme/web", 7, 0), blockedSub("acme/platform", 414, 1))
+	platform.SetBlockers("acme/platform#414", blocker("acme/web", 7, "completed"))
+	members := func() string { return strings.Join(toldAll(r.must("acme/platform", 412).Status.Members), "; ") }
+	r.poll()
+	if want := "#413 to do; #7 done; #414 to do, after acme/web#7 done"; members() != want {
+		t.Fatalf("got  %s\nwant %s", members(), want)
+	}
+	if !web.RevertsSince().Equal(t0.Add(-2*time.Hour)) || !platform.RevertsSince().IsZero() {
+		t.Fatalf("reverts read since %s in acme/web, %s in acme/platform: want those since the merge, and none where no other repository waits",
+			web.RevertsSince(), platform.RevertsSince())
+	}
+
+	web.SetReverts(evidence.Revert{Number: 32, State: "MERGED", MergedAt: t0.Add(-time.Hour), Body: "Reverts acme/web#31"})
+	r.after(time.Minute)
+	if want := "#413 to do; #7 reverted; #414 to do, after acme/web#7 reverted"; members() != want {
+		t.Fatalf("got  %s\nwant %s", members(), want)
+	}
+
+	web.SetRevertsError(errors.New("boom"))
+	r.after(time.Minute)
+	if c := r.synced(r.must("acme/platform", 412)); c.Status != metav1.ConditionFalse {
+		t.Fatalf("a search that failed found no revert: %+v", c)
+	}
+	// Once the issue has begun, nobody asks any more.
+	begun := task("aaaaaaa3", "acme/platform", 414, 1)
+	if err := r.c.Create(t.Context(), &begun); err != nil {
+		t.Fatal(err)
+	}
+	r.after(time.Minute)
+	if c := r.synced(r.must("acme/platform", 412)); c.Status != metav1.ConditionTrue {
+		t.Fatalf("reverts were read for an issue that runs: %+v", c)
 	}
 }

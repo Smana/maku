@@ -119,7 +119,7 @@ func (s *Server) taskBlock(ctx context.Context, p authn.Principal, env taskEnvel
 	case cond == condPROpened || (env.sum.Status.PR != nil && env.sum.Status.PR.Number > 0):
 		in.State = roomview.BlockPROpened
 		in.Next = "review the pull request when ready."
-	case env.sum.Status.WaitsFor != nil: // nobody works on it yet
+	case env.sum.Status.WaitsFor != nil, phase == "Triaged" && env.sum.Status.Next != "": // nobody works on it yet
 		in.State = roomview.BlockRunning
 		in.Status, in.Next = summary.StatusOf(env.sum, s.now()).Words, env.sum.Status.Next+"."
 	default:

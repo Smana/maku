@@ -8,13 +8,15 @@ diataxis: reference
 `projects.maku.ogenki.io/v1alpha1`, namespaced, short name `proj`. The factory's leader creates
 one `Project` for each open issue that carries `projects.label`
 ([the config file]({{< relref "/docs/reference/config.md" >}})) in a repository it serves and owns,
-refreshes it every `poll.projects`, and deletes it. Nobody else writes it. Source:
+refreshes it every `poll.projects`, and deletes it. Nothing but the factory writes it. Source:
 `api/factory/v1alpha1/project_types.go`.
 
-A project groups, orders and reports. It starts, stops and budgets nothing: each sub-issue becomes
-a task the usual way, when a maintainer labels it. A `Task` or a `Room` carries no project field;
-membership is read from GitHub's sub-issues, and the order from their "blocked by" links, on every
-pass.
+Membership is read from GitHub's sub-issues, and the order from their "blocked by" links, on every
+pass. A sub-issue becomes a task when a maintainer labels it, as any issue does, or when a
+[Start of the project](#the-record) names it: the leader then posts one comment on the umbrella issue,
+puts the start label on each issue (at most 20 a pass, over every project), and the issue poller
+makes a task of each, which names its Start in `spec.project`. A Start only ever begins a task: how a
+repository merges stays its own.
 
 ![Project Crd. GitHub: umbrella issue, + sub-issue tree; factory project poller; Tasks working, on the members; Project, (spec + status); broker; /projects, maku projects, --project, MCP rooms_list / inbox; GitHub: umbrella issue, + sub-issue tree to factory project poller: leader, every poll.projects; Tasks working, on the members to factory project poller: joined; and 2 more](/images/diagrams/docs-reference-project-crd-project-crd.svg)
 
@@ -78,6 +80,10 @@ Fixed at creation: another issue is another `Project`.
 | `members` | The umbrella's descendants in served repositories, breadth-first, at most 100 |
 | `unserved` | How many members sit in a repository this factory does not serve or own. Nothing of them is stored, not even a title |
 | `truncated` | How many members were found beyond the 100 kept. Their own sub-issues are not counted |
+| `record` | What people decided about the project, [below](#the-record). Absent until its first Start |
+| `spentMicroUSD` | What the tasks that its Starts began have cost, in millionths of a dollar. Those of a stopped Start are left out |
+| `heldMicroUSD` | What those tasks take from the amount approved: one that runs counts at its full cap until it ends, any other at what it cost |
+| `tasksPerDay` | How many tasks the factory may start in a day (`caps.tasksPerDay`), for the page to say why an issue starts tomorrow |
 | `conditions` | `Synced`, below |
 
 ### A member
@@ -91,9 +97,25 @@ Fixed at creation: another issue is another `Project`.
 | `blockedBy` | The issues this one comes after, each with its `repository`, `issue` and `work`, at most 50: GitHub's "blocked by" links, then the issues its task waits for. Anything but `done` holds it back. The project's steps come from here |
 | `hiddenBlockers` | How many more issues hold it back without being named: GitHub counts them without showing them to this factory, or they sit in a repository it does not serve and were not closed as completed |
 | `project` | Set when the member is itself an umbrella: the id of its own `Project`. It is one row here, and its sub-issues are that project's |
-| `tasks` | The tasks working on the member, newest first, at most 8: `name` (the task's id, and its room's), `costMicroUSD`, `ended`, and `waiting` when it has not started because an issue it depends on is not done. A fix task counts under the issue it fixes, a review task under the member whose pull request it reviews. A deleted task stays, ended, with its last cost; a cost never drops |
+| `parent` | The member has sub-issues of its own, and they carry its work: a Start leaves it out |
+| `ceilingMicroUSD` | The most a task on it may spend under the workflow it runs, or would run: what a Start counts for it |
+| `tasks` | The tasks working on the member, newest first, at most 8: `name` (the task's id, and its room's), `costMicroUSD`, `ended`, `waiting` when it has not started because something it waits for is not done, `reason` (its own code for what it waits for before a run) and `start` (the time of the Start that began it, absent for a task started any other way). A fix task counts under the issue it fixes, a review task under the member whose pull request it reviews. A deleted task stays, ended, with its last cost; a cost never drops |
 | `pullRequests` | At most 5, each `repository`, `number`, `state` (`open`, `closed`, `merged`) and `url`. For a member with a task: its tasks' pull requests. For a member without one: the pull requests GitHub links to the issue as closing it |
 
+### The record
+
+What people decided, written by [the factory's API]({{< relref "/docs/reference/api.md#post-v1projectsprojectstart" >}}). Only the
+record proves that an issue was started: a label, a comment or an issue's text never does.
+
+| Field | Meaning |
+|---|---|
+| `starts` | Each Start and each amount added since, oldest first, at most 100 |
+| `starts[].by`, `starts[].at` | The GitHub login of whoever pressed it, and when. No two Starts of a project share their time: it names the Start on the tasks it began (`spec.project.start`) |
+| `starts[].amountMicroUSD` | What it adds to the project's amount |
+| `starts[].issues` | The issues it approved: `repository`, `issue`, and `labelledAt`, when the factory put the start label on it. None: it only adds its amount |
+| `starts[].said` | The umbrella issue has the comment that says so |
+| `starts[].stopped` | Who stopped the project after it: `by` and `at`. Its amount no longer counts |
+| `paused` | Who paused the project: `by` and `at`. Absent while it runs |
 ## Lifecycle
 
 | On GitHub | The `Project` |
@@ -102,7 +124,7 @@ Fixed at creation: another issue is another `Project`.
 | A sub-issue is added, closed, renamed or removed | The mirror follows on the next pass |
 | The umbrella closes | Mirrored one last time, then `state: closed` and `closedAt`; deleted 30 days later |
 | The umbrella reopens with its label | `state: open` again, `closedAt` cleared |
-| The label is removed from an open umbrella, or the issue is deleted | Deleted on the next pass |
+| The label is removed from an open umbrella, or the issue is deleted | Deleted on the next pass, its record with it: after that, a new Start is needed |
 
 Setting `projects.label` back to nothing stops every read and write: the `Project` objects stay
 as they were until an operator deletes them.

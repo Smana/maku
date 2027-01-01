@@ -57,6 +57,7 @@ type TaskList struct {
 // TaskSpec is what the task was asked to do, fixed at admission.
 // +kubebuilder:validation:XValidation:rule="has(self.parent) == has(oldSelf.parent) && (!has(self.parent) || self.parent == oldSelf.parent)",message="spec.parent is fixed at creation"
 // +kubebuilder:validation:XValidation:rule="has(self.origin) == has(oldSelf.origin)",message="spec.origin is fixed at creation"
+// +kubebuilder:validation:XValidation:rule="has(self.project) == has(oldSelf.project) && (!has(self.project) || self.project == oldSelf.project)",message="spec.project is fixed at creation"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.scope) || (has(self.scope) && self.scope == oldSelf.scope)",message="spec.scope never changes once set"
 // +kubebuilder:validation:XValidation:rule="has(self.intake) == has(oldSelf.intake) && (!has(self.intake) || self.intake == oldSelf.intake)",message="spec.intake is fixed at creation"
 // +kubebuilder:validation:XValidation:rule="self.source.kind != 'api' || (has(self.maxMicroUSD) && self.maxMicroUSD > 0)",message="an api task carries maxMicroUSD"
@@ -157,6 +158,10 @@ type TaskSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="origin never changes"
 	// +optional
 	Origin string `json:"origin,omitempty"`
+	// Project is the Start of a project that began this task: it starts when everything before it is done and
+	// while the amount approved lasts. The issue poller sets it from the Project's record, never from an issue.
+	// +optional
+	Project *TaskProject `json:"project,omitempty"`
 	// Routine is the upkeep routine provenance and resolved parameters, fixed at creation when
 	// source.kind is routine.
 	// +optional
@@ -165,6 +170,16 @@ type TaskSpec struct {
 	// issue's first lines (skills design D15). Set, the task is of the built-in class skill.
 	// +optional
 	SkillRequest *TaskSkillRequest `json:"skillRequest,omitempty"`
+}
+
+// TaskProject names the Start that began a task.
+type TaskProject struct {
+	// Name is the project's id.
+	// +kubebuilder:validation:Pattern=`^[a-z2-7]{8}$`
+	// +kubebuilder:validation:MaxLength=8
+	Name string `json:"name"`
+	// Start is the Start's time, which no other Start of the project has.
+	Start metav1.Time `json:"start"`
 }
 
 // SkillRequestGenerate is TaskSkillRequest.Kind for a generated skill (skills design D14).
@@ -649,6 +664,12 @@ type TaskStatus struct {
 	// A maintainer started the task anyway: spec.dependsOn holds it back no longer.
 	// +optional
 	StartAnyway bool `json:"startAnyway,omitempty"`
+	// The sha256 of the issue's text as it was edited after the project's Start, for a task that has not run yet:
+	// the text it reads next, or the one it asks about (issue_edited).
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{64}$`
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	EditedText string `json:"editedText,omitempty"`
 	// The scoper's outcome (scoper design SC8): set when the scoper ends, cleared on a plan revision.
 	// +optional
 	Plan *PlanGateStatus `json:"plan,omitempty"`
@@ -963,14 +984,30 @@ const (
 	WaitReverted = envelope.WaitReverted
 	WaitDropped  = envelope.WaitDropped
 	WaitMissing  = envelope.WaitMissing
+	WaitCircle   = envelope.WaitCircle
+	WaitHidden   = envelope.WaitHidden
+)
+
+// What else holds back a task that a project's Start began (status.reason), once no issue does.
+const (
+	WaitingProjectPaused = "waiting_project_paused" // someone paused the project, or its umbrella issue is closed
+	WaitingProjectAmount = "waiting_project_amount" // what is left of the amount approved does not cover a run
+	WaitingTaskLimit     = "waiting_task_limit"     // today's tasks are used
+	WaitingDailyBudget   = "waiting_daily_budget"   // today's budget in dollars is spent: any task waits for it
 )
 
 // WaitsFor is an issue a task waits for, as the factory last read it.
 type WaitsFor struct {
-	// The issue's number, in the task's repository.
+	// The issue's repository, when it is not the task's own.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`
+	// +kubebuilder:validation:MaxLength=140
+	// +optional
+	Repository string `json:"repository,omitempty"`
+	// The issue's number. Absent for one that GitHub counts and does not show (hidden).
 	// +kubebuilder:validation:Minimum=1
-	Issue int32 `json:"issue"`
-	// +kubebuilder:validation:Enum=open;reverted;dropped;missing
+	// +optional
+	Issue int32 `json:"issue,omitempty"`
+	// +kubebuilder:validation:Enum=open;reverted;dropped;missing;circle;hidden
 	Why string `json:"why"`
 	// How many tasks that never ran wait behind this one, directly or through one another, while it asks
 	// about a dropped or a missing issue: a discard drops them with it.
@@ -981,9 +1018,13 @@ type WaitsFor struct {
 // Waits reports that t only waits for another issue before it starts: a retry starts it anyway.
 func (t *Task) Waits() bool { return t.Status.Phase == PhaseTriaged && t.Status.WaitsFor != nil }
 
-// Fact is w as the task's room reads it.
+// Fact is w as the task's room reads it: without the name of an issue in another repository.
 func (w WaitsFor) Fact() *envelope.WaitsForFact {
-	return &envelope.WaitsForFact{Issue: int(w.Issue), Why: w.Why, Behind: int(w.Behind)}
+	f := &envelope.WaitsForFact{Issue: int(w.Issue), Why: w.Why, Behind: int(w.Behind)}
+	if w.Repository != "" {
+		f.Issue, f.Elsewhere = 0, true
+	}
+	return f
 }
 
 // SplitStatus is a split as its parent keeps it (SL14).

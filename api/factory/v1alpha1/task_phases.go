@@ -115,6 +115,10 @@ const AnnotationDrillScored = "agents.ogenki.io/drill-scored"
 // selector sum, and the parent finds its children by it.
 const LabelParent = "agents.ogenki.io/parent"
 
+// LabelProject carries the id of the project whose Start began this task (spec.project): what a project's
+// tasks hold of its amount is a selector sum.
+const LabelProject = "agents.ogenki.io/project"
+
 // LabelRoutine carries the name of the upkeep Routine that started this Task.
 const LabelRoutine = "agents.ogenki.io/routine"
 
@@ -160,10 +164,22 @@ func ActivePhase(p string) bool {
 // SpendsDailyCap reports whether t counts against the factory's daily task cap (§6.2) on now's UTC day:
 // created that day, past its first reconcile (a phase is set) and not rejected, and not an adopted pull
 // request (R39), which starts no run, and not a skill removal (D44) or verbatim skill import (R14),
-// which open their pull requests with no model. The reconciler's admission and the API's refusal both
-// read it.
+// which open their pull requests with no model. A project's task may wait for days:
+// it counts on the day it starts (PJ10), from the moment it may. The reconciler's admission and the
+// API's refusal both read it.
 func SpendsDailyCap(t *Task, now time.Time) bool {
 	directSkill := t.Spec.SkillRequest != nil && (t.Spec.SkillRequest.Kind == SkillRequestRemove || t.Spec.SkillRequest.Kind == SkillRequestImport)
-	return t.Spec.Source.Kind != "adopt" && !directSkill && t.Status.Phase != "" && t.Status.Phase != PhaseRejected &&
-		t.CreationTimestamp.UTC().Format(time.DateOnly) == now.UTC().Format(time.DateOnly)
+	if t.Spec.Source.Kind == "adopt" || directSkill || t.Status.Phase == "" || t.Status.Phase == PhaseRejected {
+		return false
+	}
+	day := t.CreationTimestamp
+	if t.Spec.Project != nil {
+		if len(t.Status.Runs) == 0 {
+			return t.Status.Phase == PhaseQueued
+		}
+		if s := t.Status.Runs[0].Started; s != nil {
+			day = *s
+		}
+	}
+	return day.UTC().Format(time.DateOnly) == now.UTC().Format(time.DateOnly)
 }

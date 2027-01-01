@@ -402,13 +402,17 @@ func (s *Server) chatProjectRoomLive(ctx context.Context, roomCR *v1alpha1.Room)
 		taskPhase, issue, pr = t.Phase, int(t.Issue), int(t.PR)
 	}
 	state := summary.Coarse(taskPhase, roomCR.Status.Phase, s.nextRun(roomCR.Name))
+	facts := s.taskFacts(ctx, roomCR)
 	in := summary.StatusIn{
 		State:    state,
 		Phase:    cmp.Or(taskPhase, roomCR.Status.Phase),
 		PR:       pr,
 		Issue:    issue,
 		Now:      s.now(),
-		WaitsFor: waitsFor(taskPhase, s.taskFacts(ctx, roomCR)),
+		WaitsFor: waitsFor(taskPhase, facts),
+	}
+	if taskPhase == "Triaged" {
+		in.ReasonCode = waitReason(facts)
 	}
 	in.MergedByHand = roomCR.Status.Task != nil && roomCR.Status.Task.MergedByHand
 	if roomCR.Status.Phase == "Closed" || roomCR.Status.Phase == "Sealed" {

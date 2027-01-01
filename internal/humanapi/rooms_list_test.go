@@ -246,6 +246,21 @@ func waitingRoom(v *hubView, id, repo string) *v1alpha1.Room {
 	return r
 }
 
+// pausedRoom is a room whose task waits for its paused project.
+func pausedRoom(v *hubView, id, repo string) *v1alpha1.Room {
+	r := waitingRoom(v, id, repo)
+	v.evs[len(v.evs)-1].Payload = envelope.TaskStatePayload(envelope.TaskFacts{Phase: "Triaged", Reason: "waiting_project_paused"})
+	return r
+}
+
+func TestARoomRowSaysThatItsProjectIsPaused(t *testing.T) {
+	e := setup(t, func(s *Server, _ *fanout.Hub, v *hubView) { s.Rooms = roomClient(t, pausedRoom(v, roomID, "Smana/a")) })
+	rows := rowsFor(t, e, "", admin("boss"))
+	if len(rows) != 1 || rows[0].Status == nil || *rows[0].Status != (rowStatus{Kind: summary.KindWaiting, Icon: "⏳", Text: "Waiting — its project is paused"}) {
+		t.Fatalf("%+v", rows)
+	}
+}
+
 // A task that waits for another issue has a row of its own, in the Waiting group, which says what for.
 func TestARoomRowSaysWhatItsTaskWaitsFor(t *testing.T) {
 	e := setup(t, func(s *Server, _ *fanout.Hub, v *hubView) { s.Rooms = roomClient(t, waitingRoom(v, roomID, "Smana/a")) })

@@ -129,7 +129,10 @@ func TestATaskThatWaitsHasNotStarted(t *testing.T) {
 	if got := tr.Events("aaaaaaaa", "Smana/ai-native-ref", fact(1, waits)); len(got) != 0 {
 		t.Fatalf("while it waits: %+v", got)
 	}
-	got := tr.Events("aaaaaaaa", "Smana/ai-native-ref", fact(2, envelope.TaskFacts{Phase: "Triaged"}))
+	if got := tr.Events("aaaaaaaa", "Smana/ai-native-ref", fact(2, envelope.TaskFacts{Phase: "Triaged", Reason: "waiting_project_paused"})); len(got) != 0 {
+		t.Fatalf("while its project is paused: %+v", got)
+	}
+	got := tr.Events("aaaaaaaa", "Smana/ai-native-ref", fact(3, envelope.TaskFacts{Phase: "Triaged"}))
 	if len(got) != 1 || got[0].Type != "room.task_triaged" {
 		t.Fatalf("once it waits for nothing: %+v", got)
 	}

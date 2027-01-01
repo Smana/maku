@@ -1338,12 +1338,13 @@ func infraLost(run runs.Run) bool {
 // cap is enforced here whatever budgets.enforceTask says: a resume is the factory's own decision,
 // so it never spends past the cap, even while the cap is shadow elsewhere (disruption design §4).
 // The usage it reads can trail the meter by one poll.meter, so a resume can overshoot the cap by
-// what the lost run spent in its last poll, and no more.
+// what the lost run spent in its last poll, and no more. A project's task may hold a cap that its project's amount cut:
+// it resumes, and Queued says whether the amount covers the run (awaitAmount).
 func (r *Reconciler) resumeBlock(cfg *config.Config, t *v1alpha1.Task) string {
 	if int(t.Status.Resumes) >= cfg.Resume.MaxPerTask {
 		return "resumes_exhausted"
 	}
-	if !runFitsForCfg(cfg, t, current(t).Role) {
+	if t.Spec.Project == nil && !runFitsForCfg(cfg, t, current(t).Role) {
 		return "resume_budget"
 	}
 	return ""
