@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountWorkflows, type Stage, type Workflow } from "../src/workflows-page";
 
 const stage = (role: string, over: Partial<Stage> = {}): Stage =>
   ({ role, model: "agent-default", effort: "high", tier: "standard", from: { model: "budget", effort: "agent" }, ...over });
 const shipped = { description: "shipped", budget: "shipped", stepUp: "shipped", stages: "shipped" };
-const implementer = stage("implementer", { checks: true, stallSteps: 80, from: { model: "budget", effort: "agent", checks: "shipped", search: "shipped" } });
+const implementer = stage("implementer", { checks: true, stallSteps: 80, from: { model: "budget", effort: "agent", checks: "shipped",
+  search: "shipped", stall: "shipped", stallSteps: "shipped", judge: "shipped" } });
 
 // A platform that changed two settings of standard, more of careful, and wrote a workflow of its own.
 const answer = (): Workflow[] => [
@@ -37,9 +40,15 @@ const page = async (body: unknown = { workflows: answer() }, status = 200) => {
   return { app, get };
 };
 const card = (app: HTMLElement, name: string) => app.querySelector<HTMLElement>(`.workflow[data-workflow="${name}"]`)!;
+// seen is the text of e that is on the screen.
+const seen = (e: Element) => {
+  const c = e.cloneNode(true) as Element;
+  c.querySelectorAll(".sr-only").forEach((x) => x.remove());
+  return c.textContent;
+};
 // boxes are a workflow's stages as a person reads them: the column, then each line.
 const boxes = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".stage")].map((s) =>
-  [Number(s.style.getPropertyValue("--column")), ...[...s.querySelectorAll(".stage-box > *")].map((line) => line.textContent)]);
+  [Number(s.style.getPropertyValue("--column")), ...[...s.querySelectorAll(".stage-box > *")].map(seen)]);
 
 afterEach(() => { history.replaceState(null, "", "/"); });
 
@@ -58,12 +67,12 @@ describe("the Workflows page", () => {
       [5, "Reviewer", "standard model", "2 rounds"],
     ]);
     const dashed = [...app.querySelectorAll(".stage[data-asked]")];
-    expect(dashed.map((s) => s.querySelector("strong")?.textContent)).toEqual(["Tests first"]);
+    expect(dashed.map((s) => seen(s.querySelector("strong")!))).toEqual(["Tests first"]);
   });
 
   it("marks what the platform wrote, once for a workflow of its own", async () => {
     const { app } = await page();
-    const marks = (name: string) => [...card(app, name).querySelectorAll(".yours")].map((m) => m.parentElement!.textContent);
+    const marks = (name: string) => [...card(app, name).querySelectorAll(".yours")].map((m) => seen(m.parentElement!));
     expect(marks("quick")).toEqual([]);
     expect(marks("standard")).toEqual(["Reviewer yours"]);
     expect(marks("careful")).toEqual(["up to $13.60 yours", "Planned first. yours", "Planner yours"]);
@@ -147,5 +156,81 @@ describe("the Workflows page", () => {
     expect(app.querySelector(".fetch-error p")?.textContent).toBe("The workflows cannot be read right now.");
     app.querySelector<HTMLButtonElement>('button[data-act="retry"]')!.click();
     await vi.waitFor(() => expect(get.mock.calls.filter(([path]) => String(path) === "/api/workflows")).toHaveLength(2));
+  });
+});
+
+describe("a stage's settings", () => {
+  const box = (app: HTMLElement, workflow: string, role: string) => card(app, workflow).querySelector<HTMLButtonElement>(`.stage-box[data-stage="${role}"]`)!;
+  const panel = (app: HTMLElement, workflow: string) => card(app, workflow).querySelector<HTMLElement>(".stage-panel")!;
+  // rows are the open settings as a person reads them: the name, the value, and where it comes from.
+  const rows = (app: HTMLElement, workflow: string) => [...panel(app, workflow).querySelectorAll(".stage-settings > div")].map((r) => [...r.children].map((x) => x.textContent));
+
+  it("opens under its row, and says where each setting comes from", async () => {
+    const { app } = await page();
+    const reviewer = box(app, "standard", "reviewer");
+    expect(reviewer.textContent).toMatch(/^Reviewer in standard yours/); // which one, for a screen reader
+    expect([reviewer.getAttribute("aria-expanded"), panel(app, "standard").hidden]).toEqual(["false", true]);
+    reviewer.click();
+    expect([reviewer.getAttribute("aria-expanded"), panel(app, "standard").hidden]).toEqual(["true", false]);
+    expect(reviewer.getAttribute("aria-controls")).toBe(panel(app, "standard").id);
+    expect(panel(app, "standard").querySelector("h3")?.textContent).toBe("Reviewer in standard");
+    expect(rows(app, "standard")).toEqual([
+      ["Model", "gemini-standard", "yours"],
+      ["On private code", "tier-frontier", "providers read public code only"],
+      ["Effort", "medium", "yours"],
+      ["Rounds", "2", "shipped"],
+    ]);
+  });
+
+  it.each<[string, string, string[][]]>([
+    ["quick", "implementer", [["Model", "standard model (agent-default)", "follows the budget"], ["Effort", "high", "the agent's own"], ["Your checks", "on", "shipped"],
+      ["Code search", "off", "shipped"], ["If it stalls", "ends after 80 steps without a commit", "shipped"], ["Judge", "none", "shipped"]]],
+    ["careful", "scoper", [["Model", "light model (tier-light)", "yours"], ["Effort", "low", "shipped"], ["Splits", "into up to 4 parts", "shipped"]]],
+    ["careful", "tester", [["Model", "standard model (agent-default)", "follows the budget"], ["Effort", "high", "the agent's own"], ["Runs", "only where a repository asks", "shipped"]]],
+    ["careful", "judge", [["Model", "light model (tier-light)", "shipped"], ["Rounds", "2", "shipped"]]],
+  ])("shows every setting of the %s %s", async (workflow, role, want) => {
+    const { app } = await page();
+    box(app, workflow, role).click();
+    expect(rows(app, workflow)).toEqual(want);
+  });
+
+  it("says a stall rule is the platform's when its number of steps is, and what a setting turned off means", async () => {
+    const from = { ...implementer.from, checks: "yours", stallSteps: "yours" };
+    const { app } = await page({ workflows: [{ ...answer()[0], stages: [stage("scoper", { from: { split: "yours" } }), { ...implementer, checks: false, stallSteps: 0, from }] }] });
+    box(app, "quick", "implementer").click();
+    expect(rows(app, "quick").filter((r) => r[2] === "yours")).toEqual([["Your checks", "off", "yours"], ["If it stalls", "goes on", "yours"]]);
+    box(app, "quick", "scoper").click();
+    expect(rows(app, "quick")).toEqual([["Splits", "never", "yours"]]);
+  });
+
+  it("says where to change one, on a page of the docs that has it", async () => {
+    const { app } = await page();
+    box(app, "careful", "reviewer").click();
+    expect(panel(app, "careful").querySelector(".stage-change")?.textContent).toBe("To change a setting, write it under workflows.careful in your platform's config. Docs ↗");
+    expect(panel(app, "careful").querySelector("a")?.getAttribute("href")).toBe("https://maku.build/docs/reference/config/#change-a-shipped-workflow");
+    expect(readFileSync(join(__dirname, "../../website/content/docs/reference/config.md"), "utf8")).toContain("\n## Change a shipped workflow\n");
+  });
+
+  it("keeps one stage open in each workflow, and the last one in the address", async () => {
+    history.replaceState(null, "", "/workflows");
+    const { app } = await page();
+    const open = () => [...app.querySelectorAll<HTMLElement>('.stage-box[aria-expanded="true"]')].map((b) => b.dataset.stage);
+    const linked = () => [...app.querySelectorAll<HTMLElement>(".workflow[data-linked]")].map((c) => c.dataset.workflow);
+    box(app, "careful", "scoper").click();
+    box(app, "careful", "judge").click();
+    expect([open(), linked(), location.search]).toEqual([["judge"], ["careful"], "?workflow=careful&stage=judge"]);
+    box(app, "quick", "implementer").click();
+    expect([open(), linked(), location.search]).toEqual([["implementer", "judge"], ["quick"], "?workflow=quick&stage=implementer"]);
+    box(app, "quick", "implementer").click();
+    expect([open(), linked(), location.search]).toEqual([["judge"], [], ""]);
+    expect(panel(app, "quick").hidden).toBe(true);
+  });
+
+  it("opens the stage its address names", async () => {
+    history.replaceState(null, "", "/workflows?workflow=careful&stage=reviewer");
+    const { app } = await page();
+    expect(panel(app, "careful").querySelector("h3")?.textContent).toBe("Reviewer in careful");
+    expect(document.activeElement).toBe(box(app, "careful", "reviewer"));
+    expect(location.search).toBe("?workflow=careful&stage=reviewer");
   });
 });

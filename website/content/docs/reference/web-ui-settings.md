@@ -124,6 +124,16 @@ workflows live in your platform's config ([Change a shipped workflow]({{< relref
 | `yours` | Your platform's config sets it. The rest comes with Maku |
 | An arrow, or a sentence | Where a task goes when it fails. With neither, a person takes it |
 
+Click a stage to open its settings under the row, each with where it comes from. The address keeps the last one you
+opened (`/workflows?workflow=careful&stage=reviewer`).
+
+| Comes from | Means |
+|---|---|
+| `yours` | Your platform's config |
+| `shipped` | Maku |
+| `follows the budget` | Nothing names a model: the workflow's budget gives its size |
+| `the agent's own` | Nothing sets an effort: the coding agent uses its own |
+
 ### A policy's page, in words
 
 A policy's page opens with the sentence the factory builds about it: what it merges without you,
