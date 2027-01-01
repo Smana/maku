@@ -17,8 +17,14 @@ import type { Workflow } from "./workflows-page";
 const CHANGE_DOCS = "https://maku.build/docs/reference/config/#change-a-shipped-workflow";
 
 // slug turns a workflow name into a safe, whitespace-free token for DOM ids and aria-* references.
-export const slug = (name: string): string =>
-  name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "workflow";
+export const slug = (name: string): string => {
+  const s = name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+  let start = 0;
+  let end = s.length;
+  while (start < end && s[start] === "-") start++;
+  while (end > start && s[end - 1] === "-") end--;
+  return s.slice(start, end) || "workflow";
+};
 
 // mark is the sign of what the platform wrote, and marked is parts with it when yours.
 export const mark = () => el("span", { className: "yours", textContent: "yours" });
