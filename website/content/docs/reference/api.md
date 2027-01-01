@@ -1368,6 +1368,25 @@ The broker asks the factory for each link with the caller's own token. The facto
 project again, and links only for a caller who can write the umbrella's repository and the
 issue's.
 
+### A plan is filed once {#filed-once}
+
+The broker keeps which issues of a handoff are filed, for as long as the handoff itself.
+`POST /api/handoffs/{id}/check` lists them as `filed: [{index, issue, url}]`, and
+`POST /api/handoffs/{id}/start` files only the others, whoever filed the first ones. Pressed again on a
+plan that is filed, it files nothing and answers with the same issues. A handoff with a filed issue no
+longer changes: an answer, another workflow or another outcome is refused.
+
+| Reason | HTTP on `/api/handoffs` | One line |
+|---|---|---|
+| `start_failed` | `503` | GitHub did not take an issue. The message names the issues that are filed; start again to file the rest |
+| `start_running` | `409` | another start is filing this plan now |
+| `start_unrecorded` | `503` | an issue is filed and the factory does not know its start. The message says what to do |
+| `plan_filed` | `409` | the plan has a filed issue: send a new one to change it |
+
+`POST /api/handoffs/{id}/filed` with `{"slice": n, "issue": n}` records the issue that the developer's own
+`gh` filed for one slice, and answers the `filed` list. `maku start` sends it after each issue. It starts
+nothing: the factory starts a task only from a maintainer's label, or from a start that the broker filed.
+
 ### Coordination on `/mcp`
 
 `coordination_plan` (v4 MR4) plans one change across two public repositories on the planner's own

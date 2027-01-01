@@ -303,6 +303,9 @@ func TestHandoffStartRouteFilesWholePlanInOrder(t *testing.T) {
 	off := false
 	e.srv.WholePlans = &off
 	starter.reqs, starts.recs = nil, nil
+	if cRec = post("/api/handoffs", string(payload)); json.Unmarshal(cRec.Body.Bytes(), &created) != nil || !created.Ready {
+		t.Fatalf("second create = %d %s", cRec.Code, cRec.Body.String())
+	}
 	stOff := post("/api/handoffs/"+created.ID+"/start", `{}`)
 	if stOff.Code != http.StatusCreated {
 		t.Fatalf("start (wholePlans off) = %d %s", stOff.Code, stOff.Body.String())

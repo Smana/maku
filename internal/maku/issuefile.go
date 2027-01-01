@@ -118,18 +118,23 @@ type FiledIssue struct {
 	// Link is the issue's link under the handoff's project: linked or project_link_failed.
 	// Absent when the handoff names no project.
 	Link string `json:"link,omitempty"`
+	// Before says an earlier start filed it, and Started that it has had factory/ready.
+	Before  bool `json:"-"`
+	Started bool `json:"-"`
 }
 
-// fileInOrder files every issue of view on repo in plan order, each body naming the filed issues
-// it waits for. Both start surfaces (maku mcp's start tool and the terminal maku start) file a
-// whole plan through it. On an error it returns the issues filed before it.
-func fileInOrder(ctx context.Context, repo string, view planView, file IssueFiler) ([]FiledIssue, error) {
-	filedByIdx := make(map[int]int, len(view.Issues))
-	entries := make([]FiledIssue, 0, len(view.Issues))
-	for i, is := range view.Issues {
+// FileInOrder files issues on repo in the plan's order, each body naming the filed issues it waits for,
+// and tells told each one as soon as GitHub has it. An issue of before, filed by an earlier start, is
+// not filed again. On an error it returns the issues filed until then.
+func FileInOrder(ctx context.Context, repo string, issues []HandoffIssue, before []FiledIssue, file IssueFiler, told func(FiledIssue)) ([]FiledIssue, error) {
+	filedByIdx := make(map[int]int, len(issues))
+	entries := make([]FiledIssue, 0, len(issues))
+	for _, is := range issues {
 		idx := is.Index
-		if idx == 0 {
-			idx = i + 1
+		if at := slices.IndexFunc(before, func(f FiledIssue) bool { return f.Index == idx }); at >= 0 {
+			filedByIdx[idx] = before[at].Issue
+			entries = append(entries, before[at])
+			continue
 		}
 		var deps []int
 		for _, depIdx := range is.DependsOn {
@@ -146,8 +151,26 @@ func fileInOrder(ctx context.Context, repo string, view planView, file IssueFile
 			filedByIdx[idx] = num
 		}
 		entries = append(entries, FiledIssue{Index: idx, URL: u, Issue: num, DependsOn: deps})
+		if num > 0 {
+			told(entries[len(entries)-1])
+		}
 	}
 	return entries, nil
+}
+
+// GHIssueStarted reports whether the issue has ever had factory/ready, read with the developer's gh. It reads
+// the issue's events, not its labels: the factory takes the label off when it takes the issue.
+func GHIssueStarted(ctx context.Context, repo string, issue int) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, ghTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "api", "--paginate", "repos/"+repo+"/issues/"+strconv.Itoa(issue)+"/events?per_page=100", //nolint:gosec // gh, with a checked repository and a number, never through a shell
+		"--jq", `any(.[]; .event == "labeled" and .label.name == "factory/ready")`) // one answer a page
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &capped{b: &out}, &capped{b: &errOut}
+	if err := cmd.Run(); err != nil {
+		return false, fmt.Errorf("gh api events: %w: %s", err, OneLine(errOut.String()))
+	}
+	return slices.Contains(strings.Fields(out.String()), "true"), nil
 }
 
 // issueURL is the shape of the URL gh prints for an issue.

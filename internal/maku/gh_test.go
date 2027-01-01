@@ -5,6 +5,7 @@ package maku
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -26,6 +27,36 @@ func TestGHFilesWithoutALabel(t *testing.T) {
 	stdin, _ := os.ReadFile(filepath.Join(dir, "stdin"))
 	if string(args) != "issue\ncreate\n--repo=Smana/a\n--title=docs: a dead link\n--body-file=-\n" || string(stdin) != "## What is wrong\nx" {
 		t.Fatalf("args %q stdin %q", args, stdin)
+	}
+}
+
+// An issue is started once it has had factory/ready: the factory takes the label off when it takes the issue.
+func TestGHIssueStarted(t *testing.T) {
+	for _, tc := range []struct {
+		name, prints string
+		want         bool
+	}{
+		{"never labelled", "false\n", false},
+		{"labelled, and the label is gone", "true\n", true},
+		{"labelled on the second page of events", "false\ntrue\n", true},
+		{"no event at all", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + filepath.Join(dir, "args") + "\nprintf '" + strings.ReplaceAll(tc.prints, "\n", "\\n") + "'\n"
+			if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			got, err := GHIssueStarted(t.Context(), "Smana/a", 7)
+			if err != nil || got != tc.want {
+				t.Fatalf("started = %v %v, want %v", got, err, tc.want)
+			}
+			args, _ := os.ReadFile(filepath.Join(dir, "args"))
+			if want := "api\n--paginate\nrepos/Smana/a/issues/7/events?per_page=100\n--jq\nany(.[]; .event == \"labeled\" and .label.name == \"factory/ready\")\n"; string(args) != want {
+				t.Fatalf("gh ran with %q, want %q", args, want)
+			}
+		})
 	}
 }
 

@@ -94,12 +94,19 @@ interface HandoffCheckResponse {
   body?: string;
   repository?: string;
   project?: HandoffProject;
+  filed?: FiledIssue[]; // filed already, by an earlier start from anywhere: a start files only the rest
   tip?: Tip;
   plan?: {
     repository?: string;
     budget?: { ceilingUSD?: number; stepUpCeilingUSD?: number };
     issues?: PlanIssue[];
   };
+}
+
+interface FiledIssue {
+  index: number;
+  issue: number;
+  url: string;
 }
 
 interface HandoffStartIssue {
@@ -134,6 +141,9 @@ interface RefusalBody {
   error?: string;
   message?: string;
 }
+
+// The refusals of a start that may have filed some of the plan's issues before it stopped.
+const STOPPED = new Set(["start_failed", "start_unrecorded", "start_running"]);
 
 function outcomeWords(outcome?: string): string {
   switch (outcome) {
@@ -558,9 +568,24 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     return draft;
   };
 
+  // What is filed of a plan, with links: "2 of 3 issues are filed: #101 and #102."
+  const filedLine = (filed: FiledIssue[], total: number): HTMLElement => {
+    const said = filed.length >= total ? "This plan is filed: " : `${filed.length} of ${total} issues ${filed.length > 1 ? "are" : "is"} filed: `;
+    const line = el("p", { className: "new-task-filed", textContent: said });
+    filed.forEach((f, i) => {
+      if (i > 0) line.append(i === filed.length - 1 ? " and " : ", ");
+      line.append(outLink(`#${f.issue}`, f.url));
+    });
+    line.append(".");
+    return line;
+  };
+
   const renderChecked = (checked: HandoffCheckResponse, arrived: boolean) => {
     currentChecked = checked;
-    plan = checked.id;
+    const filed = checked.filed ?? [];
+    const total = checked.wholePlans ? Math.max(checked.issues?.length ?? 0, 1) : 1;
+    const allFiled = filed.length >= total;
+    plan = allFiled ? "" : checked.id; // a filed plan is done with: the next visit starts afresh
     keep();
     preview.hidden = false;
     const head = el("h3", { className: "new-task-plan-title", textContent: "The plan", tabIndex: -1 });
@@ -570,14 +595,25 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     const issue = checked.plan?.issues?.[0];
     const repoName = checked.repository || checked.plan?.repository;
     const multiSlices = checked.wholePlans && (checked.issues?.length ?? 0) > 1 ? checked.issues! : null;
+    if (filed.length > 0) kids.push(filedLine(filed, total));
+    if (allFiled) {
+      kids.push(stale);
+      preview.replaceChildren(...kids);
+      checkStale();
+      if (arrived) focusOn(head);
+      return;
+    }
     if (multiSlices) {
-      kids.push(
-        el("p", {
-          className: "hint new-task-slice-summary",
-          textContent: `${multiSlices.length} pull requests will be filed in order on ${repoName ?? "this repository"}.`,
-        }),
-      );
+      if (filed.length === 0) {
+        kids.push(
+          el("p", {
+            className: "hint new-task-slice-summary",
+            textContent: `${multiSlices.length} pull requests will be filed in order on ${repoName ?? "this repository"}.`,
+          }),
+        );
+      }
       for (const s of multiSlices) {
+        if (filed.some((f) => f.index === s.index)) continue;
         const deps = s.dependsOn?.length ? ` · waits for ${s.dependsOn.map((d) => `#${d}`).join(", ")}` : "";
         kids.push(renderDraft(undefined, s.title, s.body, `Slice ${s.index} of ${multiSlices.length}${deps}`));
       }
@@ -593,6 +629,34 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
       }));
     }
 
+    // A plan with a filed issue does not change any more.
+    if (filed.length === 0) kids.push(planOptions(checked));
+
+    const actions = el("div", { className: "new-task-actions" });
+    const unlinked = checked.linked === false || checked.canStartWhy === "not_linked";
+    if (unlinked) {
+      actions.append(linkGitHubNotice());
+    } else if (!checked.canStart) {
+      actions.append(el("p", { className: "hint", textContent: startRefusalCopy(checked.canStartWhy) }));
+    } else {
+      const startLabel = filed.length > 0 ? "File the rest" : multiSlices ? `Start all ${multiSlices.length}` : "Start";
+      const startBtn = button(startLabel, "start-task", () => {
+        if (busy || !currentChecked || request() !== asked) return;
+        const { id, hash } = currentChecked;
+        void waiting(startBtn, "Starting…", () => startHandoff(id, hash, startBtn)).then(checkStale);
+      });
+      startBtn.classList.add("primary");
+      actions.append(startBtn);
+    }
+    kids.push(stale, actions);
+    preview.replaceChildren(...kids);
+    checkStale();
+    if (arrived) focusOn(head);
+  };
+
+  // The two choices a plan still has before anything of it is filed: its workflow and "Plan first".
+  const planOptions = (checked: HandoffCheckResponse): HTMLElement => {
+    const issue = checked.plan?.issues?.[0];
     const opts = el("div", { className: "new-task-options" });
     const choices = checked.workflowChoices ?? [];
     const defaultWF = checked.defaultChoice?.name || checked.workflow || "";
@@ -622,28 +686,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     const planFirstLabel = el("label", { className: "new-task-check" });
     planFirstLabel.append(planFirstInput, " Plan first");
     opts.append(planFirstLabel);
-    kids.push(opts);
-
-    const actions = el("div", { className: "new-task-actions" });
-    const unlinked = checked.linked === false || checked.canStartWhy === "not_linked";
-    if (unlinked) {
-      actions.append(linkGitHubNotice());
-    } else if (!checked.canStart) {
-      actions.append(el("p", { className: "hint", textContent: startRefusalCopy(checked.canStartWhy) }));
-    } else {
-      const startLabel = multiSlices ? `Start all ${multiSlices.length}` : "Start";
-      const startBtn = button(startLabel, "start-task", () => {
-        if (busy || !currentChecked || request() !== asked) return;
-        const { id, hash } = currentChecked;
-        void waiting(startBtn, "Starting…", () => startHandoff(id, hash, startBtn)).then(checkStale);
-      });
-      startBtn.classList.add("primary");
-      actions.append(startBtn);
-    }
-    kids.push(stale, actions);
-    preview.replaceChildren(...kids);
-    checkStale();
-    if (arrived) focusOn(head);
+    return opts;
   };
 
   const checkHandoff = async (id: string, body: { workflow?: string; outcome?: string } = {}, arrived = false) => {
@@ -745,7 +788,15 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
           renderNotLinked();
           return;
         }
-        showNotice(ref.message || `Could not start the task (${r.status}).`, near);
+        let said = ref.message;
+        let beside = near;
+        if (ref.error && STOPPED.has(ref.error)) {
+          await checkHandoff(id); // GitHub has some of the issues: the plan shows which, with links
+          if (ref.error === "start_failed" && currentChecked?.filed?.length) said = "GitHub did not take the next issue.";
+          beside = preview.querySelector<HTMLElement>('button[data-act="start-task"]') ?? near;
+          if (beside) focusOn(beside);
+        }
+        showNotice(said || `Could not start the task (${r.status}).`, beside);
         return;
       }
       const started = (await r.json()) as HandoffStartResponse;
@@ -765,7 +816,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
       if (started.project) {
         const name = started.project.title || started.project.id;
         const all = started.issues && started.issues.length > 1 ? started.issues : [{ issue: started.issue, url: started.url, link: started.link }];
-        const failed = all.filter((it) => it.link !== "linked");
+        const failed = all.filter((it) => it.link === "project_link_failed"); // one filed by an earlier start says nothing
         const note = el("p", { className: "new-task-filed-project" });
         if (failed.length === 0) {
           note.append("Filed under the project ", outLink(name, started.project.url), ".");

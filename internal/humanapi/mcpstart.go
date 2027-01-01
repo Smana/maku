@@ -43,6 +43,11 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 	if !strings.EqualFold(draft.Repository, a.Repository) {
 		return nil, toolError("repository_mismatch: the plan files into " + draft.Repository + ", and this session is in " + a.Repository)
 	}
+	if len(draft.Filed) > 0 && len(draft.Filed) >= len(slicesToFile(draft, checked.Plan)) {
+		return s.startedResult(ctx, p, draft, filedResponse(draft), roomview.BlockIn{
+			Lines: []string{"This plan is filed already: " + issueRefs(draft.Filed) + ". Nothing was filed again."},
+		}), nil
+	}
 	c, key := mcpClientFrom(ctx), formKey(p, mcpwire.Start, a.ID)
 	ans, answered := c.form(formConfirm)
 	if !answered {
@@ -66,12 +71,15 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 	}
 	s.settleForm(key)
 	if start, _ := formBool(ans.Content["start"]); ans.Action != "accept" || !start {
-		why := "the developer did not confirm (" + formAction(ans.Action) + ")"
+		why, line := "the developer did not confirm ("+formAction(ans.Action)+")", "Nothing was filed. The plan is kept."
+		if len(draft.Filed) > 0 {
+			line = "Nothing more was filed. The plan is kept."
+		}
 		block := roomview.Block(roomview.BlockIn{
 			State:   roomview.BlockUnchanged,
 			Outcome: "not_started",
 			Title:   draft.Title,
-			Lines:   []string{"Nothing was filed. The plan is kept."},
+			Lines:   []string{line},
 		})
 		return blockResult{
 			state: roomview.BlockUnchanged,
@@ -100,6 +108,25 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 	case no != nil:
 		return nil, toolError(no.code + ": " + no.message)
 	}
+	return s.startedResult(ctx, p, draft, resp, roomview.BlockIn{
+		Status:  "Planning",
+		Elapsed: time.Second,
+		Next:    "Maku plans, writes and reviews it. You are asked only if it needs you.",
+	}), nil
+}
+
+// filedResponse is a start's answer for a plan whose every issue is filed already.
+func filedResponse(draft handoffDraft) handoffStartResponse {
+	resp := handoffStartResponse{Repository: draft.Repository, Issue: draft.Filed[0].Issue, URL: draft.Filed[0].URL, Project: draft.Project}
+	for _, f := range draft.Filed {
+		resp.Issues = append(resp.Issues, handoffStartIssue{Index: f.Index, Issue: f.Issue, URL: f.URL, Labels: []string{}})
+	}
+	return resp
+}
+
+// startedResult is start's answer once the plan is filed: block says what is new, and the plan's first
+// issue heads it.
+func (s *Server) startedResult(ctx context.Context, p authn.Principal, draft handoffDraft, resp handoffStartResponse, block roomview.BlockIn) blockResult {
 	const followHint = "Follow this task with wait if your client can run it in the background; otherwise stop here."
 	out := map[string]any{
 		"state":      string(roomview.BlockStarted),
@@ -119,22 +146,20 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 	if resp.Project != nil {
 		out["project"] = resp.Project
 	}
-	block := roomview.Block(roomview.BlockIn{
-		State:   roomview.BlockStarted,
-		Status:  "Planning",
-		Title:   draft.Title,
-		Issue:   resp.Issue,
-		Elapsed: time.Second,
-		Next:    "Maku plans, writes and reviews it. You are asked only if it needs you.",
-		PageURL: resp.URL,
-		Waiting: s.otherWaitingCount(ctx, p, ""),
-	})
-	return blockResult{state: roomview.BlockStarted, block: block, agent: followHint, data: out}, nil
+	block.State, block.Title, block.Issue, block.PageURL = roomview.BlockStarted, draft.Title, resp.Issue, resp.URL
+	block.Waiting = s.otherWaitingCount(ctx, p, "")
+	return blockResult{state: roomview.BlockStarted, block: roomview.Block(block), agent: followHint, data: out}
 }
+
 func (s *Server) startForm(ctx context.Context, p authn.Principal, checked planChecked, draft handoffDraft) (any, error) {
 	text, err := renderHandoffPlan(checked.Plan, s.handoffWorkflowName(ctx, p, "", checked.Plan), false, s.handoffNow())
 	if err != nil {
 		return nil, err
+	}
+	if len(draft.Filed) > 0 { // what is filed settles the workflow and the outcome: only the rest is asked about
+		question := filedCount(draft.Filed, len(slicesToFile(draft, checked.Plan))) + " File the rest on " + draft.Repository + "?\n\n" + text
+		rest := map[string]any{"start": map[string]any{"type": "boolean", "title": "File the rest", "default": false}}
+		return inputRequired{requests: map[string]any{formConfirm: formRequest(question, []string{"start"}, rest)}}, nil
 	}
 	props := map[string]any{"start": map[string]any{"type": "boolean", "title": "File and start", "default": false}, "plan_first": map[string]any{"type": "boolean", "title": "Plan first", "default": len(checked.Plan.Issues) > 0 && checked.Plan.Issues[0].Outcome == intake.OutcomePlanFirst}}
 	if len(draft.WorkflowChoices) > 1 {

@@ -82,26 +82,40 @@ const HandoffStartTTL = 7 * 24 * time.Hour
 
 // HandoffStart is the broker's record of a web New task start (broker-confirmed handoff): handoff
 // Handoff filed issue Issue on Repository through the factory App, for Principal (ZITADEL Sub),
-// whose linked GitHub login was Login, with Labels, at StartedAt. Repository is lower-cased.
+// whose linked GitHub login was Login, with Labels, at StartedAt. Repository is lower-cased. Slice is the
+// plan's slice the issue was filed for, 0 when unknown; it is kept with the handoff, not in this record.
 type HandoffStart struct {
 	Repository           string
-	Issue                int
+	Issue, Slice         int
 	Handoff, Principal   string
 	Sub, Login           string
 	Labels               []string
 	StartedAt, ExpiresAt time.Time
 }
 
-// RecordHandoffStart inserts h; a second record for the same issue is refused, never replaced.
+// RecordHandoffStart inserts h and, for a known slice, gives the slice its issue, both or neither. A
+// second record for the same issue is refused, never replaced.
 func (s *Store) RecordHandoffStart(ctx context.Context, h HandoffStart) error {
 	labels := h.Labels
 	if labels == nil {
 		labels = []string{}
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO handoff_starts (repository, issue, handoff, principal, sub, login, labels, started_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		strings.ToLower(h.Repository), h.Issue, h.Handoff, h.Principal, h.Sub, h.Login, labels, h.StartedAt.UTC(), h.ExpiresAt.UTC())
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		return fmt.Errorf("store: record handoff start: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `INSERT INTO handoff_starts (repository, issue, handoff, principal, sub, login, labels, started_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		strings.ToLower(h.Repository), h.Issue, h.Handoff, h.Principal, h.Sub, h.Login, labels, h.StartedAt.UTC(), h.ExpiresAt.UTC()); err != nil {
+		return fmt.Errorf("store: record handoff start: %w", err)
+	}
+	if h.Slice > 0 {
+		if err := recordSlice(ctx, tx, h.Handoff, h.Slice, h.Issue, h.StartedAt); err != nil {
+			return fmt.Errorf("store: record handoff start: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: record handoff start: %w", err)
 	}
 	return nil

@@ -243,6 +243,7 @@ and applies only if `UPDATE rooms … WHERE driver_epoch = $epoch` matches.
 | `20261229073000_advice_readiness.sql` | Adds `advice_readiness_dismissals` (per-maintainer dismissal of a repository's day-one setup checks) with RLS |
 | `20261229080000_advice_fixes.sql` | Adds `advice_answers.repository` (indexed for 30-day per-repository pain counts) and `advice_fixes` (anonymous per-repository recurring-pain fixes and 30-day before/after impact counts; no person column) with RLS and 90-day retention of dismissed rows |
 | `20261229120000_advice_dm.sql` | Adds `advice_prefs.dm_at` to rate-limit recommendation Slack DMs to at most once a day per person |
+| `20261231120000_handoff_slices.sql` | Adds `handoff_slices`: which issues of a stored handoff are filed, so a plan is filed once however often it is started. A row goes with its handoff |
 
 **`atlas.sum` must match the directory.** It is a checksum of every migration file and of their
 order. Atlas refuses to apply a directory whose files do not match it, which catches a migration

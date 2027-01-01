@@ -1037,6 +1037,8 @@ type HandoffCheckResponse struct {
 	Repository      string                  `json:"repository"`
 	// WholePlans is the factory's human.intake.wholePlans: start files every issue of the plan.
 	WholePlans bool `json:"wholePlans,omitempty"`
+	// Filed are the plan's issues that are filed already, by this command, the web page or an agent.
+	Filed []FiledIssue `json:"filed,omitempty"`
 	// Project is the maku project the handoff files into; absent when it names none.
 	Project *HandoffProject `json:"project,omitempty"`
 	// Tip is one thing to try, from the last task that went badly on this repository.
@@ -1227,10 +1229,8 @@ func HandoffCard(checked HandoffCheckResponse) (roomview.WorkflowCard, string) {
 	}, outcomeNote
 }
 
-// HandoffLabels returns the non-ready labels (workflow:<name>, outcome) to apply before factory/ready.
-func HandoffLabels(checked HandoffCheckResponse) []string { return HandoffLabelsFor(checked, 0) }
-
-// HandoffLabelsFor returns the non-ready labels of the plan's issue i.
+// HandoffLabelsFor returns the labels (workflow:<name>, outcome) to put on the plan's issue i before
+// factory/ready.
 func HandoffLabelsFor(checked HandoffCheckResponse, i int) []string {
 	var view planView
 	if json.Unmarshal(checked.Plan, &view) != nil || i < 0 || i >= len(view.Issues) {
@@ -1247,34 +1247,55 @@ func HandoffPlanIssues(checked HandoffCheckResponse) int {
 	return len(view.Issues)
 }
 
-// HandoffIssue is one issue of a checked plan, as the terminal shows it before filing.
-type HandoffIssue struct{ Title, Body string }
+// HandoffIssue is one issue of a checked plan, as the terminal shows and files it.
+type HandoffIssue struct {
+	Index       int
+	Title, Body string
+	DependsOn   []int
+}
 
-// HandoffIssues lists the checked plan's issues in order.
+// HandoffIssues lists the issues a start of the checked plan files, in order: all of them when the
+// factory has wholePlans enabled, else the first.
 func HandoffIssues(checked HandoffCheckResponse) []HandoffIssue {
+	if !HandoffWholePlan(checked) {
+		return []HandoffIssue{{Index: 1, Title: checked.Title, Body: checked.Body}}
+	}
 	var view planView
 	_ = json.Unmarshal(checked.Plan, &view)
 	out := make([]HandoffIssue, 0, len(view.Issues))
-	for _, is := range view.Issues {
-		out = append(out, HandoffIssue{Title: is.Title, Body: is.Body})
+	for i, is := range view.Issues {
+		idx := is.Index
+		if idx == 0 {
+			idx = i + 1
+		}
+		out = append(out, HandoffIssue{Index: idx, Title: is.Title, Body: is.Body, DependsOn: is.DependsOn})
 	}
 	return out
+}
+
+// HandoffFiled are those of issues that an earlier start filed.
+func HandoffFiled(checked HandoffCheckResponse, issues []HandoffIssue) []FiledIssue {
+	var out []FiledIssue
+	for _, f := range checked.Filed {
+		if f.Issue > 0 && slices.ContainsFunc(issues, func(is HandoffIssue) bool { return is.Index == f.Index }) {
+			f.Before = true
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// HandoffTold is POST /api/handoffs/{id}/filed: the developer's gh filed the plan's slice as issue, so a
+// later start files only the rest.
+func (c Client) HandoffTold(ctx context.Context, id string, slice, issue int) error {
+	var out struct{}
+	return c.postHandoff(ctx, "start", "/api/handoffs/"+url.PathEscape(id)+"/filed", map[string]int{"slice": slice, "issue": issue}, &out)
 }
 
 // HandoffWholePlan reports whether start files every issue of the checked plan: the factory has
 // wholePlans enabled and the plan holds more than one issue.
 func HandoffWholePlan(checked HandoffCheckResponse) bool {
 	return checked.WholePlans && HandoffPlanIssues(checked) > 1
-}
-
-// HandoffFileWholePlan files every issue of the checked plan on repo in order, the same way maku
-// mcp's start tool does. On an error it returns the issues filed before it.
-func HandoffFileWholePlan(ctx context.Context, checked HandoffCheckResponse, repo string, file IssueFiler) ([]FiledIssue, error) {
-	var view planView
-	if err := json.Unmarshal(checked.Plan, &view); err != nil {
-		return nil, fmt.Errorf("read the plan: %w", err)
-	}
-	return fileInOrder(ctx, repo, view, file)
 }
 
 // IssueNumber parses the issue number from a GitHub issue URL belonging to repo.

@@ -385,6 +385,88 @@ describe("newTaskForm", () => {
   });
 });
 
+describe("a plan is filed once", () => {
+  const filedAs = (n: number) => ({ index: n - 100, issue: n, url: `https://github.com/acme/web/issues/${n}` });
+  const issues = [1, 2, 3].map((n) => ({ index: n, title: `web: slice ${n}`, body: `## Goal\nPart ${n}.`, dependsOn: n > 1 ? [n - 1] : [] }));
+  // broker keeps what is filed; start answers once per press, in order.
+  const broker = (filed: number[], ...starts: { status: number; body: unknown; filed: number[] }[]) =>
+    vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true, repository: "acme/web" });
+      if (url === "/api/handoffs/h1/check") {
+        return jsonResp({
+          id: "h1", hash: "sha256:" + "a".repeat(64), canStart: true, linked: true, maintainer: true, workflow: "standard",
+          repository: "acme/web", wholePlans: true, issues, filed: filed.map(filedAs),
+          workflowChoices: [{ name: "standard" }, { name: "careful" }], defaultChoice: { name: "standard" },
+          plan: { repository: "acme/web", budget: { ceilingUSD: 15.3 }, issues },
+        });
+      }
+      const next = starts.shift();
+      if (url !== "/api/handoffs/h1/start" || !next) return jsonResp({ error: "not_found" }, 404);
+      filed = next.filed;
+      return jsonResp(next.body, next.status);
+    });
+  const planned = async (get: ReturnType<typeof broker>) => {
+    const root = newTaskForm(get as unknown as typeof fetch, ["acme/web"]);
+    document.body.replaceChildren(root);
+    (root.querySelector('textarea[name="text"]') as HTMLTextAreaElement).value = "three slices";
+    (root.querySelector("form.new-task-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(root.querySelector(".workflow-card")).not.toBeNull());
+    return root;
+  };
+  const start = (root: HTMLElement) => root.querySelector('button[data-act="start-task"]') as HTMLButtonElement | null;
+
+  it("says what is filed after a start GitHub stopped, and files the rest", async () => {
+    const root = await planned(broker([],
+      { status: 503, filed: [101, 102], body: { error: "start_failed", message: "2 of 3 issues are filed: #101 and #102. GitHub did not take the next one. Start again to file the rest." } },
+      { status: 201, filed: [101, 102, 103], body: { repository: "acme/web", issue: 101, url: filedAs(101).url, viewer: "dev", issues: [101, 102, 103].map(filedAs) } },
+    ));
+    expect(start(root)?.textContent).toBe("Start all 3");
+    expect(root.querySelector(".new-task-filed")).toBeNull();
+    start(root)!.click();
+
+    await vi.waitFor(() => expect(start(root)?.textContent).toBe("File the rest"));
+    const filed = root.querySelector(".new-task-filed")!;
+    expect(filed.textContent).toBe("2 of 3 issues are filed: #101 ↗ and #102 ↗.");
+    expect([...filed.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([filedAs(101).url, filedAs(102).url]);
+    // The links above say which: the sentence beside the button does not say it again.
+    expect(root.querySelector(".notice")?.textContent).toBe("GitHub did not take the next issue.");
+    expect(start(root)!.nextElementSibling?.className).toBe("notice");
+    expect(document.activeElement).toBe(start(root));
+    expect([...root.querySelectorAll(".new-task-draft h3")].map((h) => h.textContent)).toEqual(["web: slice 3"]);
+    expect(root.querySelector(".new-task-options")).toBeNull(); // a plan with a filed issue does not change
+
+    start(root)!.click();
+    await vi.waitFor(() => expect(start(root)).toBeNull());
+    expect(root.querySelector(".new-task-filed")?.textContent).toBe("Filed and started #101 ↗, #102 ↗, #103 ↗ on acme/web.");
+  });
+
+  it("shows a filed plan's issues, and no Start", async () => {
+    const root = await planned(broker([101, 102, 103]));
+    expect(root.querySelector(".new-task-filed")?.textContent).toBe("This plan is filed: #101 ↗, #102 ↗ and #103 ↗.");
+    expect(start(root)).toBeNull();
+    expect(root.querySelector(".new-task-draft")).toBeNull();
+    expect(root.querySelector(".new-task-options")).toBeNull();
+  });
+
+  it("keeps the broker's own sentence for any other refusal", async () => {
+    const message = "This plan is already being started. Open it again in a moment.";
+    const root = await planned(broker([], { status: 409, filed: [101], body: { error: "start_running", message } }));
+    start(root)!.click();
+    await vi.waitFor(() => expect(root.querySelector(".new-task-filed")?.textContent).toBe("1 of 3 issues is filed: #101 ↗."));
+    expect(root.querySelector(".notice")?.textContent).toBe(message);
+  });
+
+  it("does not call an issue an earlier start filed unlinked", async () => {
+    const project = { id: "k3f7a2qz", title: "SSO", url: "https://github.com/acme/platform/issues/412", repository: "acme/platform", issue: 412 };
+    const root = await planned(broker([101], { status: 201, filed: [101, 102, 103], body: {
+      repository: "acme/web", issue: 101, url: filedAs(101).url, viewer: "dev", project,
+      issues: [filedAs(101), { ...filedAs(102), link: "linked" }, { ...filedAs(103), link: "linked" }],
+    } }));
+    start(root)!.click();
+    await vi.waitFor(() => expect(root.querySelector(".new-task-filed-project")?.textContent).toBe("Filed under the project SSO ↗."));
+  });
+});
+
 describe("newTaskForm repository picker", () => {
   it("offers every served repository, beside the rooms' ones", async () => {
     const get = vi.fn(async (url: string) => {

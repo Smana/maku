@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -164,6 +163,7 @@ type handoffDraft struct {
 	DefaultChoice   *WorkflowChoice  `json:"defaultChoice,omitempty"`
 	ActiveChoice    *WorkflowChoice  `json:"activeChoice,omitempty"`
 	Project         *handoffProject  `json:"project,omitempty"`
+	Filed           []handoffFiled   `json:"filed,omitempty"`
 }
 
 type handoffChecked struct {
@@ -178,7 +178,9 @@ type handoffChecked struct {
 	WholePlans      bool             `json:"wholePlans,omitempty"`
 	Issues          []handoffIssue   `json:"issues,omitempty"`
 	Project         *handoffProject  `json:"project,omitempty"`
-	Tip             *adviceTip       `json:"tip,omitempty"`
+	// Filed are the plan's issues that are filed already: a start files only the others.
+	Filed []handoffFiled `json:"filed,omitempty"`
+	Tip   *adviceTip     `json:"tip,omitempty"`
 }
 
 // newHandoffChecked is the one checked view both handoff_check (MCP) and POST
@@ -199,6 +201,7 @@ func newHandoffChecked(checked planChecked, draft handoffDraft) handoffChecked {
 		WholePlans:      draft.WholePlans,
 		Issues:          draft.Issues,
 		Project:         draft.Project,
+		Filed:           draft.Filed,
 	}
 }
 
@@ -351,6 +354,13 @@ func (s *Server) handoffPlan(ctx context.Context, p authn.Principal, a handoffAr
 	}
 	if !storedArgs.Draft && s.Intake == nil {
 		return nil, toolError(noPlannerLine)
+	}
+	filed, err := s.filedIssues(ctx, row.ID, base.Repository)
+	if err != nil {
+		return nil, err
+	}
+	if len(filed) > 0 {
+		return nil, s.errPlanFiled(base, filed)
 	}
 	if a.Ceiling > 0 {
 		storedArgs.Ceiling = a.Ceiling
@@ -1263,6 +1273,10 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 	if !storedArgs.Draft && s.Intake == nil {
 		return planChecked{}, handoffDraft{}, toolError(noPlannerLine)
 	}
+	filed, err := s.filedIssues(ctx, row.ID, base.Repository)
+	if err != nil {
+		return planChecked{}, handoffDraft{}, err
+	}
 
 	var workflows []string
 	var workflowChoices []WorkflowChoice
@@ -1318,6 +1332,9 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 			want = ""
 		}
 		if base.Issues[0].Profile != want {
+			if len(filed) > 0 {
+				return planChecked{}, handoffDraft{}, s.errPlanFiled(base, filed)
+			}
 			edited := clonePlanForEdit(base)
 			for i := range edited.Issues {
 				edited.Issues[i].Profile = want
@@ -1337,6 +1354,9 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 			return planChecked{}, handoffDraft{}, toolError("invalid_arguments: outcome is change, plan-first, review or report")
 		}
 		if intake.NormalizeOutcome(plan.Issues[0].Outcome) != want {
+			if len(filed) > 0 {
+				return planChecked{}, handoffDraft{}, s.errPlanFiled(base, filed)
+			}
 			edited := clonePlanForEdit(plan)
 			for i := range edited.Issues {
 				edited.Issues[i].Outcome = want
@@ -1391,6 +1411,7 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 		DefaultChoice:   defaultChoice,
 		ActiveChoice:    activeChoice,
 		Project:         project,
+		Filed:           filed,
 	}
 	if len(plan.Issues) > 0 {
 		draft.Title = plan.Issues[0].Title
@@ -1424,21 +1445,30 @@ type StartIssueRequest struct {
 	Principal  string
 }
 
-// StartIssueResult is the filed GitHub issue's number and URL.
+// StartIssueResult is the filed GitHub issue's number and URL, and when GitHub took it.
 type StartIssueResult struct {
-	Number int    `json:"issue"`
-	URL    string `json:"url"`
+	Number    int       `json:"issue"`
+	URL       string    `json:"url"`
+	CreatedAt time.Time `json:"-"`
 }
 
-// IssueStarter files a handoff's issue on GitHub and applies its labels for a linked viewer.
+// IssueStarter files a handoff's issue on GitHub and applies its labels for a linked viewer. FindIssue is
+// the newest issue titled title that it filed on repository since since: GitHub can take an issue, and its
+// answer never arrive.
 type IssueStarter interface {
 	StartIssue(ctx context.Context, req StartIssueRequest) (StartIssueResult, error)
+	FindIssue(ctx context.Context, repository, title string, since time.Time) (issue StartIssueResult, ok bool, err error)
 }
 
 // HandoffStartRecorder records a web start, so the factory can confirm the App's factory/ready on the
-// issue it filed (broker-confirmed handoff). *store.Store implements it.
+// issue it filed (broker-confirmed handoff), and keeps which slices of a plan are filed, so that a plan
+// is filed once however often it is started. *store.Store implements it.
 type HandoffStartRecorder interface {
 	RecordHandoffStart(ctx context.Context, h store.HandoffStart) error
+	FiledSlices(ctx context.Context, handoff string) ([]store.FiledSlice, error)
+	ClaimHandoffSlice(ctx context.Context, handoff string, slice int, now, until time.Time) (since time.Time, ok bool, err error)
+	ReleaseHandoffSlice(ctx context.Context, handoff string, slice int, now time.Time) error
+	RecordHandoffSlice(ctx context.Context, handoff string, slice, issue int, now time.Time) error
 }
 
 type handoffCreateResponse struct {
@@ -1525,6 +1555,8 @@ func (s *Server) writeHandoffError(w http.ResponseWriter, err error) {
 		status := http.StatusBadRequest
 		if st := handoffProjectStatus(te); st != 0 {
 			status = st
+		} else if code == planFiled {
+			status = http.StatusConflict
 		}
 		writeHandoffRefusal(w, status, code, msg)
 		return
@@ -1806,83 +1838,28 @@ func (s *Server) startHandoff(ctx context.Context, p authn.Principal, id string,
 			return handoffStartResponse{}, startRefused(http.StatusForbidden, checked.CanStartWhy, "Starting tasks from here is not allowed.")
 		}
 	}
-	toFile := checked.Plan.Issues[:1]
-	if draft.WholePlans && len(checked.Plan.Issues) > 1 {
-		toFile = checked.Plan.Issues
-	}
-	type validatedIssue struct {
-		index int
-		title string
-		body  string
-		issue intake.Issue
-	}
-	validated := make([]validatedIssue, 0, len(toFile))
-	for i, is := range toFile {
+	st := &planStart{id: id, by: p, login: login, draft: draft, toFile: slicesToFile(draft, checked.Plan), filed: map[int]int{}}
+	for i, is := range st.toFile {
 		d, err := s.checkFinalDraft(ctx, is.Title, is.Body)
 		if err != nil {
 			return handoffStartResponse{}, &startRefusal{err: err}
 		}
-		idx := is.Index
-		if idx == 0 {
-			idx = i + 1
-		}
-		validated = append(validated, validatedIssue{index: idx, title: d.Title, body: d.Body, issue: is})
+		st.toFile[i].Title, st.toFile[i].Body = d.Title, d.Body
 	}
 	if s.IssueStarter == nil || s.HandoffStarts == nil {
 		return handoffStartResponse{}, startRefused(http.StatusServiceUnavailable, "start_unavailable", "Starting tasks from the web UI is not configured on this broker.")
 	}
-	now := s.handoffNow()
-	filedByIdx := make(map[int]int, len(validated))
-	results := make([]handoffStartIssue, 0, len(validated))
-	for _, v := range validated {
-		var deps []int32
-		for _, depIdx := range v.issue.DependsOn {
-			if num := filedByIdx[depIdx]; num > 0 && num <= math.MaxInt32 {
-				n32 := int32(num)
-				if !slices.Contains(deps, n32) && len(deps) < 4 {
-					deps = append(deps, n32)
-				}
-			}
+	for _, f := range draft.Filed {
+		st.filed[f.Index] = f.Issue
+	}
+	results := make([]handoffStartIssue, 0, len(st.toFile))
+	for _, is := range st.toFile {
+		res, no := s.fileSlice(ctx, st, is)
+		if no != nil {
+			return handoffStartResponse{}, no
 		}
-		body := appendDependsOn(v.body, deps)
-		var labels []string
-		if v.issue.Profile != "" {
-			labels = append(labels, "workflow:"+v.issue.Profile)
-		}
-		if v.issue.Outcome == intake.OutcomePlanFirst || v.issue.Outcome == intake.OutcomeReport {
-			labels = append(labels, v.issue.Outcome)
-		}
-		labels = append(labels, "factory/ready")
-		filed, err := s.IssueStarter.StartIssue(ctx, StartIssueRequest{
-			Repository: draft.Repository,
-			Title:      v.title,
-			Body:       body,
-			Labels:     labels,
-			Viewer:     login,
-			Principal:  p.ID,
-		})
-		if err != nil {
-			s.log().Warn("handoff start failed", "handoff", id, "repository", draft.Repository, "err", err)
-			return handoffStartResponse{}, startRefused(http.StatusServiceUnavailable, "start_failed", "Could not file the issue on GitHub right now.")
-		}
-		// The App applied factory/ready, so the factory's intake starts the task only against this record:
-		// who the broker filed the issue for, never a marker in the issue (broker-confirmed handoff).
-		if err := s.HandoffStarts.RecordHandoffStart(ctx, store.HandoffStart{Repository: draft.Repository, Issue: filed.Number,
-			Handoff: id, Principal: p.ID, Sub: p.Sub, Login: login, Labels: labels, StartedAt: now,
-			ExpiresAt: now.Add(store.HandoffStartTTL)}); err != nil {
-			s.log().Error("handoff start not recorded", "handoff", id, "repository", draft.Repository, "issue", filed.Number, "err", err)
-			return handoffStartResponse{}, startRefused(http.StatusServiceUnavailable, "start_unrecorded", "The issue was filed at "+filed.URL+", but its start could not be recorded: a maintainer can label it factory/ready.")
-		}
-		if filed.Number > 0 {
-			filedByIdx[v.index] = filed.Number
-		}
-		results = append(results, handoffStartIssue{
-			Index:  v.index,
-			Issue:  filed.Number,
-			URL:    filed.URL,
-			Labels: labels,
-			Link:   s.linkToProject(ctx, p, draft.Project, draft.Repository, filed.Number),
-		})
+		st.filed[is.Index] = res.Issue
+		results = append(results, res)
 	}
 	resp := handoffStartResponse{
 		Repository: draft.Repository,

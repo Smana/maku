@@ -459,6 +459,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/handoffs/repositories", s.handoffRepositoriesRoute)
 	mux.HandleFunc("POST /api/handoffs/{id}/check", s.handoffCheckRoute)
 	mux.HandleFunc("POST /api/handoffs/{id}/start", s.handoffStartRoute)
+	mux.HandleFunc("POST /api/handoffs/{id}/filed", s.handoffFiledRoute)
 	mux.HandleFunc("POST /api/handoffs/{id}/links", s.handoffLinksRoute)
 	mux.HandleFunc("GET /api/rooms/{id}/summary", s.roomSummary)
 	mux.HandleFunc("GET /api/rooms/{id}/brief", s.roomBriefRoute)

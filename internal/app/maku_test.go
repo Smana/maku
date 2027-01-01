@@ -1479,6 +1479,8 @@ func TestTerminalStartPrintsTheCardAndAsks(t *testing.T) {
 				`"repository":"Smana/maku","title":"docs: fix dead install link","body":"## What is wrong\nDead link.",` +
 				`"activeChoice":{"name":"standard","ceilingUSD":5.10,"path":["implementer","reviewer","CI","merge gate"]},` +
 				`"plan":{"repository":"Smana/maku","budget":{"ceilingUSD":5.10},"issues":[{"index":1,"title":"docs: fix dead install link","body":"## What is wrong\nDead link.","outcome":"` + outcome + `"}]}}`
+		case "/api/handoffs/h1234567890/filed":
+			return http.StatusOK, `{"filed":[{"index":1,"issue":42,"url":"https://github.com/Smana/maku/issues/42"}]}`
 		default:
 			return http.StatusNotFound, `{"error":"not_found"}`
 		}
@@ -1508,7 +1510,7 @@ func TestTerminalStartPrintsTheCardAndAsks(t *testing.T) {
 	if err := r.Run(t.Context(), []string{"start", "--repository", "Smana/maku", "--workflow", "careful", "--plan-first", "fix the dead install link"}); err != nil {
 		t.Fatalf("maku start: %v", err)
 	}
-	wantPaths := []string{"/api/handoffs", "/api/handoffs/h1234567890/check", "/api/handoffs/h1234567890/check"}
+	wantPaths := []string{"/api/handoffs", "/api/handoffs/h1234567890/check", "/api/handoffs/h1234567890/check", "/api/handoffs/h1234567890/filed"}
 	if !slices.Equal(seenPaths, wantPaths) {
 		t.Fatalf("paths = %v, want %v", seenPaths, wantPaths)
 	}
@@ -1877,6 +1879,8 @@ func TestTerminalStartFilesIntoAProject(t *testing.T) {
 						`"repository":"acme/web","title":"docs: fix dead install link","body":"## What is wrong\nDead link.",` + project + `,` +
 						`"activeChoice":{"name":"standard","ceilingUSD":5.10,"path":["implementer","reviewer","CI","merge gate"]},` +
 						`"plan":{"repository":"acme/web","budget":{"ceilingUSD":5.10},"issues":[{"index":1,"title":"docs: fix dead install link","body":"## What is wrong\nDead link."}]}}`
+				case "/api/handoffs/h1234567890/filed":
+					return http.StatusOK, `{"filed":[{"index":1,"issue":42,"url":"https://github.com/acme/web/issues/42"}]}`
 				case "/api/handoffs/h1234567890/links":
 					return http.StatusOK, `{` + project + `,"repository":"acme/web","issues":[{"issue":42,"link":"` + tc.link + `"}]}`
 				}
@@ -1893,10 +1897,10 @@ func TestTerminalStartFilesIntoAProject(t *testing.T) {
 			if err := r.Run(t.Context(), []string{"start", "--project", "acme/platform#412", "fix the dead install link"}); err != nil {
 				t.Fatalf("maku start: %v", err)
 			}
-			if want := []string{"/api/handoffs", "/api/handoffs/h1234567890/check", "/api/handoffs/h1234567890/links"}; !slices.Equal(paths, want) {
+			if want := []string{"/api/handoffs", "/api/handoffs/h1234567890/check", "/api/handoffs/h1234567890/filed", "/api/handoffs/h1234567890/links"}; !slices.Equal(paths, want) {
 				t.Fatalf("paths %v, want %v", paths, want)
 			}
-			if bodies[0]["project"] != "acme/platform#412" || fmt.Sprint(bodies[2]["issues"]) != "[42]" {
+			if bodies[0]["project"] != "acme/platform#412" || fmt.Sprint(bodies[2]) != "map[issue:42 slice:1]" || fmt.Sprint(bodies[3]["issues"]) != "[42]" {
 				t.Fatalf("bodies %v", bodies)
 			}
 			for _, want := range []string{"Project: SSO for tenants (acme/platform#412)", tc.want, "Filed and started https://github.com/acme/web/issues/42"} {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -488,9 +489,74 @@ type fakeIssueStarter struct {
 }
 
 type fakeHandoffStarts struct {
-	mu   sync.Mutex
-	recs []store.HandoffStart
-	err  error
+	mu     sync.Mutex
+	recs   []store.HandoffStart
+	err    error
+	slices map[string]map[int]*fakeSlice // by handoff, then slice
+}
+
+// fakeSlice is one handoff_slices row, by the rules of *store.Store's statements.
+type fakeSlice struct {
+	issue        int
+	tried, until time.Time
+}
+
+func (f *fakeHandoffStarts) slice(handoff string, n int) *fakeSlice {
+	if f.slices == nil {
+		f.slices = map[string]map[int]*fakeSlice{}
+	}
+	if f.slices[handoff] == nil {
+		f.slices[handoff] = map[int]*fakeSlice{}
+	}
+	return f.slices[handoff][n]
+}
+
+func (f *fakeHandoffStarts) FiledSlices(_ context.Context, handoff string) ([]store.FiledSlice, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []store.FiledSlice
+	for _, n := range slices.Sorted(maps.Keys(f.slices[handoff])) {
+		if s := f.slices[handoff][n]; s.issue > 0 {
+			out = append(out, store.FiledSlice{Slice: n, Issue: s.issue})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeHandoffStarts) ClaimHandoffSlice(_ context.Context, handoff string, n int, now, until time.Time) (time.Time, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := f.slice(handoff, n)
+	if s == nil {
+		f.slices[handoff][n] = &fakeSlice{tried: now, until: until}
+		return time.Time{}, true, nil
+	}
+	if s.issue > 0 || s.until.After(now) {
+		return time.Time{}, false, nil
+	}
+	s.until = until
+	return s.tried, true, nil
+}
+
+func (f *fakeHandoffStarts) RecordHandoffSlice(_ context.Context, handoff string, n, issue int, now time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.slice(handoff, n) == nil {
+		f.slices[handoff][n] = &fakeSlice{tried: now, until: now}
+	}
+	if s := f.slices[handoff][n]; s.issue == 0 {
+		s.issue = issue
+	}
+	return nil
+}
+
+func (f *fakeHandoffStarts) ReleaseHandoffSlice(_ context.Context, handoff string, n int, now time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s := f.slice(handoff, n); s != nil && s.issue == 0 {
+		s.until = now
+	}
+	return nil
 }
 
 func (f *fakeHandoffStarts) RecordHandoffStart(_ context.Context, h store.HandoffStart) error {
@@ -500,7 +566,14 @@ func (f *fakeHandoffStarts) RecordHandoffStart(_ context.Context, h store.Handof
 		return f.err
 	}
 	f.recs = append(f.recs, h)
+	if s := f.slice(h.Handoff, h.Slice); s != nil && s.issue == 0 {
+		s.issue = h.Issue
+	}
 	return nil
+}
+
+func (f *fakeIssueStarter) FindIssue(context.Context, string, string, time.Time) (StartIssueResult, bool, error) {
+	return StartIssueResult{}, false, nil
 }
 
 func (f *fakeIssueStarter) StartIssue(_ context.Context, req StartIssueRequest) (StartIssueResult, error) {
@@ -512,7 +585,7 @@ func (f *fakeIssueStarter) StartIssue(_ context.Context, req StartIssueRequest) 
 	n := 100 + len(f.reqs)
 	return StartIssueResult{
 		Number: n,
-		URL:    "https://github.com/" + req.Repository + "/issues/101",
+		URL:    issueURL(req.Repository, n),
 	}, nil
 }
 

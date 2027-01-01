@@ -75,6 +75,9 @@ type fakeGitHub struct {
 	files map[string]bool
 	// contents are the JSON bodies a GET on /repos/<owner>/<name>/contents/<path> returns.
 	contents map[string]string
+	// issues is the JSON list a GET on cloud-native-ref's issues answers, and issuesQuery what was asked.
+	issues      string
+	issuesQuery url.Values
 	// hold, when set, runs before a request takes the fake's lock; false means it
 	// answered the request itself.
 	hold func(w http.ResponseWriter, r *http.Request) bool
@@ -178,6 +181,18 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.comments = append(f.comments, c)
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(c)
+	case r.URL.Path == "/repos/Smana/cloud-native-ref/issues" && strings.HasPrefix(auth, "ghs_installation-"):
+		switch {
+		case auth == f.stale || f.refuse:
+			f.refused++
+			http.Error(w, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
+		case r.Method == http.MethodGet:
+			f.issuesQuery = r.URL.Query()
+			_, _ = w.Write([]byte(f.issues))
+		default:
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"number":41,"html_url":"https://github.com/Smana/cloud-native-ref/issues/41","created_at":"2026-12-31T12:00:05Z"}`))
+		}
 	case r.Method == http.MethodGet && r.URL.Path == "/user/583231" && strings.HasPrefix(auth, "ghs_installation-"):
 		_, _ = w.Write([]byte(`{"login":"octocat","id":583231}`))
 	case r.URL.Path == "/user/999" && strings.HasPrefix(auth, "ghs_installation-"):
@@ -1207,5 +1222,69 @@ func TestListDirAndReadFile(t *testing.T) {
 	}
 	if _, _, err := a.ReadFile(t.Context(), "Smana", "ai-native-ref", "../etc"); err == nil {
 		t.Fatal("ReadFile accepted traversal path")
+	}
+}
+
+// The App finds the issue it filed when the reply to its creation was lost: its own, by title, since the
+// first try, and never a pull request or somebody else's issue.
+func TestFindIssueIsTheAppsOwn(t *testing.T) {
+	since := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	issue := func(n int, title, login, created, more string) string {
+		return fmt.Sprintf(`{"number":%d,"html_url":"https://github.com/Smana/cloud-native-ref/issues/%d","title":%q,"user":{"login":%q},"created_at":%q%s}`,
+			n, n, title, login, created, more)
+	}
+	const during, before = "2026-12-31T12:00:05Z", "2026-12-31T11:00:00Z"
+	for _, tc := range []struct {
+		name   string
+		issues []string
+		want   int // 0: none
+	}{
+		{"filed after all", []string{issue(9, "Another", bot, during, ""), issue(8, "Add retry", bot, during, "")}, 8},
+		{"GitHub's clock behind ours", []string{issue(8, "Add retry", bot, "2026-12-31T11:59:45Z", "")}, 8},
+		{"never filed", []string{issue(9, "Another", bot, during, "")}, 0},
+		{"an older one of the same title", []string{issue(3, "Add retry", bot, before, "")}, 0},
+		{"somebody else's", []string{issue(8, "Add retry", "octocat", during, "")}, 0},
+		{"a pull request", []string{issue(8, "Add retry", bot, during, `,"pull_request":{"url":"x"}`)}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, f, _ := app(t)
+			f.locked(func() { f.issues = "[" + strings.Join(tc.issues, ",") + "]" })
+			got, ok, err := a.FindIssue(t.Context(), "Smana", "cloud-native-ref", "Add retry ", since)
+			if err != nil || ok != (tc.want > 0) || got.Number != tc.want {
+				t.Fatalf("FindIssue = %+v %v %v, want #%d", got, ok, err, tc.want)
+			}
+			f.locked(func() {
+				q := f.issuesQuery
+				if q.Get("creator") != bot || q.Get("state") != "all" || q.Get("since") != "2026-12-31T11:59:30Z" || q.Get("sort") != "created" || q.Get("direction") != "desc" {
+					t.Errorf("asked for %v", q)
+				}
+				if perms := f.permsOf[f.current]; perms["issues"] != "write" || len(perms) != 1 {
+					t.Errorf("the token's permissions = %v, want issues alone", perms)
+				}
+			})
+		})
+	}
+}
+
+// A token GitHub no longer takes is minted again once, for the search and for the filing.
+func TestIssueCallsRetryA401Once(t *testing.T) {
+	a, f, _ := app(t)
+	f.locked(func() { f.issues = "[]" })
+	if _, _, err := a.FindIssue(t.Context(), "Smana", "cloud-native-ref", "x", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.locked(func() { f.stale = f.current })
+	got, err := a.CreateIssue(t.Context(), "Smana", "cloud-native-ref", "Add retry", "body", []string{"factory/ready"})
+	if err != nil || got.Number != 41 || got.HTMLURL == "" || got.CreatedAt.IsZero() {
+		t.Fatalf("CreateIssue = %+v, %v", got, err)
+	}
+	f.locked(func() {
+		if f.refused != 1 || f.tokens != 2 {
+			t.Errorf("refused %d, minted %d, want 1 and 2", f.refused, f.tokens)
+		}
+		f.refuse = true
+	})
+	if _, _, err := a.FindIssue(t.Context(), "Smana", "cloud-native-ref", "x", time.Now()); err == nil {
+		t.Fatal("a token refused twice found nothing, and said so without an error")
 	}
 }

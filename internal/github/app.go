@@ -296,6 +296,34 @@ func (a *App) do(ctx context.Context, api *url.URL, method, path, query, bearer 
 	return nil
 }
 
+// appSlug is the App's slug, read once: the bot login `<slug>[bot]` marks what the App wrote.
+func (a *App) appSlug(ctx context.Context, api *url.URL) (string, error) {
+	a.mu.Lock()
+	slug := a.slug
+	a.mu.Unlock()
+	if slug != "" {
+		return slug, nil
+	}
+	appJWT, err := a.appJWT()
+	if err != nil {
+		return "", err
+	}
+	// Two callers may both read it: the slug is the same.
+	var app struct {
+		Slug string `json:"slug"`
+	}
+	if err := a.do(ctx, api, http.MethodGet, "app", "", appJWT, nil, &app, maxReply); err != nil {
+		return "", err
+	}
+	if app.Slug == "" {
+		return "", errors.New("github: the App has no slug")
+	}
+	a.mu.Lock()
+	a.slug = app.Slug
+	a.mu.Unlock()
+	return app.Slug, nil
+}
+
 // installation returns a token for one repository, scoped down to commenting,
 // cached until refreshBefore its expiry, and the App's slug: the bot login
 // `<slug>[bot]` marks the App's own comments.
@@ -318,21 +346,8 @@ func (a *App) installation(ctx context.Context, api *url.URL, owner, repo string
 	if err != nil {
 		return "", "", err
 	}
-	if slug == "" {
-		// Two repositories' first mints may both read it: the slug is the same.
-		var app struct {
-			Slug string `json:"slug"`
-		}
-		if err := a.do(ctx, api, http.MethodGet, "app", "", appJWT, nil, &app, maxReply); err != nil {
-			return "", "", err
-		}
-		if app.Slug == "" {
-			return "", "", errors.New("github: the App has no slug")
-		}
-		slug = app.Slug
-		a.mu.Lock()
-		a.slug = slug
-		a.mu.Unlock()
+	if slug, err = a.appSlug(ctx, api); err != nil {
+		return "", "", err
 	}
 	var inst struct {
 		ID int64 `json:"id"`
@@ -844,10 +859,11 @@ func (a *App) issueInstallation(ctx context.Context, api *url.URL, owner, repo s
 	return out.Token, nil
 }
 
-// CreatedIssue is the issue CreateIssue opened on GitHub.
+// CreatedIssue is an issue the App opened on GitHub.
 type CreatedIssue struct {
-	Number  int    `json:"number"`
-	HTMLURL string `json:"html_url"`
+	Number    int       `json:"number"`
+	HTMLURL   string    `json:"html_url"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // CreateIssue opens an issue on owner/repo with labels and returns its number and URL.
@@ -862,31 +878,83 @@ func (a *App) CreateIssue(ctx context.Context, owner, repo, title, body string, 
 	if err != nil {
 		return CreatedIssue{}, err
 	}
-	call := func() (CreatedIssue, error) {
-		tok, err := a.issueInstallation(ctx, api, owner, repo)
-		if err != nil {
-			return CreatedIssue{}, err
-		}
-		payload := map[string]any{"title": title, "body": body}
-		if len(labels) > 0 {
-			payload["labels"] = labels
-		}
-		var out CreatedIssue
-		if err := a.do(ctx, api, http.MethodPost, "repos/"+owner+"/"+repo+"/issues", "", tok, payload, &out, maxReply); err != nil {
-			return CreatedIssue{}, err
-		}
-		if out.Number <= 0 || out.HTMLURL == "" {
-			return CreatedIssue{}, errors.New("github: the issue reply has no number or url")
-		}
-		return out, nil
+	payload := map[string]any{"title": title, "body": body}
+	if len(labels) > 0 {
+		payload["labels"] = labels
 	}
-	out, err := call()
+	var out CreatedIssue
+	err = a.withIssueToken(ctx, api, owner, repo, func(tok string) error {
+		return a.do(ctx, api, http.MethodPost, "repos/"+owner+"/"+repo+"/issues", "", tok, payload, &out, maxReply)
+	})
+	if err == nil && (out.Number <= 0 || out.HTMLURL == "") {
+		err = errors.New("github: the issue reply has no number or url")
+	}
+	if err != nil {
+		return CreatedIssue{}, err
+	}
+	return out, nil
+}
+
+// withIssueToken is one call with owner/repo's issues token, minted again once when GitHub refuses it.
+func (a *App) withIssueToken(ctx context.Context, api *url.URL, owner, repo string, call func(tok string) error) error {
+	tok, err := a.issueInstallation(ctx, api, owner, repo)
+	if err != nil {
+		return err
+	}
+	err = call(tok)
 	var ae *APIError
-	if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
-		a.evictIssue(owner + "/" + repo)
-		out, err = call()
+	if !errors.As(err, &ae) || ae.Status != http.StatusUnauthorized {
+		return err
 	}
-	return out, err
+	a.evictIssue(owner + "/" + repo)
+	if tok, err = a.issueInstallation(ctx, api, owner, repo); err != nil {
+		return err
+	}
+	return call(tok)
+}
+
+// clockSkew is how far GitHub's clock may run behind this one, when a time of ours is compared with an
+// issue's created_at.
+const clockSkew = 30 * time.Second
+
+// FindIssue is the newest issue titled title that the App itself opened on owner/repo since since; ok is
+// false when there is none. It answers whether an issue whose creation got no reply was filed after all.
+// It reads the App's newest perPage issues and pull requests, no more.
+func (a *App) FindIssue(ctx context.Context, owner, repo, title string, since time.Time) (issue CreatedIssue, ok bool, err error) {
+	if !validRepo(owner, repo) {
+		return CreatedIssue{}, false, ErrNotAPullRequest
+	}
+	api, err := a.api()
+	if err != nil {
+		return CreatedIssue{}, false, err
+	}
+	slug, err := a.appSlug(ctx, api)
+	if err != nil {
+		return CreatedIssue{}, false, err
+	}
+	title, since = strings.TrimSpace(title), since.Add(-clockSkew).UTC()
+	query := url.Values{"creator": {slug + "[bot]"}, "state": {"all"}, "sort": {"created"}, "direction": {"desc"},
+		"since": {since.Format(time.RFC3339)}, "per_page": {strconv.Itoa(perPage)}}.Encode()
+	var found []struct {
+		CreatedIssue
+		Title string `json:"title"`
+		User  struct {
+			Login string `json:"login"`
+		} `json:"user"`
+		PullRequest json.RawMessage `json:"pull_request"`
+	}
+	if err := a.withIssueToken(ctx, api, owner, repo, func(tok string) error {
+		return a.do(ctx, api, http.MethodGet, "repos/"+owner+"/"+repo+"/issues", query, tok, nil, &found, maxPage)
+	}); err != nil {
+		return CreatedIssue{}, false, err
+	}
+	for _, f := range found {
+		if strings.TrimSpace(f.Title) == title && f.User.Login == slug+"[bot]" && f.PullRequest == nil && !f.CreatedAt.Before(since) &&
+			f.Number > 0 && f.HTMLURL != "" {
+			return f.CreatedIssue, true, nil
+		}
+	}
+	return CreatedIssue{}, false, nil
 }
 
 // comment is one attempt: a token, the search for the marker, then the post.
