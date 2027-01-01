@@ -116,7 +116,7 @@ func (a *App) ask(ctx context.Context, channel, thread string, stale *Message, p
 func (a *App) answerAsked(ctx context.Context, ev slackEvent, ch Channel, thread string, q AskedPayload) string {
 	if q.Author != ev.User {
 		// v5 §4.5: only the author answers their planner's question.
-		return a.orient(ctx, ev.Channel, thread, ev.User, chat.NotAuthorLine, "not_author")
+		return a.orient(ctx, ev, thread, chat.NotAuthorLine, "not_author")
 	}
 	a.proposalUpdate(ctx, countReply)
 	if q.Rev >= maxProposalRevisions {
@@ -132,7 +132,7 @@ func (a *App) answerAsked(ctx context.Context, ev slackEvent, ch Channel, thread
 	st := &planStatus{}
 	defer a.settle(ctx, ev.Channel, st, planDoneLine)
 	res, err := a.plan(ctx, ev.Channel, thread, st, in)
-	if code := a.planFailed(ctx, ev.Channel, thread, ev.User, ch.Repositories, err); code != "" {
+	if code := a.planFailed(ctx, ev, thread, ch.Repositories, err); code != "" {
 		st.failed = true
 		return code
 	}

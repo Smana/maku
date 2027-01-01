@@ -256,7 +256,7 @@ describe("a stage's settings", () => {
   it("says where to change one, on a page of the docs that has it", async () => {
     const { app } = await page();
     box(app, "careful", "reviewer").click();
-    expect(panel(app, "careful").querySelector(".stage-change")?.textContent).toBe("To change a setting, write it under workflows.careful in your platform's config. Docs ↗");
+    expect(panel(app, "careful").querySelector(".stage-change")?.textContent).toBe("To change a setting, write it under Factory.spec.workflows.careful in your platform's config. Docs ↗");
     expect(panel(app, "careful").querySelector("a")?.getAttribute("href")).toBe("https://maku.build/docs/reference/config/#change-a-shipped-workflow");
     expect(readFileSync(join(__dirname, "../../website/content/docs/reference/config.md"), "utf8")).toContain("\n## Change a shipped workflow\n");
   });

@@ -636,7 +636,7 @@ func TestReplyBounds(t *testing.T) {
 		if n := len(rig.posts()); n != 0 {
 			t.Fatalf("someone else's reply was answered in the thread: %+v", rig.posts())
 		}
-		if e := rig.slack.whispers(); len(e) != 1 || e[0].user != "U07GHI" || e[0].text != chat.NotAuthorLine {
+		if e := rig.slack.whispers(); len(e) != 1 || e[0].user != "U07GHI" || e[0].thread != proposalThreadTS || e[0].text != chat.NotAuthorLine {
 			t.Fatalf("the replier saw %+v", e)
 		}
 		if n := len(rig.broker.handoffCalls()); n != 0 {
@@ -1010,7 +1010,7 @@ func TestMentionInAnotherUsersProposalChangesNothing(t *testing.T) {
 	if n := len(rig.slack.proposalEdits()); n != 0 || len(rig.posts()) != 0 {
 		t.Fatalf("someone else's mention wrote %d edits, %d posts", n, len(rig.posts()))
 	}
-	if e := rig.slack.whispers(); len(e) != 1 || e[0].user != "U07GHI" || e[0].text != chat.NotAuthorLine {
+	if e := rig.slack.whispers(); len(e) != 1 || e[0].user != "U07GHI" || e[0].thread != proposalThreadTS || e[0].text != chat.NotAuthorLine {
 		t.Fatalf("the mentioner saw %+v", e)
 	}
 	if live := liveProposals(t, rig.slack); len(live) != 1 {

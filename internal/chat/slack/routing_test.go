@@ -142,17 +142,27 @@ func (f *fakeHomeBroker) Home(_ context.Context, team, _ string) (chat.Home, err
 // reads as linked (deactivated) is the unlinked view, whose words promise nothing about linking.
 func TestBrokerHomeReadsTheBrokersHome(t *testing.T) {
 	fb := &fakeHomeBroker{home: chat.Home{Linked: true, Login: "dev", NeedsMore: 4, RestrictedCount: 3,
-		Needs: []chat.HomeNeed{{Channel: "C0DOCS", Thread: "1700000000.000100"}},
-		Rooms: []chat.HomeRoom{{Room: "3kq7x2ma", Title: "Fix the docs links", URL: "https://rooms.test/r/3kq7x2ma", Repository: "Smana/a"},
+		Needs: []chat.HomeNeed{{Repository: "Smana/a", Channel: "C0DOCS", Thread: "1700000000.000100"}},
+		Projects: []chat.HomeProject{
+			{ID: "k3f7a2qz", Title: "Auth rollout", Repository: "Smana/a", Done: 2, Total: 5, NeedsYou: 1, SpentMicroUSD: 1_500_000, ApprovedMicroUSD: 5_000_000, URL: "https://rooms.test/projects/k3f7a2qz"},
+			{ID: "m4g7b3ra", Restricted: true, URL: "https://rooms.test/projects/m4g7b3ra"},
+		},
+		Rooms: []chat.HomeRoom{{Room: "3kq7x2ma", Title: "Fix the docs links", Phase: "AwaitingHuman", URL: "https://rooms.test/r/3kq7x2ma", Repository: "Smana/a"},
 			{Room: "5kq7x2mc", Restricted: true, URL: "https://rooms.test/r/5kq7x2mc"}}}}
+	fb.home.Needs[0].Kind = "review"
+	fb.home.Needs[0].PR = 2239
 	fb.home.Needs[0].What, fb.home.Needs[0].URL, fb.home.Needs[0].Room = "Review PR #2239", "https://github.com/Smana/a/pull/2239", "3kq7x2ma"
 	act, err := BrokerHome{Broker: fb}.HomeActivity(context.Background(), "T01ABC", "U02DEF")
 	if err != nil || fb.team != "T01ABC" {
 		t.Fatalf("%v %q", err, fb.team)
 	}
 	want := HomeActivity{NeedsMore: 4, RestrictedCount: 3,
-		Needs: []HomeNeed{{What: "Review PR #2239", URL: "https://github.com/Smana/a/pull/2239", Room: "3kq7x2ma", Channel: "C0DOCS", Thread: "1700000000.000100"}},
-		Rooms: []HomeRoom{{Room: "3kq7x2ma", Title: "Fix the docs links", URL: "https://rooms.test/r/3kq7x2ma"},
+		Needs: []HomeNeed{{Kind: "review", PR: 2239, What: "Review PR #2239", URL: "https://github.com/Smana/a/pull/2239", Room: "3kq7x2ma", Repository: "Smana/a", Channel: "C0DOCS", Thread: "1700000000.000100"}},
+		Projects: []HomeProject{
+			{ID: "k3f7a2qz", Title: "Auth rollout", Repository: "Smana/a", Done: 2, Total: 5, NeedsYou: 1, SpentMicroUSD: 1_500_000, ApprovedMicroUSD: 5_000_000, URL: "https://rooms.test/projects/k3f7a2qz"},
+			{ID: "m4g7b3ra", Restricted: true, URL: "https://rooms.test/projects/m4g7b3ra"},
+		},
+		Rooms: []HomeRoom{{Room: "3kq7x2ma", Repository: "Smana/a", Title: "Fix the docs links", Phase: "AwaitingHuman", URL: "https://rooms.test/r/3kq7x2ma"},
 			{Room: "5kq7x2mc", Restricted: true, URL: "https://rooms.test/r/5kq7x2mc"}}}
 	got, _ := json.Marshal(act)
 	if w, _ := json.Marshal(want); string(got) != string(w) {

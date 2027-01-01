@@ -305,3 +305,112 @@ func TestCachedLogin(t *testing.T) {
 		t.Fatalf("nil Now uncached = (%q, %v), want empty false", login, ok)
 	}
 }
+
+func TestUnlinkedAnswerExpiresQuickly(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	linked := false
+	var unlinkedCalls, linkedCalls int
+	r := &ghidentity.Resolver{
+		IDPID: "gh-idp",
+		TTL:   5 * time.Minute,
+		Now:   func() time.Time { return now },
+		Links: func(_ context.Context, sub string) ([]ghidentity.Link, error) {
+			if sub == "linked" {
+				linkedCalls++
+				return []ghidentity.Link{{IDPID: "gh-idp", UserID: "42"}}, nil
+			}
+			unlinkedCalls++
+			if linked {
+				return []ghidentity.Link{{IDPID: "gh-idp", UserID: "99"}}, nil
+			}
+			return nil, nil
+		},
+		LoginOf: func(_ context.Context, _ string, id int64) (string, error) {
+			if id == 42 {
+				return "octocat", nil
+			}
+			return "alice", nil
+		},
+	}
+
+	// Prime both users: one linked, one unlinked.
+	if got, err := r.Login(t.Context(), "linked", "Smana/x"); err != nil || got != "octocat" {
+		t.Fatalf("initial linked: %q %v", got, err)
+	}
+	if got, err := r.Login(t.Context(), "unlinked", "Smana/x"); err != nil || got != "" {
+		t.Fatalf("initial unlinked: %q %v", got, err)
+	}
+
+	// User links GitHub in another process (broker), so factory's Forget was not called.
+	linked = true
+
+	// Within the 5s negative TTL, bursts are still coalesced from cache.
+	now = now.Add(4 * time.Second)
+	if got, err := r.Login(t.Context(), "unlinked", "Smana/x"); err != nil || got != "" || unlinkedCalls != 1 {
+		t.Fatalf("within negative TTL: got=%q err=%v calls=%d, want empty nil 1", got, err, unlinkedCalls)
+	}
+	if got, ok := r.CachedLogin("unlinked"); !ok || got != "" {
+		t.Fatalf("CachedLogin within negative TTL: (%q, %v), want (\"\", true)", got, ok)
+	}
+
+	// Once 5s elapses, the negative cache entry expires for both CachedLogin and Login.
+	now = now.Add(time.Second)
+	if got, ok := r.CachedLogin("unlinked"); ok || got != "" {
+		t.Fatalf("CachedLogin past negative TTL: (%q, %v), want (\"\", false)", got, ok)
+	}
+	if got, err := r.Login(t.Context(), "unlinked", "Smana/x"); err != nil || got != "alice" || unlinkedCalls != 2 {
+		t.Fatalf("past negative TTL: got=%q err=%v calls=%d, want alice nil 2", got, err, unlinkedCalls)
+	}
+
+	// Meanwhile the linked user stays cached for the full 5m TTL.
+	now = now.Add(4 * time.Minute)
+	if got, ok := r.CachedLogin("linked"); !ok || got != "octocat" {
+		t.Fatalf("CachedLogin linked within TTL: (%q, %v), want (octocat, true)", got, ok)
+	}
+	if got, err := r.Login(t.Context(), "linked", "Smana/x"); err != nil || got != "octocat" || linkedCalls != 1 {
+		t.Fatalf("linked within TTL: got=%q err=%v calls=%d, want octocat nil 1", got, err, linkedCalls)
+	}
+
+	// Custom NegativeTTL is respected and clamped by TTL when TTL is shorter.
+	for _, tc := range []struct {
+		name        string
+		ttl         time.Duration
+		negativeTTL time.Duration
+		wantTTL     time.Duration
+	}{
+		{name: "custom NegativeTTL shorter than TTL", ttl: 5 * time.Minute, negativeTTL: 2 * time.Second, wantTTL: 2 * time.Second},
+		{name: "NegativeTTL clamped to shorter TTL", ttl: 2 * time.Second, negativeTTL: 10 * time.Second, wantTTL: 2 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(0, 0)
+			var calls int
+			rc := &ghidentity.Resolver{
+				IDPID:       "gh-idp",
+				TTL:         tc.ttl,
+				NegativeTTL: tc.negativeTTL,
+				Now:         func() time.Time { return now },
+				Links: func(context.Context, string) ([]ghidentity.Link, error) {
+					calls++
+					return nil, nil
+				},
+			}
+			if _, err := rc.Login(t.Context(), "u", "Smana/x"); err != nil {
+				t.Fatal(err)
+			}
+			now = now.Add(tc.wantTTL - time.Millisecond)
+			if _, ok := rc.CachedLogin("u"); !ok {
+				t.Fatalf("negative entry expired before %v", tc.wantTTL)
+			}
+			now = now.Add(time.Millisecond)
+			if _, ok := rc.CachedLogin("u"); ok {
+				t.Fatalf("negative entry still cached at %v", tc.wantTTL)
+			}
+			if _, err := rc.Login(t.Context(), "u", "Smana/x"); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 2 {
+				t.Fatalf("calls = %d, want 2", calls)
+			}
+		})
+	}
+}

@@ -184,7 +184,7 @@ function workflowCard(w: Workflow, elsewhere: boolean, tries?: Tries, register?:
   let reset: HTMLButtonElement | undefined;
   if (tries) {
     reset = button("Reset", "reset-workflow", () => resetTrial(w.name, tries));
-    reset.className = "btn-quiet workflow-reset";
+    reset.className = "btn-warn workflow-reset";
     reset.setAttribute("aria-label", `Reset changes in ${w.name}`);
     reset.hidden = true;
     top.append(reset);

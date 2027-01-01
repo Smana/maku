@@ -45,13 +45,22 @@ func (f *homeFakePub) PublishView(_ context.Context, u string, v json.RawMessage
 	return nil
 }
 
-// homeBlock is a decoded block: its type and every text it carries, with the text element's type.
+// homeBlock is a decoded block: its type, text, accessory button, and context elements.
 type homeBlock struct {
 	Type string `json:"type"`
 	Text *struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	} `json:"text"`
+	Accessory *struct {
+		Type     string `json:"type"`
+		ActionID string `json:"action_id"`
+		URL      string `json:"url"`
+		Text     *struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"text"`
+	} `json:"accessory"`
 	Elements []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
@@ -84,6 +93,21 @@ func (f *homeFakePub) text(t *testing.T) string {
 	return strings.Join(out, "\n")
 }
 
+// buttonURLs returns every accessory URL button label->url in the view.
+func (f *homeFakePub) buttonURLs(t *testing.T) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, b := range f.blocks(t) {
+		if b.Accessory != nil && b.Accessory.Type == "button" {
+			if b.Accessory.ActionID == "" || b.Accessory.Text == nil || b.Accessory.Text.Type != "plain_text" {
+				t.Errorf("malformed URL button accessory: %+v", b.Accessory)
+			}
+			out[b.Accessory.ActionID] = b.Accessory.URL
+		}
+	}
+	return out
+}
+
 func newHome(r chat.Repos, a HomeActivity, rerr error) (Home, *homeFakePub, *homeFakeReader) {
 	pub, rd := &homeFakePub{}, &homeFakeReader{a: a, err: rerr}
 	return Home{Repos: homeFakeRepos{r: r}, Reader: rd, Publisher: pub, RoomsURL: "https://rooms.example/"}, pub, rd
@@ -113,38 +137,150 @@ func TestAppHome_RepoReadErrorIsDegradedNotFatal(t *testing.T) {
 	}
 }
 
-func TestAppHome_LinkedUserShowsNeedsAndActiveTasks(t *testing.T) {
+func TestAppHome_LinkedUserShowsNeedsProjectsAndRooms(t *testing.T) {
 	var rooms []HomeRoom
 	for i := 0; i < 12; i++ {
-		rooms = append(rooms, HomeRoom{Room: "room" + string(rune('a'+i)), Title: "Task " + string(rune('a'+i))})
+		id := "roomaaa" + string(rune('a'+i))
+		rooms = append(rooms, HomeRoom{Room: id, Repository: "Smana/maku", Title: "Task " + string(rune('a'+i)), Phase: "Running"})
 	}
 	rooms = append(rooms, HomeRoom{Room: "secretrm", Restricted: true, URL: "https://rooms.example/r/secretrm"})
 	h, pub, _ := newHome(chat.Repos{Linked: true, Login: "octocat"}, HomeActivity{
-		Needs: []HomeNeed{{What: "Answer <@U9> *now* & more", URL: "https://rooms.example/r/roomaaaa", Room: "roomaaaa", Channel: "C0123ABC", Thread: "1700000000.000100"}},
+		Needs: []HomeNeed{{
+			What:       "Answer <@U9> *now* _soon_ ~later~ `cmd` & more",
+			URL:        "https://rooms.example/r/roomaaaa",
+			Room:       "roomaaaa",
+			Repository: "Smana/maku",
+			Channel:    "C0123ABC",
+			Thread:     "1700000000.000100",
+		}},
+		Projects: []HomeProject{
+			{
+				ID:               "k3f7a2qz",
+				Title:            "Auth <!channel> *rollout*",
+				Repository:       "Smana/maku",
+				Done:             3,
+				Total:            5,
+				NeedsYou:         2,
+				SpentMicroUSD:    4_250_000,
+				ApprovedMicroUSD: 10_000_000,
+				URL:              "https://rooms.example/projects/k3f7a2qz",
+			},
+			{ID: "m4g7b3ra", Restricted: true, URL: "https://rooms.example/projects/m4g7b3ra"},
+		},
 		Rooms: rooms,
 	}, nil)
 	if err := h.HandleOpened(context.Background(), "T1", "U1", "home"); err != nil {
 		t.Fatal(err)
 	}
+	blocks := pub.blocks(t)
 	got := pub.text(t)
-	for _, want := range []string{"Linked as octocat on GitHub.", "- Answer <@U9> *now* & more",
-		"<https://rooms.example/r/roomaaaa|Room UI> | <https://slack.com/archives/C0123ABC/p1700000000000100|Slack thread>",
-		"- Task j", "1 restricted room(s): open them in the Room UI.", "<https://rooms.example|Room UI>", "Send me a DM"} {
+	for _, want := range []string{
+		"Linked as octocat on GitHub.",
+		"*Needs you (1)*",
+		"*Answer &lt;@U9&gt; ∗now∗ ＿soon＿ ∼later∼ 'cmd' &amp; more*\nSmana/maku · roomaaaa",
+		"<https://slack.com/archives/C0123ABC/p1700000000000100|Slack thread>",
+		"*Open projects*",
+		"*Auth &lt;!channel&gt; ∗rollout∗*\n3/5 done · $4.25 of $10.00 · 2 needs you · maku",
+		"1 restricted project(s): open them in the Room UI.",
+		"*Open rooms (10)*",
+		"*Task j*\nSmana/maku · Running",
+		"1 restricted room(s): open them in the Room UI.",
+		"<https://rooms.example|Room UI>",
+		"Send me a DM to start a task or ask where one stands.",
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("view lacks %q:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "Task k") || strings.Contains(got, "secretrm") {
-		t.Errorf("more than 10 open rooms, or a restricted room itemised:\n%s", got)
-	}
-	// Untrusted text is plain_text: nothing in it renders.
-	for _, b := range pub.blocks(t) {
-		if b.Text != nil && strings.Contains(b.Text.Text, "<@U9>") && b.Text.Type != "plain_text" {
-			t.Errorf("a need rendered as %s", b.Text.Type)
+	for _, leak := range []string{"Task k", "secretrm", "m4g7b3ra", "<@U9>", "<!channel>"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("unexpected leak or raw mention %q:\n%s", leak, got)
 		}
 	}
-	if n := len(pub.blocks(t)); n > 100 {
-		t.Errorf("%d blocks", n)
+	// Identity row is plain_text with Open Maku button accessory.
+	if blocks[0].Type != "header" || blocks[1].Type != "section" || blocks[1].Text == nil || blocks[1].Text.Type != "plain_text" {
+		t.Fatalf("unexpected top blocks: %+v %+v", blocks[0], blocks[1])
+	}
+	btns := pub.buttonURLs(t)
+	for id, wantURL := range map[string]string{
+		"home_open_maku":      "https://rooms.example",
+		"home_open_need_0":    "https://rooms.example/r/roomaaaa",
+		"home_open_project_0": "https://rooms.example/projects/k3f7a2qz",
+		"home_open_room_0":    "https://rooms.example/r/roomaaaa",
+	} {
+		if btns[id] != wantURL {
+			t.Errorf("button %s url = %q, want %q", id, btns[id], wantURL)
+		}
+	}
+	if n := len(blocks); n > homeMaxBlocks {
+		t.Errorf("%d blocks, want <= %d", n, homeMaxBlocks)
+	}
+}
+
+func TestAppHome_CleansRawCLICommandsInNeeds(t *testing.T) {
+	h, pub, _ := newHome(chat.Repos{Linked: true, Login: "dev"}, HomeActivity{
+		Needs: []HomeNeed{
+			{
+				Kind:       "merge",
+				PR:         48,
+				Approve:    true,
+				What:       "a maintainer approves PR #48: approve the head you read on the PR page, or run `gh api repos/Smana/maku/pulls/48/reviews -f commit_id=abc1234 -f event=APPROVE`; the merger merges that head",
+				Room:       "3kq7x2ma",
+				Repository: "Smana/maku",
+				URL:        "https://github.com/Smana/maku/pull/48",
+			},
+			{
+				Kind:       "merge",
+				PR:         49,
+				What:       "a maintainer with admin on Smana/maku merges PR #49: the ruleset blocks a plain merge, so tick \"bypass rules\" on the PR page, or run `gh pr merge 49 --squash --admin --repo Smana/maku`",
+				Room:       "3kq7x2mb",
+				Repository: "Smana/maku",
+			},
+			{
+				Kind: "review",
+				PR:   50,
+				What: "a maintainer reviews PR #50: the head is yours to read and the merge follows your review",
+				Room: "3kq7x2mc",
+			},
+			{
+				// Pre-truncated mid-backtick CLI tail with no PR number set.
+				What: "approve the head you read on the PR page, or run `gh api repos/Smana/maku/pulls/51/reviews -f commit_id=ab...",
+				Room: "3kq7x2md",
+			},
+		},
+	}, nil)
+	if err := h.PublishHome(context.Background(), "T1", "U1"); err != nil {
+		t.Fatal(err)
+	}
+	got := pub.text(t)
+	for _, forbidden := range []string{"gh api", "gh pr merge", "commit_id=", "`"} {
+		if strings.Contains(got, forbidden) {
+			t.Errorf("raw CLI text %q leaked into App Home:\n%s", forbidden, got)
+		}
+	}
+	for _, want := range []string{
+		"*PR #48 · approve the head you read on the PR page*",
+		"*PR #49 · merge with bypass rules on the PR page*",
+		"*PR #50 · review requested*",
+		"*approve the head you read on the PR page*",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing cleaned need %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestAppHome_OmitsProjectsSectionWhenEmpty(t *testing.T) {
+	h, pub, _ := newHome(chat.Repos{Linked: true, Login: "dev"}, HomeActivity{}, nil)
+	if err := h.PublishHome(context.Background(), "T1", "U1"); err != nil {
+		t.Fatal(err)
+	}
+	got := pub.text(t)
+	if strings.Contains(got, "Open projects") {
+		t.Errorf("projects section should be omitted when empty:\n%s", got)
+	}
+	if !strings.Contains(got, "Nothing waits on you.") || !strings.Contains(got, "No open rooms.") {
+		t.Errorf("missing empty states:\n%s", got)
 	}
 }
 
@@ -158,31 +294,62 @@ func TestAppHome_MoreNeedsAndRuneCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := pub.text(t)
-	if !strings.Contains(got, "and 3 more in the Room UI.") {
+	if !strings.Contains(got, "*Needs you (13)*") || !strings.Contains(got, "and 3 more in the Room UI.") {
 		t.Errorf("no N more line:\n%s", got)
 	}
 	if strings.Contains(got, strings.Repeat("é", homeTextLimit+1)) || !strings.Contains(got, strings.Repeat("é", homeTextLimit)+"...") {
 		t.Errorf("text not capped at %d runes", homeTextLimit)
 	}
-	if n := len(pub.blocks(t)); n > 100 {
+	if n := len(pub.blocks(t)); n > homeMaxBlocks {
 		t.Errorf("%d blocks", n)
 	}
 }
 
 func TestAppHome_UnsafeLinksFallBackOrAreOmitted(t *testing.T) {
-	h, pub, _ := newHome(chat.Repos{Linked: true}, HomeActivity{Needs: []HomeNeed{
-		{What: "a", URL: "https://evil.example/x>|<!channel", Room: "roomaaaa", Channel: "C1", Thread: "1.2"},
-		{What: "b", URL: "http://plain.example", Room: "BAD/ROOM", Channel: "C0123ABC", Thread: "12ab"},
-	}}, nil)
+	h, pub, _ := newHome(chat.Repos{Linked: true}, HomeActivity{
+		Needs: []HomeNeed{
+			{What: "a", URL: "https://evil.example/x>|<!channel", Room: "roomaaaa", Channel: "C1", Thread: "1.2"},
+			{What: "b", URL: "http://plain.example", Room: "BAD/ROOM", Channel: "C0123ABC", Thread: "12ab"},
+		},
+		Projects: []HomeProject{
+			{ID: "k3f7a2qz", Title: "Proj", URL: "javascript:alert(1)", Done: 1, Total: 2},
+		},
+	}, nil)
 	if err := h.PublishHome(context.Background(), "T1", "U1"); err != nil {
 		t.Fatal(err)
 	}
 	got := pub.text(t)
-	if strings.Contains(got, "evil") || strings.Contains(got, "plain.example") || strings.Contains(got, "slack.com") || strings.Contains(got, "BAD") {
+	if strings.Contains(got, "evil") || strings.Contains(got, "plain.example") || strings.Contains(got, "slack.com") || strings.Contains(got, "BAD") || strings.Contains(got, "javascript:") {
 		t.Errorf("unsafe link kept:\n%s", got)
 	}
-	if !strings.Contains(got, "<https://rooms.example/r/roomaaaa|Room UI>") {
-		t.Errorf("no fallback to the room page:\n%s", got)
+	btns := pub.buttonURLs(t)
+	if btns["home_open_need_0"] != "https://rooms.example/r/roomaaaa" {
+		t.Errorf("no fallback to the room page: %+v", btns)
+	}
+	if _, ok := btns["home_open_need_1"]; ok {
+		t.Errorf("invalid room should have no button: %+v", btns)
+	}
+	if btns["home_open_project_0"] != "https://rooms.example/projects/k3f7a2qz" {
+		t.Errorf("no fallback to the project page: %+v", btns)
+	}
+}
+
+func TestCapHomeBlocksEnforcesSlack100BlockLimit(t *testing.T) {
+	var body []map[string]any
+	for i := 0; i < 120; i++ {
+		body = append(body, homeSection("item"))
+	}
+	body[97] = homeDivider()
+	footer := []map[string]any{homeDivider(), homeContextPlain("footer")}
+	got := capHomeBlocks(body, footer)
+	if len(got) > homeMaxBlocks {
+		t.Fatalf("len = %d, want <= %d", len(got), homeMaxBlocks)
+	}
+	if got[len(got)-1]["type"] != "context" || got[len(got)-2]["type"] != "divider" {
+		t.Fatalf("footer lost: %+v", got[len(got)-2:])
+	}
+	if got[len(got)-3]["type"] == "divider" {
+		t.Fatalf("duplicate divider before footer")
 	}
 }
 

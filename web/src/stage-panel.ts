@@ -159,6 +159,17 @@ function settingRow(today: Setting, id: string, title: string, onTry?: (value: u
   return { row, draw };
 }
 
+// agentPrompt formats a self-contained prompt for a coding agent to apply the tried workflow entry.
+export function agentPrompt(name: string, entry: string): string {
+  return [
+    `Update \`Factory.spec.workflows.${name}\` in our platform configuration repository with the following entry (replacing any existing \`${name}\` entry), run the repository's checks, and open a pull request:`,
+    "",
+    "```yaml",
+    entry.trimEnd(),
+    "```",
+  ].join("\n");
+}
+
 // resultOf is what the changes of t do, beside the controls of stage role of w: the cost and the entry to copy, or why
 // there is none. yours is whether the platform set something on that stage. draw shows it, with the refused lines that no
 // control has.
@@ -166,12 +177,24 @@ function resultOf(w: Workflow, role: string, t: Trial, yours: boolean) {
   const box = el("div", { className: "stage-result" }), says = el("p", { className: "stage-says", tabIndex: -1 }), refusals = el("ul", { className: "stage-refusals" });
   const failure = el("div"), entry = el("pre", { className: "stage-entry" }), acts = el("div", { className: "stage-acts" }), where = el("p", { className: "stage-change" });
   const copy = copyButton(`Copy ${w.name}`, () => t.tried?.entry ?? "");
+  const prompt = copyButton("Copy agent prompt", () => agentPrompt(w.name, t.tried?.entry ?? ""));
+  const reset = button("Reset", "reset-workflow", () => t.reset());
   const back = button("Back to shipped", "shipped", () => t.change(role, t.changes[role]?.shipped ? undefined : { shipped: true }));
   says.setAttribute("role", "status");
   copy.classList.add("primary");
+  reset.className = "btn-warn stage-reset";
+  reset.setAttribute("aria-label", `Reset changes in ${w.name}`);
+  reset.hidden = true;
   back.hidden = !yours;
-  acts.append(copy, back);
-  where.append("Nothing is saved here: to keep a change, put its entry in your platform's config, in place of any ", el("code", { textContent: w.name }), " there. ", outLink("Docs", CHANGE_DOCS));
+  acts.append(copy, prompt, reset, back);
+  where.append(
+    "Nothing is saved here: to keep a change, put this entry under ",
+    el("code", { textContent: "Factory.spec.workflows" }),
+    " (replacing any ",
+    el("code", { textContent: w.name }),
+    " entry), or paste the agent prompt into your coding agent. ",
+    outLink("Docs", CHANGE_DOCS),
+  );
   box.append(says, refusals, failure, entry, acts, where);
   const draw = (refused: string[]) => {
     const [lead, rest] = t.asking ? ["", "Estimating…"]
@@ -187,14 +210,16 @@ function resultOf(w: Workflow, role: string, t: Trial, yours: boolean) {
     if (t.asking) says.setAttribute("aria-busy", "true"); else says.removeAttribute("aria-busy");
     refusals.replaceChildren(...refused.map((l) => el("li", { textContent: l })));
     const held = failure.contains(document.activeElement); // it pressed Retry
+    const resetHeld = document.activeElement === reset;
     failure.replaceChildren(...t.failed && !t.asking ? [renderFetchError(t.failed, t.ask)] : []);
-    if (held) says.focus({ preventScroll: true });
     entry.textContent = t.tried?.entry ?? "";
-    entry.hidden = copy.hidden = !t.tried || !!t.refused || !!t.failed || !!t.error;
-    copy.disabled = !!t.asking;
+    entry.hidden = copy.hidden = prompt.hidden = !t.tried || !!t.refused || !!t.failed || !!t.error;
+    copy.disabled = prompt.disabled = !!t.asking;
+    reset.hidden = Object.keys(t.changes).length === 0;
+    if (held || (resetHeld && reset.hidden)) says.focus({ preventScroll: true });
     back.textContent = t.changes[role]?.shipped ? "Keep yours" : "Back to shipped";
     back.setAttribute("aria-label", `${back.textContent}, ${stageName(role)} in ${w.name}`);
-    acts.hidden = copy.hidden && back.hidden;
+    acts.hidden = copy.hidden && prompt.hidden && back.hidden && reset.hidden;
     box.setAttribute("aria-busy", String(!!t.asking));
   };
   return { box, draw };
@@ -215,7 +240,7 @@ export function stagePanel(w: Workflow, role: string, tries?: Tries): HTMLElemen
   if (!tries) {
     list.append(...today.filter((x) => x.from).map((x) => settingRow(x, "", title).row));
     const where = el("p", { className: "stage-change" });
-    where.append("To change a setting, write it under ", code(`workflows.${w.name}`), " in your platform's config. ", outLink("Docs", CHANGE_DOCS));
+    where.append("To change a setting, write it under ", code(`Factory.spec.workflows.${w.name}`), " in your platform's config. ", outLink("Docs", CHANGE_DOCS));
     return [facts, where];
   }
 

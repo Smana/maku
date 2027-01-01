@@ -9,17 +9,21 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/Smana/maku/internal/chat"
 )
 
-// The App Home dashboard is read-only: it publishes what the viewer's link, needs and open rooms
-// say, links to the Room UI for anything to act on, and never files, decides or links anything.
+// The App Home dashboard is read-only: it publishes what the viewer's link, needs, open projects
+// and open rooms say, links to the Room UI for anything to act on, and never files, decides or
+// links anything.
 const (
-	homeTab       = "home"
-	homeMaxNeeds  = 10
-	homeMaxRooms  = 10
-	homeTextLimit = 150
+	homeTab         = "home"
+	homeMaxNeeds    = 10
+	homeMaxProjects = 5
+	homeMaxRooms    = 10
+	homeMaxBlocks   = 100
+	homeTextLimit   = 150
 )
 
 // homePublisher is views.publish, the one Slack call the Home makes.
@@ -36,27 +40,52 @@ type homeRepos interface {
 // link: the broker answers an internal room as {room, restricted, url} and nothing else (CD26).
 type HomeRoom struct {
 	Room       string
+	Repository string
 	Title      string
+	Phase      string
 	URL        string
 	Restricted bool
 }
 
-// HomeNeed is one item waiting on the viewer: the need, plus the Slack thread (channel and thread ts)
-// its room is narrated in, when the broker knows one.
+// HomeNeed is one item waiting on the viewer: the need, its room's repository, plus the Slack
+// thread (channel and thread ts) its room is narrated in, when the broker knows one.
 type HomeNeed struct {
-	What    string
-	URL     string
-	Room    string
-	Channel string
-	Thread  string
+	Kind       string
+	What       string
+	URL        string
+	Room       string
+	Repository string
+	PR         int
+	Issue      int
+	Approve    bool
+	Action     string
+	Channel    string
+	Thread     string
 }
 
-// HomeActivity is what the viewer has open: the needs waiting on them (restricted rooms excluded)
-// and their open rooms, restricted stubs included. NeedsMore counts the needs the reader left off its
-// list and RestrictedCount every restricted room, listed or not. Unlinked is a viewer the broker no
-// longer reads as linked (a deactivated person), whatever the link status said.
+// HomeProject is one open project visible to the viewer. A Restricted project carries only its id
+// and URL (Lock 3).
+type HomeProject struct {
+	ID               string
+	Title            string
+	Repository       string
+	Done             int
+	Total            int
+	NeedsYou         int
+	SpentMicroUSD    int64
+	ApprovedMicroUSD int64
+	URL              string
+	Restricted       bool
+}
+
+// HomeActivity is what the viewer has open: the needs waiting on them (restricted rooms excluded),
+// their open projects, and their open rooms, restricted stubs included. NeedsMore counts the needs
+// the reader left off its list and RestrictedCount every restricted room, listed or not. Unlinked
+// is a viewer the broker no longer reads as linked (a deactivated person), whatever the link status
+// said.
 type HomeActivity struct {
 	Needs           []HomeNeed
+	Projects        []HomeProject
 	Rooms           []HomeRoom
 	NeedsMore       int
 	RestrictedCount int
@@ -69,7 +98,7 @@ type homeBroker interface {
 }
 
 // BrokerHome is HomeReader over the broker's /api/chat/home: one delegated read of the linked
-// viewer's needs and open rooms, Lock 3's stubs included.
+// viewer's needs, open projects and open rooms, Lock 3's stubs included.
 type BrokerHome struct {
 	Broker homeBroker
 }
@@ -86,10 +115,43 @@ func (b BrokerHome) HomeActivity(ctx context.Context, team, user string) (HomeAc
 	}
 	out := HomeActivity{NeedsMore: h.NeedsMore, RestrictedCount: h.RestrictedCount}
 	for _, n := range h.Needs {
-		out.Needs = append(out.Needs, HomeNeed{What: n.What, URL: n.URL, Room: n.Room, Channel: n.Channel, Thread: n.Thread})
+		out.Needs = append(out.Needs, HomeNeed{
+			Kind:       n.Kind,
+			What:       n.What,
+			URL:        n.URL,
+			Room:       n.Room,
+			Repository: n.Repository,
+			PR:         n.PR,
+			Issue:      n.Issue,
+			Approve:    n.Approve,
+			Action:     n.Action.Label,
+			Channel:    n.Channel,
+			Thread:     n.Thread,
+		})
+	}
+	for _, p := range h.Projects {
+		out.Projects = append(out.Projects, HomeProject{
+			ID:               p.ID,
+			Title:            p.Title,
+			Repository:       p.Repository,
+			Done:             p.Done,
+			Total:            p.Total,
+			NeedsYou:         p.NeedsYou,
+			SpentMicroUSD:    p.SpentMicroUSD,
+			ApprovedMicroUSD: p.ApprovedMicroUSD,
+			URL:              p.URL,
+			Restricted:       p.Restricted,
+		})
 	}
 	for _, r := range h.Rooms {
-		out.Rooms = append(out.Rooms, HomeRoom{Room: r.Room, Title: r.Title, URL: r.URL, Restricted: r.Restricted})
+		out.Rooms = append(out.Rooms, HomeRoom{
+			Room:       r.Room,
+			Repository: r.Repository,
+			Title:      r.Title,
+			Phase:      r.Phase,
+			URL:        r.URL,
+			Restricted: r.Restricted,
+		})
 	}
 	return out, nil
 }
@@ -159,10 +221,29 @@ var (
 	homeRoomRE    = regexp.MustCompile(`^[a-z2-7]{8}$`)
 	homeChannelRE = regexp.MustCompile(`^[CGD][A-Z0-9]{2,20}$`)
 	homeTSRE      = regexp.MustCompile(`^\d+\.\d+$`)
+	homeCLITailRE = regexp.MustCompile(`,?\s*or run ` + "`[^`]*`?")
+)
+
+var homeMrkdwnReplacer = strings.NewReplacer(
+	"&", "&amp;",
+	"<", "&lt;",
+	">", "&gt;",
+	"*", "∗",
+	"_", "＿",
+	"~", "∼",
+	"`", "'",
 )
 
 func homeSection(text string) map[string]any {
 	return map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": text}}
+}
+
+func homeSectionWithAccessory(text string, accessory map[string]any) map[string]any {
+	b := map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": text}}
+	if accessory != nil {
+		b["accessory"] = accessory
+	}
+	return b
 }
 
 // homePlain is untrusted text: plain_text renders no formatting, link or mention.
@@ -170,16 +251,51 @@ func homePlain(text string) map[string]any {
 	return map[string]any{"type": "section", "text": map[string]any{"type": "plain_text", "text": text}}
 }
 
+func homePlainWithAccessory(text string, accessory map[string]any) map[string]any {
+	b := map[string]any{"type": "section", "text": map[string]any{"type": "plain_text", "text": text}}
+	if accessory != nil {
+		b["accessory"] = accessory
+	}
+	return b
+}
+
+func homeLinkButton(actionID, label, u string) map[string]any {
+	return map[string]any{
+		"type":      "button",
+		"action_id": actionID,
+		"text":      map[string]any{"type": "plain_text", "text": label},
+		"url":       u,
+	}
+}
+
+func homeDivider() map[string]any {
+	return map[string]any{"type": "divider"}
+}
+
 func homeLinks(text string) map[string]any {
 	return map[string]any{"type": "context", "elements": []map[string]any{{"type": "mrkdwn", "text": text}}}
+}
+
+func homeContextPlain(text string) map[string]any {
+	return map[string]any{"type": "context", "elements": []map[string]any{{"type": "plain_text", "text": text}}}
 }
 
 func homeHeader(text string) map[string]any {
 	return map[string]any{"type": "header", "text": map[string]any{"type": "plain_text", "text": text}}
 }
 
-// homeBound collapses whitespace and caps the text at homeTextLimit runes.
+// homeBound strips control and format runes, collapses whitespace and caps the text at
+// homeTextLimit runes.
 func homeBound(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			return ' '
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, s)
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > homeTextLimit {
 		s = string(r[:homeTextLimit]) + "..."
@@ -187,7 +303,52 @@ func homeBound(s string) string {
 	return s
 }
 
-// homeURL is u when it is safe inside <url|label>: https, a host, and none of < > | or whitespace.
+// homeMrkdwn neutralizes untrusted text for safe inclusion inside Slack mrkdwn: bounded to one
+// line, with &, <, >, *, _, ~ and ` escaped so untrusted titles, repo names or descriptions can
+// never inject mentions, links or broken formatting.
+func homeMrkdwn(s string) string {
+	return homeMrkdwnReplacer.Replace(homeBound(s))
+}
+
+// homeCleanNeed turns a needs/v1 item into a concise, human-readable line with no raw or
+// half-truncated CLI command tails (such as ", or run `gh api ...").
+func homeCleanNeed(n HomeNeed) string {
+	what := strings.TrimSpace(n.What)
+	if n.PR > 0 && !strings.HasPrefix(what, "first ") {
+		switch {
+		case n.Approve || strings.Contains(what, "gh api"):
+			return fmt.Sprintf("PR #%d · approve the head you read on the PR page", n.PR)
+		case n.Kind == "merge" && strings.Contains(what, "gh pr merge"):
+			return fmt.Sprintf("PR #%d · merge with bypass rules on the PR page", n.PR)
+		case n.Kind == "review" && (what == "" || strings.HasPrefix(what, "a maintainer reviews PR #")):
+			return fmt.Sprintf("PR #%d · review requested", n.PR)
+		}
+	}
+	cleaned := strings.TrimSpace(homeCLITailRE.ReplaceAllString(what, ""))
+	cleaned = strings.TrimSpace(strings.TrimRight(cleaned, ",;:"))
+	if cleaned != "" {
+		return cleaned
+	}
+	if action := strings.TrimSpace(n.Action); action != "" {
+		return action
+	}
+	if n.PR > 0 {
+		return fmt.Sprintf("PR #%d", n.PR)
+	}
+	if n.Issue > 0 {
+		return fmt.Sprintf("Issue #%d", n.Issue)
+	}
+	return "Action needed"
+}
+
+func homeRepoShort(repo string) string {
+	if _, name, ok := strings.Cut(repo, "/"); ok && name != "" {
+		return name
+	}
+	return repo
+}
+
+// homeURL is u when it is safe inside <url|label> or a button url: https, a host, and none of < > | or whitespace.
 func homeURL(u string) string {
 	if !strings.HasPrefix(u, "https://") || len(u) == len("https://") || strings.ContainsAny(u, "<>| \t\r\n") {
 		return ""
@@ -213,6 +374,22 @@ func (h Home) link(u, room string) string {
 	return h.roomURL(room)
 }
 
+// projectURL is the Room UI project page of a well-formed project id, "" otherwise.
+func (h Home) projectURL(id string) string {
+	if b := h.base(); b != "" && homeRoomRE.MatchString(id) {
+		return b + "/projects/" + id
+	}
+	return ""
+}
+
+// projectLink is the Room UI link of a project: its own URL when safe, else its project page.
+func (h Home) projectLink(u, id string) string {
+	if v := homeURL(u); v != "" {
+		return v
+	}
+	return h.projectURL(id)
+}
+
 // threadURL is the Slack permalink of a well-formed channel and thread ts, "" otherwise.
 func homeThreadURL(channel, ts string) string {
 	if !homeChannelRE.MatchString(channel) || !homeTSRE.MatchString(ts) {
@@ -233,45 +410,104 @@ func (h Home) blocks(repos chat.Repos, act HomeActivity, degraded bool) []map[st
 		}
 		return append(out, homeSection(msg))
 	}
+	base := h.base()
+	var openMakuBtn map[string]any
+	if base != "" {
+		openMakuBtn = homeLinkButton("home_open_maku", "Open Maku", base)
+	}
+	identity := "Linked."
 	if repos.Login != "" {
-		out = append(out, homePlain("Linked as "+homeBound(repos.Login)+" on GitHub."))
-	} else {
-		out = append(out, homePlain("Linked."))
+		identity = "Linked as " + homeBound(repos.Login) + " on GitHub."
 	}
+	out = append(out, homePlainWithAccessory(identity, openMakuBtn))
 	if degraded {
-		return append(out, homePlain("Activity unavailable just now; reload this tab in a moment."))
+		return append(out, homeDivider(), homePlain("Activity unavailable just now; reload this tab in a moment."))
 	}
-	uiLink := ""
-	if b := h.base(); b != "" {
-		uiLink = "<" + b + "|Room UI>"
-	}
+	out = append(out, homeDivider())
 
 	needs := act.Needs
 	more := max(act.NeedsMore, 0)
 	if len(needs) > homeMaxNeeds {
 		needs, more = needs[:homeMaxNeeds], more+len(needs)-homeMaxNeeds
 	}
-	out = append(out, homeSection("*Needs you*"))
-	if len(needs) == 0 {
-		out = append(out, homePlain("Nothing waits on you."))
+	if len(needs) > 0 {
+		out = append(out, homeSection(fmt.Sprintf("*Needs you (%d)*", len(needs)+more)))
+	} else {
+		out = append(out, homeSection("*Needs you*"), homeContextPlain("Nothing waits on you."))
 	}
-	for _, n := range needs {
-		out = append(out, homePlain("- "+homeBound(n.What)))
-		var links []string
+	for i, n := range needs {
+		text := "*" + homeMrkdwn(homeCleanNeed(n)) + "*"
+		var sub []string
+		if n.Repository != "" {
+			sub = append(sub, homeMrkdwn(n.Repository))
+		}
+		if homeRoomRE.MatchString(n.Room) {
+			sub = append(sub, n.Room)
+		}
+		if len(sub) > 0 {
+			text += "\n" + strings.Join(sub, " · ")
+		}
+		var btn map[string]any
 		if u := h.link(n.URL, n.Room); u != "" {
-			links = append(links, "<"+u+"|Room UI>")
+			btn = homeLinkButton(fmt.Sprintf("home_open_need_%d", i), "Open room", u)
 		}
-		if u := homeThreadURL(n.Channel, n.Thread); u != "" {
-			links = append(links, "<"+u+"|Slack thread>")
-		}
-		if len(links) > 0 {
-			out = append(out, homeLinks(strings.Join(links, " | ")))
+		out = append(out, homeSectionWithAccessory(text, btn))
+		if tu := homeThreadURL(n.Channel, n.Thread); tu != "" {
+			out = append(out, homeLinks("<"+tu+"|Slack thread>"))
 		}
 	}
 	if more > 0 {
-		out = append(out, homePlain(fmt.Sprintf("and %d more in the Room UI.", more)))
-		if uiLink != "" {
-			out = append(out, homeLinks(uiLink))
+		line := fmt.Sprintf("and %d more in the Room UI.", more)
+		if base != "" {
+			out = append(out, homeLinks(line+" · <"+base+"|Room UI>"))
+		} else {
+			out = append(out, homeContextPlain(line))
+		}
+	}
+
+	if len(act.Projects) > 0 {
+		var openProjects []HomeProject
+		restrictedProjects := 0
+		for _, p := range act.Projects {
+			if p.Restricted {
+				restrictedProjects++
+			} else if len(openProjects) < homeMaxProjects {
+				openProjects = append(openProjects, p)
+			}
+		}
+		out = append(out, homeDivider(), homeSection("*Open projects*"))
+		for i, p := range openProjects {
+			title := p.Title
+			if title == "" {
+				title = p.ID
+			}
+			meta := []string{fmt.Sprintf("%d/%d done", p.Done, p.Total)}
+			switch {
+			case p.ApprovedMicroUSD > 0:
+				meta = append(meta, fmt.Sprintf("%s of %s", slackDollars(p.SpentMicroUSD), slackDollars(p.ApprovedMicroUSD)))
+			case p.SpentMicroUSD > 0:
+				meta = append(meta, slackDollars(p.SpentMicroUSD))
+			}
+			if p.NeedsYou > 0 {
+				meta = append(meta, fmt.Sprintf("%d needs you", p.NeedsYou))
+			}
+			if p.Repository != "" {
+				meta = append(meta, homeMrkdwn(homeRepoShort(p.Repository)))
+			}
+			text := "*" + homeMrkdwn(title) + "*\n" + strings.Join(meta, " · ")
+			var btn map[string]any
+			if u := h.projectLink(p.URL, p.ID); u != "" {
+				btn = homeLinkButton(fmt.Sprintf("home_open_project_%d", i), "Open", u)
+			}
+			out = append(out, homeSectionWithAccessory(text, btn))
+		}
+		if restrictedProjects > 0 {
+			line := fmt.Sprintf("%d restricted project(s): open them in the Room UI.", restrictedProjects)
+			if base != "" {
+				out = append(out, homeLinks(line+" · <"+base+"|Room UI>"))
+			} else {
+				out = append(out, homeContextPlain(line))
+			}
 		}
 	}
 
@@ -285,25 +521,62 @@ func (h Home) blocks(repos chat.Repos, act HomeActivity, degraded bool) []map[st
 		}
 	}
 	restricted = max(restricted, act.RestrictedCount)
-	out = append(out, homeSection("*Open rooms*"))
-	if len(open) == 0 && restricted == 0 {
-		out = append(out, homePlain("No open rooms."))
+	out = append(out, homeDivider())
+	if len(open) > 0 {
+		out = append(out, homeSection(fmt.Sprintf("*Open rooms (%d)*", len(open))))
+	} else {
+		out = append(out, homeSection("*Open rooms*"))
 	}
-	for _, r := range open {
-		name := r.Room
-		if r.Title != "" {
-			name = r.Title
+	if len(open) == 0 && restricted == 0 {
+		out = append(out, homeContextPlain("No open rooms."))
+	}
+	for i, r := range open {
+		name := r.Title
+		if name == "" {
+			name = r.Room
 		}
-		out = append(out, homePlain("- "+homeBound(name)))
+		text := "*" + homeMrkdwn(name) + "*"
+		var meta []string
+		if r.Repository != "" {
+			meta = append(meta, homeMrkdwn(r.Repository))
+		}
+		if r.Phase != "" {
+			meta = append(meta, homeMrkdwn(r.Phase))
+		}
+		if len(meta) > 0 {
+			text += "\n" + strings.Join(meta, " · ")
+		}
+		var btn map[string]any
 		if u := h.link(r.URL, r.Room); u != "" {
-			out = append(out, homeLinks("<"+u+"|Room UI>"))
+			btn = homeLinkButton(fmt.Sprintf("home_open_room_%d", i), "Open", u)
 		}
+		out = append(out, homeSectionWithAccessory(text, btn))
 	}
 	if restricted > 0 {
-		out = append(out, homePlain(fmt.Sprintf("%d restricted room(s): open them in the Room UI.", restricted)))
-		if u := h.base(); u != "" {
-			out = append(out, homeLinks("<"+u+"|Room UI>"))
+		line := fmt.Sprintf("%d restricted room(s): open them in the Room UI.", restricted)
+		if base != "" {
+			out = append(out, homeLinks(line+" · <"+base+"|Room UI>"))
+		} else {
+			out = append(out, homeContextPlain(line))
 		}
 	}
-	return append(out, homePlain("Send me a DM to start a task or ask where one stands."))
+
+	footer := []map[string]any{
+		homeDivider(),
+		homeContextPlain("Send me a DM to start a task or ask where one stands."),
+	}
+	return capHomeBlocks(out, footer)
+}
+
+// capHomeBlocks ensures the published App Home stays within Slack's 100-block maximum while
+// keeping the footer intact and avoiding a trailing duplicate divider.
+func capHomeBlocks(body, footer []map[string]any) []map[string]any {
+	maxBody := homeMaxBlocks - len(footer)
+	if len(body) > maxBody {
+		body = body[:maxBody]
+		for len(body) > 0 && body[len(body)-1]["type"] == "divider" {
+			body = body[:len(body)-1]
+		}
+	}
+	return append(body, footer...)
 }
