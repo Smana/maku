@@ -1883,6 +1883,11 @@ new file mode 100644
 +careful implementer.judge none -> evidence
 +careful implementer.maxRounds none -> 2`
 +	)
++	releases, err := shippedReleases()
++	if err != nil {
++		t.Fatal(err)
++	}
++	latestRelease := releases[len(releases)-1].Version
 +	for name, tc := range map[string]struct{ file, want string }{
 +		"nothing written": {"", described},
 +		"only a model of careful": {"workflows: {careful: {models: {reviewer: tier-frontier}}}\n", `careful description none -> Planned first, judged before review. For wide or unclear tasks.
@@ -1909,8 +1914,8 @@ new file mode 100644
 +			var got []string
 +			for _, ch := range changes {
 +				got = append(got, fmt.Sprintf("%s %s %s -> %s", ch.Workflow, ch.Key, ch.From, ch.To))
-+				if ch.Release != "v0.68.0" {
-+					t.Errorf("%s %s changed in %q", ch.Workflow, ch.Key, ch.Release)
++				if ch.Release != latestRelease {
++					t.Errorf("%s %s changed in %q, want %q", ch.Workflow, ch.Key, ch.Release, latestRelease)
 +				}
 +			}
 +			if s := strings.Join(got, "\n"); s != tc.want {
@@ -2387,13 +2392,14 @@ new file mode 100644
 +}
 +
 +// under is c with the shipped workflows of release r in place of this one's.
++// Do not mutate def.StallSteps on a user-written loops.default row: doing so fabricates a
++// tier-light judge when simulating legacy releases (e.g. --since v0.67.0).
 +func (c *Config) under(r shippedRelease) *Config {
 +	past := *c
 +	def, ok := c.written.loops["default"]
 +	if !ok {
 +		def = r.Loops["default"]
 +	}
-+	def.StallSteps = cmp.Or(def.StallSteps, r.Loops["default"].StallSteps)
 +	past.Loops = maps.Clone(c.Loops)
 +	past.Loops["default"] = def
 +	past.HarnessProfiles = overShipped(c.written.workflows, shippedBases(r.Workflows, c.written.loops, c.canSplit()))
@@ -3648,11 +3654,21 @@ A `loops` row that names a model for `triager` is the other way to give a scoper
  		"a budget":             {"workflows: {careful: {budget: standard}}", false},
  		"the stall steps":      {"loops: {default: {stallSteps: 90}}", false},
  		"a row's model":        {"loops: {careful: {models: {reviewer: {standard: gemini-standard}}}}", false},
-+		"its scoper's model, from a triager's row":    {"loops: {default: {models: {triager: {standard: gemini-standard}}}}", false},
-+		"a triager's row, but its scoper has a model": {"workflows: {careful: {models: {scoper: gemini-standard}}}\nloops: {default: {models: {triager: {standard: gemini-standard}}}}", false},
++		"its scoper's model, from a triager's row": {"loops: {default: {models: {triager: {standard: gemini-standard}}}}", false},
  	} {
  		t.Run(name, func(t *testing.T) {
  			if got := mustParse(t, metered+tc.file+"\n").WorkflowHash(WorkflowCareful); (got == was) != tc.same {
++				t.Fatalf("it was %s, it is %s", was, got)
++			}
++		})
++	}
++	t.Run("a triager's row, but its scoper has a model", func(t *testing.T) {
++		base := mustParse(t, metered+"workflows: {careful: {models: {scoper: gemini-standard}}}\n").WorkflowHash(WorkflowCareful)
++		withTriager := mustParse(t, metered+"workflows: {careful: {models: {scoper: gemini-standard}}}\nloops: {default: {models: {triager: {standard: gemini-standard}}}}\n").WorkflowHash(WorkflowCareful)
++		if withTriager != base {
++			t.Fatalf("triager row changed hash when scoper already has a model: %s vs %s", withTriager, base)
++		}
++	})
 --- a/internal/factory/reconciler/models_test.go
 +++ b/internal/factory/reconciler/models_test.go
 @@ -178,6 +178,37 @@ func TestPinModelForEveryRole(t *testing.T) {

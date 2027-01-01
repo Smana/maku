@@ -321,7 +321,7 @@ new file mode 100644
 +		VALUES ($1, $2, $3, $4)
 +		ON CONFLICT (handoff, slice) DO UPDATE SET claimed_until = EXCLUDED.claimed_until
 +			WHERE h.issue IS NULL AND h.claimed_until <= EXCLUDED.tried_at
-+		RETURNING tried_at, tried_at < $3`, handoff, slice, now.UTC(), until.UTC()).Scan(&since, &again)
++		RETURNING tried_at, xmax <> 0`, handoff, slice, now.UTC(), until.UTC()).Scan(&since, &again) // xmax <> 0 is true on UPDATE even on a same-microsecond release+reclaim
 +	switch {
 +	case errors.Is(err, pgx.ErrNoRows):
 +		return time.Time{}, false, nil

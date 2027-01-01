@@ -439,7 +439,7 @@ GitHub answers a transferred issue with its new number. A dependency may be a pu
 -	Closed bool   // issue state is "closed"
 -	Reason string // GitHub state_reason (e.g. "completed", "not_planned"), lowercased
 +	Gone   bool // GitHub answered 404 or 410 (deleted or no longer visible)
-+	Moved  bool // GitHub answered with another number: the issue was transferred to another repository
++	Moved  bool // GitHub answered with another number or repository: the issue was transferred to another repository
 +	Closed bool // issue state is "closed"
 +	// Reason is GitHub's state_reason (e.g. "completed", "not_planned"), lowercased. A pull request
 +	// has none: it reads "completed" once merged, and "not_planned" when closed without merging.
@@ -448,8 +448,25 @@ GitHub answers a transferred issue with its new number. A dependency may be a pu
 @@ -766,3 +769,4 @@ func (g *GitHub) IssueState(ctx context.Context, number int) (IssueStatus, error
  	}
 -	return IssueStatus{
++	// Detect both different-number and same-number cross-repo transfers (GitHub's 301, followed):
++	// compare repository from iss.GetRepositoryURL() (or resp.Request.URL) case-insensitively against g.owner+"/"+g.name.
++	wantRepo := g.owner + "/" + g.name
++	moved := iss.GetNumber() != 0 && iss.GetNumber() != number
++	if !moved {
++		if repoURL := iss.GetRepositoryURL(); repoURL != "" {
++			if i := strings.Index(repoURL, "/repos/"); i >= 0 {
++				moved = !strings.EqualFold(strings.TrimSuffix(repoURL[i+len("/repos/"):], "/"), wantRepo)
++			}
++		} else if resp != nil && resp.Request != nil && resp.Request.URL != nil {
++			if rest, ok := strings.CutPrefix(resp.Request.URL.Path, "/repos/"); ok {
++				if parts := strings.Split(rest, "/"); len(parts) >= 2 {
++					moved = !strings.EqualFold(parts[0]+"/"+parts[1], wantRepo)
++				}
++			}
++		}
++	}
 +	st := IssueStatus{
-+		Moved:    iss.GetNumber() != 0 && iss.GetNumber() != number, // GitHub's 301, followed
++		Moved:    moved,
  		Closed:   strings.EqualFold(iss.GetState(), "closed"),
 @@ -771,3 +775,10 @@ func (g *GitHub) IssueState(ctx context.Context, number int) (IssueStatus, error
  		ClosedBy: iss.GetClosedBy().GetLogin(),
@@ -5368,8 +5385,8 @@ The reference is the issue's own text, so the pattern lets through only a reposi
 @@ -336,23 +336,22 @@ var (
  	dependsOnMarkerRE = regexp.MustCompile(`(?i)<!--\s*maku\s+depends-on:\s*([^>]+?)\s*-->`)
 -	dependsOnIssueRE  = regexp.MustCompile(`#([1-9][0-9]*)`)
-+	// A name glued to the # is a repository's: owner/name, 140 characters at most.
-+	dependsOnIssueRE = regexp.MustCompile(`([A-Za-z0-9._/-]{0,140})#([1-9][0-9]*)`)
++	// A name glued to the # is a repository's: owner/name, 140 characters at most; issue digits bounded to 9.
++	dependsOnIssueRE = regexp.MustCompile(`([A-Za-z0-9._/-]{0,140})#([1-9][0-9]{0,8})`)
  )
  
 -// ParseDependsOn extracts issue dependencies from hidden `<!-- maku depends-on: #12, #13 -->`

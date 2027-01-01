@@ -699,7 +699,7 @@ new file mode 100644
 +		"someone who writes, and is no starter":     {user: "dev2", others: 1},
 +		"someone who reads":                         {user: "dev3", others: 1},
 +		"the factory serves neither repository":     {user: "dev1", err: runrequest.ErrRefused{Status: http.StatusNotFound, Reason: "not_found"}, others: 1},
-+		"the factory does not answer":               {user: "dev1", err: errors.New("down"), controls: true, start: 1, needs: 1},
++		"the factory does not answer":               {user: "dev1", err: errors.New("down"), others: 1}, // fails closed so knowsAmounts never leaks private spend on transient errors
 +	} {
 +		t.Run(name, func(t *testing.T) {
 +			e, _ := starters(t, &fakeCatalogue{err: tc.err, byUser: map[string]bool{"tok-dev1": true}})
@@ -969,7 +969,8 @@ new file mode 100644
 +		view.Paused = &projectwire.Act{By: rec.Paused.By, At: rec.Paused.At.UTC()}
 +	}
 +	for i := range p.Status.Members {
-+		if pending(p, i, places[i]) {
++		m := p.Status.Members[i]
++		if (view.MayControl || v.sees(m.Repository, m.Issue)) && pending(p, i, places[i]) {
 +			view.Pending++
 +		}
 +	}
@@ -1293,8 +1294,8 @@ new file mode 100644
 +}
 +
 +// mayStartTasks is the factory's rule for p on repository: GitHub lets them write there, and the factory names them a
-+// maintainer, or a starter. While the factory does not answer, GitHub's word is enough: the factory decides at the
-+// press. An error means that GitHub's word could not be had.
++// maintainer, or a starter. Fails closed on transient factory errors so knowsAmounts never leaks private-member spend
++// to a writer who is not a maintainer/starter.
 +func (s *Server) mayStartTasks(ctx context.Context, p authn.Principal, repository string) (bool, error) {
 +	writes, err := s.writesRepository(ctx, repository, p)
 +	if err != nil || !writes {
@@ -1306,7 +1307,7 @@ new file mode 100644
 +	case errors.As(err, &refused):
 +		return false, nil
 +	case err != nil:
-+		return true, nil
++		return false, err
 +	}
 +	return c.Maintainer || c.Starter, nil
 +}

@@ -402,7 +402,8 @@ And a workflow names its next one only where a failed task really moves: not whe
 -	if p.StepUp != "" {
 -		out.StepUp = p.StepUp
 +	if mode := rc.StepUpMode(); mode != "off" {
-+		out.StepUp, out.StepUpAsks = p.StepUp, mode == "ask"
++		out.StepUp = p.StepUp
++		out.StepUpAsks = mode == "ask" && (p.StepUp != "" || p.Escalation != nil)
  		if cfg.IsWorkflow(p.StepUp) {
  			out.StepUpCeilingUSD = cfg.Tiers[cfg.TaskTier(rc, p.StepUp, tier)].TaskUSD
  		}
@@ -452,7 +453,9 @@ And a workflow names its next one only where a failed task really moves: not whe
 +		case "implementer":
 +			st.Rounds = 0
 +			if s.Judge != "" { // only its judge sends the work back
-+				st.Rounds = cfg.LoopFor(cfg.RowFor(name, p)).Continuations
++				if lp := cfg.LoopFor(cfg.RowFor(name, p)); lp != nil {
++					st.Rounds = lp.Continuations
++				}
 +			}
 +		}
 +		out = append(out, st)

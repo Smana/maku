@@ -2101,14 +2101,15 @@ new file mode 100644
 +func (v *Versions) since(ctx context.Context, w Work) ([]*record, error) {
 +	var out []*record
 +	for _, rec := range v.all {
-+		after := !rec.tag.Committed.Before(w.At.Add(-clocks))
 +		if w.Commit == "" {
-+			var err error
-+			if after, err = v.taggedAfter(ctx, rec, w.At); err != nil {
++			after, err := v.taggedAfter(ctx, rec, w.At)
++			if err != nil {
 +				return nil, err
 +			}
-+		}
-+		if !after {
++			if !after {
++				continue // v.all is sorted by commit time, not tag-creation time
++			}
++		} else if rec.tag.Committed.Before(w.At.Add(-clocks)) {
 +			break
 +		}
 +		out = append(out, rec)
@@ -4214,17 +4215,32 @@ While a project runs, phase 2 takes the issues that no Start covers out of the s
  }
  
 +// releaser is whether p may push a tag to a repository that projects wait for, which is what makes a release:
-+// write access on GitHub, a question the read of it has answered. What GitHub cannot say is no.
++// write access on GitHub, bounded by accessWait and roomRepoCheckLimit. What GitHub cannot say is no.
 +func (s *Server) releaser(ctx context.Context, p authn.Principal, projects []factoryv1.Project) func(repository string) bool {
-+	may := map[string]bool{}
-+	for _, repo := range toRelease(projects) {
-+		ok, err := s.writesRepository(ctx, repo, p)
-+		if err != nil {
-+			s.log().Warn("who may release is unverified, so nobody is asked", "repository", repo, errAttr(err))
-+		}
-+		may[repo] = ok
++	repos := toRelease(projects)
++	if len(repos) == 0 {
++		return func(string) bool { return false }
 +	}
-+	return func(repo string) bool { return may[repo] }
++	actx, cancel := context.WithTimeout(ctx, accessWait)
++	defer cancel()
++	allowed := make([]bool, len(repos))
++	var g errgroup.Group
++	g.SetLimit(roomRepoCheckLimit)
++	for i, repo := range repos {
++		g.Go(func() error {
++			ok, err := s.writesRepository(actx, repo, p)
++			if err != nil {
++				s.log().Warn("who may release is unverified, so nobody is asked", "repository", repo, errAttr(err))
++			}
++			allowed[i] = ok
++			return nil
++		})
++	}
++	_ = g.Wait()
++	return func(repo string) bool {
++		i := slices.Index(repos, repo)
++		return i >= 0 && allowed[i]
++	}
 +}
 +
  // namedRepos is every repository p's page may name: projectRepos', then those of the issues its members wait
@@ -4443,6 +4459,9 @@ new file mode 100644
  		return unstarted(m, room, say)
 -	case projectwire.ReasonCircle, projectwire.ReasonHidden, projectwire.ReasonBlocked:
 +	case projectwire.ReasonCircle, projectwire.ReasonHidden, projectwire.ReasonBlocked, projectwire.ReasonRelease:
++		if why == projectwire.ReasonRelease && !slices.ContainsFunc(at.By, func(b v1alpha1.ProjectBlocker) bool { return v.sees(b.Repository, b.Issue) }) {
++			why = projectwire.ReasonBlocked // never leak release-waiting state when all blockers are unreadable
++		}
  		return why, say(summary.KindWaiting, "⏳", heldBy(m, at, v))
  	case "":
  		switch {

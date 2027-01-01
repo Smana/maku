@@ -6734,7 +6734,7 @@ The broker's loader already uses the factory's config package, so one error serv
 +++ b/charts/maku-factory/templates/configmap.yaml
 @@ -9,2 +9,5 @@
  {{- end -}}
-+{{- if hasKey $cfg "coordination" -}}
++{{- if and (hasKey $cfg "coordination") (not (kindIs "invalid" (index $cfg "coordination"))) -}}
 +{{- fail "config.coordination was removed: a project groups the issues of one feature across repositories. Remove the block (https://maku.build/docs/operate/upgrading/#coordination-removed)" -}}
 +{{- end -}}
  {{- /* v4 step 8 (D8): the ZITADEL reader is removed; the broker's GitHub account links are the only

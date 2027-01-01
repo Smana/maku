@@ -402,15 +402,23 @@ new file mode 100644
 +	if resp.Header.Get("Link") != "" {
 +		return false
 +	}
-+	var items []json.RawMessage
-+	if json.Unmarshal(body, &items) != nil {
-+		return true // no list
-+	}
 +	page := 30 // GitHub's own, when the URL names none
-+	if n, err := strconv.Atoi(req.URL.Query().Get("per_page")); err == nil {
++	if n, err := strconv.Atoi(req.URL.Query().Get("per_page")); err == nil && n > 0 {
 +		page = n
 +	}
-+	return len(items) < page
++	var items []json.RawMessage
++	if json.Unmarshal(body, &items) == nil {
++		return len(items) < page
++	}
++	// Object-wrapped paginated endpoints (e.g. CommitChecks' {"total_count":100,"check_runs":[...]}):
++	// never cache when total_count is at least a full page.
++	var wrapped struct {
++		TotalCount *int `json:"total_count"`
++	}
++	if json.Unmarshal(body, &wrapped) == nil && wrapped.TotalCount != nil {
++		return *wrapped.TotalCount < page
++	}
++	return true // no list
 +}
 ````
 
@@ -813,6 +821,7 @@ git commit -m "fix(factory): a repeated read of GitHub is free"
  }
 +
 +// Every answer states what is left of the hourly allowance, a 304 and a GraphQL one included.
++// Note: the GraphQL stub below uses issueOrPullRequest, which depends on PR2's query in subissues.go.
 +func TestWhatIsLeftOfTheAllowanceIsHeard(t *testing.T) {
 +	mux := http.NewServeMux()
 +	answer := func(w http.ResponseWriter, resource, left string) {

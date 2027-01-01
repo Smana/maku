@@ -3532,9 +3532,12 @@ new file mode 100644
 +// startedWorkflow is the workflow a label names on a project's issue, "" for none. The page showed it, with its
 +// ceiling, to whoever pressed Start: the choice is theirs, whoever put the label on.
 +func startedWorkflow(labels []string) string {
++	const prefix = "workflow:"
 +	for _, l := range labels {
-+		if name, ok := strings.CutPrefix(l, "workflow:"); ok && workflowName.MatchString(name) {
-+			return name
++		if len(l) >= len(prefix) && strings.EqualFold(l[:len(prefix)], prefix) {
++			if name := strings.ToLower(l[len(prefix):]); workflowName.MatchString(name) {
++				return name
++			}
 +		}
 +	}
 +	return ""
@@ -4652,9 +4655,13 @@ new file mode 100644
 +	switch at := projectorder.Order(pr.Status.Members)[i]; at.Why {
 +	case projectwire.ReasonCircle:
 +		for _, b := range at.By {
-+			if b.Issue != pr.Status.Members[i].Issue || b.Repository != pr.Status.Members[i].Repository {
++			if b.Issue != pr.Status.Members[i].Issue || !strings.EqualFold(b.Repository, pr.Status.Members[i].Repository) {
 +				return awaited(t, dependency.Issue{Repository: b.Repository, Number: int(b.Issue), Why: v1alpha1.WaitCircle})
 +			}
++		}
++		if len(at.By) > 0 { // self-cycle fallback
++			b := at.By[0]
++			return awaited(t, dependency.Issue{Repository: b.Repository, Number: int(b.Issue), Why: v1alpha1.WaitCircle})
 +		}
 +	case projectwire.ReasonHidden:
 +		return &v1alpha1.WaitsFor{Why: v1alpha1.WaitHidden}
@@ -7800,6 +7807,8 @@ new file mode 100644
 +	}
 +	s.actOnProject(w, r, p, "add", nil, func(pr *factoryv1.Project, by string) error {
 +		switch approved := projectstart.Approved(pr.Status.Record); {
++		case pr.Status.State == factoryv1.ProjectClosed:
++			return errProjectChanged
 +		case approved == in.ApprovedMicroUSD+in.AmountMicroUSD:
 +			return nil
 +		case approved != in.ApprovedMicroUSD || approved == 0: // a stopped project needs a Start, not money

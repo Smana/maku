@@ -57,7 +57,7 @@ flowchart LR
 
 | Phase | On the page | Under it |
 |---|---|---|
-| 2, how it has done | Two lines in `workflowCard`, after the stages (`.workflow-line`) and before the sentence about the next workflow (`.workflow-elsewhere`) | A field on `offer.Workflow`, filled by `catalogue.Workflows`, whose `readable` argument already holds the repositories that the figures may cover |
+| 2, how it has done | Two lines in `workflowCard`, after the stages (`.workflow-line`) and before the sentence about the next workflow (`.workflow-elsewhere`) | A field on `offer.Workflow`, filled by `stages.Results` via `(*Server).addResults`, which filters tasks to the caller's `readable` repositories |
 | 3, trying a change | The right half of an open stage: `stagePanel` returns its settings, then one paragraph that says where to write a change. The form and the YAML take the place of that paragraph | `WorkflowSetting.Key`, `Stage` and `Name` say what to write for each setting. `POST /api/workflows/dry-run` and `(*Config).CompileCandidate` check it |
 
 ## File map

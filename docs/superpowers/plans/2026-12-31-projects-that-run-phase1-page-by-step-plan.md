@@ -88,6 +88,8 @@ A blocker that was dropped or reverted still holds what comes after it, as it do
 
 ## Task 1: Read what blocks an issue
 
+> **Phase 0 check:** Before implementing Task 1, verify Phase 0's `counted, listed` probe result on GitHub (especially for cross-repository private blockers where the App's token covers one repository at a time) so `SubIssue.Blockers` vs `Blockers(...)` matches GitHub's observed behavior.
+
 GitHub already counts an issue's blockers in the answer that lists the sub-issues. One query then names them, for all the issues of one repository at once.
 
 **Files:**
@@ -4982,7 +4984,7 @@ Close "First" as completed. A minute later step 1 is one line, and "Second" read
 
 | Phase | Where |
 |---|---|
-| 2: Start, the amount, pause | **The record** goes in `Project.status`. `synced` (`internal/factory/project/status.go`) keeps only the conditions and `observedAt` of the stored status, so it must carry the record over. **The decision** asks `projectorder.Order` about the links, and computes no order of its own: an empty `Why` means that no link holds the issue back. **The reasons** join the closed list as `paused`, `amount`, `tomorrow` and `queued`; `not_started` is then checked first, as in the spec's table. **The page** has one place at the top for the amount, Start and Pause, the summary line, and one place per issue for a button, after the status line of its card. The list of issues added later goes between the steps and the last line (`projectBody`) |
+| 2: Start, the amount, pause | **The record** goes in `Project.status`. `synced` (`internal/factory/project/status.go`) keeps only the conditions and `observedAt` of the stored status, so it must carry the record over. **The decision** asks `projectorder.Order` about the links, and computes no order of its own: an empty `Why` means that no link holds the issue back. **The reasons** join the closed list as `paused`, `amount`, `tomorrow` and `next`; `not_started` is then checked first, as in the spec's table. **The page** has one place at the top for the amount, Start and Pause, the summary line, and one place per issue for a button, after the status line of its card. The list of issues added later goes between the steps and the last line (`projectBody`) |
 | 3: releases, the handover | A release is a step of its own: `Step` gains a kind. A blocker that is merged and not yet in a version gets a fourth word beside `done`, `dropped` and `reverted`, so `Order` holds what comes after it without a change. `maku project` already passes over a step with nothing to show |
 | 4: one handoff for several repositories | The approval page gives its planned issues to `projectorder.Order`, and so shows the same steps before anything is filed |
 

@@ -69,7 +69,7 @@ Once its settings have changed, the row has two lines:
 - A new model behind the same name is not a change: Maku doesn't see it. Nor is another model for a budget (`tiers`): the hash covers the workflow's
   own settings. The reader page says both.
 - With fewer than 80 tasks on either side of a change, the second line has no percentage and ends with "Too few tasks to compare": even 20 points
-  of difference can be chance. With fewer than 20 tasks in all, the row shows no percentage either.
+  of difference can be chance. With fewer than 20 tasks in all, the row shows no percentage either and also ends with "Too few tasks to compare."
 - When more than half of a workflow's tasks failed in another one first, its row says "It gets the harder tasks", so nobody ranks it against the one
   before it. On that record: 36 of 42 in `careful`, none in `standard`.
 - The numbers cover only the repositories you can read, and the page says so.
@@ -91,8 +91,8 @@ The implementer's model and effort have no control here: they follow the budget,
 ## API
 
 `GET /api/workflows`, served from the factory's `GET /v1/workflows`: each workflow's stages with every setting and its origin, its ceiling, its next
-workflow, where it is the default, and its results for the viewer's repositories. Any signed-in person who can read one repository may call it.
-`POST /api/workflows/dry-run` accepts the short form and answers with the refusal's own words.
+workflow, where it is the default, stage `choices` for the try-a-change panel, and its results for the viewer's repositories. Any signed-in person who can read one repository may call it.
+`POST /api/workflows/dry-run` backs the try-a-change panel: it accepts the short form and answers with the estimate, rendered YAML, or the refusal's own words.
 
 ## Phases
 

@@ -301,7 +301,7 @@ a repeat read free.
 
 ## Tests that prove it
 
-| Part | Test |
+| Section | Test |
 |---|---|
 | 1 | GitHub fails at the third slice, then Start twice more: three issues in all. Two presses at once: one set |
 | 2 | One case per row of the table, for a task and for a split part. A revert by Maku and one by GitHub's button. The project page links to the room |

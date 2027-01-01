@@ -493,12 +493,16 @@ new file mode 100644
 +    }
 +  };
 +  // instead is the page when there is no plan to show: it is gone, or the viewer's account is not linked.
++  let gone = false;
 +  const instead = (error?: string): boolean => {
 +    const page = error === "handoff_expired" ? emptyState({ title: "No such plan", action: el("a", { href: "/projects", textContent: "All projects" }),
 +      body: "A plan is for the person who asked for it, and is kept for 24 hours. Ask your coding agent to hand it off again." })
 +      : error === "not_linked" ? emptyState({ title: "Link your GitHub account", action: el("a", { href: "/link/github", textContent: "Link your GitHub account" }),
 +        body: "Maku reads there what you may start. Then open this page again." }) : undefined;
-+    if (page) shell.main.replaceChildren(page);
++    if (page) {
++      gone = true;
++      shell.main.replaceChildren(page);
++    }
 +    return !!page;
 +  };
 +  const first = await send<PlanCheck>(CHECK, {}, (why) => `This plan is unavailable: ${why}.`);
@@ -1663,12 +1667,14 @@ Expected: 5 tests fail. Four find no choice on the page, such as `Cannot set pro
 +  // Changes go one after the other: each makes a new plan of the one before. Nothing starts until the last is in.
 +  let last = Promise.resolve();
 +  const change = (c: Change) => {
++    if (gone) return;
 +    changing++;
 +    startBtn.disabled = true;
 +    word = {};
 +    last = last.then(async () => {
++      if (gone) return;
 +      const sent = await send<PlanCheck>(CHECK, c, (why) => `The plan is not changed: ${why}. Try again.`);
-+      if (instead(sent.error)) return;
++      if (gone || instead(sent.error)) return;
 +      v = sent.is ?? v;
 +      if (sent.message) word = { text: sent.message, bad: true };
 +      if (--changing > 0) return;

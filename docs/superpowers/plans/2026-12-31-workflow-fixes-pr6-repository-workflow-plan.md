@@ -987,7 +987,11 @@ new file mode 100644
 +		if err := choices.read(repo, path, body); err != nil {
 +			_, kept := choices.of(repo)
 +			files.RecordInvalid(ctx, repo, repofiles.FileWorkflow, path, err.Error(), kept)
-+			sha = "" // a restart reads the last file whose block was good, so that one stays recorded
++			// Only clear sha when a prior valid file already exists; a first-read invalid workflow
++			// must still record its fence blob so restarts do not lose fence ownership.
++			if _, had := files.LastValid(repo, path); kept || had {
++				sha = ""
++			}
 +		} else {
 +			files.RecordValid(ctx, repo, repofiles.FileWorkflow, path, "", "")
 +		}

@@ -573,7 +573,10 @@ new file mode 100644
 +			}
 +			f.Merged++
 +			whole := append([]*v1alpha1.Task{s.task}, parts[s.task.Name]...)
-+			usd, minutes = append(usd, costOf(whole)), append(minutes, mergedAt(whole).Sub(startOf(s.task, 0)).Minutes())
++			usd = append(usd, costOf(whole))
++			if start, merged := startOf(s.task, 0), mergedAt(whole); !start.IsZero() && !merged.IsZero() {
++				minutes = append(minutes, merged.Sub(start).Minutes())
++			}
 +		}
 +	}
 +	f.TypicalUSD, f.TypicalMinutes = roundCents(median(usd)), int(math.Round(median(minutes)))
@@ -1278,10 +1281,13 @@ The broker reads at most 64 KiB from most routes. The most workflows a config ca
 -// workflows is GET /v1/workflows: every workflow, with what its stages run on and where each setting comes from, for a
 -// caller that reads one of this factory's repositories. It names only the ones they read.
 +// workflows is GET /v1/workflows: every workflow, with what its stages run on, where each setting comes from and how it
-+// has done, for a caller that reads one of this factory's repositories. It names and counts only the ones they read.
++// has done, for a human caller that reads one of this factory's repositories. It names and counts only the ones they read.
  func (s *Server) workflows(w http.ResponseWriter, r *http.Request) {
  	cfg := s.Cfg.Current()
- 	readable, ok, err := s.readableRepositories(w, r, cfg)
+-	readable, ok, err := s.readableRepositories(w, r, cfg)
++	// Exclude sponsored principals (human_only): workflow results and costs are for human callers only.
++	// Pass the authenticated principal into readableRepositories (or take allowSponsored=false) so Authenticate runs once.
++	readable, ok, err := s.readableRepositories(w, r, cfg, false)
  	switch {
  	case !ok:
  	case len(readable) > 0:
@@ -1908,7 +1914,7 @@ Then let one small task end in `standard`. Change one setting of `standard` in t
 
 | Point | What the plan does |
 |---|---|
-| "It gets the harder tasks" | The line says it when more than half of the workflow's tasks had failed in another one first. The design says "a workflow that others step up to". That would include `standard`, because the shipped `quick` steps up to it. On the public record of 23 December, no task of `standard` had failed in `quick`, and 36 of the 42 in `careful` had failed in `standard` |
+| "It gets the harder tasks" | The line says it when more than half of the workflow's tasks had failed in another one first, matching the design. On the public record of 23 December, no task of `standard` had failed in `quick`, and 36 of the 42 in `careful` had failed in `standard` |
 | The typical cost of `careful` | It is what its tasks cost, so it includes their runs in `standard` before they moved on. `careful` by itself costs less, and the reader page says so |
 | Where a task moved on to | It comes from the tasks, not from today's `stepUp`, so it stays true after somebody changes that. When they went to several workflows: "36 more moved on" |
 | The date | "3 Jan", with the year when it is not this year's: the one form that the web UI has |

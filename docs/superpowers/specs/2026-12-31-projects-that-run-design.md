@@ -87,6 +87,8 @@ An issue starts when every row below holds. The page shows the first one that do
 | Every blocker is done | "Waits for #1232 and #1233", or "Waits for a maku release with #1232" |
 | The amount left covers one run | "$1.20 of $35.70 left" |
 | Today's task limit is not reached | "Starts tomorrow: today's 30 tasks are used" |
+| Today's budget is not spent | "Starts tomorrow: today's budget is spent" (`waiting_daily_budget`) |
+| The issue was not edited since approval | "Issue changed after approval" (`issue_edited`) |
 | A place is free | "Next in line" |
 
 **Start anyway** is offered on every row from the circle to the blockers, in the issue's room: one click from its card, so the page itself
@@ -128,8 +130,7 @@ releases: "v*"
   added since or by someone else for their repositories, adds its own amount.
 - A task's cap is the lower of its workflow's ceiling and what the project has left. A running task counts at its full cap until it ends, so
   issues running side by side cannot pass the limit together.
-- When it is used up, running work finishes, nothing new starts, and **Needs you** offers two buttons: "Add $15.30" (what the issues not started yet
-  could cost) and "Stop here". After "Stop here", what was left is gone: a later Start brings its own amount.
+- When it is used up, running work finishes, nothing new starts, and **Needs you** offers two buttons: "Add $15.30" (what the approved issues that have not begun running could still cost) and "Stop here". After "Stop here", what was left is gone: a later Start brings its own amount.
 - The daily limits still apply. A waiting task counts on the day it starts, not on the day you pressed Start.
 - If the cluster is rebuilt, the record is gone: the project asks for one new Start.
 

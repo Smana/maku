@@ -2959,7 +2959,7 @@ new file mode 100644
 +	if err != nil {
 +		return nil, err
 +	}
-+	ps.asked, ps.reads = true, maxReadsPerPass // linked pull requests are for the next pass
++	ps.asked, ps.reads = true, maxReadsPerPass // linked pull requests and release checks (p.released) are for the next pass; guard p.released in sync() with if !ps.asked
 +	for _, repo := range p.Repositories() {
 +		p.serves(ps, repo)
 +	}
@@ -3352,6 +3352,10 @@ new file mode 100644
 +	}
 +	login, ok := s.mayAct(ctx, w, p, in.Umbrella.Repository, repositories)
 +	if !ok {
++		return
++	}
++	if s.Mirror == nil {
++		refuse(w, http.StatusServiceUnavailable, "projects_unavailable")
 +		return
 +	}
 +	pr, err := s.Mirror(ctx, in.Umbrella.Repository, int(in.Umbrella.Issue))
@@ -5835,13 +5839,23 @@ atlas migrate validate --dir file://internal/store/migrations
 +	if change.Workflow != nil && len(base.Issues) > 0 {
 +		pin := func(is *intake.Issue) { // a default that its repository does not offer runs unpinned
 +			is.Profile = *change.Workflow
-+			if cat, err := s.Catalogue.Get(ctx, p, base.Home(*is), onBehalfOf); err == nil && is.Profile == cat.DefaultWorkflow && !cat.Profiles[is.Profile].Offered {
-+				is.Profile = ""
++			if s.Catalogue != nil {
++				if cat, err := s.Catalogue.Get(ctx, p, base.Home(*is), onBehalfOf); err == nil && is.Profile == cat.DefaultWorkflow && !cat.Profiles[is.Profile].Offered {
++					is.Profile = ""
++				}
 +			}
  		}
 -		if base.Issues[0].Profile != want {
-+		if edited := change.edit(base, pin); base.Issues[at].Profile != edited.Issues[at].Profile {
- 			if len(filed) > 0 {
++		edited := change.edit(base, pin)
++		changed := false
++		for i := range base.Issues {
++			if base.Issues[i].Profile != edited.Issues[i].Profile {
++				changed = true
++				break
++			}
++		}
++		if changed {
+ 			if len(filed) > 0 || umbrella > 0 {
  				return planChecked{}, handoffDraft{}, s.errPlanFiled(base, filed)
  			}
 -			edited := clonePlanForEdit(base)
@@ -5866,8 +5880,16 @@ atlas migrate validate --dir file://internal/store/migrations
  			return planChecked{}, handoffDraft{}, toolError("invalid_arguments: outcome is change, plan-first, review or report")
  		}
 -		if intake.NormalizeOutcome(plan.Issues[0].Outcome) != want {
-+		if intake.NormalizeOutcome(plan.Issues[at].Outcome) != want {
- 			if len(filed) > 0 {
++		edited := change.edit(plan, func(is *intake.Issue) { is.Outcome = want })
++		changed := false
++		for i := range plan.Issues {
++			if intake.NormalizeOutcome(plan.Issues[i].Outcome) != intake.NormalizeOutcome(edited.Issues[i].Outcome) {
++				changed = true
++				break
++			}
++		}
++		if changed {
+ 			if len(filed) > 0 || umbrella > 0 {
  				return planChecked{}, handoffDraft{}, s.errPlanFiled(base, filed)
  			}
 -			edited := clonePlanForEdit(plan)
@@ -5875,14 +5897,13 @@ atlas migrate validate --dir file://internal/store/migrations
 -				edited.Issues[i].Outcome = want
 -			}
 -			plan, err = s.validateStoredPlanFor(ctx, p, onBehalfOf, plan, plan.Hash, &edited, false, storedArgs.Draft, surface)
-+			edited := change.edit(plan, func(is *intake.Issue) { is.Outcome = want })
 +			plan, err = s.validateStoredPlanFor(ctx, p, onBehalfOf, plan, plan.Hash, edited, false, storedArgs.Draft, surface)
  			if err != nil {
  				return planChecked{}, handoffDraft{}, err
  			}
  		}
  	}
-+	if goesInProject && len(filed) == 0 { // once filed, what the person approved stays
++	if goesInProject && len(filed) == 0 && umbrella == 0 { // once filed (or umbrella created), what the person approved stays
 +		if plan, err = s.priced(ctx, p, plan); err != nil {
 +			return planChecked{}, handoffDraft{}, err
 +		}
@@ -6152,6 +6173,9 @@ new file mode 100644
 +// priced is plan with the amount of each issue: the most that one may cost with its workflow, as the factory counts
 +// it. A plan that only runs as a project is refused where the factory has no model prices.
 +func (s *Server) priced(ctx context.Context, p authn.Principal, plan intake.Plan) (intake.Plan, error) {
++	if s.Catalogue == nil {
++		return plan, (&intake.ProfileRefusal{Code: intake.CatalogueUnavailable}).Refusal()
++	}
 +	usd := make([]float64, len(plan.Issues))
 +	for i, is := range plan.Issues {
 +		cat, err := s.Catalogue.Get(ctx, p, plan.Home(is), "")
@@ -6177,6 +6201,9 @@ new file mode 100644
 +// approval is plan as the person approves it: the page of its project, before that runs. why is what keeps them from
 +// starting any of it, empty when they may start some.
 +func (s *Server) approval(ctx context.Context, p authn.Principal, plan intake.Plan, project *handoffProject, filed []handoffFiled) (out projectwire.Plan, why string, err error) {
++	if s.Catalogue == nil {
++		return out, "", (&intake.ProfileRefusal{Code: intake.CatalogueUnavailable}).Refusal()
++	}
 +	cats, may := map[string]catalogue.Catalogue{}, map[string]bool{}
 +	for _, name := range plan.Repositories() {
 +		cat, err := s.Catalogue.Get(ctx, p, name, "")
@@ -6188,8 +6215,10 @@ new file mode 100644
 +		switch ok, no := s.canStart(ctx, p, name); {
 +		case ok && (cat.Maintainer || cat.Starter):
 +			r.CanStart, may[name] = true, true
-+		case ok, no == startNotOffered: // someone else starts it
-+			r.CanStartWhy, r.Starters, why = projectwire.NotMaintainer, cat.Starters, cmp.Or(why, no, startNotMaintainer)
++		case no == startNotOffered: // keep startNotOffered distinct from NotMaintainer
++			r.CanStartWhy, why = startNotOffered, cmp.Or(why, startNotOffered)
++		case ok: // someone else starts it
++			r.CanStartWhy, r.Starters, why = projectwire.NotMaintainer, cat.Starters, cmp.Or(why, startNotMaintainer)
 +		default: // what a Start leaves out must be known
 +			return out, "", intake.ReasonRefusal(intake.ReasonRepositoryUnverified)
 +		}
@@ -6229,7 +6258,7 @@ new file mode 100644
 +	if makesProject(plan) {
 +		out.Project.Title, out.Project.Body, out.Project.Repository = plan.NewProject.Title, plan.NewProject.Body, own
 +	}
-+	if out.Started = !left; out.Started && project.ID == "" { // its Start made it, under the name that the factory gives an umbrella issue's
++	if out.Started = !left; out.Started && project != nil && project.ID == "" { // its Start made it, under the name that the factory gives an umbrella issue's
 +		project.ID = taskid.Name(taskid.ProjectKey(own, project.Issue))
 +		out.Project.ID = project.ID
 +	}
@@ -6724,15 +6753,16 @@ new file mode 100644
 +	}
 +	// One that the developer's own gh filed is linked with the rest and not started: a number that a caller names
 +	// says nothing of the issue's text. Nor is one that is someone else's to start (PJ13).
++	// Always run linkFiled even when len(begin) == 0 so filed issues are linked under the umbrella and to blockers.
 +	begin := slices.DeleteFunc(slices.Clone(st.toFile), func(is intake.Issue) bool { return !st.toStart[is.Index] || !st.mayStart(is) })
-+	switch {
-+	case len(begin) == 0:
-+		return st.answer("", false), nil
-+	case s.handoffNow().After(stop):
++	if s.handoffNow().After(stop) {
 +		return st.answer("", true), nil
 +	}
 +	if no, more := s.linkFiled(ctx, st, until); no != nil || more {
 +		return st.answer("", more), no
++	}
++	if len(begin) == 0 {
++		return st.answer(projectLinked, false), nil
 +	}
 +	if no := s.startFiled(ctx, st, begin); no != nil {
 +		return handoffStartResponse{}, no

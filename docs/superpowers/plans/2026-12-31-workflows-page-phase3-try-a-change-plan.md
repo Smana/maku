@@ -422,9 +422,9 @@ The copy shares its maps with the config that runs, so every change to one goes 
  	}
 -	if p.Budget != "" && !slices.Contains(tiers(), p.Budget) {
 -		return HarnessProfile{}, Stages{}, fmt.Errorf("workflows.%s: budget %q is not one of %v", name, p.Budget, tiers())
-+	for i := range cand.Repositories {
++	for _, repo := range cand.Repos() {
 +		// The repository is not named: the caller may not read it.
-+		cand.validateWorkflow(&cand.Repositories[i], func(f string, a ...any) {
++		cand.validateWorkflow(&repo, func(f string, a ...any) {
 +			bad("%s (a repository's default workflow or schedule is %s)", fmt.Sprintf(f, a...), name)
 +		})
  	}
@@ -978,9 +978,15 @@ new file mode 100644
 +	n.Style = 0
 +	plain := n.Kind == yamlv3.MappingNode
 +	if plain {
++		pos := func(k string) int {
++			if i := slices.Index(order, k); i >= 0 {
++				return i
++			}
++			return len(order) // unlisted keys sort after ordered keys, not before index 0
++		}
 +		pairs := slices.Collect(slices.Chunk(n.Content, 2)) // a key and its value
 +		slices.SortStableFunc(pairs, func(a, b []*yamlv3.Node) int {
-+			return cmp.Compare(slices.Index(order, a[0].Value), slices.Index(order, b[0].Value))
++			return cmp.Compare(pos(a[0].Value), pos(b[0].Value))
 +		})
 +		n.Content = slices.Concat(pairs...)
 +	}
@@ -1842,17 +1848,18 @@ Expected: it does not build. `got.Entry undefined (type stages.DryRunResult has 
 -		return
 -	case p.Kind != envelope.ActorHuman || p.Sponsored || p.Internal || p.Sub == "":
 -		refuse(w, http.StatusForbidden, "human_only")
-+	if p, err := s.Auth.Authenticate(r); err == nil && p.Sponsored {
-+		refuse(w, http.StatusForbidden, "human_only") // what tasks cost is for people
- 		return
- 	}
+-		return
+-	}
 -	if (s.Groups.Member != "" || s.Groups.Admin != "") &&
 -		!slices.Contains(p.Groups, s.Groups.Member) && !slices.Contains(p.Groups, s.Groups.Admin) {
 -		refuse(w, http.StatusForbidden, "not_permitted")
-+	readable, ok, unverified := s.readableRepositories(w, r, cfg)
+-		return
+-	}
++	// Authenticate once inside readableRepositories with allowSponsored=false (rejects sponsored principals with human_only).
++	readable, ok, unverified := s.readableRepositories(w, r, cfg, false)
 +	if !ok {
- 		return
- 	}
++		return
++	}
 -
  	var req stages.DryRunRequest
  	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDryRunBody))
@@ -3809,7 +3816,7 @@ new file mode 100644
 +  const draw = (x: Setting, chosen = x.at, refused: string[] = []) => {
 +    row.hidden = !x.from;
 +    if (control) control.value = JSON.stringify(chosen); else value.textContent = x.value;
-+    from.replaceChildren(control && JSON.stringify(chosen) !== now ? `was ${may.find(([v]) => v === now)?.[1]}`
++    from.replaceChildren(control && JSON.stringify(chosen) !== now ? `was ${may.find(([v]) => v === now)?.[1] ?? today.value}`
 +      : x.from === "yours" ? mark() : ORIGINS[x.from ?? ""] ?? x.from ?? "");
 +    why.hidden = !refused.length;
 +    why.textContent = refused.join(" ");
