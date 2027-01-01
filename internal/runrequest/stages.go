@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/factory/stages"
 )
 
@@ -33,6 +34,15 @@ func (f Factory) Stages(ctx context.Context, accessToken, repository, class stri
 	var out stages.Report
 	err := f.call(ctx, http.MethodGet, accessToken, path, http.NoBody, &out)
 	return out, err
+}
+
+// Workflows is GET /v1/workflows with the caller's token: every workflow, with each setting's origin (WP3).
+func (f Factory) Workflows(ctx context.Context, accessToken string) ([]catalogue.Workflow, error) {
+	var out struct {
+		Workflows []catalogue.Workflow `json:"workflows"`
+	}
+	err := f.call(ctx, http.MethodGet, accessToken, "/v1/workflows", http.NoBody, &out)
+	return out.Workflows, err
 }
 
 // WorkflowDryRun is POST /v1/workflows/dry-run with the caller's token (WR11).

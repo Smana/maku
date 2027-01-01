@@ -651,7 +651,8 @@ func factoryInstall(cfg config.Config) func(ctx context.Context, accessToken str
 	return runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}.Install
 }
 
-// factoryStages forwards GET /api/stages to the factory (WR5): nil while no factory is configured.
+// factoryStages forwards the workflows, their dry-run and GET /api/stages to the factory (WP3, WR5): nil while no
+// factory is configured.
 func factoryStages(cfg config.Config) humanapi.StagesSource {
 	if cfg.FactoryURL == "" {
 		return nil

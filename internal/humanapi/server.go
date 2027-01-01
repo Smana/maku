@@ -267,7 +267,8 @@ type Server struct {
 	// Catalogue reads what a repository offers at intake from the factory (classes_list and the
 	// settings pages' Profiles row). Nil lists no classes_list and leaves the pages without it.
 	Catalogue *CatalogueCache
-	// Stages forwards GET /api/stages to the factory's GET /v1/stages (WR5). Nil serves 404.
+	// Stages forwards GET /api/workflows, GET /api/stages and POST /api/workflows/dry-run to the
+	// factory (WP3, WR5, WR11). Nil serves 404 for them and for the Workflows page.
 	Stages StagesSource
 	// Unsafe is the install's unsafe settings (config install.unsafe, v4 D18), which GET /api/install
 	// shows every signed-in human and the web UI turns into a banner on every page.
@@ -437,7 +438,9 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("GET /api/projects", s.listProjects)
 		mux.HandleFunc("GET /api/projects/{id}", s.projectRoute)
 	}
-	if s.Stages != nil { // WR5, WR11: per-stage report and workflow dry-run forwarded from the factory.
+	if s.Stages != nil { // WP1, WR5, WR11: the workflows, a per-stage report and a dry-run, forwarded from the factory.
+		mux.Handle("GET /workflows", withCSP(index))
+		mux.HandleFunc("GET /api/workflows", s.workflowsRoute)
 		mux.HandleFunc("GET /api/stages", s.stagesRoute)
 		mux.HandleFunc("POST /api/workflows/dry-run", s.workflowDryRunRoute)
 	}

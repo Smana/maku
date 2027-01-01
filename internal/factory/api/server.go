@@ -308,6 +308,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc(skillSourcesRoute, s.listTrustedSkillSources)
 	// WR5: per-stage cost and effect report.
 	mux.HandleFunc(stagesRoute, s.stagesReport)
+	// WP1: what every workflow runs, for the Workflows page.
+	mux.HandleFunc(workflowsRoute, s.workflows)
 	// WR11: workflow dry-run over recent ended tasks (in-memory only, never stores).
 	mux.HandleFunc(workflowDryRunRoute, s.workflowDryRun)
 	// v4 D3: the banner's factory codes, for any signed-in human.

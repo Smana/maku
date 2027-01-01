@@ -37,7 +37,7 @@ const answers: Record<string, unknown> = {
       broker: { version: "v0.59.0-rc.2", namespace: "agent-system", authMode: "oidc" },
       factory: { reachable: true, version: "v0.59.0-rc.2", name: "preview", namespace: "agent-system", defaultHarness: "opencode", policyStage: "manage", hardening: "enforce", routinesUIWrite: true },
     },
-    capabilities: { routines: true, policies: true, approvalMemory: true, skills: true },
+    capabilities: { routines: true, policies: true, approvalMemory: true, skills: true, workflows: true },
   },
 };
 const get = (async (url: string) => {

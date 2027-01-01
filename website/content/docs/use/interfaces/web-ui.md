@@ -35,7 +35,7 @@ Every page carries the same header:
 | **Routines** | `/routines`: scheduled and triggered upkeep | When routines are on |
 | **Repositories** | `/policies`: merge policies, their evidence, approval memory, run skills, and suggestions | When policies, approval memory, or skills are on |
 | Bell icon | Opens your open and past [recommendations]({{< relref "/docs/use/recommendations.md" >}}) tips, repeated-problem lines linking to `?tab=suggestions`, and two switches | Once you have a tip or a repeated problem of yours |
-| System gear | `/system`: versions, environment, linked accounts, recommendation switches | Always |
+| System gear | `/system`: versions, environment, workflows, linked accounts, recommendation switches | Always |
 
 On a phone, a bar at the foot of the page holds **Rooms** (with how many things need you),
 **Routines**, **Repositories** and **More**, which opens the other links and the theme.
@@ -148,6 +148,9 @@ the factory's name and namespace, the sign-in mode, the default harness, the mer
 the hardening mode, whether routines can be saved from the UI, install notices, and the two
 recommendation switches (so you can turn them on or off before any tip exists). **Accounts**
 links `/link/github` and `/link/slack`.
+
+**Workflows** opens `/workflows`: what each one runs, stage by stage, which settings are yours, and where a failed
+task goes next ([reference]({{< relref "/docs/reference/web-ui-settings.md#workflows-page" >}})).
 
 {{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="800" alt="The System page: broker and factory versions, the install's environment and the linked accounts." >}}
 

@@ -32,9 +32,9 @@ type SkillLister interface {
 
 var _ SkillLister = (*skillpin.Reader)(nil)
 
-// brokerRead reports the broker's own system token (D33): the one system caller the skills routes
-// and the served repository list admit, for a local-mode human, whose standing the broker has
-// already checked.
+// brokerRead reports the broker's own system token (D33): the one system caller the skills routes,
+// the served repository list and the workflows admit, for a local-mode human, whose standing the
+// broker has already checked.
 func brokerRead(p authn.Principal) bool {
 	return p.Kind == envelope.ActorSystem && p.ID == BrokerPrincipal && !p.Sponsored && !p.Internal
 }

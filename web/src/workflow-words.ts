@@ -18,7 +18,7 @@ export interface WorkflowStage {
   rounds?: number; // how many times the judge or a reviewer may send the work back
 }
 
-const STAGE_NAMES = new Map([["scoper", "Planner"], ["tester", "Tests first"], ["implementer", "Implementer"], ["reviewer", "Reviewer"]]);
+const STAGE_NAMES = new Map([["scoper", "Planner"], ["tester", "Tests first"], ["implementer", "Implementer"], ["judge", "Judge"], ["reviewer", "Reviewer"]]);
 
 // stageName is what a person calls a stage: a role of the platform's own keeps its name.
 export const stageName = (role: string): string => STAGE_NAMES.get(role) ?? role;

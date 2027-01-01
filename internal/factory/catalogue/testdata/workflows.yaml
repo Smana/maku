@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: Apache-2.0
+# A platform that changes a setting of each kind the Workflows page shows. TestWorkflows reads it, and so does the
+# reconciler's TestTheWorkflowsPageSaysWhatRuns, against what a task's runs get.
+workflows:
+  standard:
+    models: {reviewer: gemini-standard}
+    effort: {reviewer: medium}
+  careful:
+    description: Planned first, on a smaller budget.
+    budget: standard
+    models: {scoper: gemini-standard}
+    effort: {triager: low}
+    overrides: {implementer: {judge: mistral-light}, reviewer: {maxRounds: 3}}
+  thorough:
+    description: Tests first, then two reviews.
+    budget: frontier
+    stages:
+      - {role: tester, when: repository.testFirst}
+      - {role: implementer, checks: false}
+      - {role: security-reviewer, maxRounds: 1}
+      - {role: reviewer, maxRounds: 2}
+loops:
+  default: {models: {implementer: {frontier: kimi-frontier}}}
+roles:
+  security-reviewer: {capability: read, model: gemini-standard, effort: medium, brief: roles/security-reviewer.md}
+
+factory: acme
+factoryLogin: acme-factory[bot]
+agentsLogin: acme-agents[bot]
+roomsURL: https://rooms.acme.example
+broker: {url: "https://broker.maku.svc.cluster.local:8443", caFile: /etc/broker/ca.crt, tokenFile: /var/run/secrets/rooms/token}
+github: {appIDFile: /etc/github/app_id, privateKeyFile: /etc/github/private_key, mergerAppIDFile: /etc/merger/app_id, mergerKeyFile: /etc/merger/private_key}
+poll: {issues: 60s, tasks: 30s, meter: 30s}
+defaults: {dataClass: public, predictedClass: review}
+caps: {activeTasks: 3, concurrentRuns: 4, tasksPerDay: 20, maxTextBytes: 14336, awaitingHumanWIP: 5}
+budgets: {factoryDailyUSD: 40, humanDailyUSD: 10}
+runs: {gatewayIdentity: true}
+tiers:
+  light: {model: tier-light, runTokens: 300000, taskTokens: 600000, runMinutes: 20}
+  standard: {model: agent-default, runTokens: 1500000, taskTokens: 3000000, runMinutes: 45}
+  frontier: {model: tier-frontier, runTokens: 4000000, taskTokens: 8000000, runMinutes: 90}
+api:
+  listen: ":8443"
+  humanIssuer: https://auth.acme.example
+  humanJWKS: https://auth.acme.example/keys
+  clientIDFiles: [/etc/oidc/client-id]
+meter:
+  url: http://metrics.acme.example
+  query: up
+  logsURL: http://logs.acme.example
+  throttleQuery: up
+  prices:
+    tier-light: {input: 0.10, cacheRead: 0.01, output: 0.40}
+    agent-default: {input: 1.40, cacheRead: 0.26, output: 4.40}
+    tier-frontier: {input: 5.00, cacheRead: 0.50, output: 25.00}
+    gemini-standard: {input: 1.50, cacheRead: 0.15, output: 7.50}
+    mistral-light: {input: 0.15, cacheRead: 0.015, output: 0.60}
+    kimi-frontier: {input: 3.00, cacheRead: 0.30, output: 15.00}
+repositories:
+  - name: acme/api
+    maintainers: [ana]
+    triggerLabel: factory/ready
+    workflow: {default: careful, testFirst: true}
+    merge: &merge
+      requiredChecks: [test, secrets]
+      verifyChecks: [test, secrets]
+      leakScanCheck: secrets
+      contractCheck: contract
+      mergerLogin: acme-merger[bot]
+      verifyFor: 30m
+      revertWindow: 168h
+      breaker: {window: 10, maxReverts: 1}
+  - {name: acme/web, maintainers: [ana], triggerLabel: factory/ready, merge: *merge}
+  - {name: acme/docs, maintainers: [ana], triggerLabel: factory/ready, workflow: {default: standard}, merge: *merge}

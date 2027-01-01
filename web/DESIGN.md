@@ -353,8 +353,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   them. An expired approval (`data-state="expired"`) greys that bar to `--border` and sets
   `Expired` in bold `--warning-foreground`: a word plus a tone, never the tone alone.
 - **Hover:** a link card (settings home) fades a raised layer in behind its text and lifts 1 px.
-- **Selected:** the 1 px border turns `--primary`. Today only the policy a link points at
-  (`.class-card:target`, or `data-linked` once the page drew it) is selectable.
+- **Selected:** the 1 px border turns `--primary`. Today only the policy or the workflow a link points at
+  (`.class-card:target`, or `data-linked` once the page drew it) and a workflow's open stage are selectable.
 - **Internal Padding:** 16 px (`--space-4`). A tool row keeps its dense 6 px / 10 px summary.
 
 ### A row with acts
@@ -362,6 +362,15 @@ A Routines row (`routine-table.ts`) keeps its acts in one **Actions** fold, all 
 `<tbody>` of two lines: the facts, then the line where its question (`confirmBox`) and the answer open.
 Acting reads and redraws that row alone, and the keyboard goes back to its **Actions**. A reader who may
 not act gets no button to press: one line above the table says who may.
+
+### Workflow row
+A workflow is a card on the Workflows page (`web/src/workflows-page.ts`), one under the other. Its stages are
+boxes on the page's surface (`.stage-box`, 6 px corners), each in the column its stage has in every card, and
+one hairline runs behind them. Dashed is a stage that runs only where a repository asks for it, and its text
+says so. **yours**, in mono and the link's colour, marks what the platform's config sets; a workflow that is
+all the platform's wears it once, beside its name. The arrow between two cards is where a failed task goes.
+At 900 px and below the boxes stack in one column. A box is a button: it opens its stage at the foot of the
+card, on the page's surface (`.stage-panel`), one in each card, and a 10 % blue tint marks it.
 
 ### Inputs / Fields
 - **Label:** always visible, 8 px from its control (`labelled`, `label.field`). A placeholder is an

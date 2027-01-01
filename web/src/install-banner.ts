@@ -14,6 +14,7 @@ export interface InstallCapabilities {
   approvalMemory?: boolean;
   skills?: boolean;
   recommendations?: boolean;
+  workflows?: boolean; // the Workflows page, /workflows
 }
 
 export interface InstallBrokerEnv {

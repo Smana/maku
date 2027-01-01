@@ -10,6 +10,7 @@ import { isRoutines, mountRoutines } from "./routines";
 import { canonicalPath, isSettings, learningHref, mountSettings, settingsFrame } from "./settings";
 import { initTheme } from "./theme";
 import { listRooms } from "./view";
+import { mountWorkflows } from "./workflows-page";
 
 const app = document.getElementById("app")!;
 
@@ -45,5 +46,6 @@ else if (pathname === "/policies/approval-memory") mountApprovalMemory(settingsF
 else if (pathname === "/learning") location.replace(learningHref(location.search));
 else if (isRoutines(pathname)) void mountRoutines(app, pathname, fetch, theme, location.search);
 else if (isSettings(pathname)) void mountSettings(app, pathname, fetch, theme);
+else if (pathname === "/workflows") void mountWorkflows(app, fetch, theme);
 else if (project) void (project.id === undefined ? mountProjects(app, fetch, theme) : mountProject(app, project.id, fetch, theme));
 else void listRooms(app, fetch, {}, theme);

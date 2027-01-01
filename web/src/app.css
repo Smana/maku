@@ -247,7 +247,7 @@ summary { padding-block: max(0px, (var(--hit) - 1lh) / 2); }
    kicker. The rules below keep each one's colour. The settings dt keeps the body's leading, so it
    sits on its value's line. */
 .rooms th, .page-header .fact-label, .policy-header dt, .workflow-label, .brief-kind, .t-sec,
-.controls h2, .controls .group-room > summary, .controls .group-label, .shots-head {
+.controls h2, .controls .group-room > summary, .controls .group-label, .shots-head, .settings .stage-title {
   font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em;
 }
 .waiting, .closed, .mark-text, .sys, .hint, .approval-meta, .run-status-words { text-wrap: pretty; }
@@ -2853,3 +2853,60 @@ button.secondary:hover { color: var(--foreground); }
 .routine-suggestion[hidden] { display: none; }
 .routine-suggestion:focus { outline: none; }
 .routine-suggestion p { margin: 0 0 var(--space-2); }
+
+/* The Workflows page: a card for each workflow, one under the other, and the same stage in the same column of each. The
+   line that joins a workflow's stages runs behind their boxes, over the columns it has nothing in. */
+.workflow { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--card); }
+.workflow[data-linked] { border-color: var(--primary); }
+.workflow + .workflow { margin-top: var(--space-4); }
+.workflow-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: var(--space-3); }
+.settings .workflow-top h2 { margin: 0; overflow-wrap: anywhere; }
+.workflow-what, .workflow-cost, .workflow-legend, .workflow-next, .workflow-elsewhere, .workflow-triage { color: var(--muted-foreground); }
+.workflow-what { min-width: 0; overflow-wrap: anywhere; }
+.workflow-cost { order: 1; margin-left: auto; font-variant-numeric: tabular-nums; } /* beside the name on a phone, last above it */
+.workflow-cost strong { color: var(--card-foreground); }
+.workflow-default { margin-block: -6px; text-decoration: none; } /* a full target in a row no taller for it */
+a.workflow-default { display: inline-flex; align-items: center; min-height: var(--hit); }
+.workflow-default ul { margin: 0; padding: 0; list-style: none; }
+.workflow-default li a { display: inline-flex; align-items: center; min-height: var(--hit); }
+.settings .workflow-legend { margin: 0 0 var(--space-4); font-size: var(--text-small); }
+.settings .workflow-next { margin: 4px var(--space-4); font-size: var(--text-small); }
+.settings .workflow-next + .workflow { margin-top: 0; }
+.workflow-next [aria-hidden] { display: inline-flex; align-items: center; gap: 8px; }
+.workflow-elsewhere { margin: var(--space-3) 0 0; font-size: var(--text-small); }
+.workflow-triage { margin: 0; }
+.yours { font: 500 var(--text-small)/var(--leading-small) var(--font-mono); color: var(--link); }
+.workflow-line { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-flow: row dense; gap: 12px 24px; margin: 0; padding: 0; list-style: none; }
+.workflow-line::before { content: ""; position: absolute; inset: 50% 0 auto; grid-row: 1 / 2; grid-column: var(--first) / var(--last); border-top: 1px solid var(--border); }
+.stage { position: relative; display: grid; grid-column: var(--column); }
+.stage-box { display: grid; align-content: start; justify-items: start; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--muted); color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); text-align: left; overflow-wrap: anywhere; }
+.stage-box[aria-expanded="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
+.stage-box strong { color: var(--foreground); font-size: var(--text-body); line-height: var(--leading-body); }
+.stage[data-asked] .stage-box { border-style: dashed; }
+/* The short line up to the box above: a second one in a column and, in one column, each one. */
+.stage::before { position: absolute; bottom: 100%; left: 24px; height: 12px; border-left: 1px solid var(--border); }
+.stage[data-below]::before { content: ""; }
+/* The open stage: the foot of its card, on the page's surface. */
+.stage-panel { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-4) var(--space-8); margin: var(--space-4) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); padding: var(--space-4);
+  border-top: 1px solid var(--border); border-radius: 0 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px); background: var(--muted); }
+.stage-panel[hidden] { display: none; }
+.settings .stage-title { margin: 0 0 var(--space-2); color: var(--muted-foreground); overflow-wrap: anywhere; }
+.stage-settings { display: grid; grid-template-columns: max-content auto minmax(max-content, 1fr); align-items: baseline; gap: 4px var(--space-4); margin: 0; }
+.stage-settings > div { display: contents; }
+.stage-settings dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stage-settings :is(dt, .stage-from), .stage-change { color: var(--muted-foreground); }
+.stage-from, .stage-change { font-size: var(--text-small); }
+.stage-change { margin: 0; }
+@media (max-width: 900px) { /* five columns need more than a tablet held upright */
+  .workflow-cost { order: 0; }
+  .workflow-what { flex-basis: 100%; }
+  .workflow-line { grid-template-columns: minmax(0, 1fr); }
+  .workflow-line::before { display: none; }
+  .stage { grid-column: 1; }
+  .stage + .stage::before { content: ""; }
+  .stage-panel { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .stage-settings { grid-template-columns: max-content minmax(0, 1fr); }
+  .stage-settings .stage-from { grid-column: 2; margin-bottom: 4px; }
+}

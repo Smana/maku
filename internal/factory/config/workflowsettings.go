@@ -19,6 +19,11 @@ import (
 type WorkflowSetting struct {
 	Key, Value string
 	Shipped    bool
+	// Stage is the role whose stage it changes, or "" for a setting of the whole workflow. An implementer's judge is a
+	// stage of its own. Name is what it changes there, in the same word for every workflow.
+	Stage, Name string
+	// Tier is the tier of the runs that a model named in loops is for, "" for any.
+	Tier string
 }
 
 // WorkflowNames are the workflows with a stage to run: the shipped ones, from the lightest, then the platform's own.
@@ -40,8 +45,21 @@ func (c *Config) WorkflowSettings(name string) []WorkflowSetting {
 	based := !wrote || startsFromShipped(name, e)              // it starts from the shipped workflow
 	staged := based && replacedBy(c.written.loops, name) == "" // and has its stages
 	var out []WorkflowSetting
-	add := func(key, value string, shipped bool) {
-		out = append(out, WorkflowSetting{Key: key, Value: cmp.Or(value, "none"), Shipped: shipped})
+	put := func(s WorkflowSetting) {
+		s.Name, s.Value = cmp.Or(s.Name, s.Key), cmp.Or(s.Value, "none")
+		out = append(out, s)
+	}
+	add := func(key, value string, shipped bool) { put(WorkflowSetting{Key: key, Value: value, Shipped: shipped}) }
+	row, stages := c.RowFor(name, p), c.CompiledStagesForProfile(name, p)
+	var roles []string
+	for _, s := range stages {
+		roles = append(roles, s.Role)
+	}
+	changes := func(role string) string { // the stage that a key for role changes
+		if role == "triager" && slices.Contains(roles, "scoper") { // it runs as one
+			return "scoper"
+		}
+		return role
 	}
 
 	add("description", p.Description, based && e.Description == "")
@@ -53,23 +71,19 @@ func (c *Config) WorkflowSettings(name string) []WorkflowSetting {
 		add("stepUp", p.StepUp, based && e.StepUp == "")
 	}
 	for _, role := range slices.Sorted(maps.Keys(p.Models)) {
-		add("models."+role, string(p.Models[role]), based && e.Models[role] == "")
+		put(WorkflowSetting{Stage: changes(role), Name: "model", Key: "models." + role, Value: string(p.Models[role]), Shipped: based && e.Models[role] == ""})
 	}
 	for _, role := range slices.Sorted(maps.Keys(p.Effort)) {
-		add("effort."+role, string(p.Effort[role]), based && e.Effort[role] == "")
+		put(WorkflowSetting{Stage: changes(role), Name: "effort", Key: "effort." + role, Value: string(p.Effort[role]), Shipped: based && e.Effort[role] == ""})
 	}
 
-	row, stages := c.RowFor(name, p), c.CompiledStagesForProfile(name, p)
 	loop := c.LoopFor(row)
-	var roles []string
-	for _, s := range stages {
-		roles = append(roles, s.Role)
-	}
 	add("stages", strings.Join(roles, ", "), staged)
 	for _, s := range stages {
-		o := e.Overrides[s.Role]
+		o, stage := e.Overrides[s.Role], s.Role
 		set := func(key string, value any, overridden bool) {
-			add(s.Role+"."+key, fmt.Sprint(value), staged && !overridden)
+			name, _, _ := strings.Cut(key, ".")
+			put(WorkflowSetting{Stage: stage, Name: name, Key: s.Role + "." + key, Value: fmt.Sprint(value), Shipped: staged && !overridden})
 		}
 		switch s.Role {
 		case "scoper":
@@ -88,6 +102,9 @@ func (c *Config) WorkflowSettings(name string) []WorkflowSetting {
 			set("checks", on(s.Checks), o.Checks != nil)
 			set("search", s.Search, o.Search != nil)
 			set("stall", loop != nil, o.Stall != nil)
+			if s.Judge != "" {
+				stage = "judge"
+			}
 			set("judge", s.Judge, o.Judge != nil)
 			if s.Judge != "" {
 				set("maxRounds", loop.Continuations, o.MaxRounds != nil)
@@ -111,24 +128,49 @@ func (c *Config) WorkflowSettings(name string) []WorkflowSetting {
 		if len(p.Stages) == 0 {
 			at = from(steps)
 		}
-		add("loops."+at+".stallSteps", fmt.Sprint(loop.StallSteps), !steps(c.written.loops[at]))
+		put(WorkflowSetting{Stage: "implementer", Name: "stallSteps", Key: "loops." + at + ".stallSteps",
+			Value: fmt.Sprint(loop.StallSteps), Shipped: !steps(c.written.loops[at])})
 	}
 	models := c.rowOf(row).Models
 	for _, role := range slices.Sorted(maps.Keys(models)) {
-		stage := role
-		if role == "triager" && slices.Contains(roles, "scoper") { // a scoper runs as one
-			stage = "scoper"
-		}
+		stage := changes(role)
 		if p.Models[role] != "" || p.Models[stage] != "" || !slices.Contains(roles, stage) { // the workflow's own model wins (ModelFor)
 			continue
 		}
 		for _, tier := range slices.Sorted(maps.Keys(models[role])) {
 			named := func(l Loop) bool { return l.Models[role][tier] != "" }
 			at := from(named)
-			add(fmt.Sprintf("loops.%s.models.%s.%s", at, role, tier), string(models[role][tier]), !named(c.written.loops[at]))
+			put(WorkflowSetting{Stage: stage, Name: "model", Tier: tier, Key: fmt.Sprintf("loops.%s.models.%s.%s", at, role, tier),
+				Value: string(models[role][tier]), Shipped: !named(c.written.loops[at])})
 		}
 	}
 	return out
+}
+
+// OtherTier is where a reviewer runs, on the budget tier the implementer did not (§3).
+func OtherTier(tier string) string {
+	if tier == "frontier" {
+		return "standard"
+	}
+	return "frontier"
+}
+
+// StageTier is the tier that role's run gets in workflow name, for a task with the workflow's own budget. Its model is
+// the run's when nothing names another.
+func (c *Config) StageTier(name, role string) string {
+	tier := c.TaskTier(nil, name, "standard")
+	switch {
+	case role == "scoper":
+		// One that may split plans every part too: it runs at the higher of the task's tier and planTier.
+		splits := slices.ContainsFunc(c.CompiledStages(name), func(s StageDef) bool { return s.Role == role && s.Split != nil })
+		plan := c.Scoper.PlanTierOr()
+		if !splits || c.Scoper.PlanTier != "" && slices.Index(tiers(), plan) > slices.Index(tiers(), tier) {
+			return plan
+		}
+	case role == "reviewer" || c.IsCustomReadRole(role):
+		return OtherTier(tier)
+	}
+	return tier
 }
 
 //go:embed shipped_releases.yaml

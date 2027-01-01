@@ -19,4 +19,5 @@ export const INTROS = {
   routine: { text: "When this routine runs, what it did, and what it cost.", docs: `${DOCS}use/automation/routines-web-ui/` },
   routineEditor: { text: "When this routine runs, what it may do and how much it may spend.", docs: `${DOCS}use/automation/routines-web-ui/` },
   system: { text: "How this install is set up, and who you are on it.", docs: `${DOCS}install/` },
+  workflows: { text: "What runs when you start a task. When a task fails, it moves on to the next workflow once.", docs: `${DOCS}use/workflow/writing-a-good-task/` },
 } satisfies Record<string, Intro>;

@@ -595,7 +595,7 @@ Errors before a WebSocket upgrade are plain-text HTTP errors.
 | `POST /api/rooms` | `{"dataClass": "public", "repository": "Smana/cloud-native-ref"}` → `201 {"id": "…"}`: a new room owned and driven by the caller, any agents member, on a `repository` they can read (room access). `400` for another data class, a missing or malformed repository, an unknown field or a principal the Room CRD would refuse, `404` for a repository the caller cannot read or the factory App cannot see (missing, or the App not installed), `409` when a Room of the generated id exists, `429` past the caller's action budget (10/s, burst 20, shared with acts), `500` when the Room is refused for any other reason, such as the broker lacking `create` on rooms (logged at WARN), `503` when the API server is unreachable, overloaded or times out, or `access_unverified` when the caller's access cannot be checked. The `SameSite=Strict` cookie and the `Origin` check stop a cross-site post |
 | `GET /.well-known/maku` | The same `{url, issuer, clientID, projectID, version, humanMode}` with no sign-in, for `maku configure --url`; none of it is a secret. `humanMode` is `oidc` or `local` (`local`: no IdP, no token, and the `maku` values are empty). The proxy in front must let this path through unauthenticated |
 | `GET /api/me` | The caller's own account: `{"principal": "human:<sub>", "github": {"state", "login"?, "linkedAt"?}}`. `state` is `linked`, `none`, `off` (no `human.githubLink`) or `unknown` (the link could not be read) |
-| `GET /api/install` | `{"unsafe": [...], "version": "...", "environment": {"broker": {version, namespace?, authMode}, "factory"?: {reachable, version?, name?, namespace?, defaultHarness?, policyStage?, hardening?, routinesUIWrite?, demo?, projectsLabel?}}, "capabilities": {projects, routines, policies, approvalMemory, skills, recommendations}}` for any signed-in human: the install's unsafe settings as bounded codes (`unsafe_allow_runc`, `network_policy_none`, `shared_git_token`, `model_key_in_sandbox`, `private_code_unacknowledged`, `db_single_replica`, `db_backups_off`; `[]` when none), bounded non-sensitive version and environment metadata (never repository names or secrets), and enabled UI capability booleans driving the top-level nav (`Projects`, `Routines`, `Repositories`; `projects` is `true` while `human.projects.enabled` is on; `skills` is `true` whenever a skill store and `factoryURL` are wired, showing the **Repositories** nav item and the **Skills** tab on `/policies/<owner>/<name>`; `recommendations` is `true` unless `human.recommendations.enabled` is `false`, showing the header bell, the **Suggestions** tab and the `/system` switches). The factory portion is read from `GET /v1/install` with the caller's token and cached for 2 minutes (`reachable: false` when unreadable). The web UI shows a banner on the room list and every section page while `unsafe` is non-empty, and renders the Environment panel on `/system` ([web UI]({{< relref "/docs/reference/web-ui-settings.md#install-banner-unsafe-codes" >}})) |
+| `GET /api/install` | `{"unsafe": [...], "version": "...", "environment": {"broker": {version, namespace?, authMode}, "factory"?: {reachable, version?, name?, namespace?, defaultHarness?, policyStage?, hardening?, routinesUIWrite?, demo?, projectsLabel?}}, "capabilities": {projects, routines, policies, approvalMemory, skills, recommendations, workflows}}` for any signed-in human: the install's unsafe settings as bounded codes (`unsafe_allow_runc`, `network_policy_none`, `shared_git_token`, `model_key_in_sandbox`, `private_code_unacknowledged`, `db_single_replica`, `db_backups_off`; `[]` when none), bounded non-sensitive version and environment metadata (never repository names or secrets), and enabled UI capability booleans driving the top-level nav (`Projects`, `Routines`, `Repositories`; `projects` is `true` while `human.projects.enabled` is on; `skills` is `true` whenever a skill store and `factoryURL` are wired, showing the **Repositories** nav item and the **Skills** tab on `/policies/<owner>/<name>`; `recommendations` is `true` unless `human.recommendations.enabled` is `false`, showing the header bell, the **Suggestions** tab and the `/system` switches; `workflows` is `true` with `factoryURL`, showing **Workflows** on `/system`). The factory portion is read from `GET /v1/install` with the caller's token and cached for 2 minutes (`reachable: false` when unreadable). The web UI shows a banner on the room list and every section page while `unsafe` is non-empty, and renders the Environment panel on `/system` ([web UI]({{< relref "/docs/reference/web-ui-settings.md#install-banner-unsafe-codes" >}})) |
 | `GET /api/skills`, `GET /api/skills/{owner}/{name}/{skill}`, `POST /api/skills/{owner}/{name}/{skill}/actions`, `GET /api/rooms/{id}/skills` | Run skills list, single-skill detail, maintainer `stop`/`resume` actions, and per-room offered/loaded skill runs ([run skill and recommendation routes](#run-skill-and-recommendation-routes)) |
 | `GET /api/skills/recommendations`, `POST /api/skills/recommendations/dismiss`, `POST /api/skills/recommendations/find-more` | Skill recommendation cards, maintainer dismissals, and **Find more** model passes ([run skill and recommendation routes](#run-skill-and-recommendation-routes)) |
 | `GET /api/roomctl` | `{url, issuer, clientID, projectID, version, humanMode}` for the room list's CLI setup view, any agents member: the values of `maku configure`, and the broker's version, whose maku release the view's install block downloads (the latest when it is not a `v*` build). `clientID` is `""` while the broker has no maku client. maku asks for the project's audience scope with `projectID`. `dashboards?` (`[{label, url}]`): the room page's link templates from [`human.dashboards`]({{< relref "/docs/reference/config.md#broker-fields" >}}), unfilled; the page fills `{room}`, `{run}`, `{task}`, `{created}` and `{ended}` per room. Absent when none is configured. They are not secrets, so any member gets them; `/.well-known/maku` leaves them out, since `maku configure` has no use for them |
@@ -2084,6 +2084,50 @@ Query parameters:
 `models` holds the same tasks by model: `{model, tasks, merged, usd, usdPerMerged, stages}`, each task
 under its implementer's model and each stage under the model of the role that ran it.
 The broker proxies this route at `GET /api/stages` for `maku stages`.
+
+### `GET /v1/workflows`
+
+Every workflow of this factory, the shipped ones first: what each stage's runs get, and where each setting comes
+from (`Cache-Control: no-store`). Requires a human token with the member role (or the broker's own system token
+for a local-mode human); sponsored and other non-human callers get `403 human_only`. One that reads none
+of the repositories gets `404 not_found`, or `503 link_unverified` when GitHub could not be asked.
+
+```json
+{
+  "workflows": [
+    {
+      "name": "standard",
+      "description": "An implementer and a reviewer. The default.",
+      "ceilingUSD": 5.1,
+      "stepUp": "careful",
+      "stepUpCeilingUSD": 13.6,
+      "stages": [
+        {"role": "implementer", "model": "agent-default", "effort": "high", "tier": "standard", "checks": true, "stallSteps": 80,
+         "from": {"model": "budget", "effort": "agent", "checks": "shipped", "search": "shipped", "stall": "shipped",
+                  "stallSteps": "shipped", "judge": "shipped"}},
+        {"role": "reviewer", "model": "gemini-standard", "effort": "medium", "rounds": 2, "tier": "frontier",
+         "privateModel": "tier-frontier", "from": {"model": "yours", "effort": "yours", "maxRounds": "shipped"}}
+      ],
+      "defaultIn": ["acme/docs", "acme/web"],
+      "from": {"description": "shipped", "budget": "shipped", "stepUp": "shipped", "stages": "shipped"}
+    }
+  ]
+}
+```
+
+- **Stages:** the fields of a [catalogue](#get-v1catalogueownername) stage, except `approval`, which is a repository's.
+  `model` and `effort` are always there: what a public task's runs get at the workflow's own budget, whose tier is `tier`.
+  `privateModel` is the model on private code, when it is another one. `checks` is whether the repository's checks run,
+  and `stallSteps` after how many steps without a commit the implementer's run ends. Its judge is a stage of its own,
+  `judge`.
+- **`from`:** where each setting comes from, by its name in the config: `yours` (the platform's config), `shipped`
+  (Maku), `budget` (the model of the run's tier, when nothing names one) or `agent` (the coding agent's own effort). A
+  workflow's `budget` gives its ceiling.
+- **`defaultIn`:** the repositories that run the workflow by default, of those the caller can read.
+
+The broker proxies this route at `GET /api/workflows` for the page at `/workflows`, with its own token under
+`human.mode: local`. It answers `503 stages_unavailable` when the factory does not answer. Without `factoryURL` the page
+and the route are a `404`.
 
 ### `POST /v1/workflows/dry-run`
 

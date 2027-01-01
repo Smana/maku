@@ -187,8 +187,9 @@ describe("what holds for every policy", () => {
     expect(folds.map((d) => [d.querySelector("summary")!.textContent, d.open])).toEqual([["What the modes mean", false], ["Workflows (1)", false], ["Protected paths (3)", false],
       ["Factory guardrails", false], ["How confidence is calculated", false]]);
     expect(folds[1].querySelector("b")).toBeNull(); // a maintainer's text is text
-    expect(folds[1].querySelector("p")!.textContent).toBe("Default workflow: standard, from .github/maku.yaml");
-    expect(folds[1].lastElementChild!.textContent).toBe("A task whose workflow you picked asks before it moves.");
+    expect([...folds[1].children].filter((c) => c.tagName === "P").map((p) => p.textContent)).toEqual(["Default workflow: standard, from .github/maku.yaml",
+      "A task whose workflow you picked asks before it moves.", "See each setting, and where it comes from"]);
+    expect([...folds[1].querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/workflows"]);
     expect(folds[2].textContent).toContain("docs-links also refuses these.");
     expect([...app.querySelectorAll(".class-card")].some((c) => c.textContent!.includes("One agent") || c.textContent!.includes("^secrets/"))).toBe(false);
   });

@@ -334,7 +334,7 @@ export function readRecent(repository: string, get: typeof fetch): Promise<Recen
   return read<Recent>(`/api/policy/repositories/${repository}/decisions`, get).catch(() => undefined);
 }
 
-function accountCard(href: string, title: string, purpose: string): HTMLAnchorElement {
+function pageCard(href: string, title: string, purpose: string): HTMLAnchorElement {
   const a = link(href, "");
   a.className = "settings-card";
   const h3 = el("h3");
@@ -377,10 +377,18 @@ export function accountsSection(who?: HTMLElement): HTMLElement {
   h2.id = "settings-accounts-heading";
   const cards = el("div", undefined, "settings-cards");
   cards.append(
-    accountCard("/link/github", "GitHub account", "Link your GitHub account so Maku can verify repository permissions and attribute actions."),
-    accountCard("/link/slack", "Slack account", "Link your Slack account to start tasks, receive updates, and approve runs from Slack."),
+    pageCard("/link/github", "GitHub account", "Link your GitHub account so Maku can verify repository permissions and attribute actions."),
+    pageCard("/link/slack", "Slack account", "Link your Slack account to start tasks, receive updates, and approve runs from Slack."),
   );
   sec.append(h2, ...(who ? [who] : []), cards);
+  return sec;
+}
+
+// workflowsSection leads to the Workflows page, which has no link in the header (WP6).
+function workflowsSection(): HTMLElement {
+  const sec = el("section"), cards = el("div", undefined, "settings-cards");
+  cards.append(pageCard("/workflows", "Every workflow, stage by stage", "See what each one runs, which settings are yours, and where a failed task goes next."));
+  sec.append(el("h2", "Workflows"), cards);
   return sec;
 }
 
@@ -495,6 +503,7 @@ async function systemPage(app: HTMLElement, get: typeof fetch, theme?: ThemeCont
   const envSec = install ? environmentSection(install) : undefined;
   if (envSec) nodes.push(envSec);
   else if (!install) nodes.push(renderFetchError("What is installed could not be read.", () => void systemPage(app, get, theme)));
+  if (install?.capabilities?.workflows) nodes.push(workflowsSection());
   nodes.push(accountsSection(who));
   if (install?.capabilities?.recommendations) {
     try {

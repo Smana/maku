@@ -967,6 +967,33 @@ func TestFactsCarryTheConfirmedCap(t *testing.T) {
 	}
 }
 
+// The workflow's own ceiling on the card is what a task in it gets, as the Workflows page says: a light budget runs at
+// the standard one, unless the repository caps its workflows.
+func TestTheCardsCeilingIsWhatATaskGets(t *testing.T) {
+	for name, tc := range map[string]struct {
+		repository string // its workflow.budget
+		want       int64
+	}{
+		"no cap":      {"", 5_100_000},
+		"a light cap": {"light", 1_500_000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			task := issueTask("3buqdlot", 7, "x")
+			task.Status.Phase = v1alpha1.PhaseImplementing
+			task.Status.Profile = &v1alpha1.ProfileStatus{Name: "small", Source: "label", Cohort: "labeled", Resolved: true}
+			task.Spec.MaxMicroUSD = 1_000_000
+			g := newRig(t, task)
+			cf := g.r.Cfg.Current()
+			cf.HarnessProfiles = map[string]config.HarnessProfile{"small": {Budget: "light", Stages: []config.StageDef{{Role: "implementer"}}}}
+			cf.Tiers["light"], cf.Tiers["standard"] = config.Tier{TaskUSD: 1.50}, config.Tier{TaskUSD: 5.10}
+			cf.Repositories[0].Workflow.Budget = tc.repository
+			if p := g.r.factsFor(cf, task).Profile; p == nil || p.WorkflowCeilingMicroUSD != tc.want {
+				t.Fatalf("profile facts %+v, want a ceiling of %d", p, tc.want)
+			}
+		})
+	}
+}
+
 func TestFactsCarrySourceAndRoutine(t *testing.T) {
 	rt := &v1alpha1.Task{
 		ObjectMeta: metav1.ObjectMeta{Name: "3buqdlot", Namespace: "agent-system"},

@@ -95,10 +95,10 @@ export function pathWords(p: { done: string[]; rest: string[] }, results: Record
   return parts.join(" \u00b7 ");
 }
 
-function cardRow(label: string, value: string | Node): HTMLElement {
+function cardRow(label: string, ...value: (string | Node)[]): HTMLElement {
   const row = el("div", { className: "workflow-row" });
   const val = el("span", { className: "workflow-value" });
-  val.append(value);
+  val.append(...value);
   row.append(
     el("span", { className: "workflow-label", textContent: label }),
     val,
@@ -139,7 +139,7 @@ export function workflowCard(
   section.dataset.block = "profile";
 
   const head = el("div", { className: "workflow-head" });
-  head.append(cardRow("Workflow", `${profile.name} \u00b7 ${reasonOf(profile)}`));
+  head.append(cardRow("Workflow", el("a", { href: `/workflows?workflow=${encodeURIComponent(profile.name)}`, textContent: profile.name }), ` \u00b7 ${reasonOf(profile)}`));
 
   if (routineLink) {
     head.append(cardRow("Routine", el("a", {
