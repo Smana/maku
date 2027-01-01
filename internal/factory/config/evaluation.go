@@ -166,9 +166,9 @@ func (l *Loop) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// inheritedKeys are the keys default's row gives name's row, which the row leaves unset (WF10).
+// inheritedKeys are the keys default's row, when the file has one, gives name's row, which the row leaves unset (WF10).
 func (c *Config) inheritedKeys(name string) []string {
-	def, row := c.Loops["default"], c.Loops[name]
+	def, row := c.written.loops["default"], c.written.loops[name]
 	var keys []string
 	for _, k := range []struct {
 		key        string
@@ -210,15 +210,19 @@ func (c *Config) ignoredKeys(name string) []string {
 			return nil
 		}
 	}
-	row := c.Loops[name]
+	return c.Loops[name].stageKeys()
+}
+
+// stageKeys are the keys l writes that a workflow written as stages sets itself: each but models.
+func (l Loop) stageKeys() []string {
 	var keys []string
 	for _, k := range []struct {
 		key string
 		set bool
 	}{
-		{"ask", row.Ask != nil}, {"plan", row.Plan != nil}, {"review", row.Review != nil}, {"stallSteps", row.StallSteps != nil},
-		{"continuations", row.Continuations != nil}, {"judge", row.Judge != ""}, {"scope", row.Scope != ""},
-		{"search", row.searchSet || row.Search}, {"tests", row.testsSet}, {"split", row.Split != nil}, // Parse may turn an unset tests on (WF13)
+		{"ask", l.Ask != nil}, {"plan", l.Plan != nil}, {"review", l.Review != nil}, {"stallSteps", l.StallSteps != nil},
+		{"continuations", l.Continuations != nil}, {"judge", l.Judge != ""}, {"scope", l.Scope != ""},
+		{"search", l.searchSet || l.Search}, {"tests", l.testsSet}, {"split", l.Split != nil}, // Parse may turn an unset tests on (WF13)
 	} {
 		if k.set {
 			keys = append(keys, k.key)
@@ -237,12 +241,13 @@ func (c *Config) ignoredRow(name string) string {
 }
 
 // inheritanceWarnings name, for each row but default's, the keys it now inherits from default's
-// (WF10), and whether that switches its loop on: before WF10 the row was read whole.
+// (WF10), and whether that switches its loop on: before WF10 the row was read whole. A row whose
+// workflow has stages gives it models only, so nothing is said of it.
 func (c *Config) inheritanceWarnings() []string {
 	var out []string
-	for _, name := range slices.Sorted(maps.Keys(c.Loops)) {
+	for _, name := range slices.Sorted(maps.Keys(c.written.loops)) {
 		keys := c.inheritedKeys(name)
-		if name == "default" || len(keys) == 0 {
+		if name == "default" || len(keys) == 0 || len(c.HarnessProfiles[name].Stages) > 0 {
 			continue
 		}
 		w := fmt.Sprintf("loops.%s now inherits default's %s", name, strings.Join(keys, ", "))

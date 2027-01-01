@@ -214,3 +214,79 @@ func TestACandidateStartsFromTheShippedWorkflow(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// Fault F2: a row with only models, or default's with only models and stallSteps, keeps the shipped workflows
+// and warns of nothing.
+func TestARowThatKeepsTheShippedWorkflows(t *testing.T) {
+	shipped := mustParse(t, metered).HarnessProfiles
+	for name, loops := range map[string]string{
+		"careful's models":                "{careful: {models: {reviewer: {standard: gemini-standard}}}}",
+		"default's models and stallSteps": "{default: {stallSteps: 90, models: {reviewer: {standard: gemini-standard}}}}",
+		"both":                            "{default: {stallSteps: 90}, careful: {models: {reviewer: {standard: gemini-standard}}}}",
+		"rows with no key":                "{default: {}, careful: {}}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := mustParse(t, metered+"loops: "+loops+"\n")
+			if !reflect.DeepEqual(c.HarnessProfiles, shipped) {
+				t.Errorf("got  %+v\nwant %+v", c.HarnessProfiles, shipped)
+			}
+			if got := c.ModelFor(WorkflowCareful, "public", "reviewer", "standard"); (got == "gemini-standard") != strings.Contains(loops, "gemini-standard") {
+				t.Errorf("the reviewer's model is %q", got)
+			}
+			for _, w := range c.Warnings {
+				if strings.HasPrefix(w, "loops.") {
+					t.Errorf("warned: %s", w)
+				}
+			}
+		})
+	}
+}
+
+// loops.default.stallSteps is the number of steps for every workflow that stops a run on a stall.
+func TestDefaultStallStepsReachEveryWorkflow(t *testing.T) {
+	c := mustParse(t, metered+`workflows:
+  mine: {budget: standard, stages: [{role: implementer, stall: true}]}
+  free: {budget: standard, stages: [{role: implementer}]}
+loops: {default: {stallSteps: 90}}
+`)
+	for name, want := range map[string]int32{WorkflowQuick: 90, WorkflowStandard: 90, WorkflowCareful: 90, "mine": 90, "free": 0} {
+		var got int32
+		if lp := c.LoopFor(name); lp != nil {
+			got = lp.StallSteps
+		}
+		if got != want {
+			t.Errorf("%s stops after %d steps, want %d", name, got, want)
+		}
+	}
+	if lp := c.LoopFor(WorkflowCareful); lp.JudgeModel != DefaultJudge {
+		t.Errorf("careful's judge is %q", lp.JudgeModel)
+	}
+}
+
+// Any other row still replaces the shipped workflow, and the load says what that loses and what to write.
+func TestARowThatReplacesAShippedWorkflowWarns(t *testing.T) {
+	const instead = " instead, or its stages to add or remove one; refused in the release that refuses templates (WS1)"
+	for name, tc := range map[string]struct {
+		file string
+		want []string
+	}{
+		"careful's judge": {"loops: {careful: {judge: tier-standard}}", []string{
+			"loops.careful replaces the shipped careful workflow, which loses plan, search, split: write workflows.careful.overrides" + instead}},
+		"nothing is lost": {"loops: {standard: {scope: scoper}}", []string{
+			"loops.standard replaces the shipped standard workflow: write workflows.standard.overrides" + instead}},
+		"default's row": {"loops: {default: {scope: scoper}}", []string{
+			"loops.default replaces the shipped quick workflow, which loses stallSteps: write workflows.quick.overrides" + instead,
+			"loops.default replaces the shipped standard workflow, which loses stallSteps: write workflows.standard.overrides" + instead,
+			"loops.default replaces the shipped careful workflow, which loses tests, search, judge, split, stallSteps: write workflows.careful.overrides" + instead}},
+		"beside an entry's keys": {"workflows: {quick: {budget: light}}\nloops: {quick: {judge: tier-light}}", []string{
+			"loops.quick replaces the shipped quick workflow: write workflows.quick.overrides" + instead}},
+		"the platform's own workflow": {"workflows: {careful: {template: pair}}\nloops: {careful: {scope: scoper}}", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := slices.DeleteFunc(mustParse(t, metered+tc.file+"\n").Warnings, func(w string) bool { return !strings.Contains(w, " replaces the shipped ") })
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+			}
+		})
+	}
+}

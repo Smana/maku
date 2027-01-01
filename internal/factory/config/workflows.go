@@ -110,8 +110,8 @@ func legacyShippedProfile(name string, hasOwnLoop bool) HarnessProfile {
 }
 
 // shippedBases are the shipped workflows a config with these loops rows starts from. careful carries split only
-// when split says the factory can run one. A platform that customizes shipped workflows via loops.<name> or
-// loops.default keeps the legacy binding so its rows still govern.
+// when split says the factory can run one. A platform that customizes a shipped workflow through a loops row
+// (replacedBy) keeps the legacy binding so its rows still govern.
 func shippedBases(loops map[string]Loop, split bool) map[string]HarnessProfile {
 	sp, _, _ := ShippedWorkflows()
 	if !split {
@@ -125,9 +125,9 @@ func shippedBases(loops map[string]Loop, split bool) map[string]HarnessProfile {
 		c.Stages = stages
 		sp[WorkflowCareful] = c
 	}
-	_, userHadDefault := loops["default"]
 	for _, name := range shippedNames() {
-		if _, hasLoop := loops[name]; hasLoop || userHadDefault {
+		if replacedBy(loops, name) != "" {
+			_, hasLoop := loops[name]
 			sp[name] = legacyShippedProfile(name, hasLoop)
 		}
 	}

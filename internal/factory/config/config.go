@@ -2086,7 +2086,7 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	c.configDir = configDir
 	hadUserTemplates := len(c.Templates) > 0
 	c.written.workflows, c.written.loops = maps.Clone(c.HarnessProfiles), maps.Clone(c.Loops)
-	inherits := c.inheritanceWarnings() // the file's rows, before the shipped ones join them
+	c.applyShippedWorkflows() // WF2: before Validate, so a profile may name a shipped template or row
 	// A platform's own careful row that sets no tests key keeps the tester in the release that
 	// adds the key, with a warning (WF13); the next minor reads tests by key only.
 	var carefulTestsWarn string
@@ -2095,7 +2095,6 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 		c.Loops[WorkflowCareful] = row
 		carefulTestsWarn = "loops.careful: set tests: true to keep the tester; read by key from the next minor"
 	}
-	c.applyShippedWorkflows() // WF2: before Validate, so a profile may name a shipped template or row
 	perDay := c.MergeGuardrails.WithDefaults().MaxPerDay
 	for i := range c.Repositories {
 		if c.Repositories[i].Merge.MaxPerDay == 0 {
@@ -2126,7 +2125,8 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 			c.Warnings = append(c.Warnings, fmt.Sprintf("template %s: tester is the test writer since v3 feature 4; dropped from the template, refused from the next minor (TO1)", name))
 		}
 	}
-	c.Warnings = append(c.Warnings, inherits...)
+	c.Warnings = append(c.Warnings, c.inheritanceWarnings()...)
+	c.Warnings = append(c.Warnings, c.replacedWarnings()...)
 	c.Warnings = append(c.Warnings, c.runLoreRoutineWarnings()...)
 	if carefulTestsWarn != "" {
 		c.Warnings = append(c.Warnings, carefulTestsWarn)
@@ -2929,7 +2929,8 @@ type Loop struct {
 	// Review resolves the template for a workflow that names none (pair when true, solo when
 	// false), and must agree with a workflow's explicit template (WR6). Never switches the loop on.
 	Review *bool `json:"review,omitempty"`
-	// StallSteps ends a run with no commit by this many steps (L3): 1 to 500, default 80.
+	// StallSteps ends a run with no commit by this many steps (L3): 1 to 500, default 80. default's row
+	// sets it for the workflows written as stages too.
 	StallSteps *int32 `json:"stallSteps,omitempty"`
 	// Continuations is how many not_yet verdicts continue the conversation (L2): 0 to 5, default 2.
 	Continuations *int32 `json:"continuations,omitempty"`
@@ -3180,7 +3181,7 @@ type LoopPolicy struct {
 // a list-form workflow, else its row over default's (WF10).
 func (c *Config) LoopFor(class string) *LoopPolicy {
 	if p, ok := c.HarnessProfiles[class]; ok && len(p.Stages) > 0 {
-		return compiledLoop(p)
+		return c.compiledLoop(p)
 	}
 	row := c.rowOf(class)
 	if !row.On() {

@@ -495,8 +495,8 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 }
 
 // compiledLoop resolves a list-form workflow's implementer loop policy, nil when neither stall nor
-// judge nor maxRounds is set.
-func compiledLoop(p HarnessProfile) *LoopPolicy {
+// judge nor maxRounds is set. A stall is as many steps as default's row says.
+func (c *Config) compiledLoop(p HarnessProfile) *LoopPolicy {
 	impl, ok := stageByRole(p, "implementer")
 	if !ok {
 		return nil
@@ -505,6 +505,9 @@ func compiledLoop(p HarnessProfile) *LoopPolicy {
 		return nil
 	}
 	lp := &LoopPolicy{StallSteps: DefaultStallSteps, Continuations: DefaultContinuations}
+	if n := c.Loops["default"].StallSteps; n != nil {
+		lp.StallSteps = *n
+	}
 	if impl.MaxRounds > 0 {
 		lp.Continuations = impl.MaxRounds
 	}

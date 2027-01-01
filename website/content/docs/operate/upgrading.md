@@ -138,6 +138,13 @@ its split, its code search and its judge, with no warning.
   and a task may spend up to $13.60. To keep what you run today, write the workflow whole, with `stages`.
   To turn off one part, such as the judge, write it in `overrides`.
 - **An entry that writes `stages`, `template`, `tier`, `loop` or `checks` does not change.**
+- **A `loops` row with only `models` no longer replaces the shipped workflow**, nor does `loops.default` with only
+  `models` and `stallSteps`. The workflow gets its stages back.
+- **`loops.default.stallSteps` now counts for every workflow that stops a run that commits nothing.** One
+  written as `stages` stopped at 80 steps before, whatever the row said.
+- **Any other row for a shipped workflow still replaces it**, and the factory now warns at load, with what is
+  lost. Write the change in `workflows.<name>.overrides` and remove the row: it will be refused together
+  with `templates`.
 
 See [change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}).
 

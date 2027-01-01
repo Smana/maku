@@ -122,11 +122,8 @@ func (c *Config) overrideProblems(name string, e HarnessProfile) []string {
 	case !startsFromShipped(name, e):
 		return []string{at + ": set overrides or the legacy keys (template, tier, loop, checks), not both"}
 	case len(base.Stages) == 0:
-		row := "default"
-		if _, ok := c.written.loops[name]; ok {
-			row = name
-		}
-		return []string{fmt.Sprintf("%s.overrides: loops.%s replaces the shipped workflow: move the row's keys here and remove it", at, row)}
+		return []string{fmt.Sprintf("%s.overrides: loops.%s replaces the shipped workflow: move the row's keys here and remove it",
+			at, replacedBy(c.written.loops, name))}
 	}
 	var out []string
 	for _, role := range slices.Sorted(maps.Keys(e.Overrides)) {
@@ -182,6 +179,59 @@ func (o StageOverride) problems(s StageDef) []string {
 		bad("split.maxParts must be 1..5, got %d", p.MaxParts)
 	}
 	return out
+}
+
+// replacedBy is the loops row that puts the older form in the shipped workflow name's place, "" for none: its own
+// row, else default's, when it writes a key a stage sets. models alone does not, nor default's stallSteps, which
+// every workflow that stops on a stall reads.
+func replacedBy(loops map[string]Loop, name string) string {
+	if len(loops[name].stageKeys()) > 0 {
+		return name
+	}
+	if slices.ContainsFunc(loops["default"].stageKeys(), func(k string) bool { return k != "stallSteps" }) {
+		return "default"
+	}
+	return ""
+}
+
+// replacedWarnings are the ReplacedWarning of each shipped workflow that has one.
+func (c *Config) replacedWarnings() []string {
+	var out []string
+	for _, name := range shippedNames() {
+		if w := c.ReplacedWarning(name); w != "" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// ReplacedWarning says what the shipped workflow name loses to a loops row that still replaces it, and what to write
+// instead; "" when none does. A platform that wrote the workflow itself lost nothing.
+func (c *Config) ReplacedWarning(name string) string {
+	row := replacedBy(c.written.loops, name)
+	if e, ok := c.written.workflows[name]; row == "" || !slices.Contains(shippedNames(), name) || ok && !startsFromShipped(name, e) {
+		return ""
+	}
+	var lost string
+	if keys := c.lostKeys(name); len(keys) > 0 {
+		lost = ", which loses " + strings.Join(keys, ", ")
+	}
+	return fmt.Sprintf("loops.%s replaces the shipped %s workflow%s: write workflows.%s.overrides instead, or its stages to add or remove one; "+
+		"refused in the release that refuses templates (WS1)", row, name, lost, name)
+}
+
+// lostKeys are the switches the shipped workflow name has on and this config's version of it off, as a loops row
+// spells them.
+func (c *Config) lostKeys(name string) []string {
+	was, _, _ := c.compile(name, shippedBases(nil, c.canSplit())[name])
+	now := c.StagesFor(nil, name, "")
+	now.Tests = c.rowOf(c.RowFor(name, c.HarnessProfiles[name])).Tests // no repository: StagesFor reads it off
+	kept := now.Names()
+	lost := slices.DeleteFunc(was.Names(), func(k string) bool { return slices.Contains(kept, k) })
+	if was.Stall && !now.Stall {
+		lost = append(lost, "stallSteps")
+	}
+	return lost
 }
 
 // inheritsStepUp is whether workflow name's step-up is the shipped one: the file writes none.

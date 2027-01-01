@@ -391,8 +391,9 @@ spec:
                           type: integer
                       type: object
                     stallSteps:
-                      description: 'StallSteps ends a run with no commit by this many
-                        steps (L3): 1 to 500, default 80.'
+                      description: |-
+                        StallSteps ends a run with no commit by this many steps (L3): 1 to 500, default 80. default's row
+                        sets it for the workflows written as stages too.
                       format: int32
                       type: integer
                     tests:
