@@ -327,6 +327,12 @@ func (r *Repository) StepUpMode() string {
 	return "auto"
 }
 
+// DefaultCeilingUSD is what a task of r may spend when nothing names its workflow: the task cap of the budget its
+// default workflow runs at.
+func (c *Config) DefaultCeilingUSD(r *Repository) float64 {
+	return c.Tiers[c.TaskTier(r, r.DefaultWorkflow(), "standard")].TaskUSD
+}
+
 // PlanGateMode is the repository's plan-gate policy: ask (default) or auto.
 func (r *Repository) PlanGateMode() string {
 	if r != nil && r.Workflow.PlanGate == "auto" {

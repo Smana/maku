@@ -86,7 +86,7 @@ on a fail, and 2 when the release renders no preflight or the Job leaves no repo
 needs, in the namespace, `get` and `list` on CronJobs, `create`, `get` and `delete` on Jobs, `list` on
 Pods, `get` on `pods/log`, and `get` on HTTPRoutes and Ingresses ([CLI]({{< relref "/docs/use/interfaces/cli.md" >}})).
 
-Before a change to a repository's factory files merges, `maku repo lint` checks them offline (the same lint the `maku/config` status posts), and editors validate them against the JSON Schemas the docs site serves ([editor schemas]({{< relref "/docs/reference/config.md#editor-schemas-and-offline-lint" >}})).
+Before a change to a repository's factory files merges, `maku repo lint` checks them offline (the `maku/config` status runs the same lint, and also checks that the factory offers the workflow the file picks), and editors validate them against the JSON Schemas the docs site serves ([editor schemas]({{< relref "/docs/reference/config.md#editor-schemas-and-offline-lint" >}})).
 
 For one repository, `maku repo check owner/name` asks the factory for its `apps`, `merge-gate` and
 `private-code` rows alone (`GET /preflight?repository=owner/name`), and adds the repository's fence,

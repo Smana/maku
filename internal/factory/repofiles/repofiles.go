@@ -68,6 +68,7 @@ const (
 	ChangeOwnershipGained   ChangeKind = "ownership_gained"
 	ChangeOwnershipLost     ChangeKind = "ownership_lost"
 	ChangeOwnershipMoved    ChangeKind = "ownership_moved"
+	ChangeWorkflow          ChangeKind = "workflow_changed"
 	ChangeCapabilityAdded   ChangeKind = "capability_added"
 	ChangeCapabilityRemoved ChangeKind = "capability_removed"
 	ChangeSteeringAdded     ChangeKind = "steering_added"

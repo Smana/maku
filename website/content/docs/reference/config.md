@@ -278,6 +278,10 @@ still wins for one issue.
 - **The money stays with the platform.** `budget`, `stepUp`, `planGateHours` and `small` are refused here. A
   repository that picks `careful` still stops at the budget its `Repository` sets. Where the platform set none, a
   task may spend what `careful` allows.
+- **The pull request says what changes**, in its `maku/config` status: "Default workflow: standard to careful. A task
+  may now spend up to $13.60 instead of $5.10." A choice this factory does not offer fails it, with the workflows it
+  has. `maku repo lint` cannot see that one: it runs offline. A commit is checked once: push again after the platform
+  adds the workflow.
 - **It is live within five minutes of the merge.**
 - **A block with a fault keeps the last good one**, and never changes who owns the repository. The `Repository`'s
   `ConfigValid` condition says what is wrong.
