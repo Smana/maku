@@ -1997,6 +1997,8 @@ func StepUpOffered(t *v1alpha1.Task, from, to, trigger string, ceilingMicroUSD i
 		because = "this repository asks first"
 	case "not_shown":
 		because = "the plan you confirmed did not show the stepped-up cost"
+	case "amount":
+		because = "too little is left of its project's amount"
 	case "role":
 		because = "the run that stopped is not one this trigger steps up on its own"
 	case "measured":

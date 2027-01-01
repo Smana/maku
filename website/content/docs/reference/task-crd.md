@@ -38,7 +38,7 @@ stop) can follow almost any phase.
 | `spec.issue` | The issue the factory narrates on; 0 for none |
 | `spec.dependsOn` | Up to 4 issue numbers in the same repository whose work must be done before this task starts: a pull request merged, or the issue closed as completed. It waits in `Triaged` with reason `waiting_dependency` (its room says `Waits for #N`), and escalates with `dependency_dropped` when one is closed as not planned or as a duplicate, deleted or moved: a maintainer starts it anyway, or drops it. Written when a whole plan is filed |
 | `spec.outcome` | `change` (the default: a pull request), `plan-first` (a plan to approve before any code), `review` (a person's pull request reviewed) or `report` (findings posted on the issue) |
-| `spec.intake` | A planned `api` task's intake record: the plan's class, the planner's suggested workflow and the sponsor's login. Fixed at creation |
+| `spec.intake` | A planned `api` task's intake record: the plan's class, the planner's suggested workflow and the sponsor's login. On a project's task: who pressed Start (`login`), the workflow that the issue's label names (`profile`), and `stepUpShown: true`, since a step-up spends the project's amount. Fixed at creation |
 | `spec.routine` | A routine task's provenance: the routine, its generation, what fired it (`cron`, `manual`, `default_branch_red`, `runlore`) and its resolved parameters. Fixed at creation |
 | `spec.origin` | The `investigate` task whose published issue started this one, set by the issue poller from that task's `status.published` (never from issue text); never changes |
 | `spec.project` | The Start of a project that began the task: the [project]({{< relref "/docs/reference/project-crd.md" >}})'s `name`, and `start`, that Start's time. The issue poller sets it from the `Project`'s record, never from an issue. Fixed at creation |
@@ -47,7 +47,7 @@ stop) can follow almost any phase.
 | `spec.dataClass` | `public` or `internal`; every run of the task gets it |
 | `spec.predictedClass` | The merge policy (class) triage predicted. Intent, not authority: only the gate merges |
 | `spec.template` | `solo`, `pair`, `investigate` or `review`, resolved from the workflow's stages |
-| `spec.budget` | `tier`, `model`, `runTokens` (≤ 5,000,000), `taskTokens`, `runMinutes` (≤ 480), `runMicroUSD`, `taskMicroUSD`. When the run is priced, the dollar caps bind and the token caps do not; the token caps bind only an unpriced run ([budgets]({{< relref "/docs/reference/budgets.md" >}})) |
+| `spec.budget` | `tier`, `model`, `runTokens` (≤ 5,000,000), `taskTokens`, `runMinutes` (≤ 480), `runMicroUSD`, `taskMicroUSD`. When the run is priced, the dollar caps bind and the token caps do not; the token caps bind only an unpriced run ([budgets]({{< relref "/docs/reference/budgets.md" >}})). On a project's task, `taskMicroUSD` is at most what is left of the [project's amount]({{< relref "/docs/reference/budgets.md#project-amount" >}}), counted again before each run |
 | `spec.loop` | `stallSteps`, `continuations`, `judgeModel` (empty: no judge): the class's `loops` row, resolved at triage; every implementer run of the task gets it as `spec.loop`. Unset: the loop is off |
 | `spec.scopeMode` | `off`, `steering` or `scoper`: the class's `loops` row, fixed at triage. Empty: triaged before the field existed, read as `off`. An `investigate` task is always `off` |
 | `spec.search` | `true` when the class's `loops` row sets `search`, fixed at triage; every implementer run of the task gets `spec.loop.search`. Omitted: off |

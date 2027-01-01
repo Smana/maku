@@ -138,6 +138,17 @@ func Ceiling(b v1alpha1.Budget, maxMicroUSD int64) v1alpha1.Budget {
 	return b
 }
 
+// Share cuts a task's budget to the most its project lets it cost. Each run keeps its own cap. The task's tokens follow
+// at the reference rate, for a run without a price. Never 0, which reads as unset (I-2).
+func Share(b v1alpha1.Budget, microUSD int64) v1alpha1.Budget {
+	if b.TaskMicroUSD > 0 && b.TaskMicroUSD <= microUSD {
+		return b
+	}
+	b.TaskMicroUSD = max(1, microUSD)
+	b.TaskTokens = capAt(b.TaskTokens, max(1, int64(float64(microUSD)/config.RefUSDPerMToken)))
+	return b
+}
+
 // capAt is v under c: c when v is unset (0) or above it.
 func capAt(v, c int64) int64 {
 	if v == 0 || v > c {

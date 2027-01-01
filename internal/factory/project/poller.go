@@ -322,7 +322,7 @@ func (p *Poller) sync(ctx context.Context, ps *pass, pr *v1alpha1.Project, title
 		}
 	}
 	built := v1alpha1.ProjectStatus{Title: clip(title, maxTitle), URL: link(url), State: st, ClosedAt: closedAt,
-		Members: t.members, Unserved: t.unserved, Truncated: t.truncated}
+		Members: t.members, Unserved: t.unserved, Truncated: t.truncated, TasksPerDay: int32(ps.cfg.Caps.TasksPerDay)} //nolint:gosec // a day's tasks
 	changed := false
 	if err := Change(ctx, p.Projects, pr, func(pr *v1alpha1.Project) error {
 		built.SpentMicroUSD, built.HeldMicroUSD = projectstart.Totals(pr, ps.tasks)

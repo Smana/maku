@@ -298,3 +298,32 @@ func TestSkillRemovalSpendsNoDailySlot(t *testing.T) {
 		})
 	}
 }
+
+// PJ10: a project's task may wait for days. It spends a slot of the day it starts, and none while it waits.
+func TestAProjectsTaskSpendsTheDayItStarts(t *testing.T) {
+	day := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	began := func(at time.Time) []RunRecord {
+		return []RunRecord{{Started: new(metav1.NewTime(at))}, {Started: new(metav1.NewTime(day))}}
+	}
+	for name, tc := range map[string]struct {
+		phase string
+		runs  []RunRecord
+		want  bool
+	}{
+		"it waits":                       {PhaseTriaged, nil, false},
+		"it may start":                   {PhaseQueued, nil, true},
+		"it started today":               {PhaseReviewing, began(day.Add(-time.Hour)), true},
+		"it started today and is done":   {PhaseDone, began(day.Add(-time.Hour)), true},
+		"it started before, and goes on": {PhaseQueued, began(day.Add(-24 * time.Hour)), false},
+		"it was stopped while it waited": {PhaseStopped, nil, false},
+		"a run whose start is not known": {PhaseImplementing, []RunRecord{{}}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			task := &Task{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(day)},
+				Spec: TaskSpec{Project: &TaskProject{Name: "zrhrt6hq"}}, Status: TaskStatus{Phase: tc.phase, Runs: tc.runs}}
+			if got := SpendsDailyCap(task, day); got != tc.want {
+				t.Errorf("SpendsDailyCap = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

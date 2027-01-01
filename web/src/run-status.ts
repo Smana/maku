@@ -42,7 +42,10 @@ const FAILURES: Record<string, string> = {
 const STOPS: Record<string, string> = { cancelled: "cancelled", discarded: "discarded", issue_deleted: "issue deleted", project_stopped: "its project was stopped" };
 
 // What holds back a task that waits for no issue and may not start yet, as internal/summary/runstatus.go's waitWords.
-const WAITS: Record<string, string> = { waiting_project_paused: "its project is paused" };
+const WAITS: Record<string, string> = {
+  waiting_project_paused: "its project is paused", waiting_project_amount: "its project's amount is used up",
+  waiting_task_limit: "today's tasks are used",
+};
 
 const ROLE = /^[a-z][a-z0-9-]{0,23}$/;
 

@@ -836,6 +836,7 @@ func TestAnOfferSaysWhyItDidNotStep(t *testing.T) {
 		"pinned":    "a maintainer pinned its workflow",
 		"ask":       "this repository asks first",
 		"not_shown": "the plan you confirmed did not show the stepped-up cost",
+		"amount":    "too little is left of its project's amount",
 	} {
 		ev := StepUpOffered(task(), "standard", "careful", "budget-run", 13_600_000, why)
 		if ev.Key != "step-up-offered" || !strings.Contains(ev.Body, want) || !strings.Contains(ev.Body, "`/factory retry deeper`") {

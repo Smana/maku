@@ -10,12 +10,14 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
+	"github.com/Smana/maku/internal/factory/ledger"
 	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/projectstart"
 )
@@ -85,19 +87,19 @@ func TestAProjectsStartBeginsATask(t *testing.T) {
 		given func(p *IssuePoller, f *forgetest.Fake, pr *v1alpha1.Project)
 		want  string // the task, or why there is none
 	}{
-		"a covered issue": {nil, "github:Smana in zrhrt6hq"},
+		"a covered issue": {nil, "github:Smana in zrhrt6hq, may step up"},
 		"with a workflow chosen for it": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
 			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", Labels: []string{"factory/ready", "workflow:careful"}})
-		}, "github:Smana in zrhrt6hq under careful"},
+		}, "github:Smana in zrhrt6hq, may step up, under careful"},
 		"with a mixed-case workflow chosen for it (last valid wins)": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
 			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", Labels: []string{"factory/ready", "workflow:standard", "Workflow:careful", "workflow:unknown"}})
-		}, "github:Smana in zrhrt6hq under careful"},
+		}, "github:Smana in zrhrt6hq, may step up, under careful"},
 		"edited before the Start": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
 			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", LastEditedAt: t0.Add(-time.Minute)})
-		}, "github:Smana in zrhrt6hq"},
+		}, "github:Smana in zrhrt6hq, may step up"},
 		"edited since by someone who may start tasks": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
 			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", LastEditedAt: t0.Add(time.Minute), EditedBy: "Smana"})
-		}, "github:Smana in zrhrt6hq"},
+		}, "github:Smana in zrhrt6hq, may step up"},
 		"edited since by someone who may not": {func(_ *IssuePoller, f *forgetest.Fake, _ *v1alpha1.Project) {
 			f.SetIssue(forge.Issue{Number: 413, Title: "Add the claim", LastEditedAt: t0.Add(time.Minute), EditedBy: "someone"})
 		}, "edited_after_start"},
@@ -161,8 +163,11 @@ func TestAProjectsStartBeginsATask(t *testing.T) {
 				if by := tk.Spec.Project; by != nil && by.Start.Time.Equal(t0) && tk.Labels[v1alpha1.LabelProject] == by.Name {
 					got += " in " + by.Name
 				}
-				if in := tk.Spec.Intake; in != nil {
-					got += " under " + in.Profile
+				if in := tk.Spec.Intake; in != nil && in.Login == "Smana" && in.StepUpShown {
+					got += ", may step up"
+					if in.Profile != "" {
+						got += ", under " + in.Profile
+					}
 				}
 			}
 			want := tc.want
@@ -174,6 +179,24 @@ func TestAProjectsStartBeginsATask(t *testing.T) {
 				t.Fatalf("got  %s\nwant %s, and the label gone: %q", got, want, f.Removed(413))
 			}
 		})
+	}
+}
+
+// A Start can be days old. Past the day of whoever pressed it, its issues still get their tasks, which wait for the
+// next day.
+func TestAProjectsStartOutlivesItsPersonsDay(t *testing.T) {
+	l := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ledger.Prefix + t0.Format(ledger.DayLayout), Namespace: "agent-system"}}
+	if err := ledger.SetSpentColumn(l, map[string]int64{"github:smana": 5_000_000}); err != nil {
+		t.Fatal(err)
+	}
+	f := forgetest.NewFake()
+	labelled(f, 413, factoryBot)
+	p, c := poller(t, f, l, begun(413))
+	p.Cfg.(*config.Config).Projects.Label = "maku/project"
+	p.Cfg.(*config.Config).Budgets = config.Budgets{EnforcePrincipal: true, PerPerson: config.PerPerson{Enabled: true, DailyUSD: 5}}
+	p.Projects, p.Ledger, p.Now = c, c, func() time.Time { return t0 }
+	if err := p.Poll(t.Context()); err != nil || len(tasks(t, c)) != 1 {
+		t.Fatalf("err %v, %d tasks, said %q", err, len(tasks(t, c)), f.Comments(413))
 	}
 }
 

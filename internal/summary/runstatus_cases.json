@@ -15,6 +15,8 @@
   {"name": "two issues that wait for each other", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_dependency", "waitsFor": {"issue": 14, "why": "circle"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waits for #14, which waits for it too"}},
   {"name": "a task that waits for an issue Maku can't see", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_dependency", "waitsFor": {"why": "hidden"}}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waits for an issue Maku can't see"}},
   {"name": "a task of a paused project", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_project_paused"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waiting — its project is paused"}},
+  {"name": "a task of a project whose amount is used up", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_project_amount"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waiting — its project's amount is used up"}},
+  {"name": "a project's task past today's limit", "in": {"state": "queued", "phase": "Triaged", "reasonCode": "waiting_task_limit"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waiting — today's tasks are used"}},
   {"name": "a triaged task, on its way", "in": {"state": "queued", "phase": "Triaged"}, "want": {"kind": "queued", "icon": "○", "words": "Queued"}},
   {"name": "one approval for the viewer", "in": {"state": "waiting_for_human", "phase": "AwaitingHuman", "mine": 1}, "want": {"kind": "waiting-you", "icon": "⏳", "words": "Waiting for you — approve a pending action"}},
   {"name": "several approvals for the viewer", "in": {"state": "running", "mine": 3}, "want": {"kind": "waiting-you", "icon": "⏳", "words": "Waiting for you — decide 3 approvals"}},

@@ -83,6 +83,7 @@ Fixed at creation: another issue is another `Project`.
 | `record` | What people decided about the project, [below](#the-record). Absent until its first Start |
 | `spentMicroUSD` | What the tasks that its Starts began have cost, in millionths of a dollar. Those of a stopped Start are left out |
 | `heldMicroUSD` | What those tasks take from the amount approved: one that runs counts at its full cap until it ends, any other at what it cost |
+| `tasksPerDay` | How many tasks the factory may start in a day (`caps.tasksPerDay`), for the page to say why an issue starts tomorrow |
 | `conditions` | `Synced`, below |
 
 ### A member

@@ -1277,24 +1277,19 @@ func sameUTCDay(a, b time.Time) bool {
 	return a.UTC().Format(time.DateOnly) == b.UTC().Format(time.DateOnly)
 }
 
-// admit is R6's text cap and §6.2's daily task cap; a rejected task does not count.
+// admit is R6's text cap and §6.2's daily task cap; a rejected task does not count. A project's task waits for the
+// next day instead of being refused, when it is about to start (awaitDay).
 func (r *Reconciler) admit(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) (string, error) {
 	if len(t.Spec.Text) > cfg.Caps.MaxTextBytes {
 		return "text_too_long", nil
 	}
-	if t.Spec.Source.Kind == "adopt" {
+	if t.Spec.Source.Kind == "adopt" || t.Spec.Project != nil {
 		return "", nil // R39: Renovate's own pull request starts no run: the daily task cap is not its to spend
 	}
-	today, err := r.countTasks(ctx, func(o *v1alpha1.Task) bool {
-		return o.Name != t.Name && v1alpha1.SpendsDailyCap(o, r.Now())
-	})
-	if err != nil {
+	if used, err := r.dayUsed(ctx, cfg, t); !used || err != nil {
 		return "", err
 	}
-	if today >= cfg.Caps.TasksPerDay {
-		return "daily_task_cap", nil
-	}
-	return "", nil
+	return "daily_task_cap", nil
 }
 
 func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
@@ -1649,8 +1644,13 @@ func runFits(cfg *config.Config, t *v1alpha1.Task) bool { return runFitsForCfg(c
 // route and the room's facts read this same predicate, so no surface offers a retry the
 // reconciler then refuses.
 func RetryHeld(cfg *config.Config, t *v1alpha1.Task) bool {
-	return t.Status.Phase == v1alpha1.PhaseEscalated && t.Status.Reason == "budget-task" && !runFits(cfg, t) &&
-		(cfg.Budgets.EnforceTask || t.Sponsored() != "")
+	return t.Status.Phase == v1alpha1.PhaseEscalated && t.Status.Reason == "budget-task" && !runFits(cfg, t) && taskCapHolds(cfg, t)
+}
+
+// taskCapHolds reports whether t stops at its cap: where the cap is enforced, and always for a task whose cost a person
+// approved, an api request's (F4) or a project's.
+func taskCapHolds(cfg *config.Config, t *v1alpha1.Task) bool {
+	return cfg.Budgets.EnforceTask || t.Sponsored() != "" || t.Spec.Project != nil
 }
 
 // runFitsFor sizes the fit check by the role about to run (#475). Every role but the reviewer
@@ -1674,6 +1674,18 @@ func runFitsForCfg(cfg *config.Config, t *v1alpha1.Task, role string) bool {
 		return b.TaskMicroUSD-chargedMicroUSD(t) >= need
 	}
 	return tokensFit(cfg, t, role)
+}
+
+// nextRunRole is what t's next run does, as the fit check sizes it.
+func nextRunRole(cfg *config.Config, t *v1alpha1.Task) string {
+	role := t.Status.NextRole
+	if rr, ok := cfg.RoleRunRole(role); ok {
+		role = rr
+	}
+	if role == "" && t.Status.PullRequest != nil && revisionTrigger(t.Status.NextTrigger) {
+		return "revision" // D15: admitted like a reviewer
+	}
+	return role
 }
 
 // partialRole: a run of role starts on a partial remainder of the task's cap (a quarter run),
@@ -1700,14 +1712,14 @@ func runCapMicroUSD(t *v1alpha1.Task, role string) int64 {
 const reviewFloorDiv = 4
 
 // effectiveTokenBudget returns the run and task token ceilings enforced for t.
-// When t carries spec.maxMicroUSD (routines, Slack/API handoffs), triage.Ceiling shrinks
-// RunTokens and TaskTokens at the reference rate ($1.70/M) so unpriced tasks stay bounded.
+// When t carries spec.maxMicroUSD (routines, Slack/API handoffs) or is a project's, triage.Ceiling or
+// triage.Share shrinks its tokens at the reference rate ($1.70/M) so unpriced tasks stay bounded.
 // While t is priced (usdCapped(t)), TaskMicroUSD/RunMicroUSD hold the dollar ceiling and the #465
 // runaway token ceiling stays at the tier's RunTokens/TaskTokens.
 func effectiveTokenBudget(cfg *config.Config, t *v1alpha1.Task) (runTok, taskTok int64) {
 	b := t.Spec.Budget
 	runTok, taskTok = b.RunTokens, b.TaskTokens
-	if cfg == nil || t.Spec.MaxMicroUSD <= 0 || !usdCapped(t) {
+	if cfg == nil || t.Spec.MaxMicroUSD <= 0 && t.Spec.Project == nil || !usdCapped(t) {
 		return runTok, taskTok
 	}
 	if tr, ok := cfg.Tiers[b.Tier]; ok {
@@ -1893,20 +1905,17 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 			return err
 		}
 	}
-	nextRunRole := t.Status.NextRole
-	if rr, ok := cfg.RoleRunRole(nextRunRole); ok {
-		nextRunRole = rr
+	if short, err := r.awaitAmount(ctx, cfg, t, project); short || err != nil {
+		return err
 	}
-	if nextRunRole == "" && t.Status.PullRequest != nil && revisionTrigger(t.Status.NextTrigger) {
-		nextRunRole = "revision" // D15: admitted like a reviewer
-	}
-	if !runFitsForCfg(cfg, t, nextRunRole) {
+	role := nextRunRole(cfg, t)
+	if !runFitsForCfg(cfg, t, role) {
 		if t.Status.ModelHolds > 0 && envelope.ModelUnavailable(t.Status.Reason) {
 			// #945: the task is held on its provider's refusal; the cap it now meets is not the cause.
 			return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, t.Status.Reason)
 		}
-		limit := taskLimit(cfg, t, nextRunRole)
-		if cfg.Budgets.EnforceTask || t.Sponsored() != "" { // F4: an api task's ceiling is never a shadow
+		limit := taskLimit(cfg, t, role)
+		if taskCapHolds(cfg, t) {
 			record(ctx, func(ctx context.Context) { r.Metrics.RunRevoked(ctx, "budget-task", limit) })
 			return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, "budget-task") // no new run past the task cap (C5)
 		}
@@ -1926,6 +1935,9 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 		person := r.person(cfg, t)
 		over, err := r.reserveFactoryDay(ctx, cfg, t, limit)
 		switch {
+		case errors.Is(err, ledger.ErrPersonOverBudget) && t.Spec.Project != nil:
+			t.Status.Reason = v1alpha1.WaitingDailyBudget // their Start may be days old: it waits, as for the fleet's day (PJ10)
+			return nil
 		case errors.Is(err, ledger.ErrPersonOverBudget), errors.Is(err, ledger.ErrSponsorOverBudget):
 			// D4/D5: the person's day, not the fleet's: refused, not queued. A linked chat task's
 			// principal is refused as an unlinked one's is (chat v5 §2.4).
@@ -1936,7 +1948,7 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 			record(ctx, func(ctx context.Context) { r.Metrics.Revoked(ctx, reason) })
 			return r.endFor(ctx, cfg, t, v1alpha1.PhaseEscalated, reason, over) // the ledger's over key names whose cap
 		case errors.Is(err, ledger.ErrOverBudget):
-			t.Status.Reason = "waiting_daily_budget" // no new factory run until 00:00 UTC
+			t.Status.Reason = v1alpha1.WaitingDailyBudget // no new factory run until 00:00 UTC
 			return nil
 		case errors.Is(err, ledger.ErrMeterBlind): // an enforced cap the meter cannot feed holds (#54)
 			t.Status.Reason = "waiting_meter_blind"

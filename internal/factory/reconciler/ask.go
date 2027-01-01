@@ -55,7 +55,8 @@ func (r *Reconciler) askAtIntake(ctx context.Context, cfg *config.Config, t *v1a
 		r.noteStage(t, "ask", "asked_assumed")
 		return false, nil
 	}
-	if t.Spec.Intake != nil && (statesAcceptance(t.Spec.Text) || intake.DoneWhen(t.Spec.Text) != "") {
+	planned := t.Spec.Intake != nil && t.Spec.Project == nil // a project's Start answers no question
+	if planned && (statesAcceptance(t.Spec.Text) || intake.DoneWhen(t.Spec.Text) != "") {
 		r.noteStage(t, "ask", "asked_answered")
 		return false, nil
 	}

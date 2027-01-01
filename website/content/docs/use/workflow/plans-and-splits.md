@@ -107,6 +107,8 @@ task steps up **once**, if the deeper workflow's cost fits the task's cap. The w
 cost in advance: `up to $5.10 · up to $13.60 if it steps up`. A task on the repository's default workflow
 moves on by itself; one whose workflow you picked asks first. A repository's own cap
 (`workflow.budget`) beats the deeper workflow's: when it leaves less than one run, the task stops and says so.
+In a project, the task steps up while what is left of the project's amount covers the deeper workflow's cost.
+Else it stops and offers the step.
 A repository can also set step-ups to ask first, so the task stops and offers the step, or turn them off.
 
 To ask for it yourself, on an escalated or no-op task: **Run again deeper** (room or Slack),

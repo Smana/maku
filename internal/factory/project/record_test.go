@@ -138,7 +138,7 @@ func TestChange(t *testing.T) {
 // What the tasks of a project's Starts cost and hold of its amount, and what each issue may spend.
 func TestPollCountsTheAmount(t *testing.T) {
 	r := sso(t)
-	r.p.Cfg = &config.Config{Projects: config.Projects{Label: projectLabel},
+	r.p.Cfg = &config.Config{Projects: config.Projects{Label: projectLabel}, Caps: config.Caps{TasksPerDay: 30},
 		Tiers:           map[string]config.Tier{"standard": {TaskUSD: 5}, "frontier": {TaskUSD: 15}},
 		HarnessProfiles: map[string]config.HarnessProfile{"standard": {Budget: "standard"}, "thorough": {Budget: "frontier"}},
 		Repositories:    []config.Repository{{Name: "acme/platform"}, {Name: "acme/web", Workflow: config.RepositoryWorkflow{Default: "thorough"}}}}
@@ -155,6 +155,9 @@ func TestPollCountsTheAmount(t *testing.T) {
 	}
 	if p.Status.SpentMicroUSD != 0 || p.Status.HeldMicroUSD != 0 {
 		t.Fatalf("a project nobody started holds %d", p.Status.HeldMicroUSD)
+	}
+	if p.Status.TasksPerDay != 30 {
+		t.Fatalf("its page would say that today's %d tasks are used", p.Status.TasksPerDay)
 	}
 
 	start := r.begin("sam", "acme/platform", 412, 20*usd, 413, 414)

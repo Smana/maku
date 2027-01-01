@@ -440,6 +440,10 @@ func TestAWaitingTaskSaysWhatFor(t *testing.T) {
 			"an issue Maku can't see comes first", "remove that link on GitHub once its work is done." + anyway}},
 		"a paused project": {"waiting_project_paused", nil, [3]string{"⏳ Waiting — its project is paused",
 			"someone paused the project, or its umbrella issue is closed", "nothing to do: it starts once someone resumes the project, on the project's page"}},
+		"a project with too little left": {"waiting_project_amount", nil, [3]string{"⏳ Waiting — its project's amount is used up",
+			"what is left of its project's amount does not cover a run", "add to the amount on the project's page, or wait: a running task of the project may leave enough"}},
+		"today's limit": {"waiting_task_limit", nil, [3]string{"⏳ Waiting — today's tasks are used",
+			"the factory started as many tasks today as it may", "nothing to do: it starts after 00:00 UTC"}},
 		"nothing": {"", nil, [3]string{"○ Queued", "", ""}},
 	} {
 		s := view(summary.Fold([]envelope.Event{facts(tc.reason, tc.w)}), "r", "u", owner(), 0, time.Now())

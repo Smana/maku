@@ -184,6 +184,8 @@ var summaryReasonCodes = []string{
 	"waiting_human_priority",
 	"waiting_daily_budget",
 	"waiting_project_paused",
+	"waiting_project_amount",
+	"waiting_task_limit",
 	"waiting_room_log",
 	"waiting_broker_permission",
 	"budget-upkeep",

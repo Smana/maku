@@ -273,5 +273,6 @@ func stopWords() map[string]string {
 
 // waitWords is what holds back a task that waits for no issue and may not start yet; web/src/run-status.ts holds the same.
 func waitWords() map[string]string {
-	return map[string]string{"waiting_project_paused": "its project is paused"}
+	return map[string]string{"waiting_project_paused": "its project is paused", "waiting_project_amount": "its project's amount is used up",
+		"waiting_task_limit": "today's tasks are used"}
 }

@@ -32,10 +32,11 @@ import (
 // in mode scoper, whose workflow's row (row, RowFor) resolves a split, on C7's own frontier verdict —
 // status.classification.tier, which the control group never changes (OD-14), unless the row sets
 // split.anyTier (SP1's option (b)): then every task of the class. Recorded at triage, so
-// a config change never moves a task already triaged.
+// a config change never moves a task already triaged. A project's task is never split: its parts would spend a cap
+// of their own, out of the project's amount.
 func (r *Reconciler) splitAtTriage(cfg *config.Config, t *v1alpha1.Task, row string, cl v1alpha1.Classification) {
 	t.Spec.Split = nil
-	if t.Spec.Issue == 0 || t.Spec.MaxMicroUSD > 0 || t.Spec.ScopeMode != string(config.ScopeScoper) {
+	if t.Spec.Issue == 0 || t.Spec.MaxMicroUSD > 0 || t.Spec.Project != nil || t.Spec.ScopeMode != string(config.ScopeScoper) {
 		return
 	}
 	if p := cfg.SplitFor(t.Spec.Repository, t.Spec.PredictedClass, row); p != nil && (cl.Tier == "frontier" || p.AnyTier) {

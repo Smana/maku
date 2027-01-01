@@ -22,8 +22,8 @@ import (
 // ReasonProjectStopped ends a task that its project's Start speaks for no more.
 const ReasonProjectStopped = "project_stopped"
 
-// awaitStart reports whether t may not start yet, and records what for. It is the one place that says so: first what
-// its project says, then the issues its work comes after.
+// awaitStart reports whether t may not start yet, and records what for. It is the one place that says so, in the
+// order of the project's page: what its project says, the issues its work comes after, the amount left, today's limit.
 func (r *Reconciler) awaitStart(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) (bool, error) {
 	if t.Spec.Project != nil && t.Status.PullRequest != nil { // one that runs again: its pull request may merge while it waits
 		pr, err := r.readPR(ctx, t)
@@ -41,7 +41,13 @@ func (r *Reconciler) awaitStart(ctx context.Context, cfg *config.Config, t *v1al
 	if held, err := r.heldByProject(ctx, cfg, t, pr); held || err != nil {
 		return true, err
 	}
-	return r.awaitDependencies(ctx, cfg, t, pr)
+	if waits, err := r.awaitDependencies(ctx, cfg, t, pr); waits || err != nil {
+		return true, err
+	}
+	if short, err := r.awaitAmount(ctx, cfg, t, pr); short || err != nil {
+		return true, err
+	}
+	return r.awaitDay(ctx, cfg, t)
 }
 
 // heldByProject reports whether pr, the project whose Start began t, keeps it from starting. A pause sends t back to

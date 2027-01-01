@@ -107,6 +107,11 @@ type ProjectStatus struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	HeldMicroUSD int64 `json:"heldMicroUSD,omitempty"`
+	// TasksPerDay is how many tasks the factory may start in a day (caps.tasksPerDay), for the page to say why an
+	// issue starts tomorrow.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	TasksPerDay int32 `json:"tasksPerDay,omitempty"`
 	// +listType=map
 	// +listMapKey=type
 	// +kubebuilder:validation:MaxItems=4

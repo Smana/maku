@@ -501,7 +501,8 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 			return p.refuse(ctx, cfg, n, last, "task_active")
 		}
 	}
-	if !slices.ContainsFunc(open, func(t *v1alpha1.Task) bool { return t.Name == name }) { // a created Task is past the door
+	// A created Task is past the door. A project's waits for the day it can start, if this one is spent (PJ10).
+	if project == nil && !slices.ContainsFunc(open, func(t *v1alpha1.Task) bool { return t.Name == name }) {
 		if spent, err := p.personSpent(ctx, cfg, n, requester, last); err != nil || spent {
 			return err
 		}
@@ -520,9 +521,8 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	}
 	if project != nil {
 		t.Spec.Project, t.Labels[v1alpha1.LabelProject] = project, project.Name
-		if name := startedWorkflow(cfg, iss.Labels); name != "" {
-			t.Spec.Intake = &v1alpha1.TaskIntake{Profile: name, Login: requester}
-		}
+		// The Start speaks for whoever pressed it: the workflow they saw, and a step up while the project's amount covers it (PJ6).
+		t.Spec.Intake = &v1alpha1.TaskIntake{Profile: startedWorkflow(cfg, iss.Labels), Login: requester, StepUpShown: true}
 	}
 	var outcomes []string
 	if config.HasLabel(iss.Labels, LabelPlanFirst) {
