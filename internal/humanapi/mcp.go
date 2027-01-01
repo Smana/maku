@@ -113,7 +113,7 @@ var everydayToolMeta = map[string]struct {
 	annotations mcpwire.ToolAnnotations
 }{
 	mcpwire.Handoff: {
-		title: "Plan a piece of work",
+		title: "Hand work to Maku",
 		annotations: mcpwire.ToolAnnotations{
 			ReadOnlyHint:    mcpwire.BoolPtr(false),
 			DestructiveHint: mcpwire.BoolPtr(false),

@@ -21,3 +21,5 @@ charts/agent-factory/Chart.lock
 # task demo: its state, kubeconfig and values file (secrets), and a local .env
 .demo/
 .env
+# Live handoff baseline run outputs (written under baselineDir()/results)
+internal/humanapi/testdata/handoff-baseline/results/

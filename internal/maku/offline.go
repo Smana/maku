@@ -179,7 +179,7 @@ var stubDescriptions = [][2]string{
 	{mcpwire.Cancel, "Stop one of your tasks after the developer confirms."},
 	{mcpwire.Task, "Use to see where one task stands, what it needs and what changed since you last asked."},
 	{mcpwire.Inbox, "Use to see what is waiting for the developer across their tasks or team."},
-	{mcpwire.Handoff, "Use when the developer wants Maku to do a piece of work."},
+	{mcpwire.Handoff, "Use ONLY when the developer explicitly asks Maku to do a piece of work — never for generic background work, unnamed tasks/TODOs, or plain GitHub issues."},
 	{mcpwire.Project, "List open projects or inspect one project's progress, members, authors, pull requests, and needs."},
 }
 
