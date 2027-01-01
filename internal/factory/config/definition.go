@@ -458,7 +458,7 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 		return HarnessProfile{}, Stages{}, errors.New(strings.Join(problems, "\n"))
 	}
 	if startsFromShipped(name, p) {
-		p = MergeWorkflow(shippedBases(c.written.loops, c.canSplit())[name], p)
+		p = MergeWorkflow(c.shippedBase(name, c.written.loops), p)
 	}
 
 	if len(p.Stages) > 0 {
@@ -505,7 +505,7 @@ func (c *Config) compiledLoop(p HarnessProfile) *LoopPolicy {
 		return nil
 	}
 	lp := &LoopPolicy{StallSteps: DefaultStallSteps, Continuations: DefaultContinuations}
-	if n := c.Loops["default"].StallSteps; n != nil {
+	if n := cmp.Or(c.Loops["default"].StallSteps, c.defaultStallSteps); n != nil {
 		lp.StallSteps = *n
 	}
 	if impl.MaxRounds > 0 {

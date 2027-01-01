@@ -91,29 +91,27 @@ func ShippedWorkflows() (profiles map[string]HarnessProfile, templates map[strin
 	return profiles, templates, loops
 }
 
-// legacyShippedProfile returns the pre-WR11 workflow definition for name when a platform
-// customizes a shipped workflow through its legacy loops table without redefining workflows.<name>.
-func legacyShippedProfile(name string, hasOwnLoop bool) HarnessProfile {
+// legacyShippedProfile returns the pre-WR11 form of p, the shipped workflow name, when a platform
+// customizes it through its legacy loops table without redefining workflows.<name>.
+func legacyShippedProfile(name string, p HarnessProfile, hasOwnLoop bool) HarnessProfile {
+	out := HarnessProfile{Template: "pair", StepUp: p.StepUp, Description: p.Description}
 	switch name {
 	case WorkflowQuick:
-		return HarnessProfile{Template: "solo", StepUp: WorkflowStandard, Description: "One implementer. For changes a check can verify."}
-	case WorkflowStandard:
-		return HarnessProfile{Template: "pair", StepUp: WorkflowCareful, Description: "An implementer and a reviewer. The default."}
+		out.Template = "solo"
 	case WorkflowCareful:
-		p := HarnessProfile{Template: "pair", Tier: "frontier", Description: "Planned first, judged before review. For wide or unclear tasks."}
+		out.Tier = "frontier"
 		if hasOwnLoop {
-			p.Loop = WorkflowCareful
+			out.Loop = WorkflowCareful
 		}
-		return p
 	}
-	return HarnessProfile{}
+	return out
 }
 
-// shippedBases are the shipped workflows a config with these loops rows starts from. careful carries split only
-// when split says the factory can run one. A platform that customizes a shipped workflow through a loops row
-// (replacedBy) keeps the legacy binding so its rows still govern.
-func shippedBases(loops map[string]Loop, split bool) map[string]HarnessProfile {
-	sp, _, _ := ShippedWorkflows()
+// shippedBases are the workflows, of shipped, that a config with these loops rows starts from. careful carries
+// split only when split says the factory can run one. A platform that customizes a shipped workflow through a
+// loops row (replacedBy) keeps the legacy binding so its rows still govern.
+func shippedBases(shipped map[string]HarnessProfile, loops map[string]Loop, split bool) map[string]HarnessProfile {
+	sp := maps.Clone(shipped)
 	if !split {
 		c := sp[WorkflowCareful]
 		stages := slices.Clone(c.Stages)
@@ -128,7 +126,7 @@ func shippedBases(loops map[string]Loop, split bool) map[string]HarnessProfile {
 	for _, name := range shippedNames() {
 		if replacedBy(loops, name) != "" {
 			_, hasLoop := loops[name]
-			sp[name] = legacyShippedProfile(name, hasLoop)
+			sp[name] = legacyShippedProfile(name, sp[name], hasLoop)
 		}
 	}
 	return sp
@@ -139,17 +137,24 @@ func shippedBases(loops map[string]Loop, split bool) map[string]HarnessProfile {
 // other entry they hold is kept whole: a platform's own standard, or its own careful row (WF2, WR11).
 func FillShippedWorkflows(profiles map[string]HarnessProfile, templates map[string]Template,
 	loops map[string]Loop, split bool) (map[string]HarnessProfile, map[string]Template, map[string]Loop) {
-	_, st, sl := ShippedWorkflows()
-	sp := shippedBases(loops, split)
-	for name, e := range profiles {
-		if startsFromShipped(name, e) {
-			profiles[name] = MergeWorkflow(sp[name], e)
-		}
-	}
-	profiles = fill(profiles, sp)
+	sp, st, sl := ShippedWorkflows()
+	profiles = overShipped(profiles, shippedBases(sp, loops, split))
 	templates = fill(templates, st)
 	loops = fill(loops, sl)
 	return profiles, templates, loops
+}
+
+// overShipped is a config's workflows and, for each name of base it lacks, base's: an entry that starts from a
+// shipped workflow is laid over it.
+func overShipped(workflows, base map[string]HarnessProfile) map[string]HarnessProfile {
+	out := maps.Clone(base)
+	for name, e := range workflows {
+		if startsFromShipped(name, e) {
+			e = MergeWorkflow(base[name], e)
+		}
+		out[name] = e
+	}
+	return out
 }
 
 func fill[V any](dst, shipped map[string]V) map[string]V {
@@ -167,6 +172,18 @@ func fill[V any](dst, shipped map[string]V) map[string]V {
 // applyShippedWorkflows fills c with the shipped workflows (FillShippedWorkflows).
 func (c *Config) applyShippedWorkflows() {
 	c.HarnessProfiles, c.Templates, c.Loops = FillShippedWorkflows(c.HarnessProfiles, c.Templates, c.Loops, c.canSplit())
+}
+
+// keepCarefulTester keeps the tester of a platform's own careful row that sets no tests key, in the release that adds
+// the key (WF13), and reports whether it did; the next minor reads tests by key only.
+func (c *Config) keepCarefulTester() bool {
+	row, ok := c.Loops[WorkflowCareful]
+	if !ok || row.testsSet || row.Tests || len(c.HarnessProfiles[WorkflowCareful].Stages) > 0 {
+		return false
+	}
+	row.Tests = true
+	c.Loops[WorkflowCareful] = row
+	return true
 }
 
 // canSplit is whether the shipped careful workflow splits here: it needs what validateLoops asks of any

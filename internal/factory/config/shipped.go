@@ -107,13 +107,19 @@ func (o StageOverride) keys() []string {
 	return out
 }
 
+// shippedBase is the shipped workflow name as a config with these loops rows starts from it.
+func (c *Config) shippedBase(name string, loops map[string]Loop) HarnessProfile {
+	shipped, _, _ := ShippedWorkflows()
+	return shippedBases(shipped, loops, c.canSplit())[name]
+}
+
 // overrideProblems is why the overrides of e, the entry called name as the platform wrote it, are refused; none when
 // it has none.
 func (c *Config) overrideProblems(name string, e HarnessProfile) []string {
 	if len(e.Overrides) == 0 {
 		return nil
 	}
-	at, base := "workflows."+name, shippedBases(c.written.loops, c.canSplit())[name]
+	at, base := "workflows."+name, c.shippedBase(name, c.written.loops)
 	switch {
 	case !slices.Contains(shippedNames(), name):
 		return []string{at + ".overrides: only quick, standard and careful take it: set the stage's keys in stages"}
@@ -223,7 +229,7 @@ func (c *Config) ReplacedWarning(name string) string {
 // lostKeys are the switches the shipped workflow name has on and this config's version of it off, as a loops row
 // spells them.
 func (c *Config) lostKeys(name string) []string {
-	was, _, _ := c.compile(name, shippedBases(nil, c.canSplit())[name])
+	was, _, _ := c.compile(name, c.shippedBase(name, nil))
 	now := c.StagesFor(nil, name, "")
 	now.Tests = c.rowOf(c.RowFor(name, c.HarnessProfiles[name])).Tests // no repository: StagesFor reads it off
 	kept := now.Names()

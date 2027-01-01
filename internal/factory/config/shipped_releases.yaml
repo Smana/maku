@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+# The shipped workflows of each release that changed one, the oldest first: maku workflow show --since compares a
+# config with them. The last entry is what this release ships: TestTheNewestShippedEntryIsWhatIsShipped fails when
+# ShippedWorkflows() changes without one, and prints the entry to add. Never change the entry of a release that is out.
+# replaced: what a config wrote for a shipped workflow took the whole one's place. No later release has it.
+- version: v0.67.0
+  replaced: true
+  workflows:
+    quick:
+      description: One implementer. For changes a check can verify.
+      budget: standard
+      stepUp: standard
+      stages:
+        - {role: implementer, stall: true}
+    standard:
+      description: An implementer and a reviewer. The default.
+      budget: standard
+      stepUp: careful
+      stages:
+        - {role: implementer, stall: true}
+        - {role: reviewer, maxRounds: 2}
+    careful:
+      description: Scoped first, judged before review. For wide or unclear tasks.
+      budget: frontier
+      stages:
+        - {role: scoper, split: {maxParts: 4}, gate: {when: plan-first}}
+        - {role: tester, when: repository.testFirst}
+        - {role: implementer, search: true, stall: true, judge: evidence}
+        - {role: reviewer, maxRounds: 2}
+    none: {template: none}
+  loops:
+    default: {ask: true, review: true, stallSteps: 80, judge: none}
+# careful's description says planned, not scoped.
+- version: v0.68.0
+  workflows:
+    quick:
+      description: One implementer. For changes a check can verify.
+      budget: standard
+      stepUp: standard
+      stages:
+        - {role: implementer, stall: true}
+    standard:
+      description: An implementer and a reviewer. The default.
+      budget: standard
+      stepUp: careful
+      stages:
+        - {role: implementer, stall: true}
+        - {role: reviewer, maxRounds: 2}
+    careful:
+      description: Planned first, judged before review. For wide or unclear tasks.
+      budget: frontier
+      stages:
+        - {role: scoper, split: {maxParts: 4}, gate: {when: plan-first}}
+        - {role: tester, when: repository.testFirst}
+        - {role: implementer, search: true, stall: true, judge: evidence}
+        - {role: reviewer, maxRounds: 2}
+    none: {template: none}
+  loops:
+    default: {ask: true, review: true, stallSteps: 80, judge: none}

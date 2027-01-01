@@ -229,6 +229,9 @@ type Config struct {
 		workflows map[string]HarnessProfile
 		loops     map[string]Loop
 	}
+	// defaultStallSteps is a past release's shipped default stallSteps when comparing with --since (WS2),
+	// passed to compiledLoop without mutating loops.default; nil uses DefaultStallSteps.
+	defaultStallSteps *int32
 }
 
 // blockOnce refuses a switch block (hardening, routines), or a key inside it, written twice:
@@ -2087,12 +2090,8 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	hadUserTemplates := len(c.Templates) > 0
 	c.written.workflows, c.written.loops = maps.Clone(c.HarnessProfiles), maps.Clone(c.Loops)
 	c.applyShippedWorkflows() // WF2: before Validate, so a profile may name a shipped template or row
-	// A platform's own careful row that sets no tests key keeps the tester in the release that
-	// adds the key, with a warning (WF13); the next minor reads tests by key only.
 	var carefulTestsWarn string
-	if row, ok := c.Loops[WorkflowCareful]; ok && !row.testsSet && !row.Tests && len(c.HarnessProfiles[WorkflowCareful].Stages) == 0 {
-		row.Tests = true
-		c.Loops[WorkflowCareful] = row
+	if c.keepCarefulTester() {
 		carefulTestsWarn = "loops.careful: set tests: true to keep the tester; read by key from the next minor"
 	}
 	perDay := c.MergeGuardrails.WithDefaults().MaxPerDay
