@@ -130,7 +130,7 @@ func (s *Server) fileToStart(ctx context.Context, st *planStart, n int, req Star
 	umbrella := n == store.UmbrellaSlice
 	issue, _, err := s.takeIssue(ctx, st, req, since)
 	if err != nil {
-		s.log().Warn("handoff start failed", "handoff", logSafe(st.id), "repository", req.Repository, "slice", n, "err", err)
+		s.log().Warn("handoff start failed", "handoff", logSafe(st.id), "repository", logSafe(req.Repository), "slice", n, errAttr(err))
 		s.releaseSlice(ctx, st.id, n)
 		if umbrella {
 			return startRefused(http.StatusServiceUnavailable, startFailed, "GitHub did not take the project's umbrella issue, so nothing is filed. Start again.")
@@ -138,7 +138,7 @@ func (s *Server) fileToStart(ctx context.Context, st *planStart, n int, req Star
 		return startRefused(http.StatusServiceUnavailable, startFailed, st.failedText())
 	}
 	if err := s.HandoffStarts.RecordHandoffSlice(ctx, st.id, store.FiledSlice{Slice: n, Issue: issue.Number, ToStart: !umbrella}, s.handoffNow()); err != nil {
-		s.log().Error("handoff slice not recorded", "handoff", logSafe(st.id), "repository", req.Repository, "slice", n, "issue", issue.Number, "err", err)
+		s.log().Error("handoff slice not recorded", "handoff", logSafe(st.id), "repository", logSafe(req.Repository), "slice", n, "issue", issue.Number, errAttr(err))
 		s.releaseSlice(ctx, st.id, n)
 		return startRefused(http.StatusServiceUnavailable, startUnrecorded, "The issue was filed at "+issue.URL+
 			", but Maku could not note it. Start again: it is not filed twice.")
@@ -167,7 +167,7 @@ func (s *Server) linkFiled(ctx context.Context, st *planStart, until time.Time) 
 	case lctx.Err() != nil && ctx.Err() == nil:
 		return nil, true
 	}
-	s.log().Warn("handoff links failed", "handoff", logSafe(st.id), "repository", umbrella.Repository, "issue", umbrella.Number, "err", err)
+	s.log().Warn("handoff links failed", "handoff", logSafe(st.id), "repository", logSafe(umbrella.Repository), "issue", umbrella.Number, errAttr(err))
 	return startRefused(http.StatusServiceUnavailable, startFailed, "Every issue is filed. GitHub did not take a link between them. Start again to link and start them."), false
 }
 
@@ -196,7 +196,7 @@ func (s *Server) startFiled(ctx context.Context, st *planStart, begin []intake.I
 		start.AmountMicroUSD += config.MicroUSD(is.CeilingUSD)
 	}
 	failed := func(err error, what string) *startRefusal {
-		s.log().Warn("handoff start failed", "handoff", logSafe(st.id), "repository", umbrella.Repository, "issue", umbrella.Number, "err", err)
+		s.log().Warn("handoff start failed", "handoff", logSafe(st.id), "repository", logSafe(umbrella.Repository), "issue", umbrella.Number, errAttr(err))
 		return startRefused(http.StatusServiceUnavailable, startFailed, nothing+what+". Start again.")
 	}
 	switch changed, ok, err := s.IssueStarter.EditedIssue(ctx, refs); {
@@ -219,7 +219,7 @@ func (s *Server) startFiled(ctx context.Context, st *planStart, begin []intake.I
 	}
 	st.draft.Project.ID = id
 	if err := s.HandoffStarts.RecordSlicesStarted(ctx, st.id, indexes); err != nil { // they are started: a press that asks again adds nothing
-		s.log().Warn("handoff start not noted", "handoff", logSafe(st.id), "err", err)
+		s.log().Warn("handoff start not noted", "handoff", logSafe(st.id), errAttr(err))
 	}
 	return nil
 }

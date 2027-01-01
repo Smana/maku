@@ -131,7 +131,7 @@ func (s *Server) releaser(ctx context.Context, p authn.Principal, projects []fac
 		g.Go(func() error {
 			ok, err := s.writesRepository(actx, repo, p)
 			if err != nil {
-				s.log().Warn("who may release is unverified, so nobody is asked", "repository", repo, errAttr(err))
+				s.log().Warn("who may release is unverified, so nobody is asked", "repository", logSafe(repo), errAttr(err))
 			}
 			allowed[i] = ok
 			return nil

@@ -234,7 +234,7 @@ func (s *Server) claimSlice(ctx context.Context, st *planStart, n int) (since ti
 	since, ok, err := s.HandoffStarts.ClaimHandoffSlice(ctx, st.id, n, now, now.Add(startLease))
 	switch {
 	case err != nil:
-		s.log().Error("handoff slice not claimed", "handoff", logSafe(st.id), "slice", n, "err", err)
+		s.log().Error("handoff slice not claimed", "handoff", logSafe(st.id), "slice", n, errAttr(err))
 		return time.Time{}, 0, startRefused(http.StatusServiceUnavailable, "start_unavailable", "This plan cannot be started right now.")
 	case ok:
 		return since, 0, nil
