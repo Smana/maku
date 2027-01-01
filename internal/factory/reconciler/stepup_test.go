@@ -167,6 +167,9 @@ func TestStepTable(t *testing.T) {
 				return
 			}
 			wantStepped(t, got, want[0], want[1])
+			if h := g.r.Cfg.Current().WorkflowHash(want[0]); got.Status.Profile.Hash != h {
+				t.Fatalf("hash %q, want %q", got.Status.Profile.Hash, h)
+			}
 			if tier := map[string]string{"review-frontier": "frontier", "review-search": "standard"}[want[0]]; got.Spec.Budget.Tier != tier {
 				t.Fatalf("tier %s", got.Spec.Budget.Tier)
 			}
@@ -1035,8 +1038,8 @@ func TestTheDeeperRetryRunsTheWorkflowOffered(t *testing.T) {
 	if err := g.r.stepUpBy(t.Context(), cf, tk, "smana", 77); err != nil {
 		t.Fatal(err)
 	}
-	if tk.Status.Profile.Name != "review-search" {
-		t.Fatalf("it runs %s", tk.Status.Profile.Name)
+	if p := tk.Status.Profile; p.Name != "review-search" || p.Hash != cf.WorkflowHash("review-search") {
+		t.Fatalf("it runs %s, hash %q", p.Name, p.Hash)
 	}
 }
 

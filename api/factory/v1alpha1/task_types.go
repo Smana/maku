@@ -512,6 +512,10 @@ type Budget struct {
 type ProfileStatus struct {
 	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
+	// Hash is the workflow's version when the task took it: the short hash of its settings (WS13).
+	// +kubebuilder:validation:MaxLength=12
+	// +optional
+	Hash string `json:"hash,omitempty"`
 	// Source is where the workflow came from (WF3, WF4): a maintainer's label, the task's source
 	// (schedule, revert, oracle), the repository's default, an arm of the measurement (control,
 	// treatment), the scoper or an escalation. floor is a task triaged before the workflow left

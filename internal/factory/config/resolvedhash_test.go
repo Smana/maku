@@ -3,6 +3,7 @@
 package config
 
 import (
+	"os"
 	"regexp"
 	"testing"
 )
@@ -32,5 +33,48 @@ func TestResolvedHash(t *testing.T) {
 	}
 	if ShortHash("abc") != "abc" {
 		t.Fatal("a short input is its own short hash")
+	}
+}
+
+// WS13: two files that run the same workflow give the same hash, and each setting that changes gives another.
+func TestWorkflowHash(t *testing.T) {
+	long, err := os.ReadFile("testdata/platform-workflows.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const short = `workflows:
+  standard: {models: {reviewer: gemini-standard}, effort: {reviewer: medium}}
+  careful: {models: {scoper: gemini-standard, reviewer: gemini-standard}, effort: {scoper: low, reviewer: medium}}
+`
+	whole, tuned := mustParse(t, metered+string(long)), mustParse(t, metered+short)
+	for _, name := range []string{WorkflowStandard, WorkflowCareful} {
+		if a, b := whole.WorkflowHash(name), tuned.WorkflowHash(name); a != b || !regexp.MustCompile(`^[0-9a-f]{12}$`).MatchString(a) {
+			t.Errorf("%s: %q written whole, %q written short", name, a, b)
+		}
+	}
+
+	was := mustParse(t, metered).WorkflowHash(WorkflowCareful)
+	for name, tc := range map[string]struct {
+		file string
+		same bool
+	}{
+		"a description":        {"workflows: {careful: {description: Ours.}}", true},
+		"what it already runs": {"workflows: {careful: {budget: frontier, overrides: {implementer: {judge: evidence}}}}\nloops: {default: {stallSteps: 80}}", true},
+		"another workflow":     {"workflows: {quick: {budget: light, stepUp: none}}", true},
+		"a model":              {"workflows: {careful: {models: {scoper: gemini-standard}}}", false},
+		"an effort":            {"workflows: {careful: {effort: {scoper: low}}}", false},
+		"a stage's setting":    {"workflows: {careful: {overrides: {implementer: {judge: none}}}}", false},
+		"a budget":             {"workflows: {careful: {budget: standard}}", false},
+		"the stall steps":      {"loops: {default: {stallSteps: 90}}", false},
+		"a row's model":        {"loops: {careful: {models: {reviewer: {standard: gemini-standard}}}}", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := mustParse(t, metered+tc.file+"\n").WorkflowHash(WorkflowCareful); (got == was) != tc.same {
+				t.Fatalf("it was %s, it is %s", was, got)
+			}
+		})
+	}
+	if got := tuned.WorkflowHash("nope"); got != "" {
+		t.Errorf("an unknown workflow has a hash: %s", got)
 	}
 }

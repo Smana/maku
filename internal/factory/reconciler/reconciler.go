@@ -1508,7 +1508,7 @@ func (r *Reconciler) floorProfile(cfg *config.Config, t *v1alpha1.Task, d triage
 		// The measurement's one variable (Gemini plan A8): the model of treatmentRoles, frozen here.
 		model, modelRoles, modelSource = e.TreatmentModel, slices.Clone(e.ModelRoles()), v1alpha1.ModelSourceTreatment
 	}
-	return &v1alpha1.ProfileStatus{Name: name, Source: source, Cohort: cohort,
+	return &v1alpha1.ProfileStatus{Name: name, Hash: cfg.WorkflowHash(name), Source: source, Cohort: cohort,
 		Harness: harness, HarnessSource: harnessSource, Model: model, ModelRoles: modelRoles, ModelSource: modelSource,
 		Checks: p.EffectiveChecks(), TestFirst: cfg.TestFirstIn(r.repo(cfg, t), name), Requested: d.Pin.Name, Refused: d.Pin.Refused,
 		Screenshots: screenshotsOf(r.repo(cfg, t))}

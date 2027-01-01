@@ -103,6 +103,7 @@ func TestTriageFreezesTheFloor(t *testing.T) {
 			cf.Evaluation.ControlPercent = c.percent
 			g := profileRig(t, cf, issueTask("3buqdlot", 7, "fix it"), c.label)
 			tk := g.reconcile(t, "3buqdlot", 1)
+			c.want.Hash = cf.WorkflowHash("review-floor") // WS13
 			if tk.Status.Profile == nil || !reflect.DeepEqual(*tk.Status.Profile, c.want) {
 				t.Fatalf("%+v", tk.Status.Profile)
 			}

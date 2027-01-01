@@ -1502,6 +1502,11 @@ spec:
                     - default
                     - rescue
                     type: string
+                  hash:
+                    description: 'Hash is the workflow''s version when the task took
+                      it: the short hash of its settings (WS13).'
+                    maxLength: 12
+                    type: string
                   model:
                     description: |-
                       Model is the gateway alias frozen at triage for ModelRoles: a maintainer's model:<alias> label
