@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -189,6 +191,41 @@ func TestAChangeThatNoEntrySays(t *testing.T) {
 			c := mustParse(t, metered+written)
 			if got, err := c.ChangedWorkflow(tc.workflow, changesOf(t, tc.changes)); err == nil || err.Error() != tc.want {
 				t.Fatalf("got %q, %v\nwant %s", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// The page offers the models and the judges that the loader takes, no more and no less.
+func TestTheChoicesAreWhatTheLoaderTakes(t *testing.T) {
+	own := []string{"agent-default", "tier-light", "tier-standard", "tier-frontier"}
+	for name, tc := range map[string]struct {
+		base           string
+		models, judges []string
+	}{
+		"one provider has a price": {metered, append(own[:4:4], "gemini-standard"), own},
+		"its price is of a light one": {strings.Replace(metered, "gemini-standard: {", "mistral-light: {", 1), append(own[:4:4], "mistral-light"),
+			append(own[:4:4], "mistral-light")},
+		"private code by default": {strings.Replace(metered, "dataClass: public", "dataClass: internal", 1), own[1:], own},
+		"no model gateway":        {priced, []string{}, own},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := mustParse(t, tc.base)
+			if got := c.ModelChoices(); got == nil || !slices.Equal(got, tc.models) {
+				t.Errorf("models %q, want %q", got, tc.models)
+			}
+			if got := c.JudgeChoices(); !slices.Equal(got, tc.judges) {
+				t.Errorf("judges %q, want %q", got, tc.judges)
+			}
+			for _, alias := range append(models(), slices.Sorted(maps.Keys(providerModels()))...) {
+				_, err := c.CompileCandidate("careful", []byte("{models: {reviewer: "+alias+"}}"))
+				if offered := slices.Contains(c.ModelChoices(), alias); offered != (err == nil) {
+					t.Errorf("a reviewer on %s: offered %v, and the loader says %v", alias, offered, err)
+				}
+				_, err = c.CompileCandidate("careful", []byte("{overrides: {implementer: {judge: "+alias+"}}}"))
+				if offered := slices.Contains(c.JudgeChoices(), alias); offered != (err == nil) {
+					t.Errorf("a judge on %s: offered %v, and the loader says %v", alias, offered, err)
+				}
 			}
 		})
 	}

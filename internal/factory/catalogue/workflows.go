@@ -13,6 +13,12 @@ type Workflow = offer.Workflow
 // WorkflowStage is a stage of a Workflow, with where each setting comes from.
 type WorkflowStage = offer.WorkflowStage
 
+// WorkflowList is every Workflow, with the Choices that a change to one has.
+type WorkflowList = offer.WorkflowList
+
+// Choices are the models that a change to a stage may name.
+type Choices = offer.Choices
+
 // Workflows are the factory's workflows, from the lightest, then the platform's own by name, as a person who reads the
 // readable repositories sees them: no other one is named.
 func Workflows(cfg *config.Config, readable []string) []Workflow {

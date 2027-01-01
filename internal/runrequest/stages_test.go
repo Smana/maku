@@ -27,8 +27,8 @@ func TestWorkflowsClientReadsOver64KiB(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
 	defer srv.Close()
-	if got, err := (Factory{URL: srv.URL, HC: srv.Client()}).Workflows(t.Context(), "tok"); err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("%d workflows of %d, %v", len(got), len(want), err)
+	if got, err := (Factory{URL: srv.URL, HC: srv.Client()}).Workflows(t.Context(), "tok"); err != nil || !reflect.DeepEqual(got.Workflows, want) {
+		t.Fatalf("%d workflows of %d, %v", len(got.Workflows), len(want), err)
 	}
 }
 
@@ -46,18 +46,19 @@ func TestWorkflowsClient(t *testing.T) {
 			`"results":{"tasks":113,"merged":69,"steppedUp":50,"typicalUSD":0.62,"typicalMinutes":40,"lastChange":{"from":"shipped",` +
 			`"firstUsed":"2027-01-03T09:12:44Z","before":{"tasks":93,"merged":57},"since":{"tasks":20,"merged":12}}},` +
 			`"stages":[{"role":"implementer","model":"tier-standard","effort":"high","tier":"standard","privateModel":"tier-light",` +
-			`"checks":true,"stallSteps":80,"from":{"model":"budget"}}]}]}`))
+			`"checks":true,"stallSteps":80,"from":{"model":"budget"}}]}],"choices":{"models":["tier-light"],"judges":[]}}`))
 	}))
 	defer srv.Close()
 	f := Factory{URL: srv.URL, HC: srv.Client()}
 
-	want := []catalogue.Workflow{{Name: "careful", Description: "Riskier work", CeilingUSD: 5.1, StepUp: "mine", StepUpCeilingUSD: 13.6,
+	want := catalogue.WorkflowList{Workflows: []catalogue.Workflow{{Name: "careful", Description: "Riskier work", CeilingUSD: 5.1, StepUp: "mine", StepUpCeilingUSD: 13.6,
 		Escalation: &catalogue.Escalation{NotConverged: "mine"}, DefaultIn: []string{"acme/api"}, From: map[string]string{"budget": "yours"},
 		Results: &offer.Results{Figures: offer.Figures{Tasks: 113, Merged: 69, SteppedUp: 50, TypicalUSD: 0.62, TypicalMinutes: 40},
 			LastChange: &offer.LastChange{From: offer.FromShipped, FirstUsed: time.Date(2027, 1, 3, 9, 12, 44, 0, time.UTC),
 				Before: offer.Figures{Tasks: 93, Merged: 57}, Since: offer.Figures{Tasks: 20, Merged: 12}}},
 		Stages: []catalogue.WorkflowStage{{Stage: catalogue.Stage{Role: "implementer", Model: "tier-standard", Effort: "high"}, Tier: "standard",
-			PrivateModel: "tier-light", Checks: true, StallSteps: 80, From: map[string]string{"model": "budget"}}}}}
+			PrivateModel: "tier-light", Checks: true, StallSteps: 80, From: map[string]string{"model": "budget"}}}}},
+		Choices: &catalogue.Choices{Models: []string{"tier-light"}, Judges: []string{}}}
 	if got, err := f.Workflows(t.Context(), "tok"); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("workflows = %+v, %v", got, err)
 	}

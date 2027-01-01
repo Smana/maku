@@ -12,6 +12,19 @@ const (
 	FromAgent   = "agent"   // nothing sets an effort: it is the coding agent's own
 )
 
+// WorkflowList is GET /v1/workflows's answer.
+type WorkflowList struct {
+	Workflows []Workflow `json:"workflows"`
+	// Choices are what a change to a stage may name; a factory that tries no change has none.
+	Choices *Choices `json:"choices,omitempty"`
+}
+
+// Choices are the models that the factory's config accepts for a stage, and for an implementer's judge.
+type Choices struct {
+	Models []string `json:"models"`
+	Judges []string `json:"judges"`
+}
+
 // Workflow is one of the factory's workflows, as the Workflows page shows it to one person.
 type Workflow struct {
 	Name        string `json:"name"`

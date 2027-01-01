@@ -18,7 +18,7 @@ import (
 // StagesSource reads the workflows, a repository's per-stage report and a workflow's dry-run from
 // the factory with the caller's token (WP3, WR5, WR11); runrequest.Factory satisfies it.
 type StagesSource interface {
-	Workflows(ctx context.Context, accessToken string) ([]catalogue.Workflow, error)
+	Workflows(ctx context.Context, accessToken string) (catalogue.WorkflowList, error)
 	Stages(ctx context.Context, accessToken, repository, class string, last int) (stages.Report, error)
 	WorkflowDryRun(ctx context.Context, accessToken string, in stages.DryRunRequest) (stages.DryRunResult, error)
 }
@@ -35,7 +35,7 @@ func (s *Server) workflowsRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string][]catalogue.Workflow{"workflows": out})
+	writeJSON(w, out)
 }
 
 // workflowsToken is the token that a person's question about the workflows goes to the factory with: their own or, for

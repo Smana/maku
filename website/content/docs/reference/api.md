@@ -2117,7 +2117,9 @@ of the repositories gets `404 not_found`, or `503 link_unverified` when GitHub c
                                            "typicalUSD": 0.58, "typicalMinutes": 38}}},
       "from": {"description": "shipped", "budget": "shipped", "stepUp": "shipped", "stages": "shipped"}
     }
-  ]
+  ],
+  "choices": {"models": ["agent-default", "tier-light", "tier-standard", "tier-frontier", "gemini-standard"],
+              "judges": ["agent-default", "tier-light", "tier-standard", "tier-frontier"]}
 }
 ```
 
@@ -2141,6 +2143,8 @@ of the repositories gets `404 not_found`, or `503 link_unverified` when GitHub c
   one in their [`status.profile.hash`]({{< relref "/docs/reference/task-crd.md" >}}) and one of them had ended before it.
   `from` is `yours` for a change of the platform's config and `shipped` for an upgrade of Maku. `firstUsed` is when a task
   first ran on today's settings, absent until one has.
+- **`choices`:** the models that [a change](#post-v1workflowsdry-run) may give to a stage, and to an implementer's judge: those
+  that this config accepts. `models` is empty without a model gateway (`runs.gatewayIdentity`).
 
 `results` is left out when the factory cannot read its tasks, or when GitHub does not answer for one of the repositories.
 The broker proxies this route at `GET /api/workflows` for the page at `/workflows`, with its own token under

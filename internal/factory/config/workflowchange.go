@@ -25,6 +25,31 @@ type StageChange struct {
 	Shipped bool `json:"shipped,omitempty"`
 }
 
+// ModelChoices are the models that a stage of a workflow may name in this config: none without a model gateway.
+func (c *Config) ModelChoices() []string {
+	return accepted(append(models(), slices.Sorted(maps.Keys(providerModels()))...), func(bad func(string, ...any), alias string) {
+		c.validateWorkflowTuning(bad, "", HarnessProfile{Models: map[string]ModelAlias{"reviewer": ModelAlias(alias)}})
+	})
+}
+
+// JudgeChoices are the models that an implementer's judge may name in this config.
+func (c *Config) JudgeChoices() []string {
+	return accepted(judges(), func(bad func(string, ...any), alias string) {
+		if PublicOnly(alias) {
+			c.needsPrice(bad, "", alias)
+		}
+	})
+}
+
+// accepted are the names that check finds nothing against.
+func accepted(names []string, check func(bad func(string, ...any), name string)) []string {
+	return slices.DeleteFunc(names, func(name string) bool {
+		refused := false
+		check(func(string, ...any) { refused = true }, name)
+		return refused
+	})
+}
+
 // ChangedWorkflow is the entry to write for workflow name with changes made to its stages: a document that
 // CompileCandidate reads. It holds only what differs from the shipped workflow of that name, or all of a workflow that
 // cannot be written so. changes are by role, and judge is the implementer's judge and its rounds.

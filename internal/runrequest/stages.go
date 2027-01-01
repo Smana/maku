@@ -41,12 +41,10 @@ const maxWorkflowsResponse = 256 << 10
 
 // Workflows is GET /v1/workflows with the caller's token: every workflow, with each setting's origin (WP3) and how it
 // has done (WP2).
-func (f Factory) Workflows(ctx context.Context, accessToken string) ([]catalogue.Workflow, error) {
-	var out struct {
-		Workflows []catalogue.Workflow `json:"workflows"`
-	}
+func (f Factory) Workflows(ctx context.Context, accessToken string) (catalogue.WorkflowList, error) {
+	var out catalogue.WorkflowList
 	err := f.callLimit(ctx, http.MethodGet, accessToken, "/v1/workflows", http.NoBody, &out, maxWorkflowsResponse)
-	return out.Workflows, err
+	return out, err
 }
 
 // WorkflowDryRun is POST /v1/workflows/dry-run with the caller's token (WR11).
