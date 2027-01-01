@@ -1541,6 +1541,14 @@ func SkillSourceUntrusted(number int, at time.Time) Event {
 		Body: fmt.Sprintf("The agent factory did not start a task for #%d: the requested skill source is not on this factory's configured `skills.trustedSources` list. Ask an operator to add the public repository to `skills.trustedSources`, or add the skill by a pull request of your own.", number)}
 }
 
+// WaitsElsewhere refuses an issue that waits for ref, an issue of another repository: Maku reads only
+// those of the task's own. ref holds a repository's characters and a number, and the code span keeps it
+// from linking to that issue.
+func WaitsElsewhere(ref string, at time.Time) Event {
+	return Event{Key: fmt.Sprintf("refused-waits_elsewhere-%d", at.Unix()), Class: ClassChanged,
+		Body: fmt.Sprintf("Maku can't wait for `%s` yet. Start this issue once that work is done, without that line.", ref)}
+}
+
 // RevertNotFactoryMerged answers a maintainer's factory/revert on a pull request the factory did not
 // merge (a maintainer's merge, or one outside the factory's tasks): the label reverts only what the
 // merger merged, so no revert is opened. A rollback drill of any merged pull request is

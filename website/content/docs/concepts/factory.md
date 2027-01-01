@@ -47,7 +47,7 @@ Every label below is read once a minute (`poll.issues`). Labels applied by non-m
 
 A `factory/ready` applied by the factory App counts only on an issue the broker filed from a web **New task** start and recorded: the task is then the recorded maintainer's ([broker-confirmed handoff]({{< relref "/docs/concepts/security.md#authorization" >}})). The label waits up to two minutes for the broker's record.
 
-Refused `factory/ready` labels are removed and answered once (`unauthorised_labeller`, `access_start_inactive`, `edited_after_label`, `task_active`, `unsanitisable`); a maintainer re-applying `factory/ready` while the issue's task is still running is answered `task_active`. The factory applies `factory/class:<class>`, `factory/stale` (closed after 14 quiet days), `factory/orphaned` (PR whose `Task` was lost, human-only thereafter), `factory/needs-author`, `factory/proposed`, `factory/split-proposed`, and `factory/child-of:#p`.
+Refused `factory/ready` labels are removed and answered once (`unauthorised_labeller`, `access_start_inactive`, `edited_after_label`, `task_active`, `unsanitisable`), and so is one on an issue that waits for another repository's; a maintainer re-applying `factory/ready` while the issue's task is still running is answered `task_active`. The factory applies `factory/class:<class>`, `factory/stale` (closed after 14 quiet days), `factory/orphaned` (PR whose `Task` was lost, human-only thereafter), `factory/needs-author`, `factory/proposed`, `factory/split-proposed`, and `factory/child-of:#p`.
 
 ### Commands posted early, and input that is not acted on
 

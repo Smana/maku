@@ -334,31 +334,30 @@ const MaxDependsOn = 4
 
 var (
 	dependsOnMarkerRE = regexp.MustCompile(`(?i)<!--\s*maku\s+depends-on:\s*([^>]+?)\s*-->`)
-	dependsOnIssueRE  = regexp.MustCompile(`#([1-9][0-9]*)`)
+	// A name glued to the # is a repository's: owner/name, 140 characters at most; issue number bounded to 9 digits.
+	dependsOnIssueRE = regexp.MustCompile(`([A-Za-z0-9._/-]{0,140})#([1-9][0-9]{0,8})`)
 )
 
-// ParseDependsOn extracts issue dependencies from hidden `<!-- maku depends-on: #12, #13 -->`
-// markers in an issue body (phase H2). Positive integers other than selfIssue are kept in order,
-// deduplicated, and bounded to MaxDependsOn.
-func ParseDependsOn(body string, selfIssue int) []int32 {
-	var out []int32
+// ParseDependsOn extracts the dependencies of issue selfIssue of repository from hidden
+// `<!-- maku depends-on: #12, #13 -->` markers in its body (phase H2). Positive integers other than
+// selfIssue are kept in order, deduplicated, and bounded to MaxDependsOn. elsewhere is the first issue of
+// another repository a marker names, such as acme/lib#12, "" when none does: it is no issue here.
+func ParseDependsOn(body, repository string, selfIssue int) (issues []int32, elsewhere string) {
 	for _, m := range dependsOnMarkerRE.FindAllStringSubmatch(body, -1) {
-		for _, num := range dependsOnIssueRE.FindAllStringSubmatch(m[1], -1) {
-			v, err := strconv.ParseInt(num[1], 10, 32)
+		for _, ref := range dependsOnIssueRE.FindAllStringSubmatch(m[1], -1) {
+			if ref[1] != "" && !strings.EqualFold(ref[1], repository) {
+				return issues, ref[0]
+			}
+			v, err := strconv.ParseInt(ref[2], 10, 32)
 			if err != nil || v <= 0 || v > math.MaxInt32 || int(v) == selfIssue {
 				continue
 			}
-			n32 := int32(v)
-			if slices.Contains(out, n32) {
-				continue
-			}
-			out = append(out, n32)
-			if len(out) >= MaxDependsOn {
-				return out
+			if n32 := int32(v); len(issues) < MaxDependsOn && !slices.Contains(issues, n32) {
+				issues = append(issues, n32)
 			}
 		}
 	}
-	return out
+	return issues, ""
 }
 
 // issueTask is the Task of issue n's snapshot, requested by requestedBy.
@@ -367,12 +366,13 @@ func (p *IssuePoller) issueTask(cfg *config.Config, n int, key, requestedBy stri
 	if config.HasLabel(iss.Labels, hardening.DrillInjectionLabel) && cfg.DrillTask(p.repo(cfg).Name) { // a planted drill issue (HR38)
 		labels[v1alpha1.LabelDrillInjection] = "true"
 	}
+	dependsOn, _ := ParseDependsOn(iss.Body, p.repo(cfg).Name, n)
 	return &v1alpha1.Task{
 		ObjectMeta: metav1.ObjectMeta{Name: taskid.Name(key), Namespace: p.Namespace, Labels: labels},
 		Spec: v1alpha1.TaskSpec{
 			Source: v1alpha1.Source{Kind: "issue", Ref: fmt.Sprintf("%s#%d", p.repo(cfg).Name, n), Key: key,
 				RequestedBy: requestedBy, Trust: "untrusted", ContentSHA256: sum},
-			Repository: p.repo(cfg).Name, Issue: n, DependsOn: ParseDependsOn(iss.Body, n), IssueAuthor: iss.Author, Text: text, DataClass: cfg.Defaults.DataClass,
+			Repository: p.repo(cfg).Name, Issue: n, DependsOn: dependsOn, IssueAuthor: iss.Author, Text: text, DataClass: cfg.Defaults.DataClass,
 		},
 	}
 }
@@ -445,6 +445,9 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	if iss.LastEditedAt.After(last.At) || iss.TitleEditedAt.After(last.At) {
 		return p.refuse(ctx, cfg, n, last, "edited_after_label") // R5: the body and the title are the snapshot
 	}
+	if _, elsewhere := ParseDependsOn(iss.Body, rc.Name, n); elsewhere != "" {
+		return p.answer(ctx, cfg, n, narrate.WaitsElsewhere(elsewhere, last.At))
+	}
 	clean := p.Sanitize
 	if clean == nil {
 		clean = sanitize.Text
@@ -454,10 +457,7 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	if skillRefusal != "" {
 		p.countSkillRequest(ctx, skillKind, "refused")
 		if skillRefusal == ReasonSkillSourceUntrusted {
-			if err := p.narrator(cfg).PostOnce(ctx, n, fmt.Sprintf("issue-%d", n), narrate.SkillSourceUntrusted(n, last.At)); err != nil {
-				return err
-			}
-			return p.Forge.RemoveLabel(ctx, n, p.repo(cfg).TriggerLabel)
+			return p.answer(ctx, cfg, n, narrate.SkillSourceUntrusted(n, last.At))
 		}
 		return p.refuse(ctx, cfg, n, last, skillRefusal)
 	}
@@ -637,7 +637,12 @@ func (p *IssuePoller) writer(ctx context.Context, login string) (bool, error) {
 
 // refuse answers the label once, keyed by its time, then consumes it (R4).
 func (p *IssuePoller) refuse(ctx context.Context, cfg *config.Config, n int, last forge.LabelEvent, reason string) error {
-	if err := p.narrator(cfg).PostOnce(ctx, n, fmt.Sprintf("issue-%d", n), narrate.Refused(n, reason, last.At)); err != nil {
+	return p.answer(ctx, cfg, n, narrate.Refused(n, reason, last.At))
+}
+
+// answer posts a refusal once, then consumes the trigger label.
+func (p *IssuePoller) answer(ctx context.Context, cfg *config.Config, n int, e narrate.Event) error {
+	if err := p.narrator(cfg).PostOnce(ctx, n, fmt.Sprintf("issue-%d", n), e); err != nil {
 		return err
 	}
 	return p.Forge.RemoveLabel(ctx, n, p.repo(cfg).TriggerLabel)
