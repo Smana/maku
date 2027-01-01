@@ -320,8 +320,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   while a run is on: with none on, Send is secondary, since a note for a later run is not the page's act).
   Send keeps the open composer field's height (two lines) and sits at its bottom edge: a field
   that grows with its text never stretches it. Steer now, the secondary button beside it, matches.
-- **One question, one blue answer.** A card in Needs you is headed by the question it asks; one
-  answer is Primary, the others secondary. Under each answer that starts a run: what starts and its
+- **One question, one blue answer.** A card in Needs you is headed by the question it asks (a dropped
+  dependency's by what happened, "#12 was dropped"); one answer is Primary, the others secondary. Under each answer that starts a run: what starts and its
   ceiling, or "Cost not known." when the broker holds none.
 - **Destructive** (`tone: "destructive"` on `confirmButton`): only an act that ends or discards
   something (Interrupt, Stop, Close room), in pink. An act that asks first for another reason is
@@ -494,7 +494,9 @@ change during a run or decide an intervention:
   as a mode badge (live green, shadow blue, unarmed and gate off muted) with who merges in words
   ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N`, `View only` for
   a watcher who cannot act, and the room's Stop (its two-press confirm), always the row's end, at its right: the budget and the merge mode
-  wrap inside their own box first, and the row itself wraps only at 640 px and below.
+  wrap inside their own box first, and the row itself wraps only at 640 px and below. A task that only
+  waits for another issue has **Start anyway** before Stop, as tall; Next leaves out the command that
+  does the same.
 - **On a phone** the facts fold under **Details** (`.band-details`), which still names a budget close to
   its limit or over it. Needs you and Stop stay out of the fold. While something waits for the reader the
   Now line steps aside, the cards come before the Runs & Team strip, and the page opens at its top, not at

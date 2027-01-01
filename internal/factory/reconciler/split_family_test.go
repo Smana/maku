@@ -5,6 +5,7 @@ package reconciler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/runs"
 	"github.com/Smana/maku/internal/factory/taskid"
@@ -38,9 +40,12 @@ func childTask(t *testing.T, g *rig, k int) *v1alpha1.Task {
 }
 
 // approved is a proposed split a maintainer approved, after the parent's pass that opens part 1.
-func approved(t *testing.T) *rig {
+func approved(t *testing.T) *rig { return approvedOf(t, 2) }
+
+// approvedOf is approved with a split of n parts.
+func approvedOf(t *testing.T, n int) *rig {
 	t.Helper()
-	g := proposed(t)
+	g := proposedOf(t, n)
 	g.r.Now = func() time.Time { return now.Add(time.Hour) }
 	g.f.SetComments(7, splitBy(81, "Smana"))
 	g.reconcile(t, "3buqdlot", 2) // Escalated → Split, then part 1
@@ -175,7 +180,22 @@ func setPhase(t *testing.T, g *rig, name, phase, reason string) {
 	}
 	tk.Status.Phase, tk.Status.Reason = phase, reason
 	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 600 + len(name), URL: "https://github.com/Smana/cloud-native-ref/pull/" + strconv.Itoa(600+len(name))}
+	g.f.SetPR(forge.PR{Number: 600 + len(name), State: "OPEN"})
 	if err := g.c.Status().Update(t.Context(), &tk); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setPart puts part k in phase since at. Its pull request, number 100+k, merged at mergedAt; nil is a part with none.
+func setPart(t *testing.T, g *rig, k int, phase string, at time.Time, mergedAt *time.Time) {
+	t.Helper()
+	tk, since := childTask(t, g, k), metav1.NewTime(at)
+	tk.Status.Phase, tk.Status.PhaseSince, tk.Status.PullRequest = phase, &since, nil
+	if mergedAt != nil {
+		m := metav1.NewTime(*mergedAt)
+		tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 100 + k, URL: "https://github.com/Smana/cloud-native-ref/pull/" + strconv.Itoa(100+k), MergedAt: &m}
+	}
+	if err := g.c.Status().Update(t.Context(), tk); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -204,40 +224,267 @@ func TestThePartsLandOneByOneAndCloseTheParent(t *testing.T) {
 	}
 	g.r.Now = func() time.Time { return now.Add(time.Hour + g.r.settleWindow(g.r.Cfg.Current())) }
 	g.reconcile(t, "3buqdlot", 1)
-	if last := g.f.Comments(7)[len(g.f.Comments(7))-1]; !strings.Contains(last, "every part of the split merged") || !strings.Contains(last, "#501") {
+	if last := g.f.Comments(7)[len(g.f.Comments(7))-1]; !strings.Contains(last, "the split's parts merged") || !strings.Contains(last, "#501") {
 		t.Fatalf("the parent's end lists its parts: %q", last)
 	}
 }
 
-// SL12: a part's issue closed with no landed task, or a part reverted, ends the parent Closed,
-// child_dropped, and opens no further part.
-func TestADroppedOrRevertedPartEndsTheFamily(t *testing.T) {
-	g := approved(t)
-	setPhase(t, g, child(1), v1alpha1.PhaseStopped, "stopped_by_label")
-	if p := g.reconcile(t, "3buqdlot", 1); p.Status.Phase != v1alpha1.PhaseSplit {
-		t.Fatalf("a stopped part with its issue open keeps the parent waiting (SL12): %s", p.Status.Phase)
-	}
-	_ = g.f.CloseIssue(t.Context(), 501)
-	p := g.reconcile(t, "3buqdlot", 1)
-	if p.Status.Phase != v1alpha1.PhaseClosed || p.Status.Reason != "child_dropped" || p.Status.Split.Children[0].Outcome != "dropped" ||
-		len(g.f.Created()) != 1 || slices.Contains(g.f.Calls(), "close-issue 7") || !slices.Contains(g.metrics.recorded, "split_child review dropped") {
-		t.Fatalf("%s %s %+v %v", p.Status.Phase, p.Status.Reason, p.Status.Split, g.metrics.recorded)
-	}
-	g = approved(t)
-	setPhase(t, g, child(1), v1alpha1.PhaseDone, "merged")
+// lostPart is a split of n parts whose part 1 merged, as pull request 101, with part 2 open, then was reverted by
+// Maku: the parent asks about it.
+func lostPart(t *testing.T, n int) *rig {
+	t.Helper()
+	g := approvedOf(t, n)
+	at := g.r.Now()
+	setPart(t, g, 1, v1alpha1.PhaseDone, at, &at)
 	g.reconcile(t, "3buqdlot", 1) // part 2 opens
-	setPhase(t, g, child(1), v1alpha1.PhaseReverted, "main_red")
-	p = g.reconcile(t, "3buqdlot", 1)
-	if p.Status.Phase != v1alpha1.PhaseClosed || p.Status.Split.Children[0].Outcome != "reverted" {
-		t.Fatalf("%s %+v", p.Status.Phase, p.Status.Split)
+	setPart(t, g, 1, v1alpha1.PhaseReverted, at.Add(time.Minute), &at)
+	g.f.SetIssue(forge.Issue{Number: 501, State: "CLOSED", StateReason: "COMPLETED", ClosedAt: at})
+	g.r.Now = func() time.Time { return at.Add(time.Hour) }
+	g.reconcile(t, "3buqdlot", 1)
+	return g
+}
+
+// WS4 to WS6 for a split: what became of part 1 decides whether part 2 opens, the parent waits, or it asks.
+func TestWhatBecameOfASplitPart(t *testing.T) {
+	merged, reverted, since := now.Add(10*time.Minute), now.Add(20*time.Minute), now.Add(30*time.Minute)
+	issue := func(g *rig, state, reason string, at time.Time) {
+		g.f.SetIssue(forge.Issue{Number: 501, State: state, StateReason: reason, ClosedAt: at})
 	}
-	// The running part 2 must not outlive the family: stopped, its outcome recorded and counted.
-	if len(p.Status.Split.Children) != 2 || p.Status.Split.Children[1].Outcome != "dropped" ||
-		childTask(t, g, 2).Annotations[v1alpha1.AnnotationStop] != StopFamilyDropped || !slices.Contains(g.metrics.recorded, "split_child review dropped") {
-		t.Fatalf("%+v %v", p.Status.Split, childTask(t, g, 2).Annotations)
+	ended := func(t *testing.T, g *rig, phase string) { setPart(t, g, 1, phase, merged, nil) }
+	revertOf := func(of int) evidence.Revert {
+		return evidence.Revert{Number: 900, State: "MERGED", MergedAt: reverted, Body: "Reverts Smana/cloud-native-ref#" + strconv.Itoa(of)}
 	}
-	if c := g.reconcile(t, child(2), 1); c.Status.Phase != v1alpha1.PhaseStopped || c.Status.Reason != "family_dropped" {
-		t.Fatalf("part 2: %s %s", c.Status.Phase, c.Status.Reason)
+	for name, tc := range map[string]struct {
+		given func(t *testing.T, g *rig)
+		opens bool   // part 2 opens
+		why   string // what the parent asks about, "" when it asks nothing
+	}{
+		"open": {func(*testing.T, *rig) {}, false, ""},
+		"stopped, its issue open": {func(t *testing.T, g *rig) {
+			ended(t, g, v1alpha1.PhaseStopped)
+			issue(g, "OPEN", "", time.Time{})
+		}, false, ""},
+		"merged": {func(t *testing.T, g *rig) { setPart(t, g, 1, v1alpha1.PhaseDone, merged, &merged) }, true, ""},
+		"closed as completed, by anyone": {func(t *testing.T, g *rig) {
+			ended(t, g, v1alpha1.PhaseStopped)
+			issue(g, "CLOSED", "COMPLETED", merged)
+		}, true, ""},
+		"closed as completed, its task escalated": {func(t *testing.T, g *rig) {
+			ended(t, g, v1alpha1.PhaseEscalated)
+			issue(g, "CLOSED", "COMPLETED", merged)
+		}, true, ""},
+		"closed with no reason given": {func(t *testing.T, g *rig) {
+			ended(t, g, v1alpha1.PhaseStopped)
+			issue(g, "CLOSED", "", merged)
+		}, true, ""},
+		"closed as not planned": {func(t *testing.T, g *rig) {
+			ended(t, g, v1alpha1.PhaseStopped)
+			issue(g, "CLOSED", "NOT_PLANNED", merged)
+		}, false, v1alpha1.WaitDropped},
+		"closed as a duplicate": {func(t *testing.T, g *rig) {
+			ended(t, g, v1alpha1.PhaseStopped)
+			issue(g, "CLOSED", "DUPLICATE", merged)
+		}, false, v1alpha1.WaitDropped},
+		"deleted": {func(t *testing.T, g *rig) {
+			ended(t, g, v1alpha1.PhaseStopped)
+			g.f.DeleteIssue(501)
+		}, false, v1alpha1.WaitMissing},
+		"moved to another repository": {func(t *testing.T, g *rig) {
+			ended(t, g, v1alpha1.PhaseStopped)
+			g.f.MoveIssue(501)
+		}, false, v1alpha1.WaitMissing},
+		"reverted by Maku": {func(t *testing.T, g *rig) {
+			setPart(t, g, 1, v1alpha1.PhaseReverted, reverted, &merged)
+			issue(g, "CLOSED", "COMPLETED", merged)
+		}, false, v1alpha1.WaitReverted},
+		"reverted by Maku, then its issue reopened": {func(t *testing.T, g *rig) {
+			setPart(t, g, 1, v1alpha1.PhaseReverted, reverted, &merged)
+			issue(g, "OPEN", "REOPENED", time.Time{})
+		}, false, ""},
+		"reverted by Maku, then done again by hand": {func(t *testing.T, g *rig) {
+			setPart(t, g, 1, v1alpha1.PhaseReverted, reverted, &merged)
+			issue(g, "CLOSED", "COMPLETED", since)
+		}, true, ""},
+		"reverted with GitHub's button": {func(t *testing.T, g *rig) {
+			setPart(t, g, 1, v1alpha1.PhaseDone, merged, &merged)
+			issue(g, "CLOSED", "COMPLETED", merged)
+			g.f.SetReverts(revertOf(101))
+		}, false, v1alpha1.WaitReverted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := approved(t)
+			tc.given(t, g)
+			p := g.reconcile(t, "3buqdlot", 1)
+			c, w := p.Status.Split.Children[0], p.Status.WaitsFor
+			if opened := len(p.Status.Split.Children) == 2; opened != tc.opens || opened != (c.Outcome == ChildLanded) {
+				t.Fatalf("part 2 opened: %v, part 1 %q; %s %s", opened, c.Outcome, p.Status.Phase, p.Status.Reason)
+			}
+			if tc.why == "" {
+				if p.Status.Phase != v1alpha1.PhaseSplit || w != nil {
+					t.Fatalf("%s %s, asks about %+v: want it in Split", p.Status.Phase, p.Status.Reason, w)
+				}
+				return
+			}
+			if p.Status.Phase != v1alpha1.PhaseEscalated || p.Status.Reason != ReasonChildDropped || w == nil || w.Issue != 501 || w.Why != tc.why {
+				t.Fatalf("%s %s, asks about %+v: want #501 %s", p.Status.Phase, p.Status.Reason, w, tc.why)
+			}
+			if slices.ContainsFunc(g.f.Calls(), func(c string) bool { return strings.HasPrefix(c, "close-issue") }) {
+				t.Fatalf("nothing is closed until a person decides: %v", g.f.Calls())
+			}
+		})
+	}
+}
+
+// The parent's room says who finished a part, once: no merge of Maku's tells a reader why the next one opens.
+func TestTheRoomSaysWhoFinishedAPart(t *testing.T) {
+	g := approved(t)
+	setPart(t, g, 1, v1alpha1.PhaseStopped, now, nil)
+	g.f.SetIssue(forge.Issue{Number: 501, State: "CLOSED", StateReason: "COMPLETED", ClosedAt: now})
+	g.f.SetClosedBy(501, "sam")
+	g.reconcile(t, "3buqdlot", 2)
+	var said []string
+	for _, text := range g.log.states {
+		if strings.HasPrefix(text, "#501") {
+			said = append(said, text)
+		}
+	}
+	if !slices.Equal(said, []string{"#501 was closed as completed by @sam."}) {
+		t.Fatalf("%q", said)
+	}
+}
+
+// WS6: the parent asks once, on its own issue, and what runs goes on meanwhile.
+func TestALostPartAsksOnTheParent(t *testing.T) {
+	g := lostPart(t, 3)
+	p := g.reconcile(t, "3buqdlot", 2)
+	if len(p.Status.Split.Children) != 2 || p.Status.Split.Children[0].Outcome != ChildReverted || childTask(t, g, 2).Annotations[v1alpha1.AnnotationStop] != "" {
+		t.Fatalf("%+v, part 2 told %v", p.Status.Split.Children, childTask(t, g, 2).Annotations)
+	}
+	var asked []string
+	for _, c := range eventCommentBodies(g.f, 7) {
+		if strings.HasPrefix(c, "#501 was reverted. It was a part of agent factory task `3buqdlot`.") {
+			asked = append(asked, c)
+		}
+	}
+	if len(asked) != 1 || !strings.Contains(asked[0], "**To go on without it**, a maintainer comments `/factory retry`") || !strings.Contains(asked[0], "its open parts") {
+		t.Fatalf("%q", asked)
+	}
+	// Reopened and labelled again, part 1 is triaged as a part before its parent's next look, which waits for it.
+	g.f.SetIssue(forge.Issue{Number: 501, State: "OPEN", StateReason: "REOPENED"})
+	again := childTask(t, g, 1)
+	again.ObjectMeta = metav1.ObjectMeta{Name: "again222", Namespace: "agent-system", Labels: again.Labels, CreationTimestamp: metav1.NewTime(now.Add(2 * time.Hour))}
+	again.Spec.Scope, again.Spec.Template, again.Status = nil, "", v1alpha1.TaskStatus{}
+	if err := g.c.Create(t.Context(), again); err != nil {
+		t.Fatal(err)
+	}
+	if c := g.reconcile(t, "again222", 1); c.Status.Phase != v1alpha1.PhaseTriaged {
+		t.Fatalf("%s %s", c.Status.Phase, c.Status.Reason)
+	}
+	p = g.reconcile(t, "3buqdlot", 2)
+	if c := p.Status.Split.Children[0]; p.Status.Phase != v1alpha1.PhaseSplit || p.Status.WaitsFor != nil || c.Task != "again222" || c.Outcome != "" {
+		t.Fatalf("%s %s %+v", p.Status.Phase, p.Status.Reason, c)
+	}
+}
+
+// WS6: how that question ends.
+func TestHowAQuestionAboutAPartEnds(t *testing.T) {
+	annotate := func(key, value string) func(*testing.T, *rig) {
+		return func(t *testing.T, g *rig) {
+			p := g.get(t)
+			p.Annotations = map[string]string{key: value}
+			if err := g.c.Update(t.Context(), p); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, tc := range map[string]struct {
+		then          func(t *testing.T, g *rig)
+		phase, reason string
+		without       bool   // the family goes on without part 1
+		told          string // the stop that part 2, still open, is told
+	}{
+		"nobody has answered yet": {func(*testing.T, *rig) {}, v1alpha1.PhaseEscalated, ReasonChildDropped, false, ""},
+		"#501 is reopened": {func(_ *testing.T, g *rig) {
+			g.f.SetIssue(forge.Issue{Number: 501, State: "OPEN", StateReason: "REOPENED"})
+		}, v1alpha1.PhaseSplit, "", false, ""},
+		"#501 is done again": {func(_ *testing.T, g *rig) {
+			g.f.SetIssue(forge.Issue{Number: 501, State: "CLOSED", StateReason: "COMPLETED", ClosedAt: g.r.Now()})
+		}, v1alpha1.PhaseSplit, "", false, ""},
+		"/factory retry": {func(_ *testing.T, g *rig) {
+			c := retryBy(97, "Smana", 0)
+			c.At = g.r.Now()
+			g.f.SetComments(7, c)
+		}, v1alpha1.PhaseSplit, "", true, ""},
+		"maku retry":            {annotate(v1alpha1.AnnotationRetry, "0:smana"), v1alpha1.PhaseSplit, "", true, ""},
+		"maku cancel":           {annotate(v1alpha1.AnnotationStop, "cancel"), v1alpha1.PhaseStopped, StopCancelled, false, StopFamilyDropped},
+		"maku cancel --discard": {annotate(v1alpha1.AnnotationStop, "discard"), v1alpha1.PhaseStopped, StopDiscarded, false, "discard"},
+		"a week goes by": {func(_ *testing.T, g *rig) {
+			g.r.Cfg.Current().Caps.EscalatedHours = new(168)
+			at := g.r.Now().Add(168 * time.Hour)
+			g.r.Now = func() time.Time { return at }
+		}, v1alpha1.PhaseStopped, "escalation_expired", false, StopFamilyDropped},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := lostPart(t, 3)
+			tc.then(t, g)
+			p := g.reconcile(t, "3buqdlot", 2)
+			if p.Status.Phase != tc.phase || p.Status.Reason != tc.reason || (p.Status.WaitsFor == nil) != (tc.phase == v1alpha1.PhaseSplit) {
+				t.Fatalf("%s %s, asks about %+v", p.Status.Phase, p.Status.Reason, p.Status.WaitsFor)
+			}
+			if c := p.Status.Split.Children[0]; c.Without != tc.without {
+				t.Fatalf("%+v", c)
+			}
+			if got := childTask(t, g, 2).Annotations[v1alpha1.AnnotationStop]; got != tc.told {
+				t.Fatalf("part 2 is told %q, want %q", got, tc.told)
+			}
+			if said := strings.ToLower(strings.Join(eventCommentBodies(g.f, 7), "\n")); strings.Contains(said, "goes on without #501, as @smana asked") != tc.without {
+				t.Fatalf("%s", said)
+			}
+		})
+	}
+}
+
+// A family that goes on without a part opens the next one, and closes its parent's issue once a part landed.
+func TestAFamilyGoesOnWithoutALostPart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		part2         string // what becomes of part 2
+		phase, reason string
+	}{
+		"part 2 merges":         {ChildLanded, v1alpha1.PhaseDone, ReasonChildrenMerged},
+		"part 2 is dropped too": {ChildDropped, v1alpha1.PhaseClosed, ReasonChildDropped},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := approvedOf(t, 2)
+			at := g.r.Now()
+			goOnWithout := func(k int) *v1alpha1.Task { // part k is dropped, and a maintainer goes on without it
+				setPart(t, g, k, v1alpha1.PhaseStopped, at, nil)
+				g.f.SetIssue(forge.Issue{Number: 500 + k, State: "CLOSED", StateReason: "NOT_PLANNED", ClosedAt: at})
+				p := g.reconcile(t, "3buqdlot", 1)
+				p.Annotations = map[string]string{v1alpha1.AnnotationRetry: fmt.Sprintf("%d:smana", p.Status.Retries)}
+				if err := g.c.Update(t.Context(), p); err != nil {
+					t.Fatal(err)
+				}
+				return g.reconcile(t, "3buqdlot", 2)
+			}
+			p := goOnWithout(1)
+			if len(p.Status.Split.Children) != 2 {
+				t.Fatalf("%s %s %+v: want part 2 open", p.Status.Phase, p.Status.Reason, p.Status.Split.Children)
+			}
+			if tc.part2 == ChildLanded {
+				setPart(t, g, 2, v1alpha1.PhaseDone, at, &at)
+				p = g.reconcile(t, "3buqdlot", 1)
+			} else {
+				p = goOnWithout(2)
+			}
+			if p.Status.Phase != tc.phase || p.Status.Reason != tc.reason || slices.Contains(g.f.Calls(), "close-issue 7") != (tc.part2 == ChildLanded) {
+				t.Fatalf("%s %s %v", p.Status.Phase, p.Status.Reason, g.f.Calls())
+			}
+			g.r.Now = func() time.Time { return at.Add(g.r.settleWindow(g.r.Cfg.Current())) }
+			g.reconcile(t, "3buqdlot", 1)
+			if last := g.f.Comments(7)[len(g.f.Comments(7))-1]; !strings.Contains(last, "part 1, #501: dropped, the split went on without it") {
+				t.Fatalf("%q", last)
+			}
+		})
 	}
 }
 

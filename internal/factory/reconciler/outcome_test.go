@@ -301,15 +301,15 @@ func TestASplitFamilyIsCountedOnceOnTheParent(t *testing.T) {
 	for name, c := range map[string]struct {
 		of      int
 		human   bool
-		dropped bool
+		byHand  bool
 		stopped bool
 		phase   string
 		reason  string
 		want    string
 	}{
-		"every part by the bot":  {phase: v1alpha1.PhaseDone, reason: "children_merged", want: "accepted"},
-		"a part a human amended": {human: true, phase: v1alpha1.PhaseDone, reason: "children_merged", want: "merged_human"},
-		"a part dropped":         {dropped: true, phase: v1alpha1.PhaseClosed, reason: "child_dropped", want: "stopped"},
+		"every part by the bot":    {phase: v1alpha1.PhaseDone, reason: "children_merged", want: "accepted"},
+		"a part a human amended":   {human: true, phase: v1alpha1.PhaseDone, reason: "children_merged", want: "merged_human"},
+		"a part a person finished": {byHand: true, phase: v1alpha1.PhaseDone, reason: "children_merged", want: "merged_human"},
 		// The parent stopped with its third part never opened: every opened part landed, and the
 		// family is still not accepted (R32).
 		"a part never opened": {of: 3, stopped: true, phase: v1alpha1.PhaseStopped, reason: "stopped_by_annotation", want: "stopped"},
@@ -333,7 +333,7 @@ func TestASplitFamilyIsCountedOnceOnTheParent(t *testing.T) {
 			ended(1, v1alpha1.PhaseDone, 300_000, false)
 			g.reconcile(t, "3buqdlot", 1)
 			phase := v1alpha1.PhaseDone
-			if c.dropped { // stopped, its issue closed by a maintainer: dropped (SL12)
+			if c.byHand { // stopped, its issue closed as completed by a maintainer
 				phase = v1alpha1.PhaseStopped
 				_ = g.f.CloseIssue(t.Context(), 502)
 			}
@@ -358,6 +358,29 @@ func TestASplitFamilyIsCountedOnceOnTheParent(t *testing.T) {
 			want := []string{"task_outcome review treatment review-floor repository review-wide " + c.want + " 1"}
 			if got := taskOutcomes(g.metrics.recorded); !slices.Equal(got, want) || p.Status.Profile == nil || !p.Status.Profile.Counted {
 				t.Fatalf("%v, want %v; %+v", got, want, p.Status.Profile)
+			}
+		})
+	}
+}
+
+// A part a person finished reads as merged by a person. One the family goes on without says nothing about
+// the family, unless its merge was reverted.
+func TestFamilyOutcomeOfAPartMakuDidNotLand(t *testing.T) {
+	for name, c := range map[string]struct {
+		part v1alpha1.SplitChild
+		want string
+	}{
+		"finished by a person":         {v1alpha1.SplitChild{Outcome: ChildLanded}, "merged_human"},
+		"dropped, the family goes on":  {v1alpha1.SplitChild{Outcome: ChildDropped, Without: true}, "accepted"},
+		"reverted, the family goes on": {v1alpha1.SplitChild{Outcome: ChildReverted, Without: true}, "reverted"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.part.Index = 1
+			p := &v1alpha1.Task{Status: v1alpha1.TaskStatus{Phase: v1alpha1.PhaseDone, Reason: ReasonChildrenMerged,
+				Split: &v1alpha1.SplitStatus{State: SplitApproved, Of: 1, Children: []v1alpha1.SplitChild{c.part}}}}
+			newest := map[int32]*v1alpha1.Task{1: {Status: v1alpha1.TaskStatus{Phase: v1alpha1.PhaseStopped}}}
+			if got := familyOutcome(p, newest); got != c.want {
+				t.Fatalf("%q, want %q", got, c.want)
 			}
 		})
 	}

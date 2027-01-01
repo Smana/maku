@@ -800,7 +800,9 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 			o := coordinationview.OverviewOf(v)
 			row.Coordination = &o
 		}
-		ins = append(ins, s.statusIn(room, row, web, live, expired))
+		in := s.statusIn(room, row, web, live, expired)
+		in.WaitsFor = waitsFor(row.Task, facts)
+		ins = append(ins, in)
 		if row.State == summary.StateFailed || row.Task == "Escalated" { // an escalation names its reason too
 			failed[row.ID] = roomctrl.ForkSeq(room)
 		}
@@ -867,7 +869,19 @@ func (s *Server) stampStatus(ctx context.Context, rows []roomRow, ins []summary.
 }
 
 // waits are the task phases whose rows carry a reason, as the summary's status does.
-var waits = map[string]bool{"Queued": true, "AwaitingCI": true, "AwaitingHuman": true, "Escalated": true}
+var waits = map[string]bool{"Triaged": true, "Queued": true, "AwaitingCI": true, "AwaitingHuman": true, "Escalated": true}
+
+// waitsFor is the issue a task in phase waits for or asks about, from its room's last facts: read only while
+// it may do either.
+func waitsFor(phase string, facts factsFn) *envelope.WaitsForFact {
+	if phase != "Triaged" && phase != "Escalated" {
+		return nil
+	}
+	if f := facts(); f != nil {
+		return f.WaitsFor
+	}
+	return nil
+}
 
 // maxRowReason bounds a row's reason, in runes: the factory writes a code.
 const maxRowReason = 64

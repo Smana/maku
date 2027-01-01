@@ -121,6 +121,20 @@ func TestEvents(t *testing.T) {
 	}
 }
 
+// A task that waits for another issue has not started: room.task_triaged, which Slack reads as "Started",
+// comes once nothing holds it back.
+func TestATaskThatWaitsHasNotStarted(t *testing.T) {
+	var tr Tracker
+	waits := envelope.TaskFacts{Phase: "Triaged", Reason: "waiting_dependency", WaitsFor: &envelope.WaitsForFact{Issue: 12, Why: envelope.WaitOpen}}
+	if got := tr.Events("aaaaaaaa", "Smana/ai-native-ref", fact(1, waits)); len(got) != 0 {
+		t.Fatalf("while it waits: %+v", got)
+	}
+	got := tr.Events("aaaaaaaa", "Smana/ai-native-ref", fact(2, envelope.TaskFacts{Phase: "Triaged"}))
+	if len(got) != 1 || got[0].Type != "room.task_triaged" {
+		t.Fatalf("once it waits for nothing: %+v", got)
+	}
+}
+
 // §4: the wait line for an approval carries room, repo, approval id, class, branch and deadline;
 // a value outside a closed set is dropped, not clipped to "other" — an approval card with a made-up
 // class is not a card.

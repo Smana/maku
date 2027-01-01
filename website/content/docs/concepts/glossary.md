@@ -49,7 +49,7 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 |---|---|
 | **Outcome** | What a task delivers: `change` (a pull request, the default), `plan-first` (a plan you approve before any code), `review` (a person's pull request reviewed, `factory/review`) or `report` (findings posted on the issue) |
 | <span id="plan-gate"></span>**Plan gate** | A `plan-first` task's stop after the scoper: it posts a plan and waits for **approve**, **revise** (once, with one comment) or **split** |
-| **Whole plan** | Every issue of a multi-issue hand-off filed at once, in dependency order. A task with `dependsOn` waits (`Waits for #N`) until each dependency's pull request merges |
+| **Whole plan** | Every issue of a multi-issue hand-off filed at once, in dependency order. A task with `dependsOn` waits (`Waits for #N`) until the work of each issue it names is done |
 | **Workflow card** | The room's, issue's and Slack's summary of a task before its first run: the workflow, **Will run** (the stages, those already run ticked), the cost ceiling, and how the workflow was chosen |
 | **Step-up** | A stalled or over-budget task run once more on the next workflow of its ladder (`quick` → `standard` → `careful`), costed at that workflow's ceiling. **Run again deeper** (web, Slack) or `maku retry --deeper` asks for it by hand |
 | <span id="wrap-up"></span>**Wrap-up** | The one message a run gets at 80 % of its binding cap: commit, push and open the pull request now |

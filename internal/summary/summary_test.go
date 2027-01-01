@@ -413,6 +413,36 @@ func assertJSONEqual(t *testing.T, want json.RawMessage, got any) {
 	}
 }
 
+// A task that waits for another issue says which, with its GitHub page, and what ends the wait. A sealed
+// room waits for nothing.
+func TestAWaitingTaskSaysWhatFor(t *testing.T) {
+	factory := envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"}
+	facts := func(why string) envelope.Event {
+		return ev(1, envelope.StateChanged, factory, envelope.TaskStatePayload(envelope.TaskFacts{Phase: "Triaged", Reason: "waiting_dependency",
+			Issue: &envelope.IssueFact{Number: 13, URL: "https://github.com/Smana/a/issues/13"}, WaitsFor: &envelope.WaitsForFact{Issue: 12, Why: why}}))
+	}
+	for why, want := range map[string][3]string{
+		envelope.WaitOpen: {"⏳ Waits for #12", "#12 comes first, and it is still open",
+			"nothing to do: it starts once #12 is merged, or closed as completed. To start it anyway, a maintainer comments `/factory retry`"},
+		envelope.WaitReverted: {"⏳ Waits for #12: its change was reverted", "#12 comes first, and its change was reverted",
+			"nothing to do: it starts once #12 is merged again, or closed as completed again. To start it anyway, a maintainer comments `/factory retry`"},
+	} {
+		s := view(summary.Fold([]envelope.Event{facts(why)}), "r", "u", owner(), 0, time.Now())
+		w := s.Status.WaitsFor
+		if w == nil || w.Issue != 12 || w.Why != why || w.URL != "https://github.com/Smana/a/issues/12" {
+			t.Fatalf("%s: %+v", why, w)
+		}
+		if got := [3]string{summary.StatusOf(s, time.Now()).String(), s.Status.Reason, s.Status.Next}; got != want {
+			t.Errorf("%s: %q, want %q", why, got, want)
+		}
+	}
+	closed := envelope.StatePayload("room_phase", map[string]any{"phase": "Closed", "reason": "owner"})
+	sealed := []envelope.Event{facts(envelope.WaitOpen), ev(2, envelope.StateChanged, envelope.Actor{Kind: envelope.ActorSystem, ID: "system:room-broker"}, closed)}
+	if s := view(summary.Fold(sealed), "r", "u", owner(), 0, time.Now()); s.Status.WaitsFor != nil {
+		t.Fatalf("a sealed room waits for %+v", s.Status.WaitsFor)
+	}
+}
+
 // A sealed room refuses new facts, so its last wait reason is history, not a status.
 func TestASealedRoomCarriesNoWaitingLine(t *testing.T) {
 	factory := envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"}

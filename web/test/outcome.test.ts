@@ -103,6 +103,7 @@ describe("whether a room has ended", () => {
   it.each<[string, Partial<Summary["status"]>, Partial<NonNullable<Summary["flow"]>> | undefined, boolean]>([
     ["merged", { phase: "Done", state: "done" }, {}, true],
     ["escalated", { phase: "Escalated", state: "waiting_for_human" }, {}, true],
+    ["asking about an issue it needs", { phase: "Escalated", state: "waiting_for_human", waitsFor: { issue: 12, why: "dropped" } }, {}, false],
     ["stopped", { phase: "Stopped", state: "stopped" }, {}, true],
     ["closed, no run", { phase: "Closed" }, undefined, true],
     ["waiting on a maintainer after a run", { phase: "AwaitingHuman", state: "waiting_for_human" }, {}, true],

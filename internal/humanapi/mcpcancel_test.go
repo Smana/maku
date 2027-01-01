@@ -3,9 +3,11 @@
 package humanapi
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/store"
 )
@@ -31,6 +33,14 @@ func TestMCPCancel(t *testing.T) {
 	_, sc, _ := result28(out)
 	if sc["result"] != "cancelled" || len(fc.calls) != 1 || fc.calls[0] != (cancelCall{roomID, "tok-own", false}) {
 		t.Fatalf("%v %+v", out, fc.calls)
+	}
+	// A discard of a task that asks about a dropped issue takes what waits behind it along: the form says so.
+	asks := setup(t, mcpDirectOn, cancelRig(&fakeCancels{}), func(s *Server, _ *fanout.Hub, v *hubView) {
+		s.Rooms = roomClient(t, askingRoom(v, roomID, "Smana/a", envelope.WaitsForFact{Issue: 12, Why: envelope.WaitDropped, Behind: 2}))
+	})
+	_, out = rpc28(t, asks, own, "tools/call", map[string]any{"name": "cancel", "arguments": args}, formCaps)
+	if raw, _ := json.Marshal(out); strings.Count(string(raw), ", and the tasks that wait behind it (2)") != 2 {
+		t.Fatalf("%s", raw)
 	}
 	noForms := setup(t, mcpDirectOn, cancelRig(&fakeCancels{}))
 	got := call(t, noForms, own, "cancel", args)

@@ -418,6 +418,36 @@ func NeedsAuthor(t *v1alpha1.Task, question, assumption string, maintainers []st
 	return Event{Key: fmt.Sprintf("needs-author-%d", len(t.Status.Runs)), Class: ClassNeedsYou, Body: b.String()}
 }
 
+// DependencyLost asks the maintainers what becomes of a task whose dependency (status.waitsFor) was dropped
+// or cannot be found, or of a split that lost a part (reason child_dropped): go on without that issue, or drop
+// the task. A second question about the same issue is posted again.
+func DependencyLost(t *v1alpha1.Task, maintainers []string, roomsURL string) Event {
+	w := t.Status.WaitsFor
+	var at int64
+	if t.Status.PhaseSince != nil {
+		at = t.Status.PhaseSince.Unix()
+	}
+	lost, closed := fmt.Sprintf("Agent factory task `%s` was waiting for it", t.Name), "this issue is"
+	if w.Behind > 0 {
+		closed = "their issues are"
+	}
+	if t.Status.Reason == "child_dropped" {
+		lost, closed = fmt.Sprintf("It was a part of agent factory task `%s`", t.Name), "its open parts stop too, and their issues and this one are"
+	}
+	_, retry := summ.AskWords(t.Status.Reason, w.Fact())
+	body := fmt.Sprintf("%s. %s%s.\n\n**To %s**, a maintainer comments `/factory retry`. "+
+		"**To drop %s**, open [its room](%s/r/%s): %s then closed as not planned.", summ.LostWords(w.Fact()), lost, summ.BehindWords(w.Fact()),
+		retry, summ.DropWords(w.Fact()), strings.TrimSuffix(roomsURL, "/"), t.Name, closed)
+	if w.Why != v1alpha1.WaitMissing {
+		body += fmt.Sprintf(" If #%d is reopened, or closed as completed after all, the question goes away by itself.", w.Issue)
+	}
+	body += " Without an answer, the task stops when its escalation expires."
+	if len(maintainers) > 0 {
+		body += "\n\n@" + strings.Join(maintainers, " @") + ": this task waits on a maintainer."
+	}
+	return Event{Key: fmt.Sprintf("dependency-lost-%d-%d", w.Issue, at), Class: ClassNeedsYou, Body: body}
+}
+
 // SplitProposed is the split's one comment on the parent issue (splitter design SL4): the plan, and
 // how to approve it, run the task whole, or scope it again. A public task's why and each part's task
 // are an agent's text, quoted as inert code blocks within the outbox's bound (ruling TE); an
@@ -753,12 +783,21 @@ func RemindedSince(t *v1alpha1.Task) (time.Time, bool) {
 
 // Retrying says a maintainer's /factory retry sent an escalated task back for a fresh run, once
 // per retry. after is the reason it had escalated: a retry never gives review rounds back (T5),
-// so after the rounds ran out it says what the retry buys.
+// so after the rounds ran out it says what the retry buys. A task that waited for an issue,
+// or asked about one (status.waitsFor), starts without it and every other issue it names, and a split goes on
+// without a lost part.
 func Retrying(t *v1alpha1.Task, by, after string) Event {
 	body := fmt.Sprintf("Agent factory task `%s` is retrying, as @%s asked.", t.Name, by)
 	if after == "review_rounds_exhausted" || after == "no_verdict" {
 		body += " Its review rounds stay spent: the retry buys one more revision and one more review, and a further " +
 			"`changes` verdict, or a review without a verdict, escalates it again."
+	}
+	switch w := t.Status.WaitsFor; {
+	case w == nil:
+	case after == "waiting_dependency", after == "dependency_dropped":
+		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for #%d or any other issue, as @%s asked.", t.Name, w.Issue, by)
+	case after == "child_dropped":
+		body = fmt.Sprintf("Agent factory task `%s` goes on without #%d, as @%s asked.", t.Name, w.Issue, by)
 	}
 	return Event{Key: fmt.Sprintf("retry-%d", t.Status.Retries), Class: ClassChanged, Body: body}
 }
@@ -1500,6 +1539,14 @@ func Refused(number int, reason string, at time.Time) Event {
 func SkillSourceUntrusted(number int, at time.Time) Event {
 	return Event{Key: fmt.Sprintf("refused-skill_source_untrusted-%d", at.Unix()), Class: ClassChanged,
 		Body: fmt.Sprintf("The agent factory did not start a task for #%d: the requested skill source is not on this factory's configured `skills.trustedSources` list. Ask an operator to add the public repository to `skills.trustedSources`, or add the skill by a pull request of your own.", number)}
+}
+
+// WaitsElsewhere refuses an issue that waits for ref, an issue of another repository: Maku reads only
+// those of the task's own. ref holds a repository's characters and a number, and the code span keeps it
+// from linking to that issue.
+func WaitsElsewhere(ref string, at time.Time) Event {
+	return Event{Key: fmt.Sprintf("refused-waits_elsewhere-%d", at.Unix()), Class: ClassChanged,
+		Body: fmt.Sprintf("Maku can't wait for `%s` yet. Start this issue once that work is done, without that line.", ref)}
 }
 
 // RevertNotFactoryMerged answers a maintainer's factory/revert on a pull request the factory did not

@@ -33,6 +33,7 @@ describe("roomAct", () => {
     ["capability_approval", {}, "Review", "capability-x1"],
     ["recovery", {}, "Retry", "needs-title"],
     ["recovery", { retryHeld: true }, "Review", "needs-title"],
+    ["recovery", { waitsFor: { issue: 12, why: "dropped" } }, "Decide", "needs-title"],
     ["failed_check", {}, "Retry", "needs-title"],
     ["something_new", {}, "Review", "needs-title"],
   ])("%s %o reads %s and opens #%s", (kind, o, label, card) =>

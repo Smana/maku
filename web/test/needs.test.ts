@@ -5,7 +5,7 @@ import { nav, type NeedItem, type NeedsPage } from "../src/api";
 import type { Snapshot } from "../src/conn";
 import { RULES } from "../src/approval-help";
 import { approvalCard, rejection } from "../src/controls";
-import { mountNeeds, needCard, notSentText, settledFor, stallAfter, stalledText, taskLeft, unansweredText, type NeedHands } from "../src/needs";
+import { ackText, mountNeeds, needCard, notSentText, settledFor, stallAfter, stalledText, taskLeft, unansweredText, type NeedHands } from "../src/needs";
 import { NEED_FIXTURES } from "../preview/needs-fixtures";
 import { RoomState } from "../src/room-state";
 import type { Summary } from "../src/summary";
@@ -588,6 +588,49 @@ describe("a need's one action", () => {
     );
     expect(readOnly.querySelector("button")).toBeNull();
   });
+  // WS6: today's retry and today's stop with discard, named for what they do here.
+  it("asks what becomes of a task whose dependency was dropped: start it anyway, or drop it", () => {
+    const { root, needs, sent } = mount(new RoomState());
+    const dropped = (why: string) => sum([{ kind: "recovery", type: "blocked", act: "retry", id: "dependency_dropped", url: "https://github.com/o/r/issues/13",
+      what: "#12 was dropped: a maintainer comments `/factory retry` on issue #13 to start it anyway, or drops the task from its room",
+      why: "this task was waiting for it", waitsFor: { issue: 12, why } }]);
+    needs.setSummary(dropped("dropped"));
+    const card = () => root.querySelector<HTMLElement>("li.need")!;
+    const press = (act: string) => { const b = card().querySelector<HTMLButtonElement>(`[data-act="${act}"]`)!; b.click(); b.click(); };
+    expect(card().querySelector(".need-title")?.textContent).toBe("#12 was dropped");
+    expect(card().querySelector(".need-why")?.textContent).toBe("This task was waiting for it.");
+    expect([...card().querySelectorAll(".need-act button")].map((b) => b.textContent)).toEqual(["Start anyway", "Drop this task"]);
+    expect([...card().querySelectorAll(".need-starts")].map((b) => b.textContent)).toEqual(
+      ["It starts now, without waiting for #12 or any other issue. Cost not known.", "It stops, and its issue closes as not planned."]);
+    press("need-retry");
+    expect(sent.at(-1)).toMatchObject({ type: "act", action: { kind: "retry" } });
+    needs.onAck({ type: "ack", clientSeq: sent.at(-1)!.clientSeq as number, rejected: "conflict" });
+    press("need-drop");
+    expect(sent.at(-1)).toMatchObject({ type: "act", action: { kind: "cancel", discard: true } });
+    needs.setSummary(dropped("missing"));
+    expect(card().querySelector(".need-title")?.textContent).toBe("Maku can't find #12 any more");
+    // Others wait behind it: a drop takes them too, and says how many.
+    const more = dropped("dropped");
+    Object.assign(more.needsYou[0], { why: "this task was waiting for it, and 2 more wait behind this one", waitsFor: { issue: 12, why: "dropped", behind: 2 } });
+    needs.setSummary(more);
+    expect(card().querySelector(".need-why")?.textContent).toBe("This task was waiting for it, and 2 more wait behind this one.");
+    expect(card().querySelector('[data-act="need-drop"]')?.textContent).toBe("Drop all 3");
+    expect([...card().querySelectorAll(".need-starts")].at(-1)?.textContent).toBe("They stop, and their issues close as not planned.");
+    // Someone who may start it but not stop it sees one button.
+    const one = needCard({ kind: "recovery", id: "dependency_dropped", what: "w", why: "this task was waiting for it", waitsFor: { issue: 12, why: "dropped" } }, { hands: { retry() {} } });
+    expect([...one.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Start anyway"]);
+  });
+  // A split asks the same of a part that was dropped or reverted.
+  it("asks whether a split goes on without a part it lost", () => {
+    const card = needCard({ kind: "recovery", type: "blocked", id: "child_dropped", what: "w", why: "it was a part of this task", waitsFor: { issue: 501, why: "reverted" } },
+      { hands: { retry() {}, drop() {} } });
+    expect(card.querySelector(".need-title")?.textContent).toBe("#501 was reverted");
+    expect(card.querySelector(".need-why")?.textContent).toBe("It was a part of this task.");
+    expect([...card.querySelectorAll(".need-act button")].map((b) => b.textContent)).toEqual(["Start anyway", "Drop this task"]);
+    expect([...card.querySelectorAll(".need-starts")].map((b) => b.textContent)).toEqual(
+      ["The other parts go on without #501.", "It stops with its open parts, and their issues close as not planned. What merged stays merged."]);
+    expect(ackText({ kind: "retry" }, { kind: "recovery", id: "child_dropped", what: "w", waitsFor: { issue: 501, why: "reverted" } })).toBe("✓ Requested — the other parts go on.");
+  });
   it("a recovery card offers only what the factory takes: no Retry at a held task cap, and no deeper promise without one", () => {
     const retries: boolean[] = [];
     const hands = { retry: (deeper: boolean) => retries.push(deeper), openSession: () => {} };
@@ -667,6 +710,9 @@ describe("a need's one action", () => {
     expect(left({ spend: { usedMicroUSD: 6_000_000, limitMicroUSD: 5_100_000 }, spendFinal: true })).toBeUndefined();
     expect(left({ spend: { usedMicroUSD: 1, limitMicroUSD: 0 } })).toBeUndefined();
     expect(left({})).toBeUndefined();
+    // No price for its runs is not zero dollars; no run at all is.
+    expect(left({ run: { id: "ikely2yk" }, spend: { usedMicroUSD: 0, limitMicroUSD: 5_100_000 } })).toBeUndefined();
+    expect(left({ run: null, spend: { usedMicroUSD: 0, limitMicroUSD: 5_100_000 } })).toBe(5_100_000);
   });
   it("never links a need back to the room page it sits on", async () => {
     const { root } = await draw({ hands: { openSession: () => {}, focusCoordination: () => {} } });

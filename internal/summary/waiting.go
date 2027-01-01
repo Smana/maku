@@ -277,6 +277,7 @@ var summaryReasonCodes = []string{
 	"budget-family",
 	"children_merged",
 	"child_dropped",
+	"dependency_dropped",
 	"family_dropped",
 	"parent_not_split",
 	"parent_missing",
@@ -464,6 +465,58 @@ func WaitingWithPolicyBot(f *envelope.TaskFacts, policyBot bool) (reason, next s
 	return waiting(f, policyBot)
 }
 
+// waitsFor is why a task waits for another issue, and what ends the wait.
+func waitsFor(w envelope.WaitsForFact) (reason, next string) {
+	is, again := "it is still open", ""
+	if w.Why == envelope.WaitReverted {
+		is, again = "its change was reverted", " again"
+	}
+	return fmt.Sprintf("#%d comes first, and %s", w.Issue, is),
+		fmt.Sprintf("nothing to do: it starts once #%d is merged%s, or closed as completed%s. To start it anyway, a maintainer comments `/factory retry`", w.Issue, again, again)
+}
+
+// BehindWords says how many tasks wait behind the one that asks about w, "" for none.
+func BehindWords(w *envelope.WaitsForFact) string {
+	switch {
+	case w == nil || w.Behind == 0:
+		return ""
+	case w.Behind == 1:
+		return ", and 1 more waits behind this one"
+	}
+	return fmt.Sprintf(", and %d more wait behind this one", w.Behind)
+}
+
+// DropWords is what a discard drops while a task asks about w: the task, and what waits behind it.
+func DropWords(w *envelope.WaitsForFact) string {
+	if w == nil || w.Behind == 0 {
+		return "the task"
+	}
+	return fmt.Sprintf("all %d", 1+w.Behind)
+}
+
+// AskWords are what the task that asks about w lost with it, and what a maintainer's retry does then: a
+// split asks about a part of its own (reason child_dropped), any other task about an issue it waited for.
+func AskWords(reason string, w *envelope.WaitsForFact) (lost, retry string) {
+	if reason == "child_dropped" {
+		return "it was a part of this task" + BehindWords(w), "go on without it"
+	}
+	return "this task was waiting for it" + BehindWords(w), "start it anyway"
+}
+
+// LostWords is what became of the issue a task asks about, "" for one that is open.
+func LostWords(w *envelope.WaitsForFact) string {
+	switch {
+	case w == nil:
+	case w.Why == envelope.WaitReverted:
+		return fmt.Sprintf("#%d was reverted", w.Issue)
+	case w.Why == envelope.WaitDropped:
+		return fmt.Sprintf("#%d was dropped", w.Issue)
+	case w.Why == envelope.WaitMissing:
+		return fmt.Sprintf("Maku can't find #%d any more", w.Issue)
+	}
+	return ""
+}
+
 func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 	if f == nil {
 		return "", ""
@@ -486,6 +539,11 @@ func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 	}
 	next = nextStep(f)
 	switch f.Phase {
+	case "Triaged": // on its way to a run, unless it waits for another issue
+		if f.WaitsFor == nil {
+			return "", ""
+		}
+		return waitsFor(*f.WaitsFor)
 	case "Queued":
 		if why == "" {
 			why = "queued for a run"
@@ -517,6 +575,10 @@ func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 			}
 		}
 	case "Escalated":
+		if w := LostWords(f.WaitsFor); w != "" {
+			lost, retry := AskWords(f.Reason, f.WaitsFor)
+			return w + "; " + lost, "a maintainer comments `/factory retry` to " + retry + ", or drops " + DropWords(f.WaitsFor) + " from its room"
+		}
 		if why == "" {
 			why = "the factory could not finish the task"
 		}

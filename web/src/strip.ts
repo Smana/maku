@@ -44,6 +44,7 @@ export interface StripInput {
   // The room acts a Needs-you card offers as controls (needs.ts offers): Next then says so in one
   // line, its slash commands folded under "or comment on the issue".
   cardActs?: string[];
+  startHere?: boolean; // Start anyway stands beside Stop: Next leaves out the command that does the same
   // Whether the page may move (liveness.ts pulse): the band's dot, sheen and quiet line follow it.
   pulse?: Pulse;
   // Ephemeral live WebSocket presence for this room (hidden when empty or only `you` is connected).
@@ -170,7 +171,7 @@ function statusOf(i: StripInput, t: number, timed = true): RunStatus {
     pr: st?.pr?.number, issue: st?.issue?.number,
     mergedByHand: !!st?.pr?.mergedBy && !st.pr.mergedBy.endsWith("[bot]") && !st.policy?.mergedHow, // summary.MergedByHand
     mine: i.approvals?.mine ?? 0, others: Math.max(0, (i.approvals?.total ?? 0) - (i.approvals?.mine ?? 0)),
-    step: i.summary?.step, now: t,
+    waitsFor: st?.waitsFor, step: i.summary?.step, now: t,
   });
 }
 
@@ -468,15 +469,17 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       if (quiet.textContent !== q) quiet.textContent = q;
       const step = i.summary?.step;
       const own = ownStep(i.summary);
-      // A line that waits for an approval takes you to its card; one that waits for a PR links it.
+      // A line that waits for an approval takes you to its card; one that waits for a PR, or for another
+      // issue, links it.
       const toCard = status.kind === "waiting-you" || status.kind === "waiting-other";
-      const prUrl = status.kind === "waiting-pr" && isGitHubUrl(step?.url) ? step!.url! : "";
+      const waitsOn = status.kind === "waiting-pr" ? step?.url : status.kind === "waiting" ? st?.waitsFor?.url : undefined;
+      const wordsUrl = isGitHubUrl(waitsOn) ? waitsOn! : "";
       const said = status.kind ? statusOf(i, t, false).words : "";
       if (statusLive.textContent !== said) statusLive.textContent = said;
       // No status line (a phase the line does not read, a room with no task): the phase alone, muted,
       // stands in, as the quiet row's chip did before the band held every state.
       const shownWords = status.words || phase || "";
-      const statusKey = JSON.stringify([status, shownWords, prUrl, phaseTitle(i)]);
+      const statusKey = JSON.stringify([status, shownWords, wordsUrl, phaseTitle(i)]);
       if (statusKey !== shown.status) {
         statusRow.hidden = !shownWords;
         statusRow.dataset.kind = status.kind;
@@ -491,8 +494,8 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
         if (toCard) {
           words = el("a", { className: "run-status-words", href: "#needs-title", textContent: status.words });
           words.onclick = (e) => { e.preventDefault(); onApprovals(); };
-        } else if (prUrl) {
-          words = outLink(status.words, prUrl, "run-status-words") as HTMLElement;
+        } else if (wordsUrl) {
+          words = outLink(status.words, wordsUrl, "run-status-words") as HTMLElement;
         } else words = el("span", { className: "run-status-words", textContent: shownWords });
         statusRow.replaceChildren(...(status.kind ? [icon, " "] : []), words); // the space keeps the copied text readable; the flex row ignores it
         shown.status = statusKey;
@@ -521,7 +524,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       // What a Needs-you card or pending approval already holds belongs to the pill and the panel,
       // never repeated in the band's Next (DESIGN.md).
       const heldByNeeds = i.needs > 0 || (i.approvals?.total ?? 0) > 0;
-      const tailKey = JSON.stringify([sealedBy, i.sealed, i.snap?.you.principal, st?.phase, i.phase, st?.reason, st?.next, own, st?.reasonCode, i.cardActs, heldByNeeds]);
+      const tailKey = JSON.stringify([sealedBy, i.sealed, i.snap?.you.principal, st?.phase, i.phase, st?.reason, st?.next, own, st?.reasonCode, i.cardActs, i.startHere, heldByNeeds]);
       if (tailKey !== shown.tail) {
         const lines: HTMLElement[] = [];
         if (sealedBy || i.sealed) lines.push(el("div", { className: "closed", textContent: sealedText(i) }));
@@ -533,7 +536,8 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
             const onCard = CARD_ACT_REASON[st.reasonCode ?? ""];
             const carded = !!(onCard && st.next && i.cardActs?.includes(onCard.act));
             const what = el("span", { className: "next-what" });
-            what.append(...withCode(cap(carded ? onCard!.line : st.next || st.reason!)));
+            const todo = i.startHere ? st.next?.split(". ")[0] : st.next;
+            what.append(...withCode(cap(carded ? onCard!.line : todo || st.reason!)));
             line.append(what);
             if (st.next && st.reason) {
               const why = el("span", { className: "next-why" });

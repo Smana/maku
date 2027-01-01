@@ -121,6 +121,12 @@ type RunModel struct {
 	Effort string `json:"effort,omitempty"`
 }
 
+// WaitsFor is an issue a task waits for, with its page on GitHub when the facts name the repository.
+type WaitsFor struct {
+	envelope.WaitsForFact
+	URL string `json:"url,omitempty"`
+}
+
 // Verdict is the latest reviewer verdict.
 type Verdict struct {
 	By      string    `json:"by"`
@@ -234,6 +240,10 @@ type Need struct {
 	// RetryHeld marks a recovery need whose plain retry the factory would not take (TaskFacts.RetryHeld,
 	// F-4, or a reason no retry answers): no view offers Retry on it; Deeper, when set, is still offered.
 	RetryHeld bool `json:"retryHeld,omitempty"`
+	// WaitsFor marks a recovery need that asks what becomes of a task whose dependency was dropped or is
+	// missing, or of a split that lost a part: a retry goes on without that issue, a stop with discard drops
+	// the task. Absent for every other need.
+	WaitsFor *envelope.WaitsForFact `json:"waitsFor,omitempty"`
 	// Source is where the item was derived from: for the tests, never in the object a surface renders.
 	Source NeedSource `json:"-"`
 }
@@ -303,6 +313,8 @@ type Summary struct {
 		// status line reads on every surface, beside Reason's prose. Kept in a sealed room.
 		ReasonCode string `json:"reasonCode,omitempty"`
 		Next       string `json:"next,omitempty"` // what happens or who acts next
+		// WaitsFor is the issue the task waits for before it starts, or the lost part its split asks about.
+		WaitsFor *WaitsFor `json:"waitsFor,omitempty"`
 		// Approvals is the live approvals the caller may decide and those only others may, as the
 		// status line counts them: set by the caller, which holds the room's four-eyes rule.
 		Approvals *ApprovalCounts `json:"approvals,omitempty"`
@@ -672,6 +684,12 @@ func View(st State, room, url string, sub matrix.Subject, standing GitHubStandin
 		return s                   // read-only: no wait, no needs, no actions
 	}
 	s.Status.Reason, s.Status.Next = Waiting(st.Facts)
+	if f := st.Facts; f != nil && f.WaitsFor != nil {
+		s.Status.WaitsFor = &WaitsFor{WaitsForFact: *f.WaitsFor}
+		if repo := repoOf(f); repo != "" {
+			s.Status.WaitsFor.URL = fmt.Sprintf("https://github.com/%s/issues/%d", repo, f.WaitsFor.Issue)
+		}
+	}
 	if st.Facts != nil && st.Facts.Phase == "Escalated" && st.Facts.Reason == "needs_author" && st.Scope != nil && st.Scope.State == envelope.ScopeQuestion {
 		s.Status.Question = st.Scope.Question
 	}

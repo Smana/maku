@@ -327,6 +327,15 @@ func TestChatProjectGet(t *testing.T) {
 	})
 }
 
+// The Slack project card says of a waiting member what the web page says.
+func TestTheChatProjectCardSaysWhatAMemberWaitsFor(t *testing.T) {
+	var room *v1alpha1.Room
+	e := setup(t, func(_ *Server, _ *fanout.Hub, v *hubView) { room = waitingRoom(v, roomID, "Smana/a") })
+	if live := e.srv.chatProjectRoomLive(t.Context(), room); live.Status == nil || live.Status.Text != "Waits for #12" {
+		t.Fatalf("%+v", live.Status)
+	}
+}
+
 func TestChatProjectCards(t *testing.T) {
 	cards := &memProjectCards{}
 	e := setup(t, withSponsored(sponsoredP, peerApp, otherBot), func(s *Server, _ *fanout.Hub, _ *hubView) {

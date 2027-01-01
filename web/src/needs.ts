@@ -18,6 +18,7 @@ import type { Frame, Snapshot } from "./conn";
 import { answers, busy } from "./busy";
 import { act, approvalAnchor, approvalCard, button, confirmButton, el, keyed, named, rejection, renderFetchError, type Sender } from "./controls";
 import type { RoomState } from "./room-state";
+import { lostWords } from "./run-status";
 import { inlineCode, needsItems, spendWords, type ProposedPlan, type Summary } from "./summary";
 
 // routeEvery is how often the panel asks the route. refresh runs on every frame the page draws — the
@@ -35,8 +36,8 @@ export const notSentText = "Not connected: the action was not sent. Retry once t
 // because the task moved, and the reader is told what moved it rather than seeing it vanish.
 export const settledFor = 60_000;
 
-// What a card says, in place of its buttons, once the broker took its act.
-export function ackText(action: Record<string, unknown>): string {
+// What a card says, in place of its buttons, once the broker took its act; n is the item it answered.
+export function ackText(action: Record<string, unknown>, n?: NeedItem): string {
   switch (action.kind) {
     case "plan":
       return action.decision === "approve" ? "✓ Approved by you — the implementer starts next."
@@ -44,7 +45,9 @@ export function ackText(action: Record<string, unknown>): string {
         : "✓ Split requested — the scoper splits the plan.";
     case "answer": return "✓ Answer sent — the scoper picks it up next.";
     case "split": return action.decision === "accept" ? "✓ Split accepted — the parts open one at a time." : "✓ Running it whole — the implementer starts next.";
-    case "retry": return action.deeper ? "↻ Deeper run requested — it starts next." : "↻ Retry requested — a new run starts next.";
+    case "stop":
+    case "cancel": return "✓ Drop requested.";
+    case "retry": return n?.waitsFor ? (lostPart(n) ? "✓ Requested — the other parts go on." : "✓ Start requested — a run starts next.") : action.deeper ? "↻ Deeper run requested — it starts next." : "↻ Retry requested — a new run starts next.";
     default: return "✓ Sent.";
   }
 }
@@ -124,6 +127,7 @@ export interface NeedHands {
   focusCapability?(grantID: string): void;
   openTeam?(): void;
   retry?(deeper: boolean): void;
+  drop?(): void; // stop the task and discard it
   answer?(text: string): void;
   split?(decision: "accept" | "decline"): void;
   plan?(decision: "approve" | "revise" | "split", note?: string): void;
@@ -142,18 +146,23 @@ const NEED_TITLE: Record<string, string> = {
   hold: "Let the task go on?",
 };
 
+// lostPart: a split asks about a part of its own, where any other task asks about an issue it waited for.
+const lostPart = (n: NeedItem) => n.id === "child_dropped";
+
 // recoveryTitle names only what the card offers: Retry unless the task cap holds (F-4), and Run
-// again deeper only when a deeper workflow is offered.
+// again deeper only when a deeper workflow is offered. A dropped dependency's says what happened.
 export function recoveryTitle(n: NeedItem): string {
+  if (n.waitsFor) return lostWords(n.waitsFor);
   if (n.retryHeld) return n.deeper?.workflow ? "Run this task again, deeper?" : n.id === "budget-task" ? "Close this room?" : "The task cannot run again";
   return "Run this task again?";
 }
 
 // taskLeft is what the task may still spend: its limit less what it spent, the most any new run of it
 // can cost. undefined while the broker does not know it (no limit, no price, a figure that may move).
+// A task that never ran spent nothing.
 export function taskLeft(s: Summary): number | undefined {
   const { usedMicroUSD: used = 0, limitMicroUSD: limit = 0 } = s.status.spend ?? {};
-  if (used <= 0 || limit <= used || spendWords(s.status) === "spend settling") return undefined;
+  if ((used <= 0 && s.status.run) || limit <= used || spendWords(s.status) === "spend settling") return undefined;
   return limit - used;
 }
 
@@ -243,7 +252,7 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
   what.append(...inlineCode(n.what));
   li.append(el("p", { className: "need-title", textContent: title }), what);
   let performed = false; // a button here does what the item's GitHub comment would
-  if (n.why) li.append(el("p", { className: "need-why", textContent: `Why: ${n.why}` }));
+  if (n.why) li.append(el("p", { className: "need-why", textContent: n.waitsFor ? `${cap(n.why)}.` : `Why: ${n.why}` }));
   if ((n.kind === "merge" || n.kind === "review") && ctx.lookFirst?.length) {
     const box = el("div", { className: "need-look-first" });
     const list = el("ul");
@@ -318,6 +327,17 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
       choice(revision, `The scoper plans again with your note. ${leftWords(ctx.left)}`),
       choice(button("Split", "need-plan-split", () => ctx.hands.plan!("split")), `The scoper splits the plan into parts. ${costNotKnown}`),
     );
+  } else if (n.kind === "recovery" && n.waitsFor) {
+    // Today's retry and today's stop with discard, named for what they do without the lost issue.
+    const start = actEnabled("retry") && ctx.hands.retry, drop = ctx.hands.drop;
+    performed = !!(start || drop);
+    if (start) bar.append(choice(confirmButton("Start anyway", "need-retry", () => start(false), undefined, { tone: "primary" }),
+      lostPart(n) ? `The other parts go on without #${n.waitsFor.issue}.` : `It starts now, without waiting for #${n.waitsFor.issue} or any other issue. ${leftWords(ctx.left)}`));
+    const all = 1 + (n.waitsFor.behind ?? 0); // with what waits behind it
+    if (drop) bar.append(choice(confirmButton(all > 1 ? `Drop all ${all}` : "Drop this task", "need-drop", drop, undefined, { tone: "destructive" }),
+      lostPart(n) ? "It stops with its open parts, and their issues close as not planned. What merged stays merged."
+        : all > 1 ? "They stop, and their issues close as not planned." : "It stops, and its issue closes as not planned."));
+    if (!performed) bar.append(isGitHubUrl(n.url) ? goLink("Open the issue", n.url!) : where("Only a maintainer starts or drops this task."));
   } else if (n.kind === "recovery") {
     if (n.retryHeld && !n.deeper?.workflow) {
       // The factory takes no retry: the task's cap holds (F-4; the cap is part of its spec), or its
@@ -474,7 +494,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     clearTimeout(cur?.timer);
     const seq = act(conn, state, action);
     const sig = JSON.stringify(itemFor(kind) ?? null);
-    const entry = { phase: (seq ? "sending" : "refused") as ActState["phase"], text: seq ? "Sending…" : notSentText, seq, sig, ok: ackText(action),
+    const entry = { phase: (seq ? "sending" : "refused") as ActState["phase"], text: seq ? "Sending…" : notSentText, seq, sig, ok: ackText(action, itemFor(kind)),
       timer: undefined as ReturnType<typeof setTimeout> | undefined };
     acts.set(kind, entry);
     if (seq) entry.timer = setTimeout(() => wait(kind, entry), stallAfter);
@@ -495,6 +515,11 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     const retry = opts.hands?.retry ?? (canAct && enabledActs.has("retry")
       ? (deeper: boolean) => { track("retry", deeper ? { kind: "retry", deeper: true } : { kind: "retry" }); }
       : undefined);
+    // Who may stop the task may drop it: the owner, and a collaborator where the stop act is on (mountStop).
+    const stops = enabledActs.has("stop");
+    const drop = opts.hands?.drop ?? (canAct && (stops || viewer?.role === "owner")
+      ? () => { track("retry", { kind: stops ? "stop" : "cancel", discard: true }); }
+      : undefined);
     const answer = opts.hands?.answer ?? (canAct && enabledActs.has("answer")
       ? (text: string) => { track("answer", { kind: "answer", text }); }
       : undefined);
@@ -508,7 +533,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
       ? { roomId: opts.roomId, head: prHead, blocked: state.running() || prApprovable === false, get: opts.get }
       : undefined;
     return {
-      hands: { ...(opts.hands ?? {}), retry, answer, split, plan },
+      hands: { ...(opts.hands ?? {}), retry, drop, answer, split, plan },
       release: viewer?.driver ? () => { act(conn, state, { kind: "driver_give", to: "system:factory" }); } : undefined,
       roomActs: enabledActs,
       plan: proposedPlan,

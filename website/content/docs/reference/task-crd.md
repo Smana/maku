@@ -37,7 +37,7 @@ stop) can follow almost any phase. `Coordinating` is a multi-repository parent's
 | `spec.source.contentSHA256` | sha256 of the text as labelled |
 | `spec.repository` | `owner/name` |
 | `spec.issue` | The issue the factory narrates on; 0 for none |
-| `spec.dependsOn` | Up to 4 issue numbers in the same repository whose pull requests must merge before this task starts: it waits in `Queued` with reason `waiting_dependency` (the room says `Waits for #N`), and ends `dependency_dropped` when one closes unmerged. Written when a whole plan is filed |
+| `spec.dependsOn` | Up to 4 issue numbers in the same repository whose work must be done before this task starts: a pull request merged, or the issue closed as completed. It waits in `Triaged` with reason `waiting_dependency` (its room says `Waits for #N`), and escalates with `dependency_dropped` when one is closed as not planned or as a duplicate, deleted or moved: a maintainer starts it anyway, or drops it. Written when a whole plan is filed |
 | `spec.outcome` | `change` (the default: a pull request), `plan-first` (a plan to approve before any code), `review` (a person's pull request reviewed) or `report` (findings posted on the issue) |
 | `spec.intake` | A planned `api` task's intake record: the plan's class, the planner's suggested workflow and the sponsor's login. Fixed at creation |
 | `spec.routine` | A routine task's provenance: the routine, its generation, what fired it (`cron`, `manual`, `default_branch_red`, `runlore`) and its resolved parameters. Fixed at creation |
@@ -54,6 +54,8 @@ stop) can follow almost any phase. `Coordinating` is a multi-repository parent's
 | `spec.steering` | `path`, `sha` (the git blob), `text`: the class's steering note on the default branch, read at triage; unset for none |
 | `spec.skillRequest` | `kind` (`generate`, `import` or `remove`), `sentence` (≤ 1024 bytes, for `generate`), `name` (1–64 lowercase DNS-like skill directory name, for `remove`): set at intake when a maintainer's issue starts with `skill:`, assigning the built-in class `skill`. `skill: remove` tasks are excluded from `caps.tasksPerDay` (`SpendsDailyCap`, alongside `adopt` tasks and `coordination` parents) because they open their removal pull request with no room, no run and no model |
 | `status.phase`, `status.reason`, `status.phaseSince` | The phase above, why, and since when |
+| `status.waitsFor` | The issue the task waits for, or the lost part its split asks about: `issue`, and `why`: `open`, `reverted` (its change was reverted after it merged), `dropped` (closed as not planned or as a duplicate) or `missing` (deleted, or moved to another repository). While the task asks about it, `behind` counts the tasks that wait behind this one and never ran: a discard drops them too. Unset once nothing holds the task back |
+| `status.startAnyway` | A maintainer started the task without waiting for `spec.dependsOn`: it is never held back by it again |
 | `status.classification` | The classifier's `tier`, `confidence`, `classifier`, `fallback` (`none`, `default`, `static`), `shadow` verdicts, `control` (forced to `frontier`) and `fit` (scored at the end) |
 | `spec.split` | `maxChildren` (2–5), `familyMicroUSD`, `childTier`, `parallel` (1 or 2: how many parts may be open at once): set at triage on a task rated `frontier` (any task, with `split.anyTier`) whose workflow's row has a `split`. The family's cap lives here; the parent's `spec.budget` stays its tier's |
 | `spec.parent` | On a part: `task`, `issue`, `index`, `of`. Fixed at creation. A part is requested by the approver and carries its parent's snapshot whole (`text`, `contentSHA256`) |
@@ -87,13 +89,13 @@ stop) can follow almost any phase. `Coordinating` is a multi-repository parent's
 | `status.contract` | `runId`, `commit` (40 hex), `files`, `ids` (1 to 50 each): the tester's commit as GitHub recorded it. Set once, when its push is read; every implementer run is held to it |
 | `status.scope` | `state` (`ready`, `question`, `assumed`, `missing`, `failed`) and `seq` (the scope's handoff): the scoper's outcome, kept when the task stops |
 | `status.overlap` | The bounded [outcome-overlap evaluation]({{< relref "/docs/concepts/factory.md#outcome-overlap-detection" >}}): repository-scoped `fingerprint` (64 lowercase hex), `classification`, at most 20 `matches` (Task/run 8-character ids, positive issue/PR numbers, `exact`/`lexical`, phase), at most four checked `sources` (`tasks`, `runs`, `rooms`, `github`), optional deterministic evaluation-run `scoperRun`, `checkedAt` and a note of at most 512 characters. Pending has neither classification nor `checkedAt`; a final classification and its evidence are immutable |
-| `status.split` | `state` (`proposed`, `approved`, `declined`, `superseded`, `expired`, `ignored`), `seq` (the split's handoff), `of`, `approvedBy` (`github:<login>`, every part's payer), `children[]` (`index`, `issue`, `task`, `outcome`: `landed`, `dropped`, `reverted`) and `serialised` (`true` once a part changed a file outside its declared files: the family then runs one part at a time) |
+| `status.split` | `state` (`proposed`, `approved`, `declined`, `superseded`, `expired`, `ignored`), `seq` (the split's handoff), `of`, `approvedBy` (`github:<login>`, every part's payer), `children[]` (`index`, `issue`, `task`, `outcome`: `landed`, `dropped`, `reverted`, and `without`: `true` once a maintainer let the split go on without that part) and `serialised` (`true` once a part changed a file outside its declared files: the family then runs one part at a time) |
 | `status.lastActivity` | The running run's last room event, for stuck detection |
 | `status.trace` | The task's root span ids |
 
 | Metadata | Meaning |
 |---|---|
-| Annotation `agents.ogenki.io/stop` | Stop this task: `true` by hand, `label` from `factory/stop`, `superseded` by a new `factory/ready`, `family_dropped` on a part whose family ended `Closed`. `maku cancel` and the room's **cancel task** write it too |
+| Annotation `agents.ogenki.io/stop` | Stop this task: `true` by hand, `label` from `factory/stop`, `superseded` by a new `factory/ready`, `family_dropped` on a part whose parent task stopped. `maku cancel` and the room's **cancel task** write it too |
 | Annotation `agents.ogenki.io/revert` | A maintainer's `factory/revert` |
 | Annotation `maku.ogenki.io/skill-sources-unavailable` | Set on a `skill: generate` task when its latest brief could list no trusted skill sources after its retries: holds the closed failure codes (`<repo>: <why>`, `sources_timeout`, or `sources_not_recorded`); cleared once a brief pins its sources |
 | Label `agents.ogenki.io/issue` | The issue number |

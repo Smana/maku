@@ -8,7 +8,7 @@ import { transcriptLog } from "../src/announce";
 import { mountBrand } from "../src/brand";
 import type { RoomEvent, Snapshot } from "../src/conn";
 import { focusRow, lastVisibleSeq, liveTail } from "../src/chat";
-import { mountComposer, mountControls, mountStop } from "../src/controls";
+import { mountComposer, mountControls, mountStartAnyway, mountStop } from "../src/controls";
 import type { Dashboard } from "../src/dashboards";
 import { mountDock } from "../src/dock";
 import { mountFollow } from "../src/follow";
@@ -195,6 +195,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   composer.setLive(true);
   const fork = mountFork(forkPanel, sender, state);
   const stop = mountStop(strip.stopSlot, sender, state, () => snap.you);
+  const start = mountStartAnyway(strip.stopSlot, sender, state, () => snap.you, () => true);
 
   const pin = mountPin(header, strip.pinSlot, () => state.running());
 
@@ -206,7 +207,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
     const beat = pulse({ live: true, running: state.running(), lastEventAt, now: t });
     const latest = state.latest();
     strip.update({ roomId: summary.room, snap, phase: state.phase, driver: state.driver, sealedBy: state.closed, sealed: state.sealed,
-      summary, needs: needs.count(), now: latest, running: state.running(), ran: state.ran(), pulse: beat });
+      summary, needs: needs.count(), now: latest, running: state.running(), ran: state.ran(), startHere: start.offered(), pulse: beat });
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(main.querySelector<HTMLElement>(".view-chat")!) });
     pane.body.dataset.pulse = beat.on ? "on" : "off";
     follow.running(state.running());
@@ -246,6 +247,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       checks.setFindings(summary.capabilities, state.running());
       void checks.refresh("preview");
       stop.setSummary(summary);
+      start.setSummary(summary);
       stop.refresh();
       refresh();
       settled = true;

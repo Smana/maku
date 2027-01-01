@@ -96,8 +96,11 @@ type TaskForge interface {
 	// FileAtCommit reads a producer's landed artifact at its exact merge commit (v4 MR7).
 	FileAtCommit(ctx context.Context, sha, path string) (forge.FileContent, bool, error)
 	Issue(ctx context.Context, number int) (forge.Issue, error)
-	// IssueState says who closed a pull request a maintainer was asked about (CS4).
+	// IssueState says who closed a pull request a maintainer was asked about (CS4), and what became of an
+	// issue a task waits for.
 	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
+	// LinkedPullRequests are the pull requests that close an issue: a revert names one of them, never the issue.
+	LinkedPullRequests(ctx context.Context, number int) ([]forge.LinkedPR, error)
 	// LabelEvents verifies who added factory/drill to a revert PR (AM6), as intake verifies factory/revert.
 	LabelEvents(ctx context.Context, number int, label string) ([]forge.LabelEvent, error)
 	// LabelHistory verifies who removed factory/hold before a held task re-enters the gate.
@@ -582,6 +585,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if t.Status.Phase == v1alpha1.PhaseEscalated && (t.Status.PullRequest == nil || t.Status.PullRequest.MergedAt != nil) {
 		return ctrl.Result{RequeueAfter: escalatedPoll}, nil // D16: one with an open pull request is read on the task poll
 	}
+	if w := t.Status.WaitsFor; w != nil && w.Why == v1alpha1.WaitReverted {
+		return ctrl.Result{RequeueAfter: escalatedPoll}, nil // each look searches GitHub for reverts
+	}
 	return ctrl.Result{RequeueAfter: cfg.Poll.Tasks.Duration}, nil
 }
 
@@ -914,6 +920,9 @@ func (r *Reconciler) stop(ctx context.Context, cfg *config.Config, t *v1alpha1.T
 		}
 	}
 	if why == StopDiscarded { // after the deletes: no run is left to push to the branch
+		if err := r.dropBehind(ctx, t); err != nil {
+			return err
+		}
 		if err := r.discard(ctx, t); err != nil {
 			return err
 		}
@@ -932,14 +941,12 @@ func (r *Reconciler) stop(ctx context.Context, cfg *config.Config, t *v1alpha1.T
 		splitExit = SplitSuperseded // SL4 (c): the author edited, a maintainer re-labelled
 	}
 	r.leaveSplit(ctx, t, splitExit)
-	if sp := t.Status.Split; t.Status.Phase == v1alpha1.PhaseSplit && sp != nil { // its open parts stop with it (SL12)
-		newest, _, err := r.family(ctx, t)
-		if err != nil {
-			return err
-		}
-		if err := r.stopOpenParts(ctx, sp, newest); err != nil {
-			return err
-		}
+	parts := StopFamilyDropped
+	if why == StopDiscarded && asksAboutPart(t) { // the drop its question offers takes them too
+		parts = "discard"
+	}
+	if err := r.stopOpenParts(ctx, t, parts); err != nil {
+		return err
 	}
 	return r.end(ctx, cfg, t, v1alpha1.PhaseStopped, why)
 }
@@ -1435,17 +1442,6 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 			narrateLater(t, narrate.TaskCard(t, b.String()))
 		}
 	}
-	if len(t.Spec.DependsOn) > 0 {
-		switch st, err := r.dependencyState(ctx, t); {
-		case err != nil:
-			return err
-		case st == depDropped:
-			return r.end(ctx, cfg, t, v1alpha1.PhaseNoOp, ReasonDependencyDropped)
-		case st == depWaiting:
-			r.to(t, v1alpha1.PhaseTriaged, ReasonWaitingDependency)
-			return nil
-		}
-	}
 	r.to(t, v1alpha1.PhaseTriaged, "")
 	return nil
 }
@@ -1597,17 +1593,6 @@ func (r *Reconciler) notePin(ctx context.Context, cfg *config.Config, t *v1alpha
 // triaged gives the task its room (R2). A room of that name the factory did not make escalates:
 // its runs would inherit another owner's data class (C3).
 func (r *Reconciler) triaged(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
-	if len(t.Spec.DependsOn) > 0 {
-		switch st, err := r.dependencyState(ctx, t); {
-		case err != nil:
-			return err
-		case st == depDropped:
-			return r.end(ctx, cfg, t, v1alpha1.PhaseNoOp, ReasonDependencyDropped)
-		case st == depWaiting:
-			t.Status.Reason = ReasonWaitingDependency
-			return nil
-		}
-	}
 	if t.Spec.CoordinationParent != nil { // MR2: a Room for another repository is never adopted
 		_, err := r.checkCoordinationLineage(ctx, t)
 		if reason := lineageReason(err); reason != "" {
@@ -1628,7 +1613,10 @@ func (r *Reconciler) triaged(ctx context.Context, cfg *config.Config, t *v1alpha
 	if err != nil {
 		return err
 	}
-	t.Status.RoomRef = t.Name
+	t.Status.RoomRef = t.Name // before the wait: the room says what the task waits for
+	if waits, err := r.awaitDependencies(ctx, cfg, t); waits || err != nil {
+		return err
+	}
 	if !scoperPlanned(t) {
 		resolveUnscoped(t)
 	}
@@ -2007,6 +1995,9 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 				func(ctx context.Context) error { return r.Client.Status().Update(ctx, t) }); err != nil {
 				return err
 			}
+		}
+		if err := r.sayWhoDidTheWork(ctx, t); err != nil {
+			return err
 		}
 		if t.Spec.Routine != nil && (t.Spec.Routine.PromptSource == "repo" || t.Spec.Routine.Skill != "") {
 			rp, err := r.hydrateRoutinePrompt(ctx, t)

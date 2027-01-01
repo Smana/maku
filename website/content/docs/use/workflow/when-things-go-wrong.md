@@ -57,6 +57,7 @@ The factory answers a `factory/ready` it will not act on with a comment, and rem
 | `edited_after_label` | The issue changed after the label: re-apply it |
 | `task_active` | A task for this issue is still running: wait, or stop it first |
 | `project_umbrella` | The issue is a project's umbrella, which never becomes a task: label a sub-issue instead |
+| Can't wait for `acme/lib#12` | [Another repository's issue]({{< relref "/docs/use/workflow/plans-and-splits.md#whole-plans" >}}) |
 | `model_unknown`, `model_public_only` | The `model:` label names no gateway alias, or an outside model for internal work: fix the label |
 | `unsanitisable` | The text could not be made safe for an agent: simplify its markup |
 | `skill_request_…`, `skill_source_untrusted`, `skill_import_invalid` | A `skill:` request broke the grammar, came from a non-maintainer, named an untrusted source, or broke skill limits: see [Skill requests]({{< relref "/docs/use/learning/skill-authoring.md" >}}) |

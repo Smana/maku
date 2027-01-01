@@ -25,6 +25,7 @@ type statusCase struct {
 		MergedByHand bool `json:"mergedByHand"`
 		Step         *Step
 		Now          string
+		WaitsFor     *envelope.WaitsForFact `json:"waitsFor"`
 	} `json:"in"`
 	Want RunStatus `json:"want"`
 }
@@ -42,7 +43,7 @@ func TestStatusLineCases(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			in := StatusIn{State: c.In.State, Phase: c.In.Phase, ReasonCode: c.In.ReasonCode, RunRole: c.In.RunRole,
-				RunPresent: c.In.RunPresent, PR: c.In.PR, Issue: c.In.Issue, Mine: c.In.Mine, Others: c.In.Others, Step: c.In.Step, MergedByHand: c.In.MergedByHand}
+				RunPresent: c.In.RunPresent, PR: c.In.PR, Issue: c.In.Issue, Mine: c.In.Mine, Others: c.In.Others, Step: c.In.Step, MergedByHand: c.In.MergedByHand, WaitsFor: c.In.WaitsFor}
 			in.RunStart, _ = time.Parse(time.RFC3339, c.In.RunStartedAt)
 			in.Now, _ = time.Parse(time.RFC3339, c.In.Now)
 			if got := StatusLine(in); got != c.Want {

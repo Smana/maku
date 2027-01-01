@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Smana/maku/internal/fanout"
 )
 
 // Rate-limiting a tools/call returns a BlockResult tool error (Speak human D6), not a JSON-RPC error.
@@ -56,5 +58,15 @@ func TestEverydayToolsReturnUserAudienceBlocks(t *testing.T) {
 				t.Fatalf("%s missing assistant hint %q: %s", tc.name, tc.wantAgent, s)
 			}
 		})
+	}
+}
+
+// Nobody works on a task that waits for another issue: its block says what comes first.
+func TestTheTaskBlockSaysWhatATaskWaitsFor(t *testing.T) {
+	e := setup(t, mcpDirectOn, func(s *Server, _ *fanout.Hub, v *hubView) { s.Rooms = roomClient(t, waitingRoom(v, roomID, "Smana/a")) })
+	_, out := rpc(t, e, viaMCP("dev"), "tools/call", map[string]any{"name": "task", "arguments": map[string]any{"task": roomID}})
+	b, _ := json.Marshal(out["result"])
+	if got := string(b); !strings.Contains(got, "Waits for #12") || !strings.Contains(got, "it starts once #12 is merged") || strings.Contains(got, "is working on it") {
+		t.Fatalf("%s", got)
 	}
 }

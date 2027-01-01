@@ -246,6 +246,7 @@ func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alph
 	t.Status.RetriedBy = v1alpha1.Person(by)
 	r.intervention(ctx, cfg, t, "retry")
 	p.Resolved = true // only now: a refused step leaves the choice to the next scoper
+	startAnyway(t, t.Status.Reason)
 	r.stepped(t, d)
 	return nil
 }

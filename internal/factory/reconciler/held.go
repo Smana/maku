@@ -93,7 +93,7 @@ func (r *Reconciler) heldTarget(t *v1alpha1.Task, name string) bool {
 		if t.Status.Phase == v1alpha1.PhaseEscalated {
 			return true
 		}
-		return name == "retry-deeper" && r.noopRetryable(t)
+		return name == "retry" && t.Waits() || name == "retry-deeper" && r.noopRetryable(t)
 	case "split":
 		return t.Status.Phase == v1alpha1.PhaseEscalated && t.Status.Reason == ReasonSplitProposed &&
 			t.Status.Split != nil && t.Status.Split.State == SplitProposed

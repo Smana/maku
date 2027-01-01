@@ -12,7 +12,7 @@ import { mountRoomBack, onPhone } from "./bottombar";
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
-import { hasControls, mountControls, mountGuideComposer, mountStop, drives, rejection, renderFetchError } from "./controls";
+import { hasControls, mountControls, mountGuideComposer, mountStartAnyway, mountStop, drives, rejection, renderFetchError } from "./controls";
 import { mountDock } from "./dock";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
@@ -343,6 +343,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   mountPrimaryNav(headerActions, "rooms", o.get);
   // The room's Stop sits in the Now band, beside Needs you: the two acts that answer what the band says.
   const stopControl = mountStop(strip.stopSlot, sender, state, () => snap?.you, () => enabledActs.has("stop"));
+  const startControl = mountStartAnyway(strip.stopSlot, sender, state, () => snap?.you, () => enabledActs.has("retry"));
   mountSystemLink(headerActions, "/system", false);
   mountBell(headerActions, o.get);
   mountThemeButton(headerActions, theme);
@@ -350,6 +351,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     void roomActsPromise.then((acts) => {
       enabledActs = new Set(acts);
       stopControl.refresh();
+      startControl.refresh();
     });
   }
   const pin = mountPin(header, strip.pinSlot, () => state.running());
@@ -467,7 +469,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     const latest = state.latest();
     strip.update({ roomId: id, snap, phase: state.phase, driver: state.driver,
       sealedBy: state.closed, sealed: state.sealed, summary: sum, needs: needsPanelView.count(), approvals: needsPanelView.approvalCounts(),
-      now: latest, running: state.running(), ran: state.ran(), cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat,
+      now: latest, running: state.running(), ran: state.ran(), cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), startHere: startControl.offered(), pulse: beat,
       presence: state.presence() });
     setup.update({ roomId: id, summary: sum, snap, driver: state.driver, driverLogin: state.login(state.driver), dashboards, running: state.running() });
     pane.sync();
@@ -534,6 +536,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         needsPanelView.setSummary(sum); // before the strip: its count reads it
         controls?.setSummary(sum);
         stopControl.setSummary(sum);
+        startControl.setSummary(sum);
         if (sum.status.following !== undefined) roomFollow.set(sum.status.following, { ifEpoch: followEpoch });
         refreshStrip(sum); // a strip that throws leaves the rail's blocks as they were
         renderEvidence(setup.evidence, sum, (run) => { void runView.select(run, true); });
@@ -649,6 +652,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       dock.sync(); // before the first paint: a restored draft opens it, an empty field rests
       team.refresh();
       stopControl.refresh();
+      startControl.refresh();
       showSession();
       refreshCapabilities(true);
       ended.state(state.running(), throughSeq);
@@ -692,6 +696,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       composer?.refresh();
       team.refresh();
       stopControl.refresh();
+      startControl.refresh();
       showSession();
       refreshCapabilities(false);
       ended.apply(e);
@@ -714,6 +719,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       team.onAck(f);
       fork.onAck(f);
       stopControl.onAck(f);
+      startControl.onAck(f);
       needsPanelView.onAck(f);
       needsPanelView.refresh();
     },

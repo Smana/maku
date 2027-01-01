@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/chat"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/summary"
+	"github.com/Smana/maku/internal/webhook"
 )
 
 func questionRig(t *testing.T, intentActions ...string) (*appRig, *answerBroker) {
@@ -49,6 +51,59 @@ func TestQuestionLineQuotesBrokerQuestion(t *testing.T) {
 	btns := blocks[1].buttons(t)
 	if len(btns) != 2 || btns[0].Text.Text != modalAnswerLabel || btns[1].Text.Text != "Stop" {
 		t.Fatalf("question line buttons = %+v, want [Answer, Stop]", btns)
+	}
+}
+
+// A dropped dependency is said in words, with today's retry as Start anyway. Slack discards nothing, so the
+// line sends the reader to the room page for that.
+func TestADroppedDependencyOffersStartAnyway(t *testing.T) {
+	for _, on := range [][]string{{"retry"}, nil} {
+		rig, ab := actsRig(t, on...)
+		ab.sum.Status.Phase, ab.sum.Status.ReasonCode = "Escalated", "dependency_dropped"
+		ab.sum.Status.WaitsFor = &summary.WaitsFor{WaitsForFact: envelope.WaitsForFact{Issue: 12, Why: envelope.WaitDropped}}
+		rig.webhook(`{"type":"room.waiting_for_human","room":"` + answerRoom + `","reason":"dependency_dropped"}`)
+		p := rig.lastPost()
+		if want := "<@U02DEF> Needs you: #12 was dropped; this task was waiting for it. Start it anyway (`/factory retry` on the issue), or drop the task on the room page, https://rooms.example/r/" +
+			answerRoom + ". If nothing is done, it stops in 7 days."; p.text != want {
+			t.Fatalf("%q, want %q", p.text, want)
+		}
+		if len(on) == 0 {
+			if len(p.blocks) != 0 {
+				t.Fatalf("no button where retry is off: %s", p.blocks)
+			}
+			continue
+		}
+		ab.sum.Status.WaitsFor.Behind = 2
+		if l := waitingLine(webhook.Event{Room: answerRoom, Reason: "dependency_dropped"}, ab.sum, Thread{}, "https://rooms.example", ""); !strings.Contains(l,
+			"; this task was waiting for it, and 2 more wait behind this one. Start it anyway (`/factory retry` on the issue), or drop all 3 on the room page") {
+			t.Fatalf("%q", l)
+		}
+		if btns := blocksOf(t, p.blocks)[1].buttons(t); len(btns) != 1 || btns[0].Text.Text != "Start anyway" || btns[0].ActionID != actionActRetry || btns[0].Value != "v1|act|retry|"+answerRoom {
+			t.Fatalf("%+v", btns)
+		}
+		pressAct(t, rig, "U07GHI", p.ts, actionActRetry, "v1|act|retry|"+answerRoom, "1729.0601")
+		if c := rig.lastPost(); c.text != "<@U07GHI>: start task #42 without waiting for #12 or any other issue?" || !strings.Contains(string(c.blocks), `"text":"Start anyway"`) {
+			t.Fatalf("%q %s", c.text, c.blocks)
+		}
+	}
+}
+
+// A split asks about a part in the same way: the button is the same retry, and the Confirm says what it does.
+func TestALostPartOffersToGoOnWithoutIt(t *testing.T) {
+	rig, ab := actsRig(t, "retry")
+	ab.sum.Status.Phase, ab.sum.Status.ReasonCode = "Escalated", "child_dropped"
+	ab.sum.Status.WaitsFor = &summary.WaitsFor{WaitsForFact: envelope.WaitsForFact{Issue: 501, Why: envelope.WaitReverted}}
+	rig.webhook(`{"type":"room.waiting_for_human","room":"` + answerRoom + `","reason":"child_dropped"}`)
+	p := rig.lastPost()
+	if want := "<@U02DEF> Needs you: #501 was reverted; it was a part of this task. Go on without it (`/factory retry` on the issue), or drop the task on the room page"; !strings.HasPrefix(p.text, want) {
+		t.Fatalf("%q, want %q", p.text, want)
+	}
+	if btns := blocksOf(t, p.blocks)[1].buttons(t); len(btns) != 1 || btns[0].Text.Text != "Start anyway" {
+		t.Fatalf("%+v", btns)
+	}
+	pressAct(t, rig, "U07GHI", p.ts, actionActRetry, "v1|act|retry|"+answerRoom, "1729.0601")
+	if c := rig.lastPost(); c.text != "<@U07GHI>: go on with task #42 without #501?" {
+		t.Fatalf("%q %s", c.text, c.blocks)
 	}
 }
 

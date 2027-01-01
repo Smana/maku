@@ -117,6 +117,9 @@ describe("hit areas", () => {
     expect(decl(outside, ".page-header .needs-pill::after")).toMatch(/inset:\s*-3px 0/);
     expect(decl(phone, ".page-header .needs-pill::after")).toMatch(/inset:\s*-8px 0/);
   });
+  it("gives each button beside Stop a full target", () => {
+    expect(decl(outside, ".page-header button.destructive, .band-stop button")).toMatch(/min-height:\s*var\(--hit\)/);
+  });
   it("grows the Now line on a phone, where its clamp would clip a pseudo-element", () => {
     expect(decl(phone, ".page-header .now-link")).toMatch(/padding-block:\s*12px;[^}]*margin-block:\s*-12px/);
   });
@@ -172,7 +175,7 @@ describe("steady numbers", () => {
 
 describe("text wrapping", () => {
   it("keeps short UI lines free of orphans", () => {
-    expect(decl(outside, ".waiting, .closed, .mark-text, .sys, .hint, .approval-meta")).toMatch(/text-wrap:\s*pretty/);
+    expect(decl(outside, ".waiting, .closed, .mark-text, .sys, .hint, .approval-meta, .run-status-words")).toMatch(/text-wrap:\s*pretty/);
   });
 });
 

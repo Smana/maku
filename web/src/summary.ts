@@ -132,6 +132,7 @@ export interface Summary {
     reason?: string; // why the task waits (#59)
     reasonCode?: string; // the factory's raw reason code, the status line's key
     next?: string; // what happens or who acts next
+    waitsFor?: { issue: number; why: string; behind?: number; url?: string }; // the issue the task waits for before it starts
     // The scoper's ready plan while a plan-first task waits in plan review: agent-written, set as text.
     proposedPlan?: ProposedPlan;
     // What a run runs on: model is its claim's spec.model, effort what its harness reported. The
@@ -169,7 +170,7 @@ export interface Summary {
   needsYou: { kind: "plan_confirmation" | "plan_review" | "approval" | "capability_approval" | "question" | "mention" | "merge" | "review" | "failed_check" | "recovery" | "hold";
     type?: string; act?: string;
     id: string; what: string; head?: string; deadline?: string; url: string; author?: string; approve?: boolean;
-    deeper?: { workflow: string; ceilingMicroUSD?: number }; retryHeld?: boolean }[];
+    deeper?: { workflow: string; ceilingMicroUSD?: number }; retryHeld?: boolean; why?: string; waitsFor?: { issue: number; why: string; behind?: number } }[];
   // The one thing to do for the room and where: "pr" and "answer" are on GitHub, "approve" on this page.
   // approve: the pr step is an approval of the current commit, not a merge by hand.
   step?: { kind: "approve" | "pr" | "answer"; label: string; url?: string; approve?: boolean };
@@ -324,6 +325,7 @@ export function needsItems(s: Summary): NeedItem[] {
       ...(n.approve ? { approve: true } : {}),
       ...(n.deeper ? { deeper: n.deeper } : {}),
       ...(n.retryHeld ? { retryHeld: true } : {}),
+      ...(n.waitsFor ? { waitsFor: n.waitsFor, why: n.why } : {}),
     };
     // approve: under approveToMerge an approval of the current commit merges it (#308, #310).
     if (n.kind === "merge") out.push({ ...base, action: { kind: "merge", label: n.approve ? "approve the head on the pull request" : "open the pull request", url: n.url } });

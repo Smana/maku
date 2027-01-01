@@ -5,6 +5,7 @@ package v1alpha1
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
 )
 
@@ -105,8 +106,8 @@ type TaskSpec struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	Issue int `json:"issue,omitempty"`
-	// DependsOn lists earlier GitHub issue numbers in the same repository that must merge before
-	// this task starts (phase H2). Empty for an independent task.
+	// DependsOn lists earlier GitHub issue numbers in the same repository whose work must be done before
+	// this task starts (phase H2): merged, or closed as completed. Empty for an independent task.
 	// +kubebuilder:validation:MaxItems=4
 	// +kubebuilder:validation:items:Minimum=1
 	// +optional
@@ -674,6 +675,13 @@ type TaskStatus struct {
 	Reason string `json:"reason,omitempty"`
 	// +optional
 	PhaseSince *metav1.Time `json:"phaseSince,omitempty"`
+	// The issue the task waits for before it starts (spec.dependsOn), the most pressing of them, or the
+	// lost part its split asks about. Unset once nothing holds the task back.
+	// +optional
+	WaitsFor *WaitsFor `json:"waitsFor,omitempty"`
+	// A maintainer started the task anyway: spec.dependsOn holds it back no longer.
+	// +optional
+	StartAnyway bool `json:"startAnyway,omitempty"`
 	// The scoper's outcome (scoper design SC8): set when the scoper ends, cleared on a plan revision.
 	// +optional
 	Plan *PlanGateStatus `json:"plan,omitempty"`
@@ -988,6 +996,35 @@ type PlanGateStatus struct {
 	RevisionNote string `json:"revisionNote,omitempty"`
 }
 
+// What became of an issue a task waits for (WaitsFor.Why), in the words the task's room carries.
+const (
+	WaitOpen     = envelope.WaitOpen
+	WaitReverted = envelope.WaitReverted
+	WaitDropped  = envelope.WaitDropped
+	WaitMissing  = envelope.WaitMissing
+)
+
+// WaitsFor is an issue a task waits for, as the factory last read it.
+type WaitsFor struct {
+	// The issue's number, in the task's repository.
+	// +kubebuilder:validation:Minimum=1
+	Issue int32 `json:"issue"`
+	// +kubebuilder:validation:Enum=open;reverted;dropped;missing
+	Why string `json:"why"`
+	// How many tasks that never ran wait behind this one, directly or through one another, while it asks
+	// about a dropped or a missing issue: a discard drops them with it.
+	// +optional
+	Behind int32 `json:"behind,omitempty"`
+}
+
+// Waits reports that t only waits for another issue before it starts: a retry starts it anyway.
+func (t *Task) Waits() bool { return t.Status.Phase == PhaseTriaged && t.Status.WaitsFor != nil }
+
+// Fact is w as the task's room reads it.
+func (w WaitsFor) Fact() *envelope.WaitsForFact {
+	return &envelope.WaitsForFact{Issue: int(w.Issue), Why: w.Why, Behind: int(w.Behind)}
+}
+
 // SplitStatus is a split as its parent keeps it (SL14).
 type SplitStatus struct {
 	// +kubebuilder:validation:Enum=proposed;approved;declined;superseded;expired;ignored
@@ -1027,6 +1064,9 @@ type SplitChild struct {
 	// +kubebuilder:validation:Enum=landed;dropped;reverted
 	// +optional
 	Outcome string `json:"outcome,omitempty"`
+	// A maintainer let the split go on without this part, which was dropped or reverted.
+	// +optional
+	Without bool `json:"without,omitempty"`
 }
 
 // FactsLedger is which facts a room seq carries, and whether the broker has them.

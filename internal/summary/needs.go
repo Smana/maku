@@ -359,6 +359,13 @@ func recoveryNeed(in NeedsIn, f *envelope.TaskFacts) Need {
 		n.What = clipWhat(fmt.Sprintf("a maintainer comments `/factory retry` on issue #%d to run it again, or closes the room", n.Issue))
 	}
 	n.Action = NeedAction{Kind: "retry", Label: "retry the task or close the room", URL: in.URL}
+	if w := LostWords(f.WaitsFor); w != "" { // no run failed: an issue the task needs is lost
+		lost, retry := AskWords(f.Reason, f.WaitsFor)
+		n.WaitsFor, n.Type, n.Deeper, n.Why = f.WaitsFor, TypeBlocked, nil, lost
+		n.What = clipWhat(fmt.Sprintf("%s: a maintainer comments `/factory retry` on issue #%d to %s, or drops %s from its room", w, n.Issue, retry, DropWords(f.WaitsFor)))
+		n.Action.Label = retry + " or drop " + DropWords(f.WaitsFor)
+		return stamp(n, in, NeedSource{Kind: "facts", Reason: f.Reason})
+	}
 	if do := notRetried(f.Reason); do != "" {
 		n.RetryHeld, n.Act, n.Deeper = true, "", nil
 		n.What = clipWhat(do)

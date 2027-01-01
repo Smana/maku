@@ -201,9 +201,15 @@ func splitHandoffOf(g *rig, n int, sc envelope.Scope, sp envelope.Split) {
 // proposed is a split rig whose scoper handed off the whole task and a two-part split.
 func proposed(t *testing.T, objs ...client.Object) *rig {
 	t.Helper()
+	return proposedOf(t, 2, objs...)
+}
+
+// proposedOf is proposed with a split of n parts.
+func proposedOf(t *testing.T, n int, objs ...client.Object) *rig {
+	t.Helper()
 	g := splitRigWith(t, "frontier", false, nil, objs...)
 	g.reconcile(t, "3buqdlot", 3) // Received → Triaged → Queued → the scoper's run
-	splitHandoffOf(g, 0, readyScope(), parts(2))
+	splitHandoffOf(g, 0, readyScope(), parts(n))
 	endScoper(t, g, "Succeeded", "agent_finished")
 	return g
 }
