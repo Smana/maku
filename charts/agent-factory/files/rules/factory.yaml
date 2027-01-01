@@ -158,56 +158,6 @@ rules:
       description: "Its .github/maku.yaml on the default branch is absent, unparsable, or names another factory (a read failing for 15 minutes counts too): no intake, schedules, API runs or merges there. Check the file, then: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=agent-factory --prefix | grep -i fence"
       runbook_url: "__DOCS__/operate/failures/#factory-alerts"
       dashboard: "/d/agent-factory?viewPanel=45"
-  # Coordination's counters are born at their first increment, which increase() reads as 0, so each
-  # compares with the window's start, absence read as 0.
-  - alert: AgentFactoryCoordinationRecoveryRequired
-    expr: max by (repository) (maku_factory_coordination_recovery_age_seconds) > 900
-    labels:
-      severity: warning
-    annotations:
-      summary: "A coordination family on {{ $labels.repository }} has waited on its recovery for over 15 minutes"
-      description: "The parent proposes exactly one next action and never takes it itself. Open the parent's room page and act on it, or revise the plan. kubectl get task -n __NAMESPACE__ -o wide | grep Coordinating"
-      runbook_url: "__DOCS__/operate/factory/#coordination"
-      dashboard: "/d/agent-factory?viewPanel=42"
-  - alert: AgentFactoryCoordinationIntegrationFailed
-    expr: sum by (repository, purpose, result) (clamp_min(maku_factory_coordination_integration_runs_total{result=~"checks_failed|infrastructure_failed"} - (maku_factory_coordination_integration_runs_total offset 15m or maku_factory_coordination_integration_runs_total * 0), 0)) > 0
-    labels:
-      severity: warning
-    annotations:
-      summary: "A {{ $labels.purpose }} integration run on {{ $labels.repository }} ended {{ $labels.result }}"
-      description: "The dependent merge stays held (beforeDependentMerge) or the parent stays incomplete (final); the parent proposes one recovery. checks_failed: the exact heads do not work together. infrastructure_failed: the integration Task escalated, resume it within the plan's maxRuns. kubectl get task -n __NAMESPACE__ -o wide | grep Coordinating"
-      runbook_url: "__DOCS__/operate/factory/#coordination"
-      dashboard: "/d/agent-factory?viewPanel=43"
-  # The checks re-run at each child's admission and resume. The counter also counts a filing refused
-  # for the same reasons, which never had the authority: the description says how to tell them apart.
-  - alert: AgentFactoryCoordinationAuthorizationLost
-    expr: sum by (repository, reason) (clamp_min(maku_factory_coordination_admission_refusals_total{reason=~"repository_permission|repository_not_owned|app_unavailable|class_not_allowed|policy_changed"} - (maku_factory_coordination_admission_refusals_total offset 15m or maku_factory_coordination_admission_refusals_total * 0), 0)) > 0
-    labels:
-      severity: warning
-    annotations:
-      summary: "Coordination on {{ $labels.repository }} was refused: {{ $labels.reason }}"
-      description: "New admission there and in its dependents stops; existing per-repository gates still decide current work. Restore the fence, the App installation, the maintainer's write or the class, then a maintainer of {{ $labels.repository }} authorizes the child again (authorize_child), or revise the plan. A refusal at filing (no child Task yet) is a plan that never had the authority. kubectl get task -n __NAMESPACE__ -o wide | grep Coordinating"
-      runbook_url: "__DOCS__/operate/factory/#coordination"
-      dashboard: "/d/agent-factory?viewPanel=43"
-  # Per primary, not per family: no family label exists, so one moving family hides a stalled
-  # sibling on the same primary.
-  - alert: AgentFactoryCoordinationStalled
-    expr: |
-      (sum by (repository) (maku_factory_tasks{phase="Coordinating"}) > 0)
-      unless on (repository) (
-           sum by (repository) (clamp_min(maku_factory_coordination_families_total - (maku_factory_coordination_families_total offset 24h or maku_factory_coordination_families_total * 0), 0)) > 0
-        or sum by (repository) (clamp_min(maku_factory_coordination_plan_versions_total - (maku_factory_coordination_plan_versions_total offset 24h or maku_factory_coordination_plan_versions_total * 0), 0)) > 0
-        or sum by (repository) (clamp_min(maku_factory_coordination_integration_runs_total - (maku_factory_coordination_integration_runs_total offset 24h or maku_factory_coordination_integration_runs_total * 0), 0)) > 0
-        or sum by (repository) (clamp_min(maku_factory_coordination_wait_seconds_count - (maku_factory_coordination_wait_seconds_count offset 24h or maku_factory_coordination_wait_seconds_count * 0), 0)) > 0
-      )
-    for: 15m
-    labels:
-      severity: warning
-    annotations:
-      summary: "No coordination family on {{ $labels.repository }} has changed state for 24 hours"
-      description: "A parent is Coordinating with no family filed or done, plan version, integration run or ended wait on that primary in 24 hours. It usually waits on a person: a confirmation, a child authorization or the one recovery the parent page shows. kubectl get task -n __NAMESPACE__ -o wide | grep Coordinating, then the parent's room page."
-      runbook_url: "__DOCS__/operate/factory/#coordination"
-      dashboard: "/d/agent-factory?viewPanel=43"
   # A model served a run with no meter.prices row: the run is held to its token caps, never metered
   # at $0, but a USD cap cannot bite on it.
   - alert: AgentModelUnpriced

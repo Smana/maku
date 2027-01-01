@@ -5,7 +5,7 @@ umbrella chart as `slack` (`slack.enabled: true`, [values-slack.example.yaml](..
 or alone beside a broker and a factory that name it:
 
 - the broker's `broker.webhooks` entry for its `:8081` (`existingSecret` = this chart's `webhookSecret`, including `room.team_comment` for bidirectional Team sync, `project.updated` for live Project cards, and `routine.paused` for upkeep channels);
-- `human.mcp.sponsored` on the broker (with `repositories` listing the repositories the Slack App reads for Project cards and coordination views) and `config.api.sponsored` on the factory, both naming `principal`.
+- `human.mcp.sponsored` on the broker (with `repositories` listing the repositories the Slack App reads for Project cards) and `config.api.sponsored` on the factory, both naming `principal`.
 
 Interactive channels default to `feedMode: all`, `syncTeamComments: true`, and `projectCards: true` (`feedMode: off` disables all three unless explicitly overridden). Channels may configure `upkeep` (`repositories`, optional `routines`, optional `notify`, and optional `digest.cron` in UTC) without setting interactive `repositories` or `maxCostUSD`. Scheduled digests fetch `GET /api/routines/digest` through the existing `brokerURL` (`room-broker:8080`), so no additional NetworkPolicy egress rules are needed.
 

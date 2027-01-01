@@ -1,4 +1,4 @@
-# maku-factory under promtool, but coordination (coordination.test.yaml). Ported from ai-native-ref at
+# maku-factory under promtool. Ported from ai-native-ref at
 # 1529b3b: test-agent-factory-budget-alerts.sh, test-agent-merge-regression-alert.sh and
 # test-agent-class-paused-alert.sh (now any class but the empty one). The rest is one case per rule.
 rule_files: [rules.yaml]

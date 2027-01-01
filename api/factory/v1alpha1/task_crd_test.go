@@ -271,31 +271,6 @@ func TestTaskCRDOrigin(t *testing.T) {
 	}
 }
 
-// MR2: a coordination parent waits on its family in Coordinating, neither active nor terminal, and
-// spends no daily task slot; its integration Tasks run, so they do.
-func TestCoordinationPhaseSets(t *testing.T) {
-	if ActivePhase(PhaseCoordinating) || TerminalPhase(PhaseCoordinating) {
-		t.Error("Coordinating is neither active nor terminal")
-	}
-	day := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
-	task := func(kind string) *Task {
-		return &Task{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(day)},
-			Spec:   TaskSpec{Kind: kind, Source: Source{Kind: SourceKindCoordination}},
-			Status: TaskStatus{Phase: PhaseCoordinating}}
-	}
-	if SpendsDailyCap(task(TaskKindCoordination), day) {
-		t.Error("a coordination parent spends a daily task slot")
-	}
-	in := task(TaskKindIntegration)
-	in.Status.Phase = PhaseImplementing
-	if !SpendsDailyCap(in, day) {
-		t.Error("an integration task spends no daily task slot")
-	}
-	if LabelCoordinationParent == LabelParent || LabelCoordinationParent != "agents.ogenki.io/coordination-parent" {
-		t.Errorf("label %q", LabelCoordinationParent)
-	}
-}
-
 // D44: a skill removal opens its pull request with no model, so it spends no daily task slot, Done
 // or not; a generated skill runs, so it does.
 func TestSkillRemovalSpendsNoDailySlot(t *testing.T) {

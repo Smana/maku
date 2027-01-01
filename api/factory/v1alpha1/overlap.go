@@ -80,7 +80,7 @@ type OverlapMatch struct {
 func OverlapPhase(phase string) (classification string, active bool) {
 	switch phase {
 	case PhaseReceived, PhaseTriaged, PhaseQueued, PhaseImplementing, PhaseReviewing, PhaseAwaitingCI,
-		PhaseAutoMerging, PhaseVerifying, PhaseCoordinating, PhaseAwaitingHuman, PhaseMerged:
+		PhaseAutoMerging, PhaseVerifying, PhaseAwaitingHuman, PhaseMerged:
 		return OverlapActiveDuplicate, true
 	case PhaseDone, PhaseNoOp:
 		return OverlapCompletedDuplicate, false
