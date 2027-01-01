@@ -89,7 +89,8 @@ An issue starts when every row below holds. The page shows the first one that do
 | Today's task limit is not reached | "Starts tomorrow: today's 30 tasks are used" |
 | A place is free | "Next in line" |
 
-**Start anyway** is offered on every row from the circle to the blockers.
+**Start anyway** is offered on every row from the circle to the blockers, in the issue's room: one click from its card, so the page itself
+keeps one strong button at a time.
 
 A blocker is done when:
 
@@ -110,7 +111,8 @@ for everything behind a dropped issue.
 releases: "v*"
 ```
 
-- **A version counts once its checks have passed**, so an agent never looks for an image that is not published yet.
+- **A version counts once its checks have passed for five minutes**, so an agent never looks for an image that is not published yet. The tag is on a
+  commit of `main` whose own checks have passed already, and the release's begin some seconds later: without the delay, it would count too early.
 - A failed check says so: "`v0.68.0-rc.1`: `cli` failed". Rerun it, push another tag, or start anyway.
 - An issue closed without a pull request is in the first version tagged after it closed.
 - When everything a release gathers has merged, **Needs you** says "Release maku: 2 issues wait for it". You still make the release yourself.
@@ -149,7 +151,7 @@ pressing it again creates only what is missing. The hidden marker that orders to
 ## The page
 
 - **An issue's step** is one more than the highest step among its blockers. A release sits between what it gathers and what waits for it.
-- **On top:** what needs you, the amount used, and **Pause**. A pause stops new starts, not running work. Closing the umbrella issue does the same.
+- **On top:** what needs you, the amount used, and **Pause project**. A pause stops new starts, not running work. Closing the umbrella issue does the same.
   Anyone who may start tasks in the umbrella's repository can pause, add an amount or stop.
 - **Finished steps** fold to one line. On a phone the page is one column (checked at 390 px).
 - **Issues added later** sit under "Not started", with one button for all of them and its amount.
@@ -161,7 +163,7 @@ One plan each. Each one is useful alone.
 
 | Phase | What you get | Done when |
 |---|---|---|
-| 0 | An answer: can the App link two issues in two repositories? | Tried on two test repositories. If not, your coding agent creates the links with your account, and phase 4 says so |
+| [0](../plans/2026-12-31-projects-that-run-phase0-app-links-plan.md) | An answer: can the App link two issues in two repositories? | Tried on two test repositories. If not, your coding agent creates the links with your account, and phase 4 says so |
 | 1 | The page by step, with every reason. Nothing starts yet | A project written by hand on GitHub shows its steps, across two repositories |
 | 2 | Start, the amount, pause | A project of five issues in one repository runs from one Start |
 | 3 | Releases and the handover | One real feature goes from `maku` to `ai-native-ref` |

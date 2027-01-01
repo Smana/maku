@@ -32,9 +32,10 @@ Each row was reproduced, with a throwaway test or on a rendered page.
 | F6 | A task waits for `acme/lib#12` | Read as issue 12 of its own repository |
 | F7 | A waiting task has no room | The project page shows it as "Open", with a link to "No such room" |
 | F8 | A repository page's Workflows section leaves things out | No step-up, judge, split or plan approval |
-| F9 | Start files every issue of the plan each time it is pressed | A plan of three that fails at the third leaves two running. The next press files five issues in all; one more press after that success, eight. Every copy runs and costs money. The page, `maku start` and the coding agent's `start` share this code |
+| F9 | Start files every issue of the plan each time it is pressed | A plan of three that fails at the third leaves two running. The next press files five issues in all; one more press after that success, eight. Every copy runs and costs money. The page and the coding agent's `start` share this code; `maku start` in a terminal files with your own `gh` and has the same fault |
 | F10 | Past eight repositories, the factory refuses the first one by name, not the new one | On the reference platform, which has eight, a ninth would stop `ai-native-ref` |
 | F11 | `maku_factory_github_rate_remaining` is documented and never set | Nothing warns before GitHub's hourly allowance runs out |
+| F12 | A model named for `careful`'s planner (`models.scoper`) is accepted, and no run uses it | The planner runs on its tier's model. The reference platform names `gemini-standard` for it |
 
 ## Decisions
 
@@ -65,11 +66,12 @@ Each row was reproduced, with a throwaway test or on a rendered page.
 | Again after a success | Files nothing, and answers with the same issues |
 | Twice at once | The second answers "This plan is already being started" |
 
-The broker records each slice before it calls GitHub, and its issue number after. If the first record has no second one, the
-next press looks for that issue among the App's newest ones, by title, before it files it again.
+The broker keeps one row for each slice: written before it calls GitHub, and given its issue number after. If a slice was tried
+and has no number, the next press looks for its issue among the App's newest ones, by title, before it files it.
+`maku start` in a terminal files with your own `gh`: it asks the broker what is filed already, and tells it each new number.
 
-After a failure the page says what happened: "2 of 3 issues are started: #101 and #102. GitHub refused the third. Press Start
-to file it." A plan that is already started shows its issues, not a Start button.
+After a failure the page says what happened, with links: "2 of 3 issues are filed: #101 and #102." The button becomes "File the
+rest". A plan that is filed shows its issues, not a Start button, and can no longer be changed: send a new one.
 
 ## 2. A task that waits
 
@@ -98,18 +100,18 @@ tried again.
 > **#12 was dropped.** This task was waiting for it, and 2 more wait behind this one.
 > **Start anyway** · **Drop all 3**
 
-They are today's retry and today's stop with discard, so `maku retry`, `maku cancel --discard` and Slack work too. If #12 is
-reopened, or closed as completed after all, the question goes away by itself. **Start anyway** is also offered on any task
-that waits (WS12).
+They are today's retry and today's stop with discard, so `maku retry` and `maku cancel --discard` work too. Slack has **Start
+anyway** and a link to the room: it has no discard today. If #12 is reopened, or closed as completed after all, the question
+goes away by itself. **Start anyway** is also offered on any task that waits (WS12).
 
 **Splits follow the same table.** A part a person finishes counts as merged. A part that is dropped or reverted asks on the
 parent task, instead of closing everything.
 
 ## 3. Coordination goes
 
-Coordination drafts one change across exactly two public repositories. In this release it can confirm a plan and never starts
-one. It is larger than Q8 said: 142 files go whole, 24,379 lines (10,606 of code, the rest tests and their data), and about 200
-other files lose a few lines each.
+Coordination drafts one change across exactly two public repositories. Its page says that this release confirms a plan and never
+starts one. The code can, with `mode: execute`, between two repositories that are fully hardened. It is larger than Q8 said: 144 files
+go whole, about 25,200 lines, less than half of them code, and about 230 other files change.
 
 | What goes | Use instead |
 |---|---|
@@ -124,8 +126,9 @@ other files lose a few lines each.
 - **A leftover block is refused**, `mode: off` included: "coordination was removed: a project groups the issues of one feature
   across repositories. Remove the block". The factory and the broker say it at start, and the chart when it renders: today it
   would drop the value without a word.
-- **Stored tasks.** Only a factory with `mode: plan` has any. They are deleted before the upgrade, because the new CRD drops the
-  field that tells them apart. One that is left does nothing until someone stops it.
+- **Stored tasks.** Only a factory with `mode: plan` or `execute` has any. They are deleted before the upgrade, because the new CRD
+  drops the field that tells them apart. A parent that is left starts nothing, and the factory logs an error about it until someone
+  deletes it. A final check that had not finished becomes an ordinary task, and runs: with `execute`, let it finish first.
 
   ```bash
   kubectl get tasks.maku.ogenki.io -A -o json |
@@ -176,6 +179,7 @@ workflows:
 - A `loops` row with only `models` changes the models. `loops.default.stallSteps` applies to every workflow that stops on a stall. Any other row
   still replaces the shipped workflow, and now says at load what that loses. It is refused in the release that refuses
   `templates`.
+- `models.scoper` is now read: the planner runs on the model you name (F12).
 
 **See what you run, and what an upgrade changes.** One offline command, for a terminal or for CI:
 
@@ -194,7 +198,8 @@ later release dropped the judge from `careful`, it would print:
 
 ```console
 $ maku workflow show --since v0.67.0 --config factory.yaml resources/*.yaml
-careful   implementer.judge   evidence -> none   shipped, changed in v0.68.0
+careful   implementer.judge       evidence -> none   shipped, changed in v0.68.0
+careful   implementer.maxRounds   2 -> none          shipped, changed in v0.68.0
 ```
 
 It runs with the new release's binary on the pull request that upgrades, next to `maku config validate`, which the upgrade page
@@ -202,8 +207,8 @@ already asks for. The binary carries the past definitions, and a test fails when
 entry. On the reference platform it is one more line in `task factory-config`, which CI runs.
 
 **Recorded now, shown in April (WS13).** Each task records a hash of the workflow it runs, as merge policies already do, and each
-run its tokens by kind: input, cached input, output. The meter reads all three today and keeps only their total. Without this,
-the Workflows page would open with no history and could not price a change of model.
+run its tokens by kind: input, read from the cache, written to the cache, output. The meter reads all four today and keeps only
+their total. Without this, the Workflows page would open with no history and could not price a change of model.
 
 ## 5. A repository picks its workflow
 
@@ -246,9 +251,10 @@ Estimated from the code, not measured on a live factory: an idle repository cost
 and eight busy ones can reach 6,072. GitHub allows an App at least 5,000 an hour for each owner.
 
 1. **Repeat reads become free.** Each REST read sends the `ETag` of its last answer, which only two lists do today. Tried on
-   the five reads that cost most: GitHub answered 304 and did not count them.
-2. **The limit goes from 8 to 20.** What is sized by it still fits: the routines' state would take about 625 KiB of the
-   1 MiB a ConfigMap holds.
+   the five reads that cost most: GitHub answered 304 and did not count them. An answer that is one page of a longer list is
+   never kept: its tag covers that page only, so a comment that starts the next page would go unseen.
+2. **The limit goes from 8 to 20.** All routines share one ConfigMap of 1 MiB, today too. A routine with a full history takes
+   14 KiB there, so it holds about 70 of them: three for each of 20 repositories.
 3. **Past the limit, the newest repository is refused**, and says so: "This factory serves 20 repositories, its limit". One that
    is already served never drops out.
 4. **The remaining allowance is measured** from GitHub's own answers, with an alert under 20%.
@@ -259,18 +265,22 @@ One pull request each.
 
 | # | Pull request | Fixes | Release |
 |---|---|---|---|
-| 1 | A plan is filed once | F9 | Patch |
-| 2 | A task that waits | F3 to F7 | Patch |
-| 3 | The newest repository is refused; the allowance is measured; repeat reads are free; the limit is 20 | F10, F11 | Patch |
-| 4 | Coordination goes | | Minor |
-| 5 | A shipped workflow keeps its settings; `maku workflow show`; what each run records (WS13) | F1, F2 | Minor |
-| 6 | A repository picks its workflow | | Minor |
-| 7 | What you see | F8 | Minor |
+| [1](../plans/2026-12-31-workflow-fixes-pr1-filed-once-plan.md) | A plan is filed once | F9 | Patch |
+| [2](../plans/2026-12-31-workflow-fixes-pr2-waiting-tasks-plan.md) | A task that waits | F3 to F7 | Patch |
+| [3](../plans/2026-12-31-workflow-fixes-pr3-more-repositories-plan.md) | The newest repository is refused; the allowance is measured; repeat reads are free; the limit is 20 | F10, F11 | Patch |
+| [4](../plans/2026-12-31-workflow-fixes-pr4-remove-coordination-plan.md) | Coordination goes | | Minor |
+| [5](../plans/2026-12-31-workflow-fixes-pr5-keep-settings-plan.md) | A shipped workflow keeps its settings; `maku workflow show`; what each run records (WS13) | F1, F2, F12 | Minor |
+| [6](../plans/2026-12-31-workflow-fixes-pr6-repository-workflow-plan.md) | A repository picks its workflow | | Minor |
+| [7](../plans/2026-12-31-workflow-fixes-pr7-what-you-see-plan.md) | What you see | F8 | Minor |
 
 ## At the upgrade
 
 - **A shipped workflow with only a few keys gets the rest back.** `careful` with only `models` plans, searches and is judged
-  again, and a task may spend up to $13.60. `maku workflow show` tells you first.
+  again, and a task may spend up to $13.60 with the default caps. `maku workflow show` tells you first.
+- **A planner runs on the model you named for it**, on public repositories (on a private one, only a `tier-*` name). Until now
+  that line did nothing. On the reference platform, `careful`'s planner moves from `frontier`'s model to `gemini-standard`.
+  Gemini models do not run on OpenCode, so the whole task moves to OpenHands with it. To keep what runs today, remove
+  `scoper: gemini-standard` before the upgrade.
 - **A `coordination` block stops the start**, even with `mode: off`. Remove it, and delete the stored tasks first (part 3).
 - **Upgrade the factory before a repository uses `workflow:`.** An older factory reads that file as invalid: it keeps working on
   the repository, but pauses its automatic merges.

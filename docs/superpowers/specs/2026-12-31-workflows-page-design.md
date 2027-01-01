@@ -35,7 +35,7 @@ The merged counts and costs in the picture are the reference platform's, on 23 D
 | WP2 | **Plain facts, no verdict**: merged tasks, typical cost and typical time, before and after your last change | Q11 |
 | WP3 | **Nothing is saved from the page.** It gives YAML to copy, as the merge policy page does | Q10, and the [review of 14 November](2026-11-14-workflows-review-design.md) |
 | WP4 | **Built from 1 April** | Q14 |
-| WP5 | **A task counts in the workflow it ended in** | Proposed |
+| WP5 | **A task counts in the workflow it ended in**, and the row says how many moved on to the next one | Proposed |
 | WP6 | **No new link in the header.** The page opens from a repository's Workflows section, from a room's workflow name and from System | Proposed |
 
 ## What a row shows
@@ -50,13 +50,21 @@ On a phone the stages stack in one column, and nothing scrolls sideways (checked
 
 ## How it has done
 
-> **57 of 93 merged** (61%). Typical cost **$0.63**, typical time **41 min**.
-> Since your change of 3 January: 12 of 20 merged, $0.58, 38 min. Too few tasks to compare.
+> **57 of 93 merged** (61%), 36 more moved on to careful. Typical cost **$0.63**, typical time **41 min**.
 
-(The times and the second line are examples.)
+Once its settings have changed, the row has two lines:
 
-- "Typical" is the median. Time runs from the task's start to its merge.
-- A change is a new hash of the workflow (WS13), whether you made it or an upgrade did. The line says which.
+> **Before:** 57 of 93 merged (61%), 36 more moved on to careful. Typical cost $0.63, typical time 41 min.
+> **Since your change, first used on 3 January:** 12 of 20 merged, 9 more moved on to careful. $0.58, 38 min. Too few tasks to compare.
+
+(The times and the last line are examples.)
+
+- **"Moved on"** keeps the percentage honest. On the public record of 23 December, 66 of the 109 tasks that stayed in `standard` merged (61%), but
+  145 had started there, which makes 46%.
+- "Typical" is the median of the merged tasks, from ten on, as on the public record. Time runs from the task's first run to its merge.
+- A change is a new hash of the workflow (WS13), whether you made it or an upgrade did: "Since an upgrade". Nothing records the day it was made, so
+  the line gives its first run.
+- A new model behind the same name is not a change: Maku doesn't see it. The reader page says so.
 - With fewer than 80 tasks on either side, the page adds "Too few tasks to compare": even 20 points of difference can be chance. With fewer than
   20 tasks, it shows no percentage.
 - A workflow that others step up to says "It gets the harder tasks", so nobody ranks it against the one before it.
@@ -68,10 +76,12 @@ Clicking a stage opens its settings under the row. Changing one shows two things
 
 | Shown | From |
 |---|---|
-| An estimate: "About $0.12 less per task, if it uses as many tokens as in your last 20 tasks. This says nothing about quality." | The dry run, taught to price a model from the tokens each run records (WS13). For an effort or a number of rounds: "Maku can't estimate this" |
+| An estimate: "About $0.12 less per task, if it uses as many tokens as in your last 20 tasks. This says nothing about quality." | The dry run, taught to price a model from the tokens each run records (WS13). For an effort or a number of rounds: "Maku can't estimate this". A model without a price is named |
 | The workflow's whole entry, in its short form | The same code that reads the config, so what you copy loads. A change that would be refused shows why |
 
 **Copy careful** copies the entry, to paste under `spec.workflows` in the `Factory` object. **Back to shipped** removes your settings for that stage.
+
+The implementer's model and effort have no control here: they follow the budget, for every workflow alike. The panel says which setting holds them.
 
 ## API
 
@@ -85,7 +95,7 @@ One plan each.
 
 | Phase | What you get |
 |---|---|
-| 1 | The page, with every stage, setting and origin |
+| [1](../plans/2026-12-31-workflows-page-phase1-the-page-plan.md) | The page, with every stage, setting and origin |
 | 2 | How each workflow has done, before and after its last change |
 | 3 | Trying a change, with its estimate and YAML |
 
