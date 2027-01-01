@@ -143,11 +143,11 @@ func quote(s string) string {
 	return `"` + s + `"`
 }
 
-// roomPath is what follows the rooms base in a room link: the room, then an optional fragment.
-var roomPath = regexp.MustCompile(`^/r/[a-z0-9]{1,32}(#[A-Za-z0-9_-]{1,64})?$`)
+// pagePath is what follows the rooms base in a link: a room, then an optional fragment, or a project.
+var pagePath = regexp.MustCompile(`^/(r/[a-z0-9]{1,32}(#[A-Za-z0-9_-]{1,64})?|projects/[a-z2-7]{8})$`)
 
-// allowed reports whether url is one the broker builds: a room page on the rooms base, with an
-// optional fragment, or an issue or pull request on GitHub.
+// allowed reports whether url is one the broker builds: a room's or a project's page on the rooms
+// base, or an issue or pull request on GitHub.
 func allowed(url string, o Options) bool {
 	if envelope.GitHubURL(url) || envelope.GitHubPRCommentURL(url) {
 		return true
@@ -156,7 +156,7 @@ func allowed(url string, o Options) bool {
 	if base == "" || !strings.HasPrefix(url, base) {
 		return false
 	}
-	return roomPath.MatchString(strings.TrimPrefix(url, base))
+	return pagePath.MatchString(strings.TrimPrefix(url, base))
 }
 
 // link is text linking to url in Markdown, text (url) otherwise, and the text alone when url is

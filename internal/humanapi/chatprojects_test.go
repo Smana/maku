@@ -96,6 +96,7 @@ func TestChatProjectGet(t *testing.T) {
 
 	waits := testMember("Smana/pub", 415, "open")
 	waits.BlockedBy = []factoryv1.ProjectBlocker{{Repository: "smana/pub", Issue: 414}, {Repository: "Smana/priv", Issue: 8}}
+	waits.Tasks = []factoryv1.ProjectTask{{Name: "d2k9x4mf", Waiting: true}}
 	internalRoomProject := testProject("p234567c", "Smana/pub", 420, factoryv1.ProjectOpen,
 		testMember("Smana/pub", 413, "open", roomID),
 		testMember("Smana/pub", 414, "open", roomC),

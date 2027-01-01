@@ -456,10 +456,20 @@ with an outlined link that names the act; the list links to the card and never a
 primary act (`ShellOptions.action`) stands in the title row at every width.
 
 ### Project page
-A project reads from top to bottom (`projectBody`, `projects.ts`): the summary line, what needs you, then the
-steps.
+A project reads from top to bottom (`projectBody`, `projects.ts`): the summary line, what needs you, the
+steps, then what is not started.
+- **The summary line** ends with the project's one control (`control`, `project-start.ts`): **Start 7 issues, up
+  to $35.70** until somebody started it, then **Pause project**, then who paused it, when, and **Resume
+  project**. Once it runs, what is spent of the amount stands in the cost's place, with a bar in plain
+  `--primary`: the aurora stays the budget's. On a phone the control has a line of its own.
+- **A button is there only for who may press it.** One muted line under the summary tells the others who can.
+  What costs money says how much on the button, and a Start is blue only while nothing needs the viewer.
+- **After a press** the button says what it does, then one line beside it says what changed, or why not and what
+  to do next. That line takes the focus once the button is gone, so a held key presses nothing unread. The page
+  is not redrawn while a press is on its way. **Stop here** cannot be undone: it asks in place first.
 - **What needs you** is one amber banner per act: the act in words, then the issue and how many wait for it,
-  and the page's blue answer at its end. So **New task** is a plain button here.
+  and the page's blue answer at its end. So **New task** is a plain button here. An amount used up comes first,
+  with **Add $15.30**, then **Stop here** in plain.
 - **The steps** are an `<ol>` with one 28 px mark per step on a 2 px line: a green check once the step is
   finished, a blue disc for the first step with work left (`aria-current="step"`), a plain number after it. The
   mark is decorative; the step's `h2`, set as an eyebrow, says the same.
@@ -467,7 +477,9 @@ steps.
   issues of a step with work left go the same way, under its cards.
 - **Every other issue is a card** (`memberCard`): its number (GitHub) and cost, its title (its task, from
   anywhere on the card), then the line that says where it stands. `data-reason` picks the look. An issue that
-  waits for another has no fill and an hourglass; the clock is for what waits for a person.
+  waits for its turn (`data-held`) has no fill and an hourglass; the clock is for what waits for a person.
+- **Not started** is a group of its own under a line, once the project runs: one button for all of it, and no
+  word on a card that the heading says.
 - The order and every word come from the broker: the page sorts nothing and explains nothing of its own.
 
 ### Options

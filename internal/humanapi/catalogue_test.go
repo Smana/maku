@@ -25,6 +25,7 @@ import (
 )
 
 type fakeCatalogue struct {
+	mu       sync.Mutex // a project's page asks about several repositories at once
 	calls    []string
 	err      error
 	repos    []string
@@ -32,8 +33,14 @@ type fakeCatalogue struct {
 	byUser   map[string]bool // access token -> maintainer
 }
 
+func (f *fakeCatalogue) called(with string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, with)
+}
+
 func (f *fakeCatalogue) Catalogue(_ context.Context, token, repository, onBehalfOf string) (catalogue.Catalogue, error) {
-	f.calls = append(f.calls, token+"|"+repository+"|"+onBehalfOf)
+	f.called(token + "|" + repository + "|" + onBehalfOf)
 	if f.err != nil {
 		return catalogue.Catalogue{}, f.err
 	}
@@ -41,7 +48,7 @@ func (f *fakeCatalogue) Catalogue(_ context.Context, token, repository, onBehalf
 }
 
 func (f *fakeCatalogue) Repositories(_ context.Context, token string) ([]string, error) {
-	f.calls = append(f.calls, token+"|*repos*")
+	f.called(token + "|*repos*")
 	if f.reposErr != nil {
 		return nil, f.reposErr
 	}

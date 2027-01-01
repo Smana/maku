@@ -79,9 +79,10 @@ func projectRow(r projectwire.Row, md bool) []string {
 }
 
 // ProjectDetail writes one project's consolidated view (project/v1), in the web page's order: title, progress,
-// needs count and cost (omitted while any member is restricted); what needs the caller; the steps, a finished
-// one on one line; and a single footer line for restricted, unserved, and truncated counts when non-zero. The
-// members of a broker from before the steps are listed by repository. All GitHub and member text is made inert.
+// needs count and the amount, or the cost (omitted while any member is restricted); what holds the whole project;
+// what needs the caller; the steps, a finished one on one line; what is not started, and who starts it; and a single
+// footer line for restricted, unserved, and truncated counts when non-zero. The members of a broker from before the
+// steps are listed by repository. All GitHub and member text is made inert.
 func ProjectDetail(w io.Writer, view projectwire.View, o Options) error {
 	c := &card{o: o}
 	title := c.text(view.Title, false)
@@ -106,8 +107,8 @@ func ProjectDetail(w io.Writer, view projectwire.View, o Options) error {
 	case view.NeedsYou > 1:
 		head += fmt.Sprintf(" · %d need you", view.NeedsYou)
 	}
-	if view.Restricted == 0 && view.CostMicroUSD != nil && *view.CostMicroUSD > 0 {
-		head += " · " + dollars(*view.CostMicroUSD)
+	if money := projectMoney(view); money != "" {
+		head += " · " + money
 	}
 	c.line(head)
 
@@ -127,10 +128,12 @@ func ProjectDetail(w io.Writer, view projectwire.View, o Options) error {
 		c.line(strings.Join(meta, " · "))
 	}
 
+	projectStands(view, c)
 	projectNeeds(view, c)
 	for _, s := range view.Steps {
 		projectStep(view.Repository, s, c)
 	}
+	projectNotStarted(view, c)
 	if len(view.Steps) == 0 {
 		for _, g := range view.Groups {
 			c.line("")
@@ -167,9 +170,13 @@ func ProjectDetail(w io.Writer, view projectwire.View, o Options) error {
 	return err
 }
 
-// projectNeeds is what the members ask of the caller, in the steps' order, or nothing.
+// projectNeeds is what the project asks of the caller, the amount before its members' needs in the steps' order, or
+// nothing.
 func projectNeeds(view projectwire.View, c *card) {
 	var lines []string
+	if amount := projectAmountNeed(view, c); amount != "" {
+		lines = append(lines, amount)
+	}
 	for _, s := range view.Steps {
 		for _, m := range s.Members {
 			if m.Need == nil {

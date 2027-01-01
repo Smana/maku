@@ -42,7 +42,7 @@ func TestReasonsAndTheirWords(t *testing.T) {
 	const done, dropped, reverted = v1alpha1.WorkDone, v1alpha1.WorkDropped, v1alpha1.WorkReverted
 	it := func(tasks ...v1alpha1.ProjectTask) v1alpha1.ProjectMember { return mem(platform, 12, "open", tasks...) }
 	ended, waits := v1alpha1.ProjectTask{Name: "h2k9x4mb", Ended: true}, v1alpha1.ProjectTask{Name: "h2k9x4mb", Waiting: true}
-	hidden := func(n int32) v1alpha1.ProjectMember { m := it(); m.HiddenBlockers = n; return m }
+	hidden := func(n int32) v1alpha1.ProjectMember { m := it(waits); m.HiddenBlockers = n; return m }
 	nested := it()
 	nested.Project = "n5h7c4sb"
 	line := func(kind, icon, text string) map[string]Live {
@@ -70,28 +70,28 @@ func TestReasonsAndTheirWords(t *testing.T) {
 			members: []v1alpha1.ProjectMember{after(it(task("h2k9x4mb", 0)), on(platform, 14, "")), mem(platform, 14, "open")},
 			live:    line("running", "●", "Running — implementer, 12 min"), want: "running running ● Running — implementer, 12 min"},
 		"a task whose room cannot be read": {members: one(it(task("h2k9x4mb", 0))), want: "running running ● Running"},
-		"it waits for one":                 {members: one(after(it(), on(platform, 14, ""))), want: "blocked waiting ⏳ Waits for #14"},
+		"it waits for one":                 {members: one(after(it(waits), on(platform, 14, ""))), want: "blocked waiting ⏳ Waits for #14"},
 		"it waits for two":                 {members: one(after(it(waits), on(platform, 14, ""), on(platform, 15, done), on(web, 3, ""))), want: "blocked waiting ⏳ Waits for #14 and web#3"},
-		"it waits for another owner's":     {members: one(after(it(), on("octo/lib", 3, ""))), want: "blocked waiting ⏳ Waits for octo/lib#3"},
-		"it waits for five": {members: one(after(it(), on(platform, 1, ""), on(platform, 2, ""), on(platform, 3, ""), on(platform, 4, ""), on(platform, 5, ""))),
+		"it waits for another owner's":     {members: one(after(it(waits), on("octo/lib", 3, ""))), want: "blocked waiting ⏳ Waits for octo/lib#3"},
+		"it waits for five": {members: one(after(it(waits), on(platform, 1, ""), on(platform, 2, ""), on(platform, 3, ""), on(platform, 4, ""), on(platform, 5, ""))),
 			want: "blocked waiting ⏳ Waits for #1, #2, #3 and 2 more"},
-		"it waits for one the viewer may not read":        {members: one(after(it(), on(web, 3, reverted))), unread: web, want: "blocked waiting ⏳ Waits for an issue you can't see"},
-		"it waits for some the viewer may not read":       {members: one(after(it(), on(web, 3, ""), on(platform, 14, ""), on(web, 4, ""))), unread: web, want: "blocked waiting ⏳ Waits for #14 and 2 issues you can't see"},
-		"what it waits for was reverted":                  {members: one(after(it(), on(platform, 14, reverted))), want: "blocked waiting ⏳ Waits for #14: its change was reverted"},
-		"what it waits for was dropped":                   {members: one(after(it(), on(platform, 14, dropped))), want: "blocked waiting ⏳ Waits for #14: it was closed without being done"},
-		"one of those it waits for was reverted":          {members: one(after(it(), on(platform, 14, ""), on(web, 3, reverted))), want: "blocked waiting ⏳ Waits for #14 and web#3: the change of web#3 was reverted"},
-		"one of those it waits for was dropped":           {members: one(after(it(), on(platform, 14, dropped), on(web, 3, ""))), want: "blocked waiting ⏳ Waits for #14 and web#3: #14 was closed without being done"},
+		"it waits for one the viewer may not read":        {members: one(after(it(waits), on(web, 3, reverted))), unread: web, want: "blocked waiting ⏳ Waits for an issue you can't see"},
+		"it waits for some the viewer may not read":       {members: one(after(it(waits), on(web, 3, ""), on(platform, 14, ""), on(web, 4, ""))), unread: web, want: "blocked waiting ⏳ Waits for #14 and 2 issues you can't see"},
+		"what it waits for was reverted":                  {members: one(after(it(waits), on(platform, 14, reverted))), want: "blocked waiting ⏳ Waits for #14: its change was reverted"},
+		"what it waits for was dropped":                   {members: one(after(it(waits), on(platform, 14, dropped))), want: "blocked waiting ⏳ Waits for #14: it was closed without being done"},
+		"one of those it waits for was reverted":          {members: one(after(it(waits), on(platform, 14, ""), on(web, 3, reverted))), want: "blocked waiting ⏳ Waits for #14 and web#3: the change of web#3 was reverted"},
+		"one of those it waits for was dropped":           {members: one(after(it(waits), on(platform, 14, dropped), on(web, 3, ""))), want: "blocked waiting ⏳ Waits for #14 and web#3: #14 was closed without being done"},
 		"its task waits for an issue outside the project": {members: one(it(waits)), live: line("waiting", "⏳", "Waits for #90"), want: "blocked waiting ⏳ Waits for #90"},
 		"and the task's room cannot be read":              {members: one(it(waits)), want: "blocked waiting ⏳ Waits for another issue"},
 		"a blocker Maku cannot see":                       {members: one(hidden(1)), want: "hidden waiting ⏳ Waits for an issue Maku can't see"},
 		"blockers Maku cannot see":                        {members: one(hidden(2)), want: "hidden waiting ⏳ Waits for 2 issues Maku can't see"},
 		"two that wait for each other": {
-			members: []v1alpha1.ProjectMember{after(it(), on(platform, 14, "")), after(mem(platform, 14, "open"), on(platform, 12, ""))},
+			members: []v1alpha1.ProjectMember{after(it(waits), on(platform, 14, "")), after(mem(platform, 14, "open"), on(platform, 12, ""))},
 			want:    "circle waiting ⏳ #12 and #14 wait for each other"},
 		"two that wait for each other, one of them unread": {
-			members: []v1alpha1.ProjectMember{after(it(), on(web, 14, "")), after(mem(web, 14, "open"), on(platform, 12, ""))}, unread: web,
+			members: []v1alpha1.ProjectMember{after(it(waits), on(web, 14, "")), after(mem(web, 14, "open"), on(platform, 12, ""))}, unread: web,
 			want: "circle waiting ⏳ #12 and an issue you can't see wait for each other"},
-		"one that waits for itself":                 {members: one(after(it(), on(platform, 12, ""))), want: "circle waiting ⏳ #12 waits for itself"},
+		"one that waits for itself":                 {members: one(after(it(waits), on(platform, 12, ""))), want: "circle waiting ⏳ #12 waits for itself"},
 		"a project of its own":                      {members: one(nested), want: "nested not-started ○ A project of its own"},
 		"its last task ended":                       {members: one(it(ended)), live: line("stopped", "■", "Stopped — cancelled"), want: "stopped stopped ■ Stopped — cancelled"},
 		"its last task ended, and its room is gone": {members: one(it(ended)), want: "stopped stopped ■ Its last task ended"},

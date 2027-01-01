@@ -15,8 +15,9 @@ const (
 	ReasonBlocked    = "blocked"     // an issue it comes after is not done
 	ReasonAmount     = "amount"      // what is left of the amount approved does not cover a run
 	ReasonTomorrow   = "tomorrow"    // today's tasks are used, so it starts tomorrow
-	ReasonNext       = "next"        // it waits for a free place
+	ReasonNext       = "next"        // it waits for a free place, or its task is about to come
 	ReasonNested     = "nested"      // it is a project of its own, whose page says where it stands
+	ReasonParent     = "parent"      // it has sub-issues of its own, listed beside it, and they do its work
 	ReasonStopped    = "stopped"     // its last task ended or its change was reverted, and nothing holds it back
 	ReasonNotStarted = "not_started" // nothing holds it back, and no task has started
 )

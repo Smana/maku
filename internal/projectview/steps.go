@@ -11,6 +11,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/projectorder"
+	"github.com/Smana/maku/internal/projectstart"
 	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/summary"
 )
@@ -22,8 +23,8 @@ const (
 	kindNotStarted = "not-started"
 )
 
-// steps are the project's steps, empty, each with its number and its state.
-func steps(members []v1alpha1.ProjectMember, places []projectorder.Place) []projectwire.Step {
+// steps are the project's steps, empty, each with its number and its state. An issue that is apart is in none.
+func steps(members []v1alpha1.ProjectMember, places []projectorder.Place, apart []bool) []projectwire.Step {
 	last := 0
 	for _, at := range places {
 		last = max(last, at.Step)
@@ -33,7 +34,7 @@ func steps(members []v1alpha1.ProjectMember, places []projectorder.Place) []proj
 		out[i] = projectwire.Step{Number: i + 1, State: projectwire.StepDone, Members: []projectwire.Member{}}
 	}
 	for i, m := range members {
-		if !finished(m) {
+		if !finished(m) && !apart[i] {
 			out[places[i].Step-1].State = projectwire.StepLater
 		}
 	}
@@ -63,9 +64,10 @@ func settled(m projectwire.Member) bool {
 	return m.Reason == projectwire.ReasonDone || m.Reason == projectwire.ReasonDropped
 }
 
-// standing is why m stands where it does, the first of projectwire's reasons that holds, and v's words for it.
-// at is its place in the order; out is m on the wire, whose status is still its room's.
-func standing(m v1alpha1.ProjectMember, at projectorder.Place, out projectwire.Member, v Viewer) (string, *projectwire.Status) {
+// standing is why member i of p stands where it does, the first of projectwire's reasons that holds, and v's words
+// for it. at is its place in the order; out is the member on the wire, whose status is still its room's.
+func standing(p *v1alpha1.Project, i int, at projectorder.Place, out projectwire.Member, v Viewer) (string, *projectwire.Status) {
+	m := p.Status.Members[i]
 	say := func(kind, icon, text string) *projectwire.Status {
 		return &projectwire.Status{Kind: kind, Icon: icon, Text: text}
 	}
@@ -79,17 +81,43 @@ func standing(m v1alpha1.ProjectMember, at projectorder.Place, out projectwire.M
 		return projectwire.ReasonDropped, say(summary.KindStopped, "■", "Closed as not planned")
 	case out.NeedsYou:
 		return projectwire.ReasonNeedsYou, room(summary.KindWaitingYou, "⏳", "Needs you")
-	case started(m):
+	case worked(p, m):
 		return projectwire.ReasonRunning, room(summary.KindRunning, "●", "Running")
-	case at.Why != "":
-		return at.Why, say(summary.KindWaiting, "⏳", heldBy(m, at, v))
-	case slices.ContainsFunc(m.Tasks, func(t v1alpha1.ProjectTask) bool { return t.Waiting }): // for an issue that is not in the project
-		return projectwire.ReasonBlocked, room(summary.KindWaiting, "⏳", "Waits for another issue")
+	}
+	why := projectstart.Why(p, i, at)
+	if slices.ContainsFunc(m.Tasks, func(t v1alpha1.ProjectTask) bool { return !t.Ended && t.Start == nil }) {
+		why = at.Why // started by hand: only its links hold it back
+	}
+	switch why {
+	case projectwire.ReasonNotStarted:
+		return unstarted(m, room, say)
+	case projectwire.ReasonCircle, projectwire.ReasonHidden, projectwire.ReasonBlocked:
+		return why, say(summary.KindWaiting, "⏳", heldBy(m, at, v))
+	case "":
+		switch {
+		case started(m):
+			return projectwire.ReasonRunning, room(summary.KindRunning, "●", "Running")
+		case slices.ContainsFunc(m.Tasks, func(t v1alpha1.ProjectTask) bool { return !t.Ended }): // for an issue that is not in the project
+			return projectwire.ReasonBlocked, room(summary.KindWaiting, "⏳", "Waits for another issue")
+		}
+		return projectwire.ReasonNext, say(summary.KindWaiting, "⏳", "Starting") // the factory takes a Start to GitHub within minutes
+	}
+	if text := heldByStart(p, m, why, v); text != "" {
+		return why, say(summary.KindWaiting, "⏳", text)
+	}
+	return why, room(summary.KindWaiting, "⏳", "Its project's amount is used up")
+}
+
+// unstarted is why no work is on m, an issue that no Start speaks for.
+func unstarted(m v1alpha1.ProjectMember, room, say func(kind, icon, text string) *projectwire.Status) (string, *projectwire.Status) {
+	switch {
 	case m.Project != "":
 		return projectwire.ReasonNested, say(kindNotStarted, "○", "A project of its own")
-	case work == v1alpha1.WorkReverted:
+	case m.Parent:
+		return projectwire.ReasonParent, say(kindNotStarted, "○", "Its sub-issues do its work")
+	case m.Work == v1alpha1.WorkReverted:
 		return projectwire.ReasonStopped, say(summary.KindFailed, "✗", "Its change was reverted")
-	case len(m.Tasks) > 0:
+	case len(m.Tasks) > 0 && m.Tasks[0].Ended:
 		return projectwire.ReasonStopped, room(summary.KindStopped, "■", "Its last task ended")
 	}
 	return projectwire.ReasonNotStarted, say(kindNotStarted, "○", "Not started")

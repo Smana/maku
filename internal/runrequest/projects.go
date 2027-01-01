@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/projectwire"
 )
 
 // ProjectMember is one filed issue to show under a project's umbrella issue: the project's id,
@@ -52,4 +53,30 @@ func (f Factory) LinkProjectMember(ctx context.Context, accessToken string, m Pr
 		return ErrRefused{Status: http.StatusOK, Reason: "refused"}
 	}
 	return nil
+}
+
+// ProjectStart is a project's Start as the person saw it: its issues, and the most they may cost together.
+type ProjectStart struct {
+	Issues         []projectwire.StartIssue `json:"issues"`
+	AmountMicroUSD int64                    `json:"amountMicroUSD"`
+}
+
+// ProjectAdd adds to a project's amount, on top of the amount that the person saw approved.
+type ProjectAdd struct {
+	AmountMicroUSD   int64 `json:"amountMicroUSD"`
+	ApprovedMicroUSD int64 `json:"approvedMicroUSD"`
+}
+
+// ActOnProject is POST /v1/projects/{project}/{act} with the caller's own token: act is start with a ProjectStart,
+// add with a ProjectAdd, or pause, resume or stop with an empty struct. nil means that the project is as asked, by
+// this call or by one before it; a refusal is an ErrRefused.
+func (f Factory) ActOnProject(ctx context.Context, accessToken, project, act string, body any) error {
+	if !envelope.ValidID(project) {
+		return fmt.Errorf("runrequest: %q is no project id", project)
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("runrequest: %w", err)
+	}
+	return f.call(ctx, http.MethodPost, accessToken, "/v1/projects/"+project+"/"+act, bytes.NewReader(raw), nil)
 }

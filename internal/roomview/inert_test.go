@@ -156,7 +156,7 @@ func TestQuote(t *testing.T) {
 func TestAllowed(t *testing.T) {
 	o := Options{Rooms: rooms}
 	for _, u := range []string{
-		"https://rooms.example/r/26zfnuxm", "https://rooms.example/r/26zfnuxm#01M4A",
+		"https://rooms.example/r/26zfnuxm", "https://rooms.example/r/26zfnuxm#01M4A", "https://rooms.example/projects/k3f7a2qz",
 		"https://github.com/Smana/cloud-native-ref/issues/42", "https://github.com/Smana/cloud-native-ref/pull/2239",
 	} {
 		if !allowed(u, o) {
@@ -166,7 +166,7 @@ func TestAllowed(t *testing.T) {
 	for _, u := range []string{
 		"https://rooms.example.evil/r/26zfnuxm", "https://rooms.example/admin", "javascript:x",
 		"https://rooms.example/r/26zfnuxm)[x](https://evil.example", "https://rooms.example/r/26zfnuxm#a b",
-		"https://rooms.example/r/", "http://rooms.example/r/26zfnuxm", "",
+		"https://rooms.example/r/", "http://rooms.example/r/26zfnuxm", "https://rooms.example/projects/k3f7a2qz/../../admin", "",
 	} {
 		if allowed(u, o) {
 			t.Errorf("%q allowed", u)

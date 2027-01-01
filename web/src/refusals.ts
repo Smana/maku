@@ -102,6 +102,18 @@ export const REFUSALS: Record<string, string> = {
   bad_window: "The digest covers 1 to 30 days.",
   routines_unavailable: "Routines cannot be read right now. Retry.",
 
+  // What a person decides about a project.
+  bad_amount: "That amount cannot be added. Reload the page, then retry.",
+  bad_start: "The request to start was not complete. Reload the page, then retry.",
+  may_not_start: "Only someone who may start tasks in that repository may do this.",
+  meter_unpriced: "This factory has no model prices, so it cannot count an amount. An operator sets them.",
+  project_changed: "The project has changed since this page was read. Look at it again, then press once more.",
+  project_closed: "The project's issue is closed on GitHub. Reopen it there first.",
+  project_full: "This project has had 100 Starts and added amounts, the most one may have. Put what is left under a new umbrella issue.",
+  project_paused: "The project is paused. Resume it first.",
+  project_unknown: "There is no such project, or you may not see it.",
+  projects_unavailable: "The project cannot be changed right now. Retry: nothing is started or added twice.",
+
   // Why a workflow asked for was not applied.
   catalogue_unavailable: "The list of workflows could not be read.",
   class_no_profiles: "The policy it ran under took no workflow.",

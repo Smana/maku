@@ -104,10 +104,10 @@ and a no-install entry for Claude Code and OpenCode ([CLI]({{< relref "/docs/use
 
 ## Projects {#projects}
 
-`/projects` lists visible projects with repositories, progress, what needs you and open issue
-counts; tick **Closed** for the last 30 days. A project's page shows what needs you first, then
-issues by step — finished steps on one line, open issues as cards linking to their room with status
-and blockers. **New task** files into the project
+`/projects` lists visible projects with repositories, progress, needs and open counts; tick
+**Closed** for the last 30 days. A project's page shows what needs you first, then steps — finished
+steps on one line, open issues as cards linking to their room. **Start** runs them in order up to
+its cap, **Pause project** holds the rest, and **New task** files into the project
 ([Group work in a project]({{< relref "/docs/use/repositories/projects.md" >}})).
 
 ## Routines {#routines}

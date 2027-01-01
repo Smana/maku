@@ -258,6 +258,9 @@ type Server struct {
 	// the caller's own token (Projects, phase 3). nil refuses a handoff's project
 	// (project_unavailable). Only beside Projects.
 	ProjectLinks ProjectLinker
+	// ProjectActs takes the buttons of a project's page to the factory. nil refuses them (projects_unavailable).
+	// Only beside Projects.
+	ProjectActs ProjectActor
 	// HandoffStarts records each web start (broker-confirmed handoff): the factory accepts the App's
 	// factory/ready on the filed issue only against that record. Nil refuses web start as unavailable.
 	HandoffStarts HandoffStartRecorder
@@ -437,6 +440,7 @@ func (s *Server) Routes() http.Handler {
 		mux.Handle("GET /projects/{id}", withCSP(index))
 		mux.HandleFunc("GET /api/projects", s.listProjects)
 		mux.HandleFunc("GET /api/projects/{id}", s.projectRoute)
+		s.projectActRoutes(mux)
 	}
 	if s.Stages != nil { // WP1, WR5, WR11: the workflows, a per-stage report and a dry-run, forwarded from the factory.
 		mux.Handle("GET /workflows", withCSP(index))

@@ -237,6 +237,7 @@ func (s *Server) projectIndex(ctx context.Context, p authn.Principal, withClosed
 		}
 	}
 	viewer, access, _ := s.projectViewer(ctx, p, projectRepos(kept), nil)
+	viewer.MayStart = s.projectStarters(ctx, p, amountsUsedUp(kept))
 	live := s.projectLive(ctx, p, kept, viewer)
 	subs, _ := s.loadSubscriptions(ctx, p)
 	rows := []projectwire.Row{}
@@ -327,6 +328,7 @@ func (s *Server) projectFor(ctx context.Context, id string, p authn.Principal) (
 	}
 	one := []factoryv1.Project{project}
 	viewer, access, unverified := s.projectViewer(ctx, p, namedRepos(project), nil)
+	viewer.MayStart = s.projectStarters(ctx, p, projectview.StartRepos(project))
 	view, ok := projectview.Filter(project, viewer, s.projectLive(ctx, p, one, viewer))
 	switch {
 	case ok:
