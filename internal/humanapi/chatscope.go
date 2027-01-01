@@ -30,7 +30,7 @@ func inChatScope(cfg ProviderConfig, provider, workspace string) bool {
 }
 
 // chatScopeArgs are the arguments of an /mcp tool that name a chat user's provider or workspace:
-// on_behalf_of (run_create, handoff, coordination_draft), provider and workspace (chat_link_code,
+// on_behalf_of (run_create, handoff), provider and workspace (chat_link_code,
 // chat_unlink), and team, Slack's workspace (slack_link_code, slack_unlink, intent_classify).
 type chatScopeArgs struct {
 	OnBehalfOf string `json:"on_behalf_of"`

@@ -8,7 +8,6 @@ broker:
     enabled: true
     after: 5m
   policyManagement: {stage: manage, operators: [Smana]}
-  coordination: {mode: "off", maxChildren: 2}
   webhooks:
     - name: slack-app
       network: cluster

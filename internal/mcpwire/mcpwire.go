@@ -46,11 +46,6 @@ const (
 	// IntentClassify is the Slack App's read-only classification of a thread reply (natural-language
 	// intents, SI3): a label and a span, never an action.
 	IntentClassify = "intent_classify"
-	// CoordinationPlan is the multi-repository planner on the same route (v4 MR4): side-effect free.
-	CoordinationPlan = "coordination_plan"
-	// CoordinationDraft stores a coordination_plan result as its parent's draft, for a sponsored
-	// principal's user (v4): a draft only, never a confirmation.
-	CoordinationDraft = "coordination_draft"
 )
 
 // ToolOrder is the order tools/list gives the default tool surface in, on every protocol

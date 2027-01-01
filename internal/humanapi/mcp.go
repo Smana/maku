@@ -212,9 +212,6 @@ func (s *Server) mcpTools(p authn.Principal) []mcpTool {
 		s.notesToolEntry(),
 		s.steerToolEntry(),
 	}
-	if s.Intake != nil && s.Coordination.on() {
-		all = append(all, s.coordinationTool())
-	}
 	if !p.Sponsored {
 		// One fixed order, on every protocol generation (mcpwire.ToolOrder): a client caches the list.
 		return mcpwire.Ordered(all, func(t mcpTool) string { return t.name })
@@ -238,16 +235,11 @@ func (s *Server) mcpTools(p authn.Principal) []mcpTool {
 	if s.mintsLinks(p) {
 		out = append(out, s.slackLinkTools()...)
 	}
-	// coordination_draft: the sponsored side of a parent's draft, only beside coordination_plan and
-	// the factory's routes (v4); a human drafts through PUT /api/coordinations/{task}/draft.
-	if s.Intake != nil && s.Coordination.on() && s.CoordinationWrites != nil {
-		out = append(out, s.coordinationDraftTool())
-	}
 	return out
 }
 
 // sponsoredTools are a sponsored principal's tools besides run_create (R13, which mcpTools lists first), in tools/list order.
-var sponsoredTools = []string{mcpwire.Handoff, mcpwire.Task, mcpwire.Inbox, "room_tail", mcpwire.CoordinationPlan}
+var sponsoredTools = []string{mcpwire.Handoff, mcpwire.Task, mcpwire.Inbox, "room_tail"}
 
 // sponsoredPrincipal is the request's sponsored principal (R13), when the broker declares any and
 // the bearer is one of theirs. Its expiry is checked as a human's is.

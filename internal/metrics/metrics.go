@@ -208,10 +208,6 @@ type Set struct {
 	// served, by the door they came through (GET /api/needs or the needs_list tool), the caller and what
 	// became of them. Served as maku_needs_list_total (MakuName's needs_ case).
 	needsList metric.Int64Counter
-	// coordViews and coordCheckouts are rooms_coordination_views_total{outcome} and
-	// rooms_coordination_checkout_manifests_total{outcome} (v4): a parent's filtered views and
-	// checkout documents, by a closed outcome.
-	coordViews, coordCheckouts metric.Int64Counter
 	// policyChanges is rooms_policy_changes_total{repository,class,change} (merge policy stage 6):
 	// the promotion workflow's records, by a closed change.
 	policyChanges metric.Int64Counter
@@ -409,8 +405,6 @@ func New(meter metric.Meter) (*Set, error) {
 	s.policyChanges, err = meter.Int64Counter("rooms_policy_changes_total",
 		metric.WithDescription("Merge policy promotion records, by repository, class and change: a promotion requested, its pull request opened, merged or abandoned; an exception requested, approved or refused."))
 	check(err)
-	s.coordViews, err = meter.Int64Counter("rooms_coordination_views_total", metric.WithDescription("Coordination parent views served, by outcome."))
-	check(err)
 	s.knowledgeCalls, err = meter.Int64Counter("rooms_knowledge_calls_total",
 		metric.WithDescription("Knowledge tool calls forwarded from :8090, by tool and outcome."))
 	check(err)
@@ -459,9 +453,6 @@ func New(meter metric.Meter) (*Set, error) {
 	for _, e := range entries {
 		s.adviceEntries[e.ID] = true
 	}
-	s.coordCheckouts, err = meter.Int64Counter("rooms_coordination_checkout_manifests_total",
-		metric.WithDescription("Coordination checkout documents asked for, by outcome."))
-	check(err)
 	// Ruling AP: counted by the broker from the events bridges append, since
 	// nothing dials into a sandbox to scrape a bridge.
 	s.bridgeStalls, err = meter.Int64Counter("rooms_bridge_harness_stalls_total",
@@ -605,12 +596,10 @@ func (s *Set) Needs(kinds map[string]int) {
 	s.needsKinds = maps.Clone(kinds)
 }
 
-// The closed outcomes of the coordination counters; any other value is counted as other.
+// The closed label values of the chat proof counter; any other value is counted as other.
 var (
-	coordViewOutcomes     = map[string]bool{"ok": true, "restricted": true, "not_found": true, "unverified": true}
-	coordCheckoutOutcomes = map[string]bool{"served": true, "restricted": true, "not_ready": true, "unavailable": true}
-	chatProviders         = map[string]bool{"slack": true, "teams": true, "matrix": true}
-	chatTransports        = map[string]bool{"socket": true, "events": true}
+	chatProviders  = map[string]bool{"slack": true, "teams": true, "matrix": true}
+	chatTransports = map[string]bool{"socket": true, "events": true}
 	// chatProofResults is the spec's closed list (v5 Observability): every refusal of §3.3, the
 	// scope refusal of §1.2 (not_permitted, a foreign provider or workspace, verified or claimed) and
 	// the thread binding's conflict of §1.1.
@@ -720,12 +709,6 @@ func (s *Set) PolicyChange(ctx context.Context, repository, class, change string
 		attribute.String("class", class), attribute.String("change", change)))
 }
 
-// CoordinationView counts one coordination view served: ok (every child readable), restricted (at
-// least one withheld), not_found or unverified.
-func (s *Set) CoordinationView(ctx context.Context, outcome string) {
-	s.coordViews.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(coordViewOutcomes, outcome))))
-}
-
 // ChatProof counts one chat request's verification, once: provider slack, teams or matrix;
 // transport socket or events (the provider's configured one); result ok or the closed refusal of
 // chatProofResults (invalid_sig, stale, replay, text_hash_mismatch, action_mismatch,
@@ -788,12 +771,6 @@ func (s *Set) Mention(ctx context.Context, via, outcome string, count int64) {
 	s.mentions.Add(ctx, count, metric.WithAttributes(
 		attribute.String("via", closed(mentionVias, via)),
 		attribute.String("outcome", closed(mentionOutcomes, outcome))))
-}
-
-// CoordinationCheckout counts one checkout document asked for: served, restricted, not_ready or
-// unavailable.
-func (s *Set) CoordinationCheckout(ctx context.Context, outcome string) {
-	s.coordCheckouts.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(coordCheckoutOutcomes, outcome))))
 }
 
 // NeedsList counts one needs list served: surface is the door it came through (api, tool), principal

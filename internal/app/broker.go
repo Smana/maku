@@ -36,7 +36,6 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/bridgeapi"
 	"github.com/Smana/maku/internal/config"
-	"github.com/Smana/maku/internal/coordinationview"
 	fconfig "github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/httpx"
@@ -435,12 +434,6 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	}
 	chatRoutes(humans, cfg, st, mgr.GetClient(), ns, m, log)
 	wireChatIntents(cfg, humans, log)
-	if v := coordinationViews(cfg, mgr.GetAPIReader(), ns); v != nil {
-		humans.CoordinationViews = v
-		if g := coordinationWrites(cfg); g != nil {
-			humans.CoordinationWrites = g
-		}
-	}
 	if v := projectViews(cfg, mgr.GetAPIReader(), ns); v != nil {
 		humans.Projects = v
 	}
@@ -630,12 +623,7 @@ func humanServer(cfg config.Config, humans humanapi.Authenticator, rooms client.
 	if in != nil {
 		visibility = in.Public
 	}
-	// coordination_plan rides the planner's route and allowance, so it exists only beside it.
-	var coord *humanapi.CoordinationPlanner
-	if in != nil {
-		coord = &humanapi.CoordinationPlanner{Mode: cfg.Coordination.Mode, Resolve: humanapi.ClassPolicy(in.Classes)}
-	}
-	// A sponsored principal's configured repositories bound its reach in coordination and digest
+	// A sponsored principal's configured repositories bound its reach in the project and digest
 	// endpoints whenever any sponsored principal is declared.
 	var sponsoredRepos map[string]map[string]bool
 	if len(h.MCP.Sponsored) > 0 {
@@ -643,7 +631,7 @@ func humanServer(cfg config.Config, humans humanapi.Authenticator, rooms client.
 	}
 	wp := cfg.IntakeWholePlans()
 	return &humanapi.Server{Humans: humans, Groups: policy.Groups{Admin: groups.Admin, Member: groups.Member},
-		Intake: in, Visibility: visibility, WholePlans: &wp, Coordination: coord, Catalogue: catalogueCache(cfg, m), Stages: factoryStages(cfg), Routines: factoryRoutines(cfg), SponsoredRepositories: sponsoredRepos,
+		Intake: in, Visibility: visibility, WholePlans: &wp, Catalogue: catalogueCache(cfg, m), Stages: factoryStages(cfg), Routines: factoryRoutines(cfg), SponsoredRepositories: sponsoredRepos,
 		HumanMode: mode, Origins: origins,
 		WebClient: webClient, PublicURL: cfg.PublicURL, Issuer: h.Issuer, RoomctlClient: roomctlClient,
 		ProjectID: projectID, Audience: audience, Preset: h.EffectivePreset(), TokenUse: h.EffectiveTokenUse(), Scopes: h.Scopes,
@@ -879,7 +867,7 @@ func newManager(log *slog.Logger, ns string, kind runwatch.Kind) (ctrl.Manager, 
 	if err := v1alpha1.AddToScheme(scheme); err != nil {
 		return nil, err
 	}
-	// The factory's Task, read (never watched) by the coordination reader.
+	// The factory's Project, read (never watched) by the project reader.
 	if err := factoryv1alpha1.AddToScheme(scheme); err != nil {
 		return nil, err
 	}
@@ -967,17 +955,6 @@ func roomRepository(rooms client.Reader, ns string) webhook.RoomRepo {
 	}
 }
 
-// coordinationViews is the human API's coordination reader: the uncached API reader, since a stale
-// informer must never decide what a viewer sees of a family (v4 MR13), in the namespace the
-// factory's Tasks and day ledgers share with the broker; nil while coordination is off, which
-// serves no coordination route.
-func coordinationViews(cfg config.Config, r client.Reader, ns string) humanapi.CoordinationViews {
-	if cfg.Coordination.Mode == "" || cfg.Coordination.Mode == fconfig.CoordinationOff {
-		return nil
-	}
-	return coordinationview.Source{Reader: r, Namespace: ns}
-}
-
 // projectViews is the human API's project reader: the uncached API reader, since a stale informer
 // must never decide what a viewer sees, in the namespace the factory's Project objects share with
 // the broker; nil while human.projects.enabled is off, which serves no project route.
@@ -997,16 +974,6 @@ func policyWorkflow(cfg config.Config, st *store.Store) *humanapi.Policy {
 	}
 	return &humanapi.Policy{Factory: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile},
 		Records: st, Operator: cfg.PolicyManagement.IsOperator, NewID: runrequest.NewID}
-}
-
-// coordinationWrites is the factory's coordination routes, forwarded with the caller's own token:
-// nil while coordination is off or no factory is configured. The URL is the config's, never a
-// request's.
-func coordinationWrites(cfg config.Config) humanapi.CoordinationGateway {
-	if cfg.Coordination.Mode == "" || cfg.Coordination.Mode == fconfig.CoordinationOff || cfg.FactoryURL == "" {
-		return nil
-	}
-	return runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
 }
 
 // findMore is Find more's model routes (run skills plan 4, D40): nil without

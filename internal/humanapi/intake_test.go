@@ -175,10 +175,7 @@ type fakeIntake struct {
 	// queue answers the next calls in order, before reply.
 	queue   [][]byte
 	prompts []string
-	// coordReply answers a call made with coordination_plan's system prompt, so one gateway serves
-	// both tools, as the one governed route does; delay makes every answer late.
-	coordReply []byte
-	delay      time.Duration
+	delay   time.Duration // delay makes every answer late.
 }
 
 func newFakeIntake(t *testing.T, surface string, at time.Time) *fakeIntake {
@@ -201,9 +198,6 @@ func newFakeIntake(t *testing.T, surface string, at time.Time) *fakeIntake {
 		status, reply, delay := f.status, f.reply, f.delay
 		if len(f.queue) > 0 {
 			reply, f.queue = f.queue[0], f.queue[1:]
-		}
-		if f.coordReply != nil && strings.Contains(string(raw), "You plan one coherent change") {
-			reply = f.coordReply
 		}
 		f.mu.Unlock()
 		if delay > 0 {
@@ -1171,7 +1165,7 @@ func TestIntakePlanRefusesANamedRepositoryNotServedHere(t *testing.T) {
 
 // v5 P0-T1: when InternalModel is configured, private repositories (and mixed candidate sets that
 // include a private repository) route exclusively through InternalModel, never the public Model;
-// public-only requests keep using the public Model; multi-repository coordination stays public-only.
+// public-only requests keep using the public Model.
 func TestIntakePlanPrivateRoutesExclusivelyToInternalModel(t *testing.T) {
 	privDraft := `{"repository":"smana/private-app","evidence":[{"kind":"path","text":"cmd/api/main.go"}],` +
 		`"issues":[{"title":"api: fix auth header","body":"## What is wrong\nThe header check in cmd/api/main.go drops tokens.\n` +
@@ -1313,17 +1307,6 @@ func TestIntakePlanPrivateRoutesExclusivelyToInternalModel(t *testing.T) {
 		}
 		if e.intake.calls() != 0 {
 			t.Fatalf("refused private repo made %d model calls", e.intake.calls())
-		}
-	})
-
-	t.Run("multi-repository coordination remains public-only even with InternalModel", func(t *testing.T) {
-		internalFake.mu.Lock()
-		internalFake.n = 0
-		internalFake.mu.Unlock()
-		e := setup(t, mcpOn, withIntake(t, "session"), actorOn(&actLog{}), withPrivateInternal, withPrivateWrite)
-		_, _, _, ref := e.srv.requesterClassified(t.Context(), human("dev"), intakeArgs{Repository: "Smana/private-app"}, true)
-		if ref == nil || ref.Reason != intake.ReasonPrivateRepository {
-			t.Fatalf("coordination publicOnly guard = %+v, want %s", ref, intake.ReasonPrivateRepository)
 		}
 	})
 }

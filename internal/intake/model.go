@@ -155,32 +155,25 @@ type DraftSuggestion struct {
 }
 
 // Usage is what the call cost, from the reply's own `usage`: the broker attributes a spend it can
-// see, and a reply without usage is refused. The planning attempt's reconciliation identifiers and
-// amounts ride along when the governed route supplies them (v4 MR4); today's gateway supplies none,
-// and a broker-side call has no AgentRun id to invent in their place.
+// see, and a reply without usage is refused.
 type Usage struct {
 	// Model is the `model` the gateway's reply named, empty when it names none.
 	Model            string
 	PromptTokens     int
 	CompletionTokens int
-	AttemptID        string
-	ReservationID    string
-	SettlementID     string
-	ReservedMicroUSD int64
-	SettledMicroUSD  int64
 }
 
 // GovernedRequest is one call on the governed route for any typed output (v4 MR4): what the person
 // asked, their context, the candidate repositories the guard allowed, the classes the config defines,
 // and the system prompt naming the output's one JSON shape. DraftRequest is this with plan/v1's
-// prompt; the coordination planner is this with its own.
+// prompt.
 type GovernedRequest struct {
 	Text         string
 	Context      string
 	Candidates   []string
 	Classes      []string
-	candidate    *Plan                       // plan revisions only; coordination's typed outputs have no candidate
-	offers       map[string]map[string]Class // the plan's catalogue classes; coordination's have none
+	candidate    *Plan                       // plan revisions only
+	offers       map[string]map[string]Class // the plan's catalogue classes
 	outcomes     []string                    // the factory's offered outcomes (phase F)
 	refused      string                      // the plan's retry only: the refusal of the last reply
 	SystemPrompt string

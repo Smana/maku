@@ -283,30 +283,6 @@ func TestChatHome_ChecksTheLinkedPersonIsActive(t *testing.T) {
 	}
 }
 
-// Under Lock 3 a coordination child's authorization is dropped: its sentence names the child's
-// repository. Every other need, and every need with Lock 3 open, is listed.
-func TestChatHomeShows(t *testing.T) {
-	for _, c := range []struct {
-		reason       string
-		allowPrivate bool
-		want         bool
-	}{
-		{summary.ReasonCoordinationChild, false, false},
-		{summary.ReasonCoordinationChild, true, true},
-		{"coordination_parent", false, true},
-		{"", false, true}, // a facts need
-		{"split_proposed", false, true},
-	} {
-		n := summary.Need{Kind: summary.NeedPlanConfirmation, Source: summary.NeedSource{Kind: "room", Reason: c.reason}}
-		if got := chatHomeShows(ProviderConfig{AllowPrivateRepos: c.allowPrivate}, n); got != c.want {
-			t.Errorf("reason %q, allowPrivate %v: %v, want %v", c.reason, c.allowPrivate, got, c.want)
-		}
-	}
-	if summary.ReasonCoordinationChild != "coordination_child" {
-		t.Fatalf("the reason coordinationNeeds stamps changed: %q", summary.ReasonCoordinationChild)
-	}
-}
-
 // homeID is the ith generated room id: eight base32 characters, as a room id is.
 func homeID(i int) string {
 	const a = "abcdefghijklmnopqrstuvwxyz234567"

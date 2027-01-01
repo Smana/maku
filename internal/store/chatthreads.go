@@ -19,8 +19,7 @@ var ErrChatThreadConflict = errors.New("store: the chat room is bound to another
 const ChatThreadTTL = 30 * 24 * time.Hour
 
 // ChatThread binds one room to the provider's thread (or DM) its task is followed in. A thread
-// hosts several rooms (a wholePlans plan's secondary rooms, a coordination family); an upkeep row
-// names no author or filer.
+// hosts several rooms (a wholePlans plan's secondary rooms); an upkeep row names no author or filer.
 type ChatThread struct {
 	Provider, Workspace, Channel, Thread string
 	RoomID, Repository                   string
@@ -29,12 +28,10 @@ type ChatThread struct {
 	FeedChannelID, FeedMessageID         string
 	PinnedMessageID, TaskID              string
 	// EndMessageID is the room's one end line in the thread; DoneMentioned records that its done
-	// notification already mentioned once; Coordination marks a coordination parent's row.
-	// RootMessageID tracks the live-edited universal feed root message (D8); ProjectID links the
-	// room's Project when known (D11).
+	// notification already mentioned once. RootMessageID tracks the live-edited universal feed root
+	// message (D8); ProjectID links the room's Project when known (D11).
 	EndMessageID                    string
 	DoneMentioned                   bool
-	Coordination                    string
 	RootMessageID, ProjectID        string
 	CreatedAt, UpdatedAt, ExpiresAt time.Time
 }
@@ -42,19 +39,21 @@ type ChatThread struct {
 // ChatThreadPatch sets the fields that are non-nil, and always refreshes the expiry.
 type ChatThreadPatch struct {
 	FeedChannelID, FeedMessageID, PinnedMessageID, TaskID *string
-	EndMessageID, Coordination                            *string
+	EndMessageID                                          *string
 	DoneMentioned                                         *bool
 	RootMessageID, ProjectID                              *string
 }
 
+// chatThreadColumns leaves out the table's coordination column, which nothing reads or writes any
+// more: it stays for one release, empty by default, so that a rollback finds it.
 const chatThreadColumns = `provider, workspace_id, channel_id, thread_id, room_id, repository, author_user_id, filer_user_id,
-	is_dm, feed_channel_id, feed_message_id, pinned_message_id, task_id, end_message_id, done_mentioned, coordination,
+	is_dm, feed_channel_id, feed_message_id, pinned_message_id, task_id, end_message_id, done_mentioned,
 	root_message_id, project_id, created_at, updated_at, expires_at`
 
 func scanChatThread(r pgx.Row) (t ChatThread, err error) {
 	err = r.Scan(&t.Provider, &t.Workspace, &t.Channel, &t.Thread, &t.RoomID, &t.Repository, &t.AuthorUser, &t.FilerUser,
 		&t.IsDM, &t.FeedChannelID, &t.FeedMessageID, &t.PinnedMessageID, &t.TaskID, &t.EndMessageID, &t.DoneMentioned,
-		&t.Coordination, &t.RootMessageID, &t.ProjectID, &t.CreatedAt, &t.UpdatedAt, &t.ExpiresAt)
+		&t.RootMessageID, &t.ProjectID, &t.CreatedAt, &t.UpdatedAt, &t.ExpiresAt)
 	return t, err
 }
 
@@ -65,27 +64,26 @@ func scanChatThread(r pgx.Row) (t ChatThread, err error) {
 // same thread are no conflict.
 func (s *Store) UpsertChatThread(ctx context.Context, t ChatThread, now time.Time) error {
 	tag, err := s.pool.Exec(ctx, `INSERT INTO chat_threads (`+chatThreadColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $19, $20)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19)
 		ON CONFLICT (provider, workspace_id, room_id) DO UPDATE SET
 			channel_id = EXCLUDED.channel_id, thread_id = EXCLUDED.thread_id, repository = EXCLUDED.repository,
 			author_user_id = EXCLUDED.author_user_id, filer_user_id = EXCLUDED.filer_user_id, is_dm = EXCLUDED.is_dm,
-			feed_channel_id = CASE WHEN chat_threads.expires_at <= $19 THEN EXCLUDED.feed_channel_id ELSE chat_threads.feed_channel_id END,
-			feed_message_id = CASE WHEN chat_threads.expires_at <= $19 THEN EXCLUDED.feed_message_id ELSE chat_threads.feed_message_id END,
-			pinned_message_id = CASE WHEN chat_threads.expires_at <= $19 THEN EXCLUDED.pinned_message_id ELSE chat_threads.pinned_message_id END,
-			task_id = CASE WHEN chat_threads.expires_at <= $19 THEN EXCLUDED.task_id ELSE chat_threads.task_id END,
-			end_message_id = CASE WHEN chat_threads.expires_at <= $19 THEN EXCLUDED.end_message_id ELSE chat_threads.end_message_id END,
-			done_mentioned = CASE WHEN chat_threads.expires_at <= $19 THEN EXCLUDED.done_mentioned ELSE chat_threads.done_mentioned END,
-			coordination = CASE WHEN chat_threads.expires_at <= $19 THEN EXCLUDED.coordination ELSE chat_threads.coordination END,
-			root_message_id = CASE WHEN chat_threads.expires_at <= $19 THEN EXCLUDED.root_message_id ELSE chat_threads.root_message_id END,
-			project_id = CASE WHEN chat_threads.expires_at <= $19 THEN EXCLUDED.project_id ELSE chat_threads.project_id END,
-			created_at = CASE WHEN chat_threads.expires_at <= $19 THEN EXCLUDED.created_at ELSE chat_threads.created_at END,
+			feed_channel_id = CASE WHEN chat_threads.expires_at <= $18 THEN EXCLUDED.feed_channel_id ELSE chat_threads.feed_channel_id END,
+			feed_message_id = CASE WHEN chat_threads.expires_at <= $18 THEN EXCLUDED.feed_message_id ELSE chat_threads.feed_message_id END,
+			pinned_message_id = CASE WHEN chat_threads.expires_at <= $18 THEN EXCLUDED.pinned_message_id ELSE chat_threads.pinned_message_id END,
+			task_id = CASE WHEN chat_threads.expires_at <= $18 THEN EXCLUDED.task_id ELSE chat_threads.task_id END,
+			end_message_id = CASE WHEN chat_threads.expires_at <= $18 THEN EXCLUDED.end_message_id ELSE chat_threads.end_message_id END,
+			done_mentioned = CASE WHEN chat_threads.expires_at <= $18 THEN EXCLUDED.done_mentioned ELSE chat_threads.done_mentioned END,
+			root_message_id = CASE WHEN chat_threads.expires_at <= $18 THEN EXCLUDED.root_message_id ELSE chat_threads.root_message_id END,
+			project_id = CASE WHEN chat_threads.expires_at <= $18 THEN EXCLUDED.project_id ELSE chat_threads.project_id END,
+			created_at = CASE WHEN chat_threads.expires_at <= $18 THEN EXCLUDED.created_at ELSE chat_threads.created_at END,
 			updated_at = EXCLUDED.updated_at, expires_at = EXCLUDED.expires_at
-		WHERE chat_threads.expires_at <= $19 OR (chat_threads.channel_id = EXCLUDED.channel_id AND
+		WHERE chat_threads.expires_at <= $18 OR (chat_threads.channel_id = EXCLUDED.channel_id AND
 			chat_threads.thread_id = EXCLUDED.thread_id AND chat_threads.repository = EXCLUDED.repository AND
 			chat_threads.author_user_id = EXCLUDED.author_user_id AND chat_threads.filer_user_id = EXCLUDED.filer_user_id)`,
 		t.Provider, t.Workspace, t.Channel, t.Thread, t.RoomID, t.Repository, t.AuthorUser, t.FilerUser,
 		t.IsDM, t.FeedChannelID, t.FeedMessageID, t.PinnedMessageID, t.TaskID, t.EndMessageID, t.DoneMentioned,
-		t.Coordination, t.RootMessageID, t.ProjectID, now, now.Add(ChatThreadTTL))
+		t.RootMessageID, t.ProjectID, now, now.Add(ChatThreadTTL))
 	if err != nil {
 		return fmt.Errorf("store: upsert chat thread: %w", err)
 	}
@@ -132,11 +130,11 @@ func (s *Store) PatchChatThread(ctx context.Context, provider, workspace, roomID
 			feed_channel_id = COALESCE($4, feed_channel_id), feed_message_id = COALESCE($5, feed_message_id),
 			pinned_message_id = COALESCE($6, pinned_message_id), task_id = COALESCE($7, task_id),
 			end_message_id = COALESCE($8, end_message_id), done_mentioned = COALESCE($9, done_mentioned),
-			coordination = COALESCE($10, coordination), root_message_id = COALESCE($11, root_message_id),
-			project_id = COALESCE($12, project_id), updated_at = $13, expires_at = $14
-		WHERE provider = $1 AND workspace_id = $2 AND room_id = $3 AND expires_at > $13`,
+			root_message_id = COALESCE($10, root_message_id), project_id = COALESCE($11, project_id),
+			updated_at = $12, expires_at = $13
+		WHERE provider = $1 AND workspace_id = $2 AND room_id = $3 AND expires_at > $12`,
 		provider, workspace, roomID, p.FeedChannelID, p.FeedMessageID, p.PinnedMessageID, p.TaskID,
-		p.EndMessageID, p.DoneMentioned, p.Coordination, p.RootMessageID, p.ProjectID, now, now.Add(ChatThreadTTL))
+		p.EndMessageID, p.DoneMentioned, p.RootMessageID, p.ProjectID, now, now.Add(ChatThreadTTL))
 	if err != nil {
 		return false, fmt.Errorf("store: patch chat thread: %w", err)
 	}

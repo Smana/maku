@@ -102,9 +102,6 @@ data:
     {{- with $b.policyManagement }}
     policyManagement: {{- toYaml . | nindent 6 }}
     {{- end }}
-    {{- with $b.coordination }}
-    coordination: {{- toYaml . | nindent 6 }}
-    {{- end }}
     {{- with $b.capabilityAuditExport }}
     capabilityAuditExport: {{- toYaml . | nindent 6 }}
     {{- end }}

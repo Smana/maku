@@ -120,11 +120,6 @@ type NeedsIn struct {
 	GitHub     GitHubStanding // what only the server can resolve
 	Caller     Caller         // what the policy says, and how the caller reads the room
 	Now        time.Time
-	// Coordination is the room's family as this caller may read it, when the room is a coordination
-	// parent (coordinationview.NeedsOf); CoordinationStanding is the caller's standing in each
-	// visible child's repository.
-	Coordination         *CoordinationNeeds
-	CoordinationStanding map[string]GitHubStanding
 	// PRClosed and QuestionAnswered drop stale needs whose pull request merged/closed or whose
 	// question was answered elsewhere (phase G5).
 	PRClosed         bool
@@ -182,7 +177,7 @@ func Items(in NeedsIn) []Need {
 	if in.Caller.CanDecide {
 		out = append(out, approvalNeeds(in)...)
 	}
-	return append(out, coordinationNeeds(in)...)
+	return out
 }
 
 func isIssueAuthor(f *envelope.TaskFacts, login string) bool {
@@ -503,14 +498,12 @@ func failedChecks() map[string]bool {
 }
 
 // notRetried is what a person does about an escalation no retry answers, or "" for a reason a retry does:
-// the parent of an approved split only waits for its expiry once the family's cap is spent, an integration
-// check gets one attempt per manifest, and a leaked key is revoked, never run again.
+// the parent of an approved split only waits for its expiry once the family's cap is spent, and a leaked
+// key is revoked, never run again.
 func notRetried(reason string) string {
 	switch reason {
 	case "budget-family":
 		return "the parts that merged stay merged: open the rest of the work as a new issue, then close the room"
-	case "integration_pending":
-		return "this check runs once: a maintainer confirms the coordination's recovery in its parent room"
 	case "secret_scan_red":
 		return "a maintainer revokes the leaked key and closes the pull request; the factory does not retry"
 	}

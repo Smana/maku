@@ -501,19 +501,18 @@ func TestRolesMatchTheSpecTable(t *testing.T) {
 		roles  []string
 		action policy.Action
 	}{
-		"room_read":        {[]string{"implementer", "reviewer", "tester", "triager"}, policy.Read},
-		"room_post":        {[]string{"implementer", "reviewer", "tester", "triager"}, policy.Chat},
-		"room_progress":    {[]string{"implementer", "reviewer", "tester", "triager"}, policy.Chat},
-		"room_handoff":     {[]string{"implementer", "tester", "triager"}, policy.Chat},
-		"room_verdict":     {[]string{"reviewer"}, policy.Chat},
-		"room_judge":       {[]string{"implementer"}, policy.Chat},
-		"room_checks":      {[]string{"implementer"}, policy.Chat},
-		"room_integration": {[]string{"triager"}, policy.Chat},
-		"room_timings":     {[]string{"implementer", "reviewer", "tester", "triager"}, policy.Chat},
+		"room_read":     {[]string{"implementer", "reviewer", "tester", "triager"}, policy.Read},
+		"room_post":     {[]string{"implementer", "reviewer", "tester", "triager"}, policy.Chat},
+		"room_progress": {[]string{"implementer", "reviewer", "tester", "triager"}, policy.Chat},
+		"room_handoff":  {[]string{"implementer", "tester", "triager"}, policy.Chat},
+		"room_verdict":  {[]string{"reviewer"}, policy.Chat},
+		"room_judge":    {[]string{"implementer"}, policy.Chat},
+		"room_checks":   {[]string{"implementer"}, policy.Chat},
+		"room_timings":  {[]string{"implementer", "reviewer", "tester", "triager"}, policy.Chat},
 	}
 	got := tools(&memLog{})
 	for _, t2 := range got {
-		if (t2.Name == "room_judge" || t2.Name == "room_checks" || t2.Name == "room_integration" || t2.Name == "room_timings") != t2.HarnessOnly {
+		if (t2.Name == "room_judge" || t2.Name == "room_checks" || t2.Name == "room_timings") != t2.HarnessOnly {
 			t.Errorf("%s: HarnessOnly = %v", t2.Name, t2.HarnessOnly)
 		}
 	}
@@ -716,47 +715,6 @@ func TestJudgeVerdictIsAMessage(t *testing.T) {
 		`{"verdict":"met","reason":"x","evidence":["diff"],"usage":{"model":"a b"}}`,
 		`{"verdict":"met","reason":"x","evidence":["diff"],"usage":{"dollars":1}}`} {
 		if _, err := tool(tools(log), "room_judge").Call(t.Context(), impl, json.RawMessage(bad)); err == nil {
-			t.Errorf("accepted %s", bad)
-		}
-	}
-	if len(log.drafts) != 1 {
-		t.Fatalf("%d drafts", len(log.drafts))
-	}
-}
-
-// v4 MR10: the harness posts an integration run's one typed outcome through room_integration: a
-// bounded result with no text, which the factory reads only from the run it started.
-func TestIntegrationResultIsATypedMessage(t *testing.T) {
-	log := &memLog{}
-	triager := Caller{Run: runwatch.Run{ID: "7f3cq2xz", Room: "3kq7x2ma", Role: "triager"}}
-	hash := strings.Repeat("a", 64)
-	out, err := tool(tools(log), "room_integration").Call(t.Context(), triager,
-		json.RawMessage(`{"state":"passed","reason":"acceptance_passed","manifestHash":"`+hash+`"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := json.Marshal(out); string(b) != `{"seq":1}` {
-		t.Fatalf("result = %s", b)
-	}
-	d := log.drafts[0]
-	if err := d.Validate(); err != nil {
-		t.Fatalf("the store would refuse the draft: %v", err)
-	}
-	var p envelope.MessagePayload
-	_ = json.Unmarshal(d.Payload, &p)
-	if p.Kind != envelope.KindIntegrationResult || p.Integration == nil ||
-		*p.Integration != (envelope.IntegrationResult{State: "passed", Reason: "acceptance_passed", ManifestHash: hash}) ||
-		p.Delivery != envelope.DeliveryNone || d.Actor.ID != "agent:7f3cq2xz" || d.Origin != envelope.OriginClient {
-		t.Fatalf("draft %+v payload %+v", d, p)
-	}
-	for _, bad := range []string{
-		`{"state":"pending","reason":"x","manifestHash":"` + hash + `"}`,
-		`{"state":"passed","reason":"Acceptance passed!","manifestHash":"` + hash + `"}`,
-		`{"state":"passed","reason":"acceptance_passed","manifestHash":"abc"}`,
-		`{"state":"passed","reason":"acceptance_passed"}`,
-		`{"state":"passed","reason":"acceptance_passed","manifestHash":"` + hash + `","text":"all good"}`,
-	} {
-		if _, err := tool(tools(log), "room_integration").Call(t.Context(), triager, json.RawMessage(bad)); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
 	}

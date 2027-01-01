@@ -76,7 +76,7 @@ broker:
     mode: oidc
     # issuer, jwksURL, clientIDFile, projectIDFile, origin, groups, access ... (internal/config)
     # mcp: {enabled, direct: {enabled}, start: {default: true, except: []}, sponsored: [{name, clientIDFile, repositories}]} serves /mcp.
-    # sponsored[].repositories bounds chat project reads and coordination children (empty fails closed).
+    # sponsored[].repositories bounds chat project reads (empty fails closed).
     # projects: {enabled: true} serves the Projects view (docs/concepts/projects.md) in either
     # mode. Under the umbrella chart, global.projects.label turns it on; false here wins.
   # Consolidated chat providers (human.chat).
@@ -318,10 +318,8 @@ broker:
   # strictly, so a misspelt key fails the rollout (internal/config). Unset, nothing renders.
   #   suspend: {enabled: true, after: 5m}     the warm-sandbox suspend of an idle attended run
   #   policyManagement: {stage: ...}          the factory's merge-policy stage (merge-policies.md)
-  #   coordination: {mode: plan}              the factory's multi-repository switch
   suspend: {}
   policyManagement: {}
-  coordination: {}
   capabilityAuditExport: {}
   # The room-event subscribers (docs/operations/factory.md#webhooks): each entry is the broker's own
   # (name, network, url, events, secretFile, repositories, generation), plus three chart keys:

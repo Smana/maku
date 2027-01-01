@@ -18,7 +18,7 @@ import (
 
 // The chat thread bindings (v5 §1.2, Q7): which provider thread (or DM) a room's task is narrated
 // in, kept in Postgres rather than an adapter's ConfigMap. A row is one room's: a thread hosts
-// several rooms (a wholePlans plan's secondary rooms, a coordination family, ruling R-B2), and a
+// several rooms (a wholePlans plan's secondary rooms, ruling R-B2), and a
 // room is bound to its thread at its first write. Every read and write is scoped to the
 // caller's configured (provider, workspace), taken from its sponsored principal and never from the
 // request: a body that names a workspace is refused as an unknown field.
@@ -60,12 +60,11 @@ type chatThreadIn struct {
 }
 
 // chatThreadOut is one binding as the routes answer it: the room's per-thread state (its end line,
-// whether its done notification mentioned, a coordination parent's marker) when set.
+// whether its done notification mentioned) when set.
 type chatThreadOut struct {
 	chatThreadIn
 	EndMessage    string    `json:"endMessage,omitempty"`
 	DoneMentioned bool      `json:"doneMentioned,omitempty"`
-	Coordination  string    `json:"coordination,omitempty"`
 	IsDM          bool      `json:"isDM"`
 	ExpiresAt     time.Time `json:"expiresAt"`
 }
@@ -76,7 +75,7 @@ func chatThreadOutOf(t store.ChatThread) chatThreadOut {
 		Author: t.AuthorUser, Filer: t.FilerUser, FeedChannel: t.FeedChannelID, FeedMessage: t.FeedMessageID,
 		PinnedMessage: t.PinnedMessageID, TaskID: t.TaskID, RootMessageID: t.RootMessageID, ProjectID: t.ProjectID},
 		EndMessage: t.EndMessageID, DoneMentioned: t.DoneMentioned,
-		Coordination: t.Coordination, IsDM: t.IsDM, ExpiresAt: t.ExpiresAt}
+		IsDM: t.IsDM, ExpiresAt: t.ExpiresAt}
 }
 
 // chatThreadPatch is PATCH /api/chat/threads/{room}'s body: the fields it sets, absent ones kept.
@@ -87,7 +86,6 @@ type chatThreadPatch struct {
 	TaskID        *string `json:"taskID,omitempty"`
 	EndMessage    *string `json:"endMessage,omitempty"`
 	DoneMentioned *bool   `json:"doneMentioned,omitempty"`
-	Coordination  *string `json:"coordination,omitempty"`
 	RootMessageID *string `json:"rootMessageId,omitempty"`
 	ProjectID     *string `json:"projectId,omitempty"`
 }
@@ -202,8 +200,8 @@ func (s *Server) chatThreadPut(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// chatThreadPatch is PATCH /api/chat/threads/{room}: set the feed, pinned message, task, end line,
-// done mention or coordination marker of the caller's binding of that room, refreshing its expiry.
+// chatThreadPatch is PATCH /api/chat/threads/{room}: set the feed, pinned message, task, end line or
+// done mention of the caller's binding of that room, refreshing its expiry.
 func (s *Server) chatThreadPatch(w http.ResponseWriter, r *http.Request) {
 	_, cfg, ok := s.chatCaller(w, r)
 	if !ok {
@@ -217,7 +215,7 @@ func (s *Server) chatThreadPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	found, err := s.ChatThreads.PatchChatThread(r.Context(), cfg.Name, cfg.WorkspaceID, room,
 		store.ChatThreadPatch{FeedChannelID: in.FeedChannel, FeedMessageID: in.FeedMessage, PinnedMessageID: in.PinnedMessage,
-			TaskID: in.TaskID, EndMessageID: in.EndMessage, DoneMentioned: in.DoneMentioned, Coordination: in.Coordination,
+			TaskID: in.TaskID, EndMessageID: in.EndMessage, DoneMentioned: in.DoneMentioned,
 			RootMessageID: in.RootMessageID, ProjectID: in.ProjectID}, s.now())
 	switch {
 	case err != nil:
@@ -262,7 +260,7 @@ func chatThreadShapedIn(provider string, in chatThreadIn) bool {
 }
 
 // chatPatchShaped is chatThreadShapedIn for the fields a patch sets; an empty value clears one. The
-// end line is a message id; the coordination marker an opaque token of the chat id charset.
+// end line is a message id.
 func chatPatchShaped(provider string, in chatThreadPatch) bool {
 	ok := func(p *string, shaped func(string) bool) bool { return p == nil || *p == "" || shaped(*p) }
 	return ok(in.FeedChannel, func(v string) bool { return chatChannelShaped(provider, v) }) &&
@@ -270,7 +268,6 @@ func chatPatchShaped(provider string, in chatThreadPatch) bool {
 		ok(in.PinnedMessage, func(v string) bool { return chatThreadShaped(provider, v) }) &&
 		ok(in.TaskID, envelope.ValidID) &&
 		ok(in.EndMessage, func(v string) bool { return chatThreadShaped(provider, v) }) &&
-		ok(in.Coordination, chatIDRE.MatchString) &&
 		ok(in.RootMessageID, func(v string) bool { return chatThreadShaped(provider, v) }) &&
 		ok(in.ProjectID, envelope.ValidID)
 }

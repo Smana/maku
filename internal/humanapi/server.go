@@ -172,9 +172,6 @@ type Server struct {
 	WholePlans *bool
 	Identity   *ghidentity.Resolver
 	Access     *repoaccess.Checker
-	// CoordinationViews reads coordination parents' views (v4 MR13); nil while coordination is
-	// off, which serves no coordination route and attaches no family to a summary.
-	CoordinationViews CoordinationViews
 	// Projects reads the factory's Project objects (human.projects.enabled). Nil while the
 	// Projects view is off: no project route, no page, and no chip on a room.
 	Projects Projects
@@ -195,13 +192,9 @@ type Server struct {
 	// comments. Nil refuses mark-read as unavailable and omits mention inbox items.
 	Mentions MentionStore
 	// SponsoredRepositories is each sponsored principal's repository upper bound, keyed by its
-	// principal id system:<name> (human.mcp.sponsored[].repositories): the only reach it has into
-	// a family's children.
+	// principal id system:<name> (human.mcp.sponsored[].repositories).
 	SponsoredRepositories map[string]map[string]bool
-	// CoordinationWrites forwards a parent's draft and confirmations to the factory with the
-	// caller's own token; nil serves neither route. Only beside CoordinationViews.
-	CoordinationWrites CoordinationGateway
-	Logger             *slog.Logger
+	Logger                *slog.Logger
 	// Dashboards are the room page's link templates (human.dashboards), served on GET
 	// /api/roomctl; none shows no group.
 	Dashboards []Dashboard
@@ -271,9 +264,6 @@ type Server struct {
 	// Intents is human.chat.intents: intent_classify, the Slack App's read-only classification of a
 	// thread reply (natural-language intents). Nil is the switch off: the tool is on no list.
 	Intents *IntentClassifier
-	// Coordination is coordination_plan (v4 MR4): listed beside the planner while its mode is not
-	// off. Nil, or off, lists nothing.
-	Coordination *CoordinationPlanner
 	// Catalogue reads what a repository offers at intake from the factory (classes_list and the
 	// settings pages' Profiles row). Nil lists no classes_list and leaves the pages without it.
 	Catalogue *CatalogueCache
@@ -470,15 +460,6 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/rooms/{id}/resume", s.roomResumeRoute)
 	if s.Capabilities != nil {
 		mux.HandleFunc("POST /api/rooms/{id}/capabilities", s.noMCPApproval(s.roomCapabilityRoute))
-	}
-	if s.CoordinationViews != nil { // coordination off registers no route (MR16)
-		mux.HandleFunc("GET /api/coordinations/{task}", s.coordinationRoute)
-		mux.HandleFunc("GET /api/coordinations/{task}/checkout", s.coordinationCheckoutRoute)
-		if s.CoordinationWrites != nil { // the factory's coordination routes, forwarded (v4 MR4, MR5)
-			mux.HandleFunc("PUT /api/coordinations/{task}/draft", s.coordinationDraftRoute)
-			mux.HandleFunc("POST /api/coordinations/{task}/confirmations", s.noMCPApproval(s.coordinationConfirmRoute))
-			mux.HandleFunc("POST /api/coordinations/{task}/recovery", s.coordinationRecoverRoute)
-		}
 	}
 	mux.HandleFunc("GET /api/rooms/{id}/events", s.roomEvents)
 	mux.HandleFunc("GET /api/rooms/{id}/rules", s.roomRules)

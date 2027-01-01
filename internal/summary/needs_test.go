@@ -619,8 +619,8 @@ func TestEveryEscalationAsksAMaintainer(t *testing.T) {
 	}
 }
 
-// The factory reads no retry of a split whose family spent its cap, nor of a coordination's integration
-// check, and says it does not retry a leaked key: those needs name what a person does instead.
+// The factory reads no retry of a split whose family spent its cap, and says it does not retry a leaked
+// key: those needs name what a person does instead.
 func TestARecoveryOffersOnlyWhatTheFactoryAccepts(t *testing.T) {
 	need := func(reason string, issue *envelope.IssueFact) summary.Need {
 		t.Helper()
@@ -634,9 +634,8 @@ func TestARecoveryOffersOnlyWhatTheFactoryAccepts(t *testing.T) {
 	}
 	issue := &envelope.IssueFact{Number: 55, URL: "https://github.com/o/r/issues/55"}
 	for reason, want := range map[string]string{
-		"budget-family":       "open the rest of the work as a new issue",
-		"secret_scan_red":     "revokes the leaked key",
-		"integration_pending": "parent room",
+		"budget-family":   "open the rest of the work as a new issue",
+		"secret_scan_red": "revokes the leaked key",
 	} {
 		n := need(reason, issue)
 		if n.Act != "" || !n.RetryHeld || n.Deeper != nil || n.Action.Kind != "close" || !strings.Contains(n.What, want) || strings.Contains(n.What, "/factory retry") {
