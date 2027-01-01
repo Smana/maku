@@ -40,6 +40,7 @@ import (
 	"github.com/Smana/maku/internal/hardening"
 	"github.com/Smana/maku/internal/harness"
 	"github.com/Smana/maku/internal/policy"
+	"github.com/Smana/maku/internal/projectstart"
 	"github.com/Smana/maku/internal/tlsreload"
 )
 
@@ -296,7 +297,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc(CancelRoute, s.cancelTask)
 	// Projects, phase 3: a 404 while projects.label is unset, evaluated per request, so a label
 	// turned off refuses at once even though its Project objects are still in the cluster.
-	mux.HandleFunc(ProjectMemberRoute, gate(func(c *config.Config) bool { return c.Projects.Enabled() }, s.linkProjectMember))
+	projectsOn := func(c *config.Config) bool { return c.Projects.Enabled() }
+	mux.HandleFunc(ProjectMemberRoute, gate(projectsOn, s.linkProjectMember))
+	mux.HandleFunc(ProjectStartRoute, gate(projectsOn, s.startProject))
+	mux.HandleFunc(ProjectAddRoute, gate(projectsOn, s.addToProject))
+	mux.HandleFunc(ProjectPauseRoute, gate(projectsOn, s.controlProject("pause", projectstart.Pause)))
+	mux.HandleFunc(ProjectResumeRoute, gate(projectsOn, s.controlProject("resume", func(pr *factoryv1.Project, _ string, _ time.Time) { projectstart.Resume(pr) })))
+	mux.HandleFunc(ProjectStopRoute, gate(projectsOn, s.controlProject("stop", projectstart.Stop)))
 	mux.HandleFunc(ApproveRoute, s.approveTask)
 	// RA11, D4: a 404 until an internal principal may send verdicts.
 	mux.HandleFunc("POST /v1/tasks/{task}/verification", gate(s.anyVerifies, s.recordVerification))

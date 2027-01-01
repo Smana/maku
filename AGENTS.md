@@ -244,7 +244,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Out | `internal/factory/skillremove` | a `skill: remove` request's pull request: one commit deleting `.agents/skills/<name>/` on `maku/skill-remove-<name>`, no model, no run; reused when open, refused on a leftover branch, held for a human |
 | Out | `internal/factory/applier` | hardening H2's safe-output applier: checks each `output_requested` and applies it as the publisher (the agents App, its token from `PublisherTokens`, the minter's) or the factory App, answered exactly once; not started until `enforceOutputs` exists |
 | Ops | `internal/factory/meter`, `internal/factory/fmetrics`, `internal/factory/tracing` | the run meter; the §7 metrics; one root span per task |
-| API | `internal/factory/api` | the run-request API, `POST /v1/runs` (the chart's `api` port, `:8082`; TLS 1.3 with `api.tls`) |
+| API | `internal/factory/api` | the run-request API, `POST /v1/runs` (the chart's `api` port, `:8082`; TLS 1.3 with `api.tls`), and what a person does with a task or with a project that runs: a Start is recorded here (`project_acts.go`), and nowhere else |
 
 ## Seams
 

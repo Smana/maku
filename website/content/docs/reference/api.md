@@ -1932,6 +1932,35 @@ issue. When the task asks about a dropped issue, a discard also discards the tas
 never takes a person's own token. A task whose issue is deleted on GitHub (`404` or `410` on a
 probe at most every 5 minutes) ends on its own, reason `issue_deleted`.
 
+### `POST /v1/projects/{project}/start`, `/add`, `/pause`, `/resume` and `/stop` {#post-v1projectsprojectstart}
+
+What a person does with a [project]({{< relref "/docs/concepts/projects.md" >}}) that runs. Served on the same port while
+`projects.label` is set (otherwise `404`), for a person's own token only (`403 human_only`). Each writes the
+[project's record]({{< relref "/docs/reference/project-crd.md#the-record" >}}) and answers `200` with no body. The factory's
+next pass over the project puts the labels and the comment on GitHub.
+
+| Route | Body | What it does | Who may |
+|---|---|---|---|
+| `/start` | `{issues: [{repository, issue}], amountMicroUSD}`: what the person saw | Records one Start of these issues, for this amount | Who may start tasks in every repository it names |
+| `/add` | `{amountMicroUSD, approvedMicroUSD}`: how much more, and the amount the person saw approved | Adds to the amount of a project that has a Start | Who may start tasks in the umbrella's repository |
+| `/pause`, `/resume` | `{}` | Holds back whatever has not started, until it is resumed. Running tasks go on | The same |
+| `/stop` | `{}` | Ends every Start. What was left of the amount is gone, and an issue that has not started needs another Start. Running tasks go on | The same |
+
+Who may start tasks in a repository is its `access.start`, with write on GitHub, checked for the person's linked login.
+
+Pressing twice changes nothing. `/start` adds nothing while an earlier Start, whoever pressed it, still speaks for every
+issue it names; one whose task ended with its work not done needs another Start. `/add` adds nothing when the amount
+approved is already the sum of its two numbers. When the project is no longer what the person saw (other issues are left
+to start in the repositories named, or for another amount), nothing is recorded and the answer is `409 project_changed`.
+
+| | |
+|---|---|
+| `400` | `bad_json`; `bad_start` (no issue, no amount, or a name or number that is none); `bad_amount` (not above 0, or above $1,000,000) |
+| `401`, `403` | `unauthenticated`; `human_only`, `not_linked`, `may_not_start`, `private_code_unacknowledged` (a Start only) |
+| `404` | `project_unknown`: there is none, or the person may not read its umbrella's repository |
+| `409` | `project_changed`; `project_paused` (a Start of a paused project), `project_closed` (a Start or Add on a project whose umbrella issue is closed); `project_full` (100 Starts and added amounts) |
+| `503` | `kill_switch`, `meter_unpriced` (without `meter.prices` a Start's amount cannot be counted), `link_unverified`, `access_unverified`, `projects_unavailable` |
+
 ### `POST /v1/tasks/{task}/verification`
 
 An internal principal with `verification: true` says whether the fix of its own proposal held. It serves

@@ -8,7 +8,7 @@ diataxis: reference
 `projects.maku.ogenki.io/v1alpha1`, namespaced, short name `proj`. The factory's leader creates
 one `Project` for each open issue that carries `projects.label`
 ([the config file]({{< relref "/docs/reference/config.md" >}})) in a repository it serves and owns,
-refreshes it every `poll.projects`, and deletes it. Nobody else writes it. Source:
+refreshes it every `poll.projects`, and deletes it. Nothing but the factory writes it. Source:
 `api/factory/v1alpha1/project_types.go`.
 
 Membership is read from GitHub's sub-issues, and the order from their "blocked by" links, on every
@@ -104,7 +104,8 @@ Fixed at creation: another issue is another `Project`.
 
 ### The record
 
-Only the record proves that an issue was started: a label, a comment or an issue's text never does.
+What people decided, written by [the factory's API]({{< relref "/docs/reference/api.md#post-v1projectsprojectstart" >}}). Only the
+record proves that an issue was started: a label, a comment or an issue's text never does.
 
 | Field | Meaning |
 |---|---|

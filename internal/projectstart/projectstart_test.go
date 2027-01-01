@@ -140,6 +140,33 @@ func TestCovering(t *testing.T) {
 	}
 }
 
+// A Start pressed twice adds nothing the second time.
+func TestStarted(t *testing.T) {
+	p := seen(member(1), member(2), member(3))
+	Resume(p)
+	Stop(p, "sam", t0)
+	if p.Status.Record != nil || Started(p, issues(1)) {
+		t.Fatalf("a project nobody started: record %+v", p.Status.Record)
+	}
+	start := Begin(p, "sam", t0, issues(1, 2, 9), 15*usd)
+	check := func(when string, want bool, ns ...int32) {
+		t.Helper()
+		if got := Started(p, issues(ns...)); got != want {
+			t.Errorf("%s, %v started = %t", when, ns, got)
+		}
+	}
+	check("after a Start", true, 1, 2)
+	check("after a Start", true, 2)
+	check("after a Start", true, 9) // the umbrella does not list it
+	check("after a Start", false, 1, 3)
+	p.Status.Members[0].Tasks = []v1alpha1.ProjectTask{{Name: "aaaaaaaa", Ended: true, Start: &start.At}}
+	check("once the task on #1 ended, its work not done", false, 1, 2)
+	check("once the task on #1 ended, its work not done", true, 2)
+	Stop(p, "ana", t0.Add(time.Minute))
+	check("once stopped", false, 2)
+	check("once stopped", false, 9)
+}
+
 // What the next Start covers: an issue with work left that nobody works on. Issue 1 is the one asked about.
 func TestStartable(t *testing.T) {
 	row := func(edit func(*v1alpha1.ProjectTask)) v1alpha1.ProjectTask {

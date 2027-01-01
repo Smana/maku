@@ -160,7 +160,7 @@ func newActEnv(t *testing.T, objs ...client.Object) *actEnv {
 	_ = factoryv1.AddToScheme(sch)
 
 	cl := fake.NewClientBuilder().WithScheme(sch).
-		WithStatusSubresource(&factoryv1.Task{}, &roomv1.Room{}).
+		WithStatusSubresource(&factoryv1.Task{}, &roomv1.Room{}, &factoryv1.Project{}).
 		WithObjects(objs...).Build()
 	if err := ledger.StampMeter(t.Context(), cl, "agent-system", actNow, time.Hour); err != nil {
 		t.Fatal(err)

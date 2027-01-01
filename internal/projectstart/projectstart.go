@@ -48,11 +48,18 @@ func Pause(p *v1alpha1.Project, by string, now time.Time) {
 }
 
 // Resume ends a pause.
-func Resume(p *v1alpha1.Project) { recordOf(p).Paused = nil }
+func Resume(p *v1alpha1.Project) {
+	if rec := p.Status.Record; rec != nil {
+		rec.Paused = nil
+	}
+}
 
 // Stop ends every Start of p: an issue that has not started needs another one. Running work goes on.
 func Stop(p *v1alpha1.Project, by string, now time.Time) {
-	rec := recordOf(p)
+	rec := p.Status.Record
+	if rec == nil {
+		return
+	}
 	for i := range rec.Starts {
 		if rec.Starts[i].Stopped == nil {
 			rec.Starts[i].Stopped = act(by, now)
@@ -142,6 +149,21 @@ func speaks(p *v1alpha1.Project, m *v1alpha1.ProjectMember) *v1alpha1.ProjectSta
 		return nil
 	}
 	return start
+}
+
+// Started reports whether p's Starts speak for every one of issues already, so that one more would only add money.
+// The Start that names an issue speaks for it too when the umbrella does not list it: it was taken out since, or no
+// pass has read it yet.
+func Started(p *v1alpha1.Project, issues []v1alpha1.ProjectStartIssue) bool {
+	return !slices.ContainsFunc(issues, func(is v1alpha1.ProjectStartIssue) bool {
+		i := slices.IndexFunc(p.Status.Members, func(m v1alpha1.ProjectMember) bool {
+			return m.Issue == is.Issue && strings.EqualFold(m.Repository, is.Repository)
+		})
+		if i < 0 {
+			return Covering(p.Status.Record, is.Repository, is.Issue) == nil
+		}
+		return speaks(p, &p.Status.Members[i]) == nil
+	})
 }
 
 // Due are the issues of p whose start label is still to be put on, in the project's order: a Start covers them and has
