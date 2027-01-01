@@ -16,9 +16,10 @@ import (
 const subIssuesPage = `[
  {"number": 413, "title": "Add the claim", "html_url": "https://github.com/owner/repo/issues/413", "state": "open",
   "repository_url": "https://api.github.com/repos/owner/repo", "updated_at": "2026-12-01T10:00:00Z",
-  "labels": [{"name": "maku/project"}], "sub_issues_summary": {"total": 2, "completed": 1, "percent_completed": 50}},
+  "labels": [{"name": "maku/project"}], "sub_issues_summary": {"total": 2, "completed": 1, "percent_completed": 50},
+  "node_id": "I_413", "issue_dependencies_summary": {"blocked_by": 1, "blocking": 0, "total_blocked_by": 3, "total_blocking": 0}},
  {"number": 7, "title": "Tenant login", "html_url": "https://github.com/owner/web/issues/7", "state": "closed", "state_reason": "COMPLETED",
-  "repository_url": "https://api.github.com/repos/owner/web", "updated_at": "2026-12-02T10:00:00Z"},
+  "repository_url": "https://api.github.com/repos/owner/web", "updated_at": "2026-12-02T10:00:00Z", "closed_at": "2026-12-02T09:00:00Z"},
  {"number": 9, "title": "A pull request", "state": "open", "pull_request": {"url": "https://api.github.com/repos/owner/repo/pulls/9"}},
  {"number": 10, "title": "No repository_url", "state": "open", "sub_issues_summary": {"total": 0}}
 ]`
@@ -47,9 +48,9 @@ func TestSubIssuesListsOnceThenRevalidates(t *testing.T) {
 
 	want := []SubIssue{
 		{Repository: "owner/repo", Number: 413, Title: "Add the claim", URL: "https://github.com/owner/repo/issues/413", State: "open",
-			Labels: []string{"maku/project"}, Children: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+			Labels: []string{"maku/project"}, Children: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), NodeID: "I_413", Blockers: 3},
 		{Repository: "owner/web", Number: 7, Title: "Tenant login", URL: "https://github.com/owner/web/issues/7", State: "closed",
-			StateReason: "completed", Children: -1, UpdatedAt: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)},
+			StateReason: "completed", Children: -1, UpdatedAt: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC), ClosedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)},
 		{Repository: "owner/repo", Number: 10, Title: "No repository_url", State: "open", Children: 0},
 	}
 	for pass := 1; pass <= 2; pass++ {
@@ -58,7 +59,7 @@ func TestSubIssuesListsOnceThenRevalidates(t *testing.T) {
 			t.Fatalf("pass %d: %v", pass, err)
 		}
 		for i := range got {
-			got[i].UpdatedAt = got[i].UpdatedAt.UTC()
+			got[i].UpdatedAt, got[i].ClosedAt = got[i].UpdatedAt.UTC(), got[i].ClosedAt.UTC()
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("pass %d:\n got %+v\nwant %+v", pass, got, want)
@@ -157,6 +158,47 @@ func TestLinkedPullRequests(t *testing.T) {
 	}
 	if _, err := g.LinkedPullRequests(t.Context(), 0); err == nil {
 		t.Fatal("issue 0 is refused before any request")
+	}
+}
+
+// One read answers for many issues, at any depth of a tree: what their "blocked by" links name, in the links'
+// order, and what became of each. An issue that nothing blocks is left out.
+func TestBlockers(t *testing.T) {
+	var body string
+	by := func(repo string, number int, state string, reason, closedAt any) map[string]any {
+		return map[string]any{"number": number, "state": state, "stateReason": reason, "closedAt": closedAt, "repository": map[string]any{"nameWithOwner": repo}}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /graphql", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"nodes": []any{
+			map[string]any{"id": "I_7", "blockedBy": map[string]any{"nodes": []any{
+				by("owner/repo", 413, "OPEN", nil, nil), by("owner/web", 12, "CLOSED", "NOT_PLANNED", "2026-12-02T10:00:00Z"),
+			}}},
+			map[string]any{"id": "I_8", "blockedBy": map[string]any{"nodes": []any{}}},
+		}}})
+	})
+	g := connectToMux(t, mux)
+	got, err := g.Blockers(t.Context(), []string{"I_7", "I_8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]Blocker{"I_7": {
+		{Repository: "owner/repo", Number: 413, State: "open"},
+		{Repository: "owner/web", Number: 12, State: "closed", StateReason: "not_planned", ClosedAt: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	for _, part := range []string{"$ids:[ID!]!", "nodes(ids: $ids)", "... on Issue", "blockedBy(first: 50)", `"ids":["I_7","I_8"]`} {
+		if !strings.Contains(body, part) {
+			t.Errorf("the query lacks %q: %s", part, body)
+		}
+	}
+	body = ""
+	if got, err := g.Blockers(t.Context(), nil); err != nil || got != nil || body != "" {
+		t.Errorf("no issue asks GitHub nothing: %v, %v, %q", got, err, body)
 	}
 }
 

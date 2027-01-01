@@ -16,6 +16,7 @@ func TestFakeSubIssuesAndLinkedPRs(t *testing.T) {
 	f := NewFake()
 	f.SetSubIssues(412, forge.SubIssue{Repository: "acme/platform", Number: 413, State: "open"})
 	f.SetLinkedPRs(413, forge.LinkedPR{Repository: "acme/platform", Number: 431, State: "merged"})
+	f.SetBlockers("I_413", forge.Blocker{Repository: "acme/web", Number: 7, State: "open"})
 
 	subs, err := f.SubIssues(ctx, 412)
 	if err != nil || len(subs) != 1 || subs[0].Number != 413 {
@@ -28,19 +29,27 @@ func TestFakeSubIssuesAndLinkedPRs(t *testing.T) {
 	if err != nil || len(prs) != 1 || prs[0].State != "merged" {
 		t.Fatalf("LinkedPullRequests = %+v, %v", prs, err)
 	}
-	if want := []string{"sub-issues 412", "sub-issues 999", "linked-prs 413"}; !slices.Equal(f.Calls(), want) {
+	by, err := f.Blockers(ctx, []string{"I_413", "I_414"})
+	if err != nil || len(by) != 1 || by["I_413"][0].Number != 7 {
+		t.Fatalf("Blockers = %+v, %v", by, err)
+	}
+	if want := []string{"sub-issues 412", "sub-issues 999", "linked-prs 413", "blockers I_413 I_414"}; !slices.Equal(f.Calls(), want) {
 		t.Fatalf("Calls = %q, want %q", f.Calls(), want)
 	}
 
 	down := errors.New("github is down")
 	f.FailSubIssueLists(down)
 	f.FailLinkedPRs(down)
+	f.FailBlockers(down)
 	f.FailLabeled(down)
 	if _, err := f.SubIssues(ctx, 412); !errors.Is(err, down) {
 		t.Fatalf("SubIssues err = %v", err)
 	}
 	if _, err := f.LinkedPullRequests(ctx, 413); !errors.Is(err, down) {
 		t.Fatalf("LinkedPullRequests err = %v", err)
+	}
+	if _, err := f.Blockers(ctx, []string{"I_413"}); !errors.Is(err, down) {
+		t.Fatalf("Blockers err = %v", err)
 	}
 	if _, err := f.Labeled(ctx, "maku/project"); !errors.Is(err, down) {
 		t.Fatalf("Labeled err = %v", err)

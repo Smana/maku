@@ -38,6 +38,8 @@ type Fake struct {
 	labeledErr      error
 	subIssues       map[int][]forge.SubIssue
 	subListErr      error
+	blockers        map[string][]forge.Blocker
+	blockersErr     error
 	linked          map[int][]forge.LinkedPR
 	linkedErr       error
 	events          map[int][]forge.LabelEvent
