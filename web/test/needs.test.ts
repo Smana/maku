@@ -526,41 +526,39 @@ describe("a need's one action", () => {
   };
 
   it("ends every card in an action: a control, a link out, or a line saying why there is none", async () => {
-    const { cards } = await draw({ hands: { openSession: () => {}, focusCoordination: () => {} }, driver: true });
+    const { cards } = await draw({ hands: { openSession: () => {} }, driver: true });
     expect(cards).toHaveLength(NEED_FIXTURES.length);
     for (const c of cards) expect(c.querySelector(".need-act button, .need-act a.need-go, .need-act .need-where"), c.dataset.kind).not.toBeNull();
   });
   it("links the GitHub kinds out, as a button-shaped link, and says where it happens", async () => {
     const { act } = await draw();
-    for (const [i, href] of [[0, "https://github.com/o/r/issues/2238"], [2, "https://github.com/o/r/issues/3"], [3, "https://github.com/o/r/pull/2760"],
-      [4, "https://github.com/o/r/pull/77"], [5, "https://github.com/o/r/pull/77"]] as const) {
+    for (const [i, href] of [[0, "https://github.com/o/r/issues/2238"], [1, "https://github.com/o/r/issues/3"], [2, "https://github.com/o/r/pull/2760"],
+      [3, "https://github.com/o/r/pull/77"], [4, "https://github.com/o/r/pull/77"]] as const) {
       const a = act(i).querySelector<HTMLAnchorElement>("a.need-go")!;
       expect(a.getAttribute("href")).toBe(href);
       expect([a.target, a.rel]).toEqual(["_blank", "noopener noreferrer"]);
       expect(a.getAttribute("aria-label")).toMatch(/\(opens in a new tab\)$/);
       expect(act(i).querySelector(".need-where")?.textContent).toMatch(/ on GitHub[.:]/);
     }
-    expect(act(3).textContent).toContain("Approve the head on the pull request ↗");
-    expect(act(3).textContent).toContain("the merge gate reads the approval there");
+    expect(act(2).textContent).toContain("Approve the head on the pull request ↗");
+    expect(act(2).textContent).toContain("the merge gate reads the approval there");
   });
   it("hands the driver back in one press, for the driver", async () => {
     const { act, sent } = await draw({ driver: true });
-    const b = act(7).querySelector<HTMLButtonElement>("button")!;
+    const b = act(6).querySelector<HTMLButtonElement>("button")!;
     expect(b.textContent).toBe("Hand the driver back to the factory");
     b.click();
     expect(sent.at(-1)).toMatchObject({ type: "act", action: { kind: "driver_give", to: "system:factory" } });
-    expect(act(8).querySelector("button")).toBeNull(); // a busy room: nothing to press
-    expect(act(8).textContent).toMatch(/starts when the other run in the room ends/);
+    expect(act(7).querySelector("button")).toBeNull(); // a busy room: nothing to press
+    expect(act(7).textContent).toMatch(/starts when the other run in the room ends/);
   });
-  it("takes a viewer who does not drive to Session › Driver, a recovery to the close button, a plan to the coordination panel", async () => {
+  it("takes a viewer who does not drive to Session › Driver, and a recovery to the close button", async () => {
     const went: string[] = [];
-    const { act } = await draw({ hands: { openSession: (to) => went.push(to), focusCoordination: () => went.push("coordination") } });
-    act(7).querySelector<HTMLButtonElement>("button")!.click();
-    act(6).querySelector<HTMLButtonElement>('button[data-act="need-close"]')!.click();
-    act(1).querySelector<HTMLButtonElement>("button")!.click();
-    expect(went).toEqual(["driver", "close", "coordination"]);
-    expect(act(6).querySelector("a.need-go")).toBeNull();
-    expect(act(1).querySelector("button")?.textContent).toBe("Confirm");
+    const { act } = await draw({ hands: { openSession: (to) => went.push(to) } });
+    act(6).querySelector<HTMLButtonElement>("button")!.click();
+    act(5).querySelector<HTMLButtonElement>('button[data-act="need-close"]')!.click();
+    expect(went).toEqual(["driver", "close"]);
+    expect(act(5).querySelector("a.need-go")).toBeNull();
   });
   it("a maintainer's recovery card offers both retries on the page behind confirm, and drops the GitHub comment link", () => {
     const retries: boolean[] = [];
@@ -657,7 +655,7 @@ describe("a need's one action", () => {
 
   // One card, one question, one blue answer; pink is for an act that loses something.
   it("asks a question, with one primary answer and no pink one, on every kind it can answer here", async () => {
-    const hands: NeedHands = { openSession() {}, focusCoordination() {}, focusCapability() {}, openTeam() {}, retry() {}, answer() {}, split() {}, plan() {} };
+    const hands: NeedHands = { openSession() {}, focusCapability() {}, openTeam() {}, retry() {}, answer() {}, split() {}, plan() {} };
     const items = [...NEED_FIXTURES, { kind: "recovery", id: "r", what: "w", deeper: { workflow: "careful" } }, { kind: "question", act: "answer", id: "q", what: "w" },
       { kind: "plan_confirmation", act: "split", id: "s", what: "w" }, { kind: "plan_review", act: "plan", id: "p", what: "w" }, { kind: "mention", id: "m", what: "w" },
       { kind: "capability_approval", id: "c", what: "w" }];
@@ -715,16 +713,16 @@ describe("a need's one action", () => {
     expect(left({ run: null, spend: { usedMicroUSD: 0, limitMicroUSD: 5_100_000 } })).toBe(5_100_000);
   });
   it("never links a need back to the room page it sits on", async () => {
-    const { root } = await draw({ hands: { openSession: () => {}, focusCoordination: () => {} } });
+    const { root } = await draw({ hands: { openSession: () => {} } });
     expect([...root.querySelectorAll("a")].map((a) => a.getAttribute("href")).filter((h) => h?.startsWith("https://rooms.example/"))).toEqual([]);
   });
   it("keeps a card, and the focus on its button, across frames", async () => {
     const { root, panel, cards } = await draw({ driver: true });
     document.body.append(root);
-    const b = cards[7].querySelector<HTMLButtonElement>("button")!;
+    const b = cards[6].querySelector<HTMLButtonElement>("button")!;
     b.focus();
     await panel.refresh();
-    expect(root.querySelectorAll("li.need")[7]).toBe(cards[7]);
+    expect(root.querySelectorAll("li.need")[6]).toBe(cards[6]);
     expect(document.activeElement).toBe(b);
     root.remove();
   });

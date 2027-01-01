@@ -647,15 +647,6 @@ describe("the room list's auto-refresh", () => {
   });
 });
 
-describe("a coordination parent's row", () => {
-  it("shows the family compactly, not a second needs list", () => {
-    const row: RoomRow = { id: "pppppppp", phase: "Active", owner: "o", driver: "d", dataClass: "public", lastSeq: 1, task: "Coordinating",
-      coordination: { planVersion: 2, restrictedChildren: 1, recoveryCode: "retry_child",
-        children: [{ id: "contract", phase: "Merged", dependsOn: [] }, { id: "consumer", phase: "Running", dependsOn: ["contract"] }] } };
-    expect(rowCells(row, new Date()).phase).toBe("Coordinating · family v2: contract Merged, consumer Running (+1 restricted). Next: Run the failed task again.");
-  });
-});
-
 describe("the five inbox types in the room list (phase G5)", () => {
   afterEach(() => history.replaceState(null, "", "/"));
   const mk = (id: string, kind: string, type: string): RoomRow => ({

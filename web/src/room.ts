@@ -6,7 +6,7 @@
 
 import { noRoom } from "./open-room";
 import { transcriptLog } from "./announce";
-import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, markMentionsRead, markSteerDraftSent, recoverCoordination } from "./api";
+import { api, fetchEvents, fetchNeeds, fetchSteerDraft, markMentionsRead, markSteerDraftSent } from "./api";
 import { mountEarlier } from "./earlier";
 import { mountRoomBack, onPhone } from "./bottombar";
 import { mountBrand } from "./brand";
@@ -33,7 +33,6 @@ import { mountViews } from "./roomview";
 import type { Dashboard } from "./dashboards";
 import { mountRailPane } from "./railpane";
 import { mountTranscriptView } from "./transcript-view";
-import { mountCoordinationPanel } from "./coordination";
 import { mountCapabilities } from "./room-capabilities";
 import { fetchRoomRules } from "./rules-api";
 import { mountRoomSkills } from "./room-skills";
@@ -131,12 +130,6 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   meta.append(notice, status);
   footer.append(session, composerEl, meta);
   // The rail beside the conversation, not in main: mountViews wipes main's children.
-  const coordinationRegion = document.createElement("div");
-  const coordination = mountCoordinationPanel(coordinationRegion, {
-    confirm: (c) => confirmCoordination(id, c, o.get),
-    recover: (r) => recoverCoordination(id, r, o.get),
-    refresh: () => loadSummary(),
-  });
   const nextRoom = mountNextRoom(id, () => fetchNeeds(undefined, undefined, o.get), setCount);
   const capabilitiesRegion = document.createElement("section");
   const roomCapabilities = mountCapabilities(capabilitiesRegion, id, {
@@ -194,7 +187,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         },
       },
     },
-    needsPanel, capabilitiesRegion, nextRoom.el, lead, coordinationRegion, transcriptHead, skeleton, main, forkPanel,
+    needsPanel, capabilitiesRegion, nextRoom.el, lead, transcriptHead, skeleton, main, forkPanel,
   );
   const { rail, body: roomBody } = pane;
   const viewToggle = mountTranscriptView(roomBody);
@@ -371,12 +364,6 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         target.scrollIntoView?.({ block: "nearest" });
         target.focus({ preventScroll: true });
       },
-      focusCoordination() {
-        const go = coordinationRegion.querySelector<HTMLElement>("button") ?? coordinationRegion;
-        if (go === coordinationRegion) go.tabIndex = -1;
-        go.scrollIntoView?.({ block: "start" });
-        go.focus({ preventScroll: true });
-      },
       focusCapability(grantID) {
         if (!roomCapabilities.focus(grantID)) {
           capabilitiesRegion.tabIndex = -1;
@@ -544,7 +531,6 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         renderProfile(setup.profile, sum);
         showRail(sum);
         team.refresh();
-        coordination.set(sum.flow?.coordination, sum.coordination);
         const runActive = sum.status.state === "running" || (sum.status.run != null && !sum.status.run.endedAt);
         roomCapabilities.setFindings(sum.capabilities, runActive);
         ended.summary(sum);

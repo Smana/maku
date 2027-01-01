@@ -119,11 +119,10 @@ export function needTypeRank(t: string): number {
 }
 
 // NeedHands are the page's hands a need may take the reader to: the session's driver group or its
-// close button, the coordination panel, and the broker's enabled room acts (phase G2). The preview
-// has none: a need then names where to go.
+// close button, and the broker's enabled room acts (phase G2). The preview has none: a need then
+// names where to go.
 export interface NeedHands {
   openSession?(to: "driver" | "close"): void;
-  focusCoordination?(): void;
   focusCapability?(grantID: string): void;
   openTeam?(): void;
   retry?(deeper: boolean): void;
@@ -184,8 +183,8 @@ const primary = (b: HTMLButtonElement) => { b.classList.add("primary"); return b
 const goLink = (label: string, url: string): Node => outLink(cap(label), url, "need-go");
 
 // needCard is one item the route lists, as a card that always ends in its one action: the control
-// on this page when the room has one (an enabled room act, hand the driver back, close the room,
-// the coordination panel), else a link to where it is done, with a line saying where it happens.
+// on this page when the room has one (an enabled room act, hand the driver back, close the room),
+// else a link to where it is done, with a line saying where it happens.
 // The route ordered the items: this list never reorders them.
 // Where the action happens, one line per kind (D3); a merge that wants an approval says whose.
 const GITHUB_LINE: Record<string, string> = {
@@ -203,7 +202,6 @@ const githubLine = (n: NeedItem) => n.kind === "merge" && n.approve
 
 // cardAct returns the broker room act kind this card accepts, or "" when handled elsewhere.
 function cardAct(n: NeedItem): string {
-  if (n.action?.kind === "decide" && n.action.url?.endsWith("#coordination")) return "";
   if (n.act) return n.act;
   switch (n.kind) {
     case "question": return "answer";
@@ -291,9 +289,6 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     else if (ctx.release) bar.append(choice(primary(button("Hand the driver back to the factory", "need-release", ctx.release)), `The factory starts the task's next run. ${leftWords(ctx.left)}`));
     else if (ctx.hands.openSession) bar.append(primary(button("Open Session › Driver", "need-driver", () => ctx.hands.openSession!("driver"))), where(cap(label) + ", from the Driver group."));
     else bar.append(where(cap(label) + ", under Session › Driver."));
-  } else if (a?.kind === "decide" && a.url?.endsWith("#coordination")) {
-    const go = cap(label.replace(/ in the parent room$/, ""));
-    bar.append(ctx.hands.focusCoordination ? primary(button(go, "need-coordination", () => ctx.hands.focusCoordination!())) : where(`${go}, in the coordination panel.`));
   } else if (actKind === "answer" && ctx.hands.answer && actEnabled("answer")) {
     const input = named(el("input", { type: "text", name: "answer", maxLength: 1024, placeholder: "One-line answer…" }), "Answer the scoper's question");
     const submit = () => {

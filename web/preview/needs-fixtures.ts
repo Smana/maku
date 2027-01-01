@@ -2,14 +2,12 @@
 
 import type { NeedItem } from "../src/api";
 
-// Every needs/v1 kind as the route serves it (internal/summary's needs.go and coordination_needs.go),
+// Every needs/v1 kind as the route serves it (internal/summary's needs.go),
 // and the one action each card must end in: the control here when the room has one, else a link out
 // with the line saying where the action happens (on GitHub). The preview's ?needs page and needs.test.ts both read this table.
 export const NEED_FIXTURES: NeedItem[] = [
   { kind: "plan_confirmation", id: "2238", what: "a maintainer comments `/factory split` on issue #2238 to accept the parts, or `/factory retry` to run the task whole",
     url: "https://github.com/o/r/issues/2238", action: { kind: "comment", label: "comment on the issue", url: "https://github.com/o/r/issues/2238" } },
-  { kind: "plan_confirmation", id: "p/parent/v2", what: "a maintainer of o/r confirms coordination plan v2",
-    action: { kind: "decide", label: "confirm in the parent room", url: "https://rooms.example/r/3kq7x2ma#coordination" } },
   { kind: "question", id: "3", what: "@alice answers the scoper's question by editing issue #3", url: "https://github.com/o/r/issues/3",
     action: { kind: "answer", label: "answer on issue #3", url: "https://github.com/o/r/issues/3" } },
   { kind: "merge", id: "2760", approve: true, pr: 2760, what: "a maintainer approves PR #2760: approve the head you read on the PR page",

@@ -304,8 +304,8 @@ Gentle, concentric corners. A card is 16 px (`--radius-md`), a row (a call's bod
 composer, the YAML editor) 8 px (`--radius-row`), a control 6 px (`--radius-control`), a pill
 9999 px. A box inside a bordered box takes the outer radius minus the border (a tool row's
 summary is `calc(var(--radius-md) - 1px)`). `--radius-card` (12 px) survives on bubbles and
-the brief, their tail corner `--radius-control`; new work uses `--radius-md`. Inline code, a copy
-button and a coordination lane take `--radius-control`. The radii off the scale that stay are a
+the brief, their tail corner `--radius-control`; new work uses `--radius-md`. Inline code and a copy
+button take `--radius-control`. The radii off the scale that stay are a
 focus ring's (2 px), a sub-control track's (the budget meter's 3 px, the approval bar's end,
 the section nav's 2 px underline) and a sparkline day's 3 px: each draws a mark smaller than a
 control. Every other corner is a token; `polish.test.ts` refuses a literal.
@@ -760,7 +760,7 @@ line, the live tail's age and a sandbox check's time (`evidence.ts`) say none.
   stay:
   - the approval and need bar: 3 px `--warning-border`, a `::before` drawn straight between the
     16 px corners (the owner's choice, #345);
-  - the rail's lanes: `.rail-button` and `.rail-coordination-node`, 3 px in the lane's colour,
+  - the rail's lanes: `.rail-button`, 3 px in the lane's colour,
     muted to 70 % over the card once the run ends, dashed for a planned step;
   - the step thread: `.step-calls`, a 2 px hairline (pink-tinted when the step failed) that ties
     a step's calls together.
