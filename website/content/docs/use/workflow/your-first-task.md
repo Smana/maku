@@ -119,8 +119,8 @@ More: [Coding agents]({{< relref "/docs/use/interfaces/coding-agents.md" >}}).
 
 **2. Describe the fix** in a few sentences, pick the repository (or **Auto**), and press **Plan**.
 
-**3. Read the plan:** the drafted issue, **Workflow**, **Will run** and the cost. Answer the
-planner's question if it asks one, or press **Accept recommendation**.
+**3. Read the plan:** the drafted issue (click its title to open it), **Workflow**, **Will run** and
+the cost. Answer the planner's question if it asks one, or press **Accept recommendation**.
 
 **4. Press Start.** Maku files the issue for your GitHub login, labels it, and links its room.
 

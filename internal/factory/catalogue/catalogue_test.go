@@ -16,7 +16,8 @@ import (
 // live is shaped like ai-native-ref's config: docs-links live, review off, three workflows and none.
 func live() *config.Config {
 	return &config.Config{
-		Tiers: map[string]config.Tier{"light": {TaskUSD: 2}, "standard": {TaskUSD: 4}, "frontier": {TaskUSD: 8}},
+		Defaults: config.Defaults{DataClass: "public"},
+		Tiers:    map[string]config.Tier{"light": {TaskUSD: 2}, "standard": {TaskUSD: 4}, "frontier": {TaskUSD: 8}},
 		Templates: map[string]config.Template{
 			"solo": {Roles: []string{"implementer"}},
 			"pair": {Roles: []string{"implementer", "reviewer"}},
@@ -321,8 +322,8 @@ func TestAProfileCarriesItsCeilingAndPath(t *testing.T) {
 	}
 }
 
-// A list-form workflow's path is its resolved stages: the scoper first, the tester on a testFirst
-// repository, then implementer, reviewer and every active custom read role (Maku #698, #704).
+// A list-form workflow's path is its resolved stages: the scoper first, the tester on a testFirst repository whose tasks
+// are public, then implementer, reviewer and every active custom read role (Maku #698, #704).
 func TestProfilePathListFormWithCustomRole(t *testing.T) {
 	cfg := live()
 	cfg.Roles = map[string]config.RoleDef{"security-reviewer": {Capability: config.CapabilityRead}}
@@ -345,6 +346,14 @@ func TestProfilePathListFormWithCustomRole(t *testing.T) {
 	if !slices.Equal(p.Roles, []string{"implementer", "reviewer"}) {
 		t.Fatalf("thorough: roles %v, want the template's", p.Roles)
 	}
+	cfg.Defaults.DataClass = "internal"
+	c, _ = Build(cfg, "Smana/cloud-native-ref", true)
+	if got, want := c.Profiles["thorough"].Path, slices.Delete(want, 1, 2); !slices.Equal(got, want) {
+		t.Fatalf("thorough, on tasks that are not public: path %v, want %v: no tester runs", got, want)
+	}
+	if c.Profiles["thorough"].TestFirst {
+		t.Fatalf("thorough, on tasks that are not public: TestFirst = true, want false")
+	}
 }
 
 // Every ceiling the catalogue shows is the one a task gets: the repository's cap beats the workflow's budget.
@@ -364,5 +373,135 @@ func TestACatalogueShowsTheCapATaskGets(t *testing.T) {
 		if got := [3]float64{p.CeilingUSD, p.StepUpCeilingUSD, c.Classes[0].CeilingUSD}; got != want {
 			t.Errorf("workflow.budget %q: ceilings %v, want %v", budget, got, want)
 		}
+	}
+}
+
+// F8: each workflow carries its stages as this repository runs them, one case per setting.
+func TestAWorkflowCarriesItsStages(t *testing.T) {
+	planner := config.StageDef{Role: "scoper", Split: &config.SplitDef{MaxParts: 4}, Gate: &config.GateDef{When: config.GateWhenPlanFirst}}
+	testsFirst := config.StageDef{Role: "tester", When: config.TestWhenRepositoryTestFirst}
+	for name, tc := range map[string]struct {
+		workflow config.HarnessProfile
+		repo     config.RepositoryWorkflow
+		internal bool // the factory's tasks are not public
+		want     []Stage
+	}{
+		"an implementer": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{{Role: "implementer", Stall: true}}},
+			want:     []Stage{{Role: "implementer"}},
+		},
+		"a plan in up to four parts, which a person approves": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{planner, {Role: "implementer"}}},
+			want:     []Stage{{Role: "scoper", MaxParts: 4, Approval: true}, {Role: "implementer"}},
+		},
+		"a plan that is approved at once": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{planner, {Role: "implementer"}}},
+			repo:     config.RepositoryWorkflow{PlanGate: "auto"},
+			want:     []Stage{{Role: "scoper", MaxParts: 4}, {Role: "implementer"}},
+		},
+		"a plan that is never split": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{{Role: "scoper"}, {Role: "implementer"}}},
+			want:     []Stage{{Role: "scoper", Approval: true}, {Role: "implementer"}},
+		},
+		"tests first, where the repository asks for them": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{testsFirst, {Role: "implementer"}}},
+			repo:     config.RepositoryWorkflow{TestFirst: true},
+			want:     []Stage{{Role: "tester", When: config.TestWhenRepositoryTestFirst}, {Role: "implementer"}},
+		},
+		"tests first, where it does not": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{testsFirst, {Role: "implementer"}}},
+			want:     []Stage{{Role: "implementer"}},
+		},
+		"tests first everywhere": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{{Role: "tester"}, {Role: "implementer"}}},
+			want:     []Stage{{Role: "tester"}, {Role: "implementer"}},
+		},
+		"tests first, on tasks that are not public": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{{Role: "tester"}, {Role: "implementer"}}},
+			internal: true,
+			want:     []Stage{{Role: "implementer"}},
+		},
+		"code search": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{{Role: "implementer", Search: true}}},
+			want:     []Stage{{Role: "implementer", Search: true}},
+		},
+		"a judge, with the rounds it has by default": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{{Role: "implementer", Judge: config.JudgeEvidence}}},
+			want:     []Stage{{Role: "implementer", Judge: "evidence", Rounds: 2}},
+		},
+		"a judge's model and its rounds": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{{Role: "implementer", Judge: "tier-standard", MaxRounds: 3}}},
+			want:     []Stage{{Role: "implementer", Judge: "tier-standard", Rounds: 3}},
+		},
+		"rounds that no judge starts": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{{Role: "implementer", MaxRounds: 3}}},
+			want:     []Stage{{Role: "implementer"}},
+		},
+		"rounds of review, and a role of the platform's own": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{{Role: "implementer"}, {Role: "reviewer", MaxRounds: 2}, {Role: "security-reviewer", MaxRounds: 1}}},
+			want:     []Stage{{Role: "implementer"}, {Role: "reviewer", Rounds: 2}, {Role: "security-reviewer", Rounds: 1}},
+		},
+		"a model and an effort": {
+			workflow: config.HarnessProfile{Stages: []config.StageDef{{Role: "implementer"}, {Role: "reviewer"}},
+				Models: map[string]config.ModelAlias{"reviewer": "gemini-standard"}, Effort: map[string]config.Effort{"reviewer": "medium"}},
+			want: []Stage{{Role: "implementer"}, {Role: "reviewer", Model: "gemini-standard", Effort: "medium"}},
+		},
+		"a workflow written as a row of loops": {
+			workflow: config.HarnessProfile{Template: "pair", Loop: "whole"},
+			repo:     config.RepositoryWorkflow{TestFirst: true},
+			want: []Stage{{Role: "scoper", MaxParts: 3, Approval: true}, {Role: "tester", When: config.TestWhenRepositoryTestFirst},
+				{Role: "implementer", Search: true, Judge: config.DefaultJudge, Rounds: 2}, {Role: "reviewer", Rounds: 2}},
+		},
+		"a workflow whose stages triage chooses": {workflow: config.HarnessProfile{Description: "No template"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := live()
+			if tc.internal {
+				cfg.Defaults.DataClass = "internal"
+			}
+			cfg.Roles = map[string]config.RoleDef{"security-reviewer": {Capability: config.CapabilityRead}}
+			cfg.Templates["pair"] = config.Template{Roles: []string{"implementer", "reviewer"}, MaxReviewRounds: 2}
+			cfg.Loops = map[string]config.Loop{"whole": {Scope: config.ScopeScoper, Split: &config.SplitPolicy{MaxChildren: 3}, Tests: true, Search: true, StallSteps: new(int32(60))}}
+			cfg.HarnessProfiles["mine"] = tc.workflow
+			cfg.Repositories[0].Workflow = tc.repo
+			c, ok := Build(cfg, "Smana/cloud-native-ref", false)
+			if !ok {
+				t.Fatal("not built")
+			}
+			if got := c.Profiles["mine"].Stages; !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("stages\n%+v\nwant\n%+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// F8: what the catalogue says of the next workflow is what a failed task does here: nothing where step-ups are off, and
+// a maintainer's word where the repository asks for one. A terminal workflow with no step-up or escalation never sets StepUpAsks.
+func TestTheNextWorkflowIsTheRepositorysOwn(t *testing.T) {
+	for mode, want := range map[string]Profile{
+		"":     {StepUp: "careful", StepUpCeilingUSD: 8},
+		"auto": {StepUp: "careful", StepUpCeilingUSD: 8},
+		"ask":  {StepUp: "careful", StepUpCeilingUSD: 8, StepUpAsks: true},
+		"off":  {},
+	} {
+		t.Run("stepUp "+mode, func(t *testing.T) {
+			cfg := live()
+			cfg.HarnessProfiles["standard"] = config.HarnessProfile{Template: "pair", StepUp: "careful"}
+			cfg.Repositories[0].Workflow.StepUp = mode
+			c, _ := Build(cfg, "Smana/cloud-native-ref", false)
+			p := c.Profiles["standard"]
+			if got := (Profile{StepUp: p.StepUp, StepUpCeilingUSD: p.StepUpCeilingUSD, StepUpAsks: p.StepUpAsks}); !reflect.DeepEqual(got, want) {
+				t.Errorf("standard steps up as %+v, want %+v", got, want)
+			}
+			if e := c.Profiles["careful"].Escalation; (e == nil) != (mode == "off") {
+				t.Errorf("careful's escalation is %+v", e)
+			}
+			if got, wantAsks := c.Profiles["careful"].StepUpAsks, mode == "ask"; got != wantAsks {
+				t.Errorf("careful StepUpAsks = %v, want %v", got, wantAsks)
+			}
+			if c.Profiles["quick"].StepUpAsks {
+				t.Errorf("quick (terminal workflow) StepUpAsks = true, want false")
+			}
+		})
 	}
 }

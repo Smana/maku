@@ -1781,7 +1781,7 @@ func handoffStarts(broker *rooms.Client) intake.HandoffStarts {
 			return intake.HandoffStart{}, found, err
 		}
 		return intake.HandoffStart{Handoff: h.Handoff, Repository: h.Repository, Issue: h.Issue, Sub: h.Sub,
-			Labels: h.Labels, StartedAt: h.StartedAt}, true, nil
+			Labels: h.Labels, StepUpShown: h.StepUpShown, StartedAt: h.StartedAt}, true, nil
 	}
 }
 

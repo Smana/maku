@@ -497,7 +497,7 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	if handoff != nil {
 		// The intake record names the confirmed human, so the App's workflow pin is theirs: triage
 		// applies it only while they maintain the repository (P6), and attributes it to them.
-		t.Spec.Intake = &v1alpha1.TaskIntake{Profile: handoff.Workflow, Login: handoff.Login}
+		t.Spec.Intake = &v1alpha1.TaskIntake{Profile: handoff.Workflow, Login: handoff.Login, StepUpShown: handoff.StepUpShown}
 	}
 	var outcomes []string
 	if config.HasLabel(iss.Labels, LabelPlanFirst) {

@@ -84,12 +84,14 @@ const HandoffStartTTL = 7 * 24 * time.Hour
 // Handoff filed issue Issue on Repository through the factory App, for Principal (ZITADEL Sub),
 // whose linked GitHub login was Login, with Labels, at StartedAt. Repository is lower-cased. Slice is the
 // plan's slice the issue was filed for, 0 when unknown; it is kept with the handoff, not in this record.
+// StepUpShown: the start showed what a task may cost once it has stepped up.
 type HandoffStart struct {
 	Repository           string
 	Issue, Slice         int
 	Handoff, Principal   string
 	Sub, Login           string
 	Labels               []string
+	StepUpShown          bool
 	StartedAt, ExpiresAt time.Time
 }
 
@@ -105,9 +107,9 @@ func (s *Store) RecordHandoffStart(ctx context.Context, h HandoffStart) error {
 		return fmt.Errorf("store: record handoff start: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `INSERT INTO handoff_starts (repository, issue, handoff, principal, sub, login, labels, started_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		strings.ToLower(h.Repository), h.Issue, h.Handoff, h.Principal, h.Sub, h.Login, labels, h.StartedAt.UTC(), h.ExpiresAt.UTC()); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO handoff_starts (repository, issue, handoff, principal, sub, login, labels, step_up_shown, started_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		strings.ToLower(h.Repository), h.Issue, h.Handoff, h.Principal, h.Sub, h.Login, labels, h.StepUpShown, h.StartedAt.UTC(), h.ExpiresAt.UTC()); err != nil {
 		return fmt.Errorf("store: record handoff start: %w", err)
 	}
 	if h.Slice > 0 {
@@ -125,9 +127,9 @@ func (s *Store) RecordHandoffStart(ctx context.Context, h HandoffStart) error {
 // false when there is none.
 func (s *Store) GetHandoffStart(ctx context.Context, repository string, issue int, now time.Time) (HandoffStart, bool, error) {
 	var h HandoffStart
-	err := s.pool.QueryRow(ctx, `SELECT repository, issue, handoff, principal, sub, login, labels, started_at, expires_at
+	err := s.pool.QueryRow(ctx, `SELECT repository, issue, handoff, principal, sub, login, labels, step_up_shown, started_at, expires_at
 		FROM handoff_starts WHERE repository = $1 AND issue = $2 AND expires_at > $3`, strings.ToLower(repository), issue, now.UTC()).
-		Scan(&h.Repository, &h.Issue, &h.Handoff, &h.Principal, &h.Sub, &h.Login, &h.Labels, &h.StartedAt, &h.ExpiresAt)
+		Scan(&h.Repository, &h.Issue, &h.Handoff, &h.Principal, &h.Sub, &h.Login, &h.Labels, &h.StepUpShown, &h.StartedAt, &h.ExpiresAt)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return HandoffStart{}, false, nil

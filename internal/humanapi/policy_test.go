@@ -601,7 +601,8 @@ func TestPolicyRepositoryCarriesCatalogue(t *testing.T) {
 		Catalogue *catalogue.Catalogue `json:"catalogue"`
 	}
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.Catalogue == nil ||
-		len(got.Catalogue.Classes) != 2 || got.Catalogue.Evaluation.Mode != "observe" || !got.Catalogue.Profiles["review-frontier"].Offered {
+		len(got.Catalogue.Classes) != 2 || got.Catalogue.Evaluation.Mode != "observe" || !got.Catalogue.Profiles["review-frontier"].Offered ||
+		!strings.Contains(body, `"stages":[{"role":"implementer","judge":"evidence","rounds":2},{"role":"reviewer","rounds":2}]`) {
 		t.Fatalf("%d %s", code, body)
 	}
 	if len(src.asked) != 1 || src.asked[0] != "Smana/maku|" {

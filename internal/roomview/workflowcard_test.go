@@ -198,6 +198,25 @@ func TestTheCardSaysAConfirmedCostCapsIt(t *testing.T) {
 	}
 }
 
+// A plan's own budget sums its issues on the repository's default workflow, here $5.10 each, whichever one was picked.
+func TestPlanCeilingUSDIsTheWorkflowsForEachIssue(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		plan, task, want float64
+		issues           int
+	}{
+		{"one issue on careful", 5.10, 13.60, 13.60, 1},
+		{"three issues on careful", 15.30, 13.60, 40.80, 3},
+		{"three issues on quick", 15.30, 1.02, 3.06, 3},
+		{"the first of three issues, from a broker that files one", 15.30, 13.60, 13.60, 1},
+		{"a ceiling that the factory did not name", 15.30, 0, 15.30, 3},
+	} {
+		if got := PlanCeilingUSD(c.plan, c.task, c.issues); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("%s: PlanCeilingUSD = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // A plan's ceiling sums its issues' task ceilings, so its step-up figure sums their step-ups: the
 // gcp-0 card read "up to $15.30 · up to $13.60 if it steps up" for three $5.10 issues.
 func TestPlanStepUpUSDIsOnThePlansBasis(t *testing.T) {

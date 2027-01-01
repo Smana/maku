@@ -82,6 +82,24 @@ func TestABrokerConfirmedHandoffStartsTheHumansTask(t *testing.T) {
 	}
 }
 
+// The task keeps whether the person who started it saw what a step-up may cost.
+func TestAHandoffsTaskKeepsWhetherTheStepUpWasShown(t *testing.T) {
+	for _, shown := range []bool{true, false} {
+		f := forgetest.NewFake()
+		appFiled(f, 512)
+		rec := webStart(512, "zsmana")
+		rec.StepUpShown = shown
+		p, c := poller(t, f)
+		p.HandoffStarts, p.Logins, p.Now = startRecords(rec), subLogins{"zsmana": "Smana"}, func() time.Time { return t0.Add(time.Minute) }
+		if err := p.Poll(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := tasks(t, c); len(got) != 1 || got[0].Spec.Intake == nil || got[0].Spec.Intake.StepUpShown != shown {
+			t.Errorf("shown %v: tasks %+v", shown, got)
+		}
+	}
+}
+
 // Every other App or non-maintainer label is refused as before: no record, a record for a
 // non-maintainer, an inactive or unlinked human, another issue's record, a later label, a record
 // far from the label.

@@ -117,12 +117,37 @@ type Profile struct {
 	NotOffered string `json:"notOffered,omitempty"`
 	// CeilingUSD is the task ceiling of the tier the workflow resolves to (WR3).
 	CeilingUSD float64 `json:"ceilingUSD"`
-	// StepUp and StepUpCeilingUSD name the workflow and ceiling this workflow steps up to (phase C).
+	// StepUp and StepUpCeilingUSD name the workflow and ceiling this workflow steps up to (phase C); none where the
+	// repository's workflow.stepUp is off. StepUpAsks is whether it is ask: a maintainer takes the step.
 	StepUp           string  `json:"stepUp,omitempty"`
 	StepUpCeilingUSD float64 `json:"stepUpCeilingUSD,omitempty"`
+	StepUpAsks       bool    `json:"stepUpAsks,omitempty"`
 	// Path is the roles in run order, custom read roles included, with CI and merge gate appended
 	// for PR workflows (WR3). Roles stays the template's, for pin and suggestion checks.
 	Path []string `json:"path,omitempty"`
+	// Stages are the stages the repository's tasks run, in run order, each with its settings; none when triage
+	// chooses them.
+	Stages []Stage `json:"stages,omitempty"`
+}
+
+// Stage is one stage of a workflow, with the settings a person chooses a workflow by.
+type Stage struct {
+	Role string `json:"role"`
+	// When is repository.testFirst for a tester that runs only where the repository asks for its tests first.
+	When string `json:"when,omitempty"`
+	// Model and Effort are the workflow's own for the role: with none, its tier's model and the harness's effort.
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
+	// MaxParts is how many parts the planner may split a task in; 0 is never.
+	MaxParts int32 `json:"maxParts,omitempty"`
+	// Approval is whether the plan of a plan-first task waits for a person.
+	Approval bool `json:"approval,omitempty"`
+	// Search is whether the implementer has the code search tool.
+	Search bool `json:"search,omitempty"`
+	// Judge checks the implementer's work before anyone reviews it: evidence, a model alias, or "" for none.
+	Judge string `json:"judge,omitempty"`
+	// Rounds is how many times the judge, a reviewer or a read role may send the work back.
+	Rounds int32 `json:"rounds,omitempty"`
 }
 
 // Outcome is how a task of a class in mode merges: auto (live), shadow (a maintainer merges and the

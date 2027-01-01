@@ -27,6 +27,7 @@ import { renderSkillsTab } from "./skills";
 import { renderSuggestions } from "./suggestions";
 import { repoPath } from "./summary";
 import type { ThemeController } from "./theme";
+import { pickedWorkflow } from "./workflow-words";
 
 type Tab = "policies" | "decisions" | "edit" | "skills" | "suggestions";
 const TABS: [Tab, string][] = [["policies", "Policies"], ["decisions", "Decisions"], ["edit", "Edit"], ["skills", "Skills"], ["suggestions", "Suggestions"]];
@@ -456,8 +457,9 @@ function sharedFolds(page: RepositoryPage): HTMLElement[] {
     s.append(modeBadge(m), ` ${modeMeaning(m).meaning}`);
     return s;
   })))];
-  const workflows = workflowLines(page.catalogue);
-  if (workflows.length) out.push(fold("repository-workflows", `Workflows (${workflows.length})`, ...defaultWorkflowLine(page.catalogue), list("workflow-list", workflows)));
+  const workflows = workflowLines(page.catalogue), picked = pickedWorkflow(Object.values(page.catalogue?.profiles ?? {}));
+  if (workflows.length) out.push(fold("repository-workflows", `Workflows (${workflows.length})`, ...defaultWorkflowLine(page.catalogue), list("workflow-list", workflows),
+    ...(picked ? [el("p", picked)] : [])));
   const { protectedFiles, ...guardrails } = r.guardrails;
   const everywhere = Array.isArray(protectedFiles) ? protectedFiles as string[] : [];
   const added = (r.bindings ?? []).filter((b) => b.parameters.protectedFiles?.length);

@@ -77,7 +77,7 @@ that ends, is revoked or is deleted has its streams cut on the watch event.
 | `POST /v1/rooms/{id}/queue/consume` | System | Marks queued messages consumed by a run |
 | `GET /v1/links/chat?identity=` | The factory | The `sub` a chat user linked (`chat:<provider>:<workspace>/<user>`, `slack:<team>/<user>`, or `?provider=&workspace=&user=`); `404 not_linked` |
 | `GET /v1/links/slack?team=&user=` | The factory | The `sub` a Slack user linked (reads `chat_links` for provider `slack`); `404 not_linked` |
-| `GET /v1/handoff-starts?repository=&issue=` | The factory | The broker's record of the web **New task** start that filed that issue ([broker-confirmed handoff]({{< relref "/docs/concepts/security.md#authorization" >}})): `{handoff, repository, issue, sub, labels, startedAt}`, kept 7 days. It names the account, never a login: the factory resolves that itself. `404 no_handoff_start` when the broker filed nothing for the issue, `400 bad_handoff_start` for a repository that is not `owner/name` or an issue that is not positive. Served when the broker can file issues (`ROOMS_GITHUB_APP_DIR`) |
+| `GET /v1/handoff-starts?repository=&issue=` | The factory | The broker's record of the web **New task** start that filed that issue ([broker-confirmed handoff]({{< relref "/docs/concepts/security.md#authorization" >}})): `{handoff, repository, issue, sub, labels, stepUpShown, startedAt}`, kept 7 days. It names the account, never a login: the factory resolves that itself. `stepUpShown`: the start showed what a step-up may cost, so the task takes one without asking, unless its workflow was picked. `404 no_handoff_start` when the broker filed nothing for the issue, `400 bad_handoff_start` for a repository that is not `owner/name` or an issue that is not positive. Served when the broker can file issues (`ROOMS_GITHUB_APP_DIR`) |
 | `GET /v1/links/github?sub=` | The factory | A `sub`'s [GitHub account link]({{< relref "/docs/install/github-link.md" >}}): `{githubId, lastSeenAt, active}`, `active` under the broker's `activeWindow`; `404 not_linked`, `400 bad_sub` for a sub outside 1 to 128 bytes |
 | `POST /v1/skills/pin` | The factory | Stores a run's pinned skills from the default branch, strips secrets and stopped skills, and appends `skills_pinned` |
 | `GET /v1/skills/stopped?repository=` | The factory | Lists a repository's stopped skill names, sorted |
@@ -1983,7 +1983,7 @@ receives the subset in its `repositories` list, and an internal principal or mac
 ### `GET /v1/catalogue/{owner}/{name}`
 
 What a repository offers at intake: its classes, the workflows (under their API key `profiles`),
-each workflow's roles, path, dollar ceiling and description, and how each class merges. It answers
+each workflow's roles, path, stages, dollar ceiling and description, and how each class merges. It answers
 from the factory's accepted config snapshot (the `Factory`, `Repository` and `MergePolicy` objects,
 and the repository file under `classAuthority: repository`) and reads nothing on GitHub but the
 caller's own access. The broker reads it with the caller's token and keeps each answer for 60
@@ -2022,7 +2022,8 @@ caller's GitHub login cannot be resolved. The body is `Cache-Control: no-store`:
   ],
   "profiles": {
     "links-solo": {"template": "solo", "roles": ["implementer"], "tier": "light", "checks": false,
-                   "testFirst": false, "loop": "", "description": "One file of links", "offered": true}
+                   "testFirst": false, "loop": "", "description": "One file of links", "offered": true,
+                   "stages": [{"role": "implementer", "judge": "evidence", "rounds": 2}]}
   }
 }
 ```
@@ -2035,6 +2036,12 @@ caller's GitHub login cannot be resolved. The body is `Cache-Control: no-store`:
   When the factory's 10-minute stage report cache is warm and a class has at least 30 merged tasks,
   its entry also carries `typicalUSD` (the median cost of merged tasks) and `typicalOf` (how many
   merged tasks formed it); a cold cache omits both.
+- **Stages:** the stages a workflow runs on this repository, in run order. Beside its `role`, a stage carries only what
+  is set: `when`, `model`, `effort`, `maxParts` (the most parts a plan may be split in), `approval` (the plan of a
+  `plan-first` task waits for a person), `search`, `judge`, and `rounds` (how many times its judge or a reviewer may send
+  the work back). A tester is listed only where it runs: the repository asks for it, and `defaults.dataClass` is `public`.
+- **The next workflow:** `stepUp` and `stepUpCeilingUSD` say where a failed task goes and what it may then cost.
+  `stepUpAsks` is there when a maintainer takes that step (`workflow.stepUp: ask`), and none of them when it is `off`.
 
 ### `GET /v1/stages`
 

@@ -309,6 +309,9 @@ describe("newTaskForm", () => {
 
     await vi.waitFor(() => expect(root.querySelector(".new-task-question")).not.toBeNull());
     expect(root.querySelector(".new-task-q-text")?.textContent).toBe("Which install URL?");
+    // Under it, the issue drafted so far: the repository Maku chose, and the text a click away.
+    expect(root.querySelector(".new-task-repo")?.textContent).toBe("Smana/maku");
+    expect(root.querySelector("details.new-task-draft:not([open]) pre")?.textContent).toContain("Broken link.");
     expect(root.querySelector('button[data-act="start-task"]')).toBeNull();
 
     (root.querySelector('button[data-act="accept-rest"]') as HTMLButtonElement).click();
@@ -368,10 +371,6 @@ describe("newTaskForm", () => {
     (root.querySelector("form.new-task-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
 
     await vi.waitFor(() => expect(root.querySelectorAll(".new-task-draft").length).toBe(2));
-    expect(root.querySelector(".new-task-slice-summary")?.textContent).toContain("2 pull requests will be filed in order");
-    const metas = [...root.querySelectorAll(".new-task-slice-meta")].map((m) => m.textContent);
-    expect(metas[0]).toContain("Slice 1 of 2");
-    expect(metas[1]).toContain("waits for #1");
 
     const startBtn = root.querySelector('button[data-act="start-task"]') as HTMLButtonElement;
     expect(startBtn.textContent).toBe("Start all 2");
@@ -382,6 +381,79 @@ describe("newTaskForm", () => {
     expect(filed.textContent).toContain("#101");
     expect(filed.textContent).toContain("#102");
     expect(filed.querySelectorAll("a").length).toBe(2);
+  });
+});
+
+describe("a plan, before it starts", () => {
+  const after = [[], [1], [1], [2, 3]];
+  // planned is the form with a plan of count issues on screen. Its budget is the default workflow's, whichever one runs.
+  const planned = async (count: number, over: Record<string, unknown> = {}) => {
+    const issues = after.slice(0, count).map((dependsOn, i) => ({ index: i + 1, title: `api: part ${i + 1}`, body: `## Goal\nPart ${i + 1}.`, dependsOn }));
+    const get = async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true }) : jsonResp({
+      id: "h1", hash: "sha256:" + "a".repeat(64), canStart: true, linked: true, maintainer: true, wholePlans: true, repository: "acme/api",
+      title: issues[0].title, body: issues[0].body, issues, plan: { repository: "acme/api", budget: { ceilingUSD: 5.1 * count }, issues }, ...over });
+    const root = newTaskForm(get as unknown as typeof fetch);
+    root.querySelector("textarea")!.value = "Tenants sign in with their own identity provider";
+    root.querySelector("form")!.requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".workflow-card")).not.toBeNull());
+    return root;
+  };
+  const words = (root: HTMLElement, selector: string) => [...root.querySelectorAll(selector)].map((e) => e.textContent);
+
+  const standard = { name: "standard", ceilingUSD: 5.1 }, careful = { name: "careful", ceilingUSD: 13.6 };
+  it.each<[string, number, object | undefined, string]>([
+    ["one issue", 1, standard, "up to $5.10"],
+    ["one issue that may step up", 1, { ...standard, stepUpCeilingUSD: 13.6 }, "up to $5.10 \u00b7 up to $13.60 if it steps up"],
+    ["four issues", 4, standard, "up to $5.10 each, $20.40 in all"],
+    ["four issues that may step up", 4, { ...standard, stepUpCeilingUSD: 13.6 }, "up to $5.10 each, $20.40 in all \u00b7 up to $13.60 each, $54.40 in all if they step up"],
+    ["four issues on another workflow than the default", 4, careful, "up to $13.60 each, $54.40 in all"],
+    ["four issues when the factory did not answer", 4, undefined, "up to $20.40 in all"],
+  ])("says what it may spend: %s", async (_, count, activeChoice, want) => {
+    const workflow = (activeChoice as { name?: string } | undefined)?.name;
+    expect(words(await planned(count, { activeChoice, workflow }), ".workflow-row").at(-1)).toBe(`Cost${want}`);
+  });
+
+  it("says for each workflow what the four issues may spend", async () => {
+    const root = await planned(4, { workflow: "standard", defaultChoice: standard, activeChoice: standard, workflowChoices: [standard, careful] });
+    expect(words(root, 'select[name="workflow"] option')).toEqual(["standard (default, up to $5.10 each, $20.40 in all)", "careful (up to $13.60 each, $54.40 in all)"]);
+  });
+
+  it("says where it files, how many issues, and what each one starts after", async () => {
+    const root = await planned(4);
+    expect(words(root, ".new-task-repo")).toEqual(["acme/api"]);
+    expect(words(root, ".new-task-slice-summary")).toEqual(["Maku files 4 issues. Each one starts when the ones it waits for have merged."]);
+    expect(words(root, ".new-task-slice-meta")).toEqual(["1 of 4", "2 of 4 \u00b7 starts after 1", "3 of 4 \u00b7 starts after 1", "4 of 4 \u00b7 starts after 2 and 3"]);
+  });
+
+  it("names a filed issue by its number", async () => {
+    const root = await planned(4, { filed: [101, 102].map((n) => ({ index: n - 100, issue: n, url: `https://github.com/acme/api/issues/${n}` })) });
+    expect(words(root, ".new-task-slice-meta")).toEqual(["3 of 4 \u00b7 starts after #101", "4 of 4 \u00b7 starts after #102 and 3"]);
+  });
+
+  it("says neither an order nor a number of issues for one", async () => {
+    const root = await planned(1);
+    expect([words(root, ".new-task-repo"), words(root, ".new-task-slice-summary"), words(root, ".new-task-slice-meta")]).toEqual([["acme/api"], [], []]);
+  });
+
+  // On a phone, four texts put the workflow and Start three screens down.
+  const texts = (root: HTMLElement) => [...root.querySelectorAll<HTMLDetailsElement>("details.new-task-draft")];
+  it.each<[string, number]>([["one issue", 1], ["four issues", 4]])("shows the titles of %s, then the workflow and Start, each text a click away", async (_, count) => {
+    const root = await planned(count, { defaultChoice: standard, activeChoice: standard, workflowChoices: [standard, careful] });
+    expect(texts(root).map((d) => [d.querySelector("summary > h3")!.textContent, d.open])).toEqual(after.slice(0, count).map((_, i) => [`api: part ${i + 1}`, false]));
+    expect([...root.querySelector(".new-task-preview")!.children].slice(-4).map((part) => part.className)).toEqual(["new-task-issues", "new-task-options", "new-task-stale", "new-task-actions"]);
+    texts(root).at(-1)!.querySelector("summary")!.click();
+    expect(texts(root).map((d) => d.open)).toEqual(after.slice(0, count).map((_, i) => i === count - 1));
+    expect(texts(root).at(-1)!.querySelector("pre")!.textContent).toBe(`## Goal\nPart ${count}.`);
+  });
+
+  it("keeps the texts someone opened when they pick another workflow", async () => {
+    const root = await planned(4, { defaultChoice: standard, activeChoice: standard, workflowChoices: [standard, careful] });
+    texts(root)[1].open = true;
+    const workflow = root.querySelector<HTMLSelectElement>('select[name="workflow"]')!;
+    workflow.value = "careful";
+    workflow.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(workflow.isConnected).toBe(false));
+    expect(texts(root).map((d) => d.open)).toEqual([false, true, false, false]);
   });
 });
 

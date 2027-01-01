@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+
+	"github.com/Smana/maku/internal/factory/catalogue"
 )
 
 // The catalogue is read with the caller's own token, never without one; the repository is escaped
@@ -22,7 +24,9 @@ func TestCatalogueClient(t *testing.T) {
 		case "/v1/catalogue/Smana/cloud-native-ref":
 			_, _ = w.Write([]byte(`{"repository":"Smana/cloud-native-ref","maintainer":true,` +
 				`"classes":[{"name":"docs-links","mode":"live","floor":"links-solo","allowed":[],"ceilingUSD":2,"description":"","escalation":null}],` +
-				`"profiles":{"links-solo":{"template":"solo","roles":["implementer"],"offered":true}}}`))
+				`"profiles":{"links-solo":{"template":"solo","roles":["implementer"],"offered":true,"stepUp":"pair","stepUpAsks":true,` +
+				`"stages":[{"role":"scoper","when":"repository.testFirst","model":"tier-light","effort":"low","maxParts":4,"approval":true,` +
+				`"search":true,"judge":"evidence","rounds":2}]}}}`))
 		case "/v1/catalogue/Smana/forbidden":
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":"human_only"}`))
@@ -41,6 +45,11 @@ func TestCatalogueClient(t *testing.T) {
 	if err != nil || !c.Maintainer || len(c.Classes) != 1 || c.Classes[0].CeilingUSD != 2 || !c.Profiles["links-solo"].Offered ||
 		seen[0] != "GET /v1/catalogue/Smana/cloud-native-ref? Bearer tok" {
 		t.Fatalf("%+v %v %q", c, err, seen)
+	}
+	// Every setting of a stage reaches the pages under the name the factory gives it.
+	if p := c.Profiles["links-solo"]; !p.StepUpAsks || !slices.Equal(p.Stages, []catalogue.Stage{{Role: "scoper", When: "repository.testFirst", Model: "tier-light",
+		Effort: "low", MaxParts: 4, Approval: true, Search: true, Judge: "evidence", Rounds: 2}}) {
+		t.Fatalf("links-solo = %+v", p)
 	}
 	if _, err := f.Catalogue(t.Context(), "tok", "Smana/cloud-native-ref", "slack:T01/U02"); err != nil ||
 		seen[1] != "GET /v1/catalogue/Smana/cloud-native-ref?onBehalfOf=slack%3AT01%2FU02 Bearer tok" {

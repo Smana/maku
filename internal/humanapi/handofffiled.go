@@ -108,15 +108,16 @@ func slicesToFile(draft handoffDraft, plan intake.Plan) []intake.Issue {
 	return out
 }
 
-// planStart is one press of Start on a checked plan: whose it is, what it files, and what is filed so
-// far, by an earlier press too.
+// planStart is one press of Start on a checked plan: whose it is, what it showed them, what it files, and
+// what is filed so far, by an earlier press too.
 type planStart struct {
-	id     string // the handoff's
-	by     authn.Principal
-	login  string // by's, on GitHub
-	draft  handoffDraft
-	toFile []intake.Issue
-	filed  map[int]int // slice to issue
+	id          string // the handoff's
+	by          authn.Principal
+	login       string // by's, on GitHub
+	stepUpShown bool
+	draft       handoffDraft
+	toFile      []intake.Issue
+	filed       map[int]int // slice to issue
 }
 
 // already is slice's result when it was filed before this press.
@@ -228,8 +229,8 @@ func (s *Server) fileSlice(ctx context.Context, st *planStart, is intake.Issue) 
 	// The App applied factory/ready, so the factory's intake starts the task only against this record:
 	// who the broker filed the issue for, never a marker in the issue (broker-confirmed handoff).
 	if err := s.HandoffStarts.RecordHandoffStart(ctx, store.HandoffStart{Repository: st.draft.Repository, Issue: issue.Number, Slice: is.Index,
-		Handoff: st.id, Principal: st.by.ID, Sub: st.by.Sub, Login: st.login, Labels: labels, StartedAt: now,
-		ExpiresAt: now.Add(store.HandoffStartTTL)}); err != nil {
+		Handoff: st.id, Principal: st.by.ID, Sub: st.by.Sub, Login: st.login, Labels: labels, StepUpShown: st.stepUpShown,
+		StartedAt: now, ExpiresAt: now.Add(store.HandoffStartTTL)}); err != nil {
 		s.log().Error("handoff start not recorded", "handoff", st.id, "repository", st.draft.Repository, "issue", issue.Number, "err", err)
 		s.releaseSlice(ctx, st.id, is.Index)
 		return handoffStartIssue{}, startRefused(http.StatusServiceUnavailable, startUnrecorded, "The issue was filed at "+issue.URL+

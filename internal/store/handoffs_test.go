@@ -137,14 +137,22 @@ func TestHandoffStartRecord(t *testing.T) {
 	s, broker, retention, _ := open(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	want := HandoffStart{Repository: "Smana/Maku", Issue: 512, Handoff: "abcdefghijklmnopqrstuvwx23", Principal: "human:alice",
-		Sub: "alice", Login: "Smana", Labels: []string{"workflow:careful", "factory/ready"}, StartedAt: now, ExpiresAt: now.Add(HandoffStartTTL)}
+		Sub: "alice", Login: "Smana", Labels: []string{"workflow:careful", "factory/ready"}, StepUpShown: true, StartedAt: now, ExpiresAt: now.Add(HandoffStartTTL)}
 	if err := s.RecordHandoffStart(ctx, want); err != nil {
 		t.Fatal(err)
 	}
 	got, found, err := s.GetHandoffStart(ctx, "smana/maku", 512, now)
 	if err != nil || !found || got.Repository != "smana/maku" || got.Issue != 512 || got.Handoff != want.Handoff ||
-		got.Sub != "alice" || got.Login != "Smana" || !slices.Equal(got.Labels, want.Labels) || !got.StartedAt.Equal(now) {
+		got.Sub != "alice" || got.Login != "Smana" || !slices.Equal(got.Labels, want.Labels) || !got.StepUpShown || !got.StartedAt.Equal(now) {
 		t.Fatalf("got %+v %v %v", got, found, err)
+	}
+	// A broker of the release before still writes while this one's schema is in place.
+	if err := run(ctx, broker, `INSERT INTO handoff_starts (repository, issue, handoff, principal, sub, login, labels, started_at, expires_at)
+		SELECT repository, 514, handoff, principal, sub, login, labels, started_at, expires_at FROM handoff_starts`); err != nil {
+		t.Fatal(err)
+	}
+	if got, found, err := s.GetHandoffStart(ctx, "smana/maku", 514, now); err != nil || !found || got.StepUpShown {
+		t.Fatalf("an older broker's record: %+v %v %v, want the step-up not shown", got, found, err)
 	}
 	if _, found, err := s.GetHandoffStart(ctx, "Smana/Maku", 513, now); found || err != nil {
 		t.Fatalf("another issue has no record: %v %v", found, err)

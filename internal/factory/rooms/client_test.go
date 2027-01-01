@@ -215,7 +215,9 @@ func newBroker(t *testing.T, n int) (*broker, *httptest.Server) {
 		}
 		switch r.URL.Query().Get("repository") + "#" + r.URL.Query().Get("issue") {
 		case "Smana/maku#512":
-			_, _ = io.WriteString(w, `{"handoff":"h1","repository":"smana/maku","issue":512,"sub":"zsub1","labels":["factory/ready"],"startedAt":"2026-11-25T09:00:00Z"}`)
+			_, _ = io.WriteString(w, `{"handoff":"h1","repository":"smana/maku","issue":512,"sub":"zsub1","labels":["factory/ready"],"stepUpShown":true,"startedAt":"2026-11-25T09:00:00Z"}`)
+		case "Smana/maku#514": // an older broker's
+			_, _ = io.WriteString(w, `{"handoff":"h1","repository":"smana/maku","issue":514,"sub":"zsub1","labels":["factory/ready"],"startedAt":"2026-11-25T09:00:00Z"}`)
 		case "Smana/maku#600":
 			_, _ = io.WriteString(w, `{"handoff":"h1","repository":"smana/maku","issue":512,"sub":"zsub1"}`)
 		default:
@@ -993,9 +995,12 @@ func TestHandoffStart(t *testing.T) {
 	r := newRig(t, 1)
 	ctx := t.Context()
 	h, found, err := r.c.HandoffStart(ctx, "Smana/maku", 512)
-	if err != nil || !found || h.Sub != "zsub1" || h.Handoff != "h1" || h.Issue != 512 || len(h.Labels) != 1 ||
+	if err != nil || !found || h.Sub != "zsub1" || h.Handoff != "h1" || h.Issue != 512 || len(h.Labels) != 1 || !h.StepUpShown ||
 		!h.StartedAt.Equal(time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)) {
 		t.Fatalf("%+v %v %v", h, found, err)
+	}
+	if h, found, err := r.c.HandoffStart(ctx, "Smana/maku", 514); err != nil || !found || h.StepUpShown {
+		t.Fatalf("an older broker's record: %+v %v %v, want the step-up not shown", h, found, err)
 	}
 	if _, found, err := r.c.HandoffStart(ctx, "Smana/maku", 513); err != nil || found {
 		t.Fatalf("an issue the broker did not file: %v %v", found, err)

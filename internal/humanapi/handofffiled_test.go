@@ -76,11 +76,16 @@ type planRig struct {
 var threeSlices = []string{"intake: slice 1", "intake: slice 2", "intake: slice 3"}
 
 func newPlanRig(t *testing.T, titles ...string) planRig {
+	return newPlanRigOn(t, carefulCatalogue{}, titles...)
+}
+
+// newPlanRigOn is newPlanRig on a repository with this catalogue.
+func newPlanRigOn(t *testing.T, cat CatalogueSource, titles ...string) planRig {
 	t.Helper()
 	r := planRig{github: &appGitHub{}, starts: &fakeHandoffStarts{}}
 	w := world(nil)
 	w.set(func() { w.writes = map[string][]string{"smana/ai-native-ref": {"dev"}} })
-	r.env = setup(t, mcpDirectOn, actorOn(&actLog{}), withCatalogue(carefulCatalogue{}), withHandoffs(newMemHandoffStore()),
+	r.env = setup(t, mcpDirectOn, actorOn(&actLog{}), withCatalogue(cat), withHandoffs(newMemHandoffStore()),
 		w.option(), func(s *Server, _ *fanout.Hub, _ *hubView) {
 			s.StartDefault, s.IssueStarter, s.HandoffStarts = true, r.github, r.starts
 		})

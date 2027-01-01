@@ -671,14 +671,16 @@ var ErrHandoffStartsUnserved = errors.New("rooms: the broker serves no handoff s
 
 // HandoffStart is the broker's record of a web New task start (broker-confirmed handoff): the
 // handoff that filed Issue on Repository through the factory App, the ZITADEL sub it was started
-// for, the labels the App applied and when.
+// for, the labels the App applied, whether the start showed what a step-up may cost (an older broker
+// does not say: false), and when.
 type HandoffStart struct {
-	Handoff    string    `json:"handoff"`
-	Repository string    `json:"repository"`
-	Issue      int       `json:"issue"`
-	Sub        string    `json:"sub"`
-	Labels     []string  `json:"labels"`
-	StartedAt  time.Time `json:"startedAt"`
+	Handoff     string    `json:"handoff"`
+	Repository  string    `json:"repository"`
+	Issue       int       `json:"issue"`
+	Sub         string    `json:"sub"`
+	Labels      []string  `json:"labels"`
+	StepUpShown bool      `json:"stepUpShown"`
+	StartedAt   time.Time `json:"startedAt"`
 }
 
 // HandoffStart reads the broker's record of the web start that filed issue on repository: found is
