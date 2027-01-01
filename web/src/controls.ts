@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { answers } from "./busy";
 import type { Frame, RoomEvent, Snapshot } from "./conn";
 import { copyButton } from "./copy";
 import { absoluteTime, clockTime } from "./format";
@@ -26,6 +27,7 @@ const actRejections: Record<string, string> = {
   "team_comment:bad_action": "The broker refused the comment: it is empty, over 16 KiB, or contains disallowed characters.",
   // internal/humanapi/acts.go invite: @github-login lookup failures.
   "invite:not_linked": "That GitHub user has not linked their Maku account yet: ask them to sign in and link GitHub, or invite their human:<sub>.",
+  "retry:not_maintainer": "Only a maintainer of the repository, or whoever asked for the task, with write on it, starts it.",
   "invite:access_unverified": "Could not verify that GitHub account right now. Retry, or invite their human:<sub>.",
 };
 
@@ -309,6 +311,43 @@ export function mountStop(root: HTMLElement, conn: Sender, state: RoomState, you
       refresh();
     },
     disarm,
+  };
+}
+
+// mountStartAnyway renders Start anyway before the room's Stop, while the task only waits for another issue: today's
+// retry, for whoever may act here where the broker takes that act (on). The factory still asks for a maintainer.
+export function mountStartAnyway(root: HTMLElement, conn: Sender, state: RoomState, you: () => Snapshot["you"] | undefined, on: () => boolean) {
+  const acks = answers(stopStallAfter);
+  const status = el("span", { className: "stop-ack" });
+  status.setAttribute("role", "status");
+  let issue = 0; // the one it waits for, 0 for none
+  const start = confirmButton("Start anyway", "start_anyway", () => {
+    const b = start.querySelector("button")!;
+    const seq = act(conn, state, { kind: "retry" });
+    if (!seq) { status.textContent = "Not connected: the task was not started. Retry once the room is live."; return; }
+    b.disabled = true;
+    status.textContent = "Sending…";
+    void acks.wait(seq).then((f) => {
+      b.disabled = !!f && !f.rejected; // taken: the page's next summary says that the task has started
+      status.textContent = !f ? stopStalledText : f.rejected ? rejection(f.rejected, "retry") : "Start requested — a run starts next.";
+    });
+  }, undefined, { note: () => `It starts now, without waiting for #${issue} or any other issue.` });
+  const span = el("span", { className: "confirm", hidden: true });
+  span.append(start, status);
+  root.prepend(span);
+  const refresh = () => {
+    const role = you()?.role;
+    span.hidden = state.sealed || !issue || !on() || (role !== "owner" && role !== "collaborator");
+    if (span.hidden) { start.disarm(); start.querySelector("button")!.disabled = false; status.textContent = ""; }
+  };
+  return {
+    refresh,
+    offered: () => !span.hidden,
+    onAck: acks.onAck,
+    setSummary(s?: Summary) {
+      issue = s?.status.phase === "Triaged" ? s.status.waitsFor?.issue ?? 0 : 0;
+      refresh();
+    },
   };
 }
 

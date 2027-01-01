@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/forge/forgetest"
 )
 
 // dependentRig is a rig with the open issue 12, its task dep11111, and task chld2222 on issue 13, which waits for 12.
@@ -430,4 +432,72 @@ func TestADependencyDroppedAgainAsksAgain(t *testing.T) {
 	if said := eventCommentBodies(g.f, 13); len(said) != 2 || g.reconcile(t, "chld2222", 0).Status.Phase != v1alpha1.PhaseEscalated {
 		t.Fatalf("%q", said)
 	}
+}
+
+// WS12: the same retry starts a task that only waits, whatever GitHub says of the issue it waits for.
+func TestAWaitingTaskIsStartedAnyway(t *testing.T) {
+	comment := func(id int64, author, body string) func(*testing.T, *rig) {
+		return func(_ *testing.T, g *rig) {
+			c := retryBy(id, author, 0)
+			c.Body = body
+			g.f.SetComments(13, c)
+		}
+	}
+	for name, tc := range map[string]struct {
+		then    func(t *testing.T, g *rig)
+		started bool
+	}{
+		"/factory retry": {comment(77, "Smana", "/factory retry"), true},
+		"maku retry": {func(t *testing.T, g *rig) {
+			tk := g.reconcile(t, "chld2222", 0)
+			tk.Annotations = map[string]string{v1alpha1.AnnotationRetry: "0:smana"}
+			if err := g.c.Update(t.Context(), tk); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+		"while GitHub cannot say whether #12 was reverted": {func(t *testing.T, g *rig) {
+			g.f.SetIssue(forge.Issue{Number: 12, State: "CLOSED", StateReason: "COMPLETED", ClosedAt: now})
+			g.f.SetRevertsError(errors.New("502 Bad Gateway"))
+			comment(77, "Smana", "/factory retry")(t, g)
+		}, true},
+		"while GitHub says nothing of #12": {func(t *testing.T, g *rig) {
+			g.r.Forge = issueFails{g.f, 12}
+			comment(77, "Smana", "/factory retry")(t, g)
+		}, true},
+		"not by someone who does not maintain the repository": {comment(77, "mallory", "/factory retry"), false},
+		"not by a deeper retry, which answers a run":          {comment(77, "Smana", "/factory retry deeper"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := dependentRig(t)
+			g.reconcile(t, "chld2222", 2)
+			tc.then(t, g)
+			got := g.reconcile(t, "chld2222", 2)
+			if !tc.started {
+				if got.Status.Phase != v1alpha1.PhaseTriaged || got.Status.WaitsFor == nil || got.Status.StartAnyway {
+					t.Fatalf("%s %s: it still waits", got.Status.Phase, got.Status.Reason)
+				}
+				return
+			}
+			if got.Status.Phase != v1alpha1.PhaseImplementing || !got.Status.StartAnyway || got.Status.WaitsFor != nil || got.Status.Retries != 1 || len(g.runs.specs) != 1 {
+				t.Fatalf("%s %s, %+v", got.Status.Phase, got.Status.Reason, got.Status.WaitsFor)
+			}
+			said := strings.ToLower(strings.Join(eventCommentBodies(g.f, 13), "\n"))
+			if strings.Count(said, "starts without waiting for #12 or any other issue, as @smana asked") != 1 || strings.Contains(said, "held `/factory retry`") {
+				t.Fatalf("%s", said)
+			}
+		})
+	}
+}
+
+// issueFails is GitHub not answering about one issue.
+type issueFails struct {
+	*forgetest.Fake
+	issue int
+}
+
+func (f issueFails) IssueState(ctx context.Context, n int) (forge.IssueStatus, error) {
+	if n == f.issue {
+		return forge.IssueStatus{}, errors.New("502 Bad Gateway")
+	}
+	return f.Fake.IssueState(ctx, n)
 }

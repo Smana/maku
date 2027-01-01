@@ -773,15 +773,15 @@ func RemindedSince(t *v1alpha1.Task) (time.Time, bool) {
 
 // Retrying says a maintainer's /factory retry sent an escalated task back for a fresh run, once
 // per retry. after is the reason it had escalated: a retry never gives review rounds back (T5),
-// so after the rounds ran out it says what the retry buys. A task that asked about an issue
-// it waited for (status.waitsFor) starts without it.
+// so after the rounds ran out it says what the retry buys. A task that waited for an issue,
+// or asked about one (status.waitsFor), starts without it.
 func Retrying(t *v1alpha1.Task, by, after string) Event {
 	body := fmt.Sprintf("Agent factory task `%s` is retrying, as @%s asked.", t.Name, by)
 	if after == "review_rounds_exhausted" || after == "no_verdict" {
 		body += " Its review rounds stay spent: the retry buys one more revision and one more review, and a further " +
 			"`changes` verdict, or a review without a verdict, escalates it again."
 	}
-	if w := t.Status.WaitsFor; w != nil && after == "dependency_dropped" {
+	if w := t.Status.WaitsFor; w != nil && (after == "waiting_dependency" || after == "dependency_dropped") {
 		body = fmt.Sprintf("Agent factory task `%s` starts without waiting for #%d or any other issue, as @%s asked.", t.Name, w.Issue, by)
 	}
 	return Event{Key: fmt.Sprintf("retry-%d", t.Status.Retries), Class: ClassChanged, Body: body}

@@ -31,8 +31,11 @@ Confirming files every slice in order (**Start all N** in the web UI) and starts
 that depends on another has its room at once, in the list's **Waiting** group: it says "Waits for
 #101", with a link. It starts when that issue's work is done: its pull request merged, or somebody
 closed the issue as completed. A change that is reverted, by Maku or with GitHub's button, is waited
-for again. When the issue is closed as not planned or as a duplicate, deleted or moved to another
-repository, the slice asks what to do
+for again. A maintainer who does not want to wait presses **Start anyway**, beside **Stop** in the
+room, comments `/factory retry` or runs `maku retry <task>`. The task then waits for none of its issues.
+
+When the issue is closed as not planned or as a duplicate, deleted or moved to another repository, the
+slice asks what to do
 ([chapter 6]({{< relref "/docs/use/workflow/when-the-factory-needs-you.md#dropped-issue" >}})): start
 it anyway, or drop it.
 

@@ -17,6 +17,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/narrate"
 )
 
@@ -41,14 +42,16 @@ type dependency struct {
 }
 
 // awaitDependencies reports whether t still waits for an issue it depends on, and records which: it holds
-// no run and no slot until then. One that is dropped or missing is asked about (WS6). A read that fails
-// leaves it waiting, and the retried pass asks again.
+// no run and no slot until then, or until a maintainer starts it anyway (WS12). One that is dropped or
+// missing is asked about (WS6). A read that fails leaves it waiting, and the retried pass asks again.
 func (r *Reconciler) awaitDependencies(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) (bool, error) {
 	if len(t.Spec.DependsOn) == 0 || t.Status.StartAnyway {
 		return false, nil
 	}
 	if t.Status.WaitsFor == nil {
 		t.Status.WaitsFor = &v1alpha1.WaitsFor{Issue: t.Spec.DependsOn[0], Why: v1alpha1.WaitOpen}
+	} else if started, err := r.startedAnyway(ctx, cfg, t); started || err != nil {
+		return !started, err
 	}
 	t.Status.Reason = ReasonWaitingDependency
 	w, err := r.waitsFor(ctx, t)
@@ -84,10 +87,24 @@ func (r *Reconciler) dependencyReturn(ctx context.Context, t *v1alpha1.Task) boo
 	return t.Status.Phase == v1alpha1.PhaseTriaged
 }
 
-// startAnyway is what a retry means to a task that asked about a dependency, its reason until then: it waits
-// for none of them any more.
+// startedAnyway applies a maintainer's plain retry of a task that waits. It is read before the issues the
+// task waits for, so one that GitHub cannot read never holds the task for good.
+func (r *Reconciler) startedAnyway(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) (bool, error) {
+	c, deeper, ok, err := r.retryAnnotation(ctx, cfg, t)
+	if err == nil && (!ok || deeper) {
+		c, ok, err = r.command(ctx, cfg, t, forge.PR{}, cmdRetry)
+	}
+	if err != nil || !ok {
+		return false, err
+	}
+	r.retried(ctx, cfg, t, c, t.Status.Reason)
+	return true, nil
+}
+
+// startAnyway is what a retry means to a task that waited for an issue or asked about one, its reason until
+// then: it waits for none of them any more.
 func startAnyway(t *v1alpha1.Task, reason string) {
-	if reason == ReasonDependencyDropped {
+	if reason == ReasonWaitingDependency || reason == ReasonDependencyDropped {
 		t.Status.StartAnyway, t.Status.WaitsFor = true, nil
 	}
 }
@@ -95,7 +112,7 @@ func startAnyway(t *v1alpha1.Task, reason string) {
 // sayWhoDidTheWork posts in t's room who closed the issues it waited for, once each: no merge of Maku's
 // tells a reader why the task starts. It comes after the snapshot, the room's first message.
 func (r *Reconciler) sayWhoDidTheWork(ctx context.Context, t *v1alpha1.Task) error {
-	if len(t.Spec.DependsOn) == 0 {
+	if len(t.Spec.DependsOn) == 0 || t.Status.StartAnyway { // started anyway, it waited for nobody's work
 		return nil
 	}
 	deps, err := r.readDependencies(ctx, t.Spec.Repository, dependsOn(t))

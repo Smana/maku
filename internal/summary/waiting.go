@@ -472,7 +472,7 @@ func waitsFor(w envelope.WaitsForFact) (reason, next string) {
 		is, again = "its change was reverted", " again"
 	}
 	return fmt.Sprintf("#%d comes first, and %s", w.Issue, is),
-		fmt.Sprintf("nothing to do: it starts once #%d is merged%s, or closed as completed%s", w.Issue, again, again)
+		fmt.Sprintf("nothing to do: it starts once #%d is merged%s, or closed as completed%s. To start it anyway, a maintainer comments `/factory retry`", w.Issue, again, again)
 }
 
 // LostWords is what became of an issue no wait brings back, "" for one a task still waits for.

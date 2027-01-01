@@ -1013,6 +1013,9 @@ type WaitsFor struct {
 	Why string `json:"why"`
 }
 
+// Waits reports that t only waits for another issue before it starts: a retry starts it anyway.
+func (t *Task) Waits() bool { return t.Status.Phase == PhaseTriaged && t.Status.WaitsFor != nil }
+
 // Fact is w as the task's room reads it.
 func (w WaitsFor) Fact() *envelope.WaitsForFact {
 	return &envelope.WaitsForFact{Issue: int(w.Issue), Why: w.Why}

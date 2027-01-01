@@ -1493,6 +1493,41 @@ describe("the room page", () => {
     expect(app.querySelector(".group-room")?.textContent ?? "").not.toContain("factory/stop");
   });
 
+  // WS12: today's retry, offered beside Stop while the task only waits for another issue.
+  it("offers Start anyway beside Stop on a task that waits for another issue", async () => {
+    const app = document.createElement("div");
+    const sockets: FakeSocket[] = [];
+    const sum = {
+      apiVersion: "summary/v1", room: "3kq7x2ma", url: "https://rooms.example/r/3kq7x2ma",
+      status: { phase: "Triaged", waitsFor: { issue: 12, why: "open" }, next: "nothing to do: it starts once #12 is merged. To start it anyway, a maintainer comments `/factory retry`", run: null, budget: null, pr: null, issue: { number: 13, url: "https://github.com/o/r/issues/13" }, lastVerdict: null } as Record<string, unknown>,
+      needsYou: [], actions: [], notes: { untrusted: true, items: [] }, cursor: "seq:1",
+    };
+    const get = (async (url: string) => new Response(JSON.stringify(String(url).includes("/summary") ? sum : { apiVersion: "needs/v1", items: [] }), { status: 200 })) as unknown as typeof fetch;
+    mountRoom(app, "3kq7x2ma", theme, { socket: (url) => { const s = new FakeSocket(url); sockets.push(s); return s; }, random: () => 0, get, roomActs: ["retry"] });
+    const s = sockets[0];
+    s.open();
+    s.recv({ type: "state", throughSeq: 0, snapshot: snapshot({ role: "collaborator" }) });
+    s.recv({ type: "sync", fromSeq: 1, throughSeq: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    const slot = app.querySelector<HTMLElement>(".band-stop")!;
+    const start = slot.querySelector<HTMLButtonElement>('button[data-act="start_anyway"]')!;
+    expect([start.textContent, !!start.closest("[hidden]")]).toEqual(["Start anyway", false]);
+    expect(app.querySelector(".next-what")?.textContent).toBe("Nothing to do: it starts once #12 is merged"); // not the command the button does
+    start.click();
+    expect(slot.textContent).toContain("It starts now, without waiting for #12 or any other issue.");
+    start.click();
+    expect(s.sent.at(-1)).toMatchObject({ type: "act", action: { kind: "retry" } });
+    expect(start.disabled).toBe(true);
+    s.recv({ type: "ack", clientSeq: s.sent.at(-1)!.clientSeq as number, rejected: "not_maintainer" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect([start.disabled, slot.textContent]).toEqual([false, expect.stringContaining("Only a maintainer of the repository, or whoever asked for the task")]);
+    // It has started: nothing is left to start.
+    sum.status = { ...sum.status, phase: "Queued", waitsFor: undefined };
+    s.recv(event(1, "state_changed", { kind: "task", phase: "Queued" }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(!!start.closest("[hidden]")).toBe(true);
+  });
+
   it("offers Remember this once the broker says the viewer may teach, and posts the rule", async () => {
     const posts: { url: string; body: unknown }[] = [];
     const get = (async (url: string, init?: RequestInit) => {

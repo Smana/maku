@@ -460,6 +460,26 @@ func TestRetryOnlyEscalated(t *testing.T) {
 	}
 }
 
+// WS12: a task that waits for another issue takes a retry too, which starts it anyway; a deeper one answers a
+// run, and it has none.
+func TestRetryOfAWaitingTask(t *testing.T) {
+	waiting := makeActTask("3buqdlot", factoryv1.PhaseTriaged, "waiting_dependency")
+	waiting.Status.WaitsFor = &factoryv1.WaitsFor{Issue: 12, Why: factoryv1.WaitOpen}
+	env := newActEnv(t, waiting, makeActTask("4buqdlot", factoryv1.PhaseTriaged, ""))
+	for _, tc := range []struct{ name, body, want string }{
+		{"4buqdlot", `{"onBehalfOf":"slack:T01ABC/UMAINT"}`, "not_escalated"},
+		{"3buqdlot", `{"onBehalfOf":"slack:T01ABC/UMAINT","deeper":true}`, "not_escalated"},
+		{"3buqdlot", `{"onBehalfOf":"slack:T01ABC/UMAINT"}`, "retried"},
+	} {
+		if got := actResult(t, postAct(t, env.srv, "slack", "/v1/tasks/"+tc.name+"/retries", tc.body)); got != tc.want {
+			t.Fatalf("retry %s %s: got %q, want %q", tc.name, tc.body, got, tc.want)
+		}
+	}
+	if tk := getActTask(t, env.client, "3buqdlot"); !strings.HasPrefix(tk.Annotations[factoryv1.AnnotationRetry], "0:") {
+		t.Fatalf("%v", tk.Annotations)
+	}
+}
+
 // F-4, gcp-0 drill (#519): the route refuses a plain retry the reconciler would refuse, instead
 // of acknowledging one that never starts.
 func TestRetryAtAHeldTaskCapIsRefused(t *testing.T) {

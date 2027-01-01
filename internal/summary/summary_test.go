@@ -423,9 +423,9 @@ func TestAWaitingTaskSaysWhatFor(t *testing.T) {
 	}
 	for why, want := range map[string][3]string{
 		envelope.WaitOpen: {"⏳ Waits for #12", "#12 comes first, and it is still open",
-			"nothing to do: it starts once #12 is merged, or closed as completed"},
+			"nothing to do: it starts once #12 is merged, or closed as completed. To start it anyway, a maintainer comments `/factory retry`"},
 		envelope.WaitReverted: {"⏳ Waits for #12: its change was reverted", "#12 comes first, and its change was reverted",
-			"nothing to do: it starts once #12 is merged again, or closed as completed again"},
+			"nothing to do: it starts once #12 is merged again, or closed as completed again. To start it anyway, a maintainer comments `/factory retry`"},
 	} {
 		s := view(summary.Fold([]envelope.Event{facts(why)}), "r", "u", owner(), 0, time.Now())
 		w := s.Status.WaitsFor

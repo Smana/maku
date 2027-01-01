@@ -601,7 +601,7 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 				t.Annotations[factoryv1.AnnotationRetry] = fmt.Sprintf("%d:%s:deeper", t.Status.Retries, resolvedLogin)
 				out = ActResult{Result: ActSteppedUp, Workflow: target, CeilingMicroUSD: ceiling}
 			} else {
-				if t.Status.Phase != factoryv1.PhaseEscalated {
+				if t.Status.Phase != factoryv1.PhaseEscalated && !t.Waits() {
 					reply(w, http.StatusOK, ActResult{Result: ActNotEscalated})
 					return
 				}

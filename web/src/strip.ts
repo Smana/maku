@@ -44,6 +44,7 @@ export interface StripInput {
   // The room acts a Needs-you card offers as controls (needs.ts offers): Next then says so in one
   // line, its slash commands folded under "or comment on the issue".
   cardActs?: string[];
+  startHere?: boolean; // Start anyway stands beside Stop: Next leaves out the command that does the same
   // Whether the page may move (liveness.ts pulse): the band's dot, sheen and quiet line follow it.
   pulse?: Pulse;
   // Ephemeral live WebSocket presence for this room (hidden when empty or only `you` is connected).
@@ -523,7 +524,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       // What a Needs-you card or pending approval already holds belongs to the pill and the panel,
       // never repeated in the band's Next (DESIGN.md).
       const heldByNeeds = i.needs > 0 || (i.approvals?.total ?? 0) > 0;
-      const tailKey = JSON.stringify([sealedBy, i.sealed, i.snap?.you.principal, st?.phase, i.phase, st?.reason, st?.next, own, st?.reasonCode, i.cardActs, heldByNeeds]);
+      const tailKey = JSON.stringify([sealedBy, i.sealed, i.snap?.you.principal, st?.phase, i.phase, st?.reason, st?.next, own, st?.reasonCode, i.cardActs, i.startHere, heldByNeeds]);
       if (tailKey !== shown.tail) {
         const lines: HTMLElement[] = [];
         if (sealedBy || i.sealed) lines.push(el("div", { className: "closed", textContent: sealedText(i) }));
@@ -535,7 +536,8 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
             const onCard = CARD_ACT_REASON[st.reasonCode ?? ""];
             const carded = !!(onCard && st.next && i.cardActs?.includes(onCard.act));
             const what = el("span", { className: "next-what" });
-            what.append(...withCode(cap(carded ? onCard!.line : st.next || st.reason!)));
+            const todo = i.startHere ? st.next?.split(". ")[0] : st.next;
+            what.append(...withCode(cap(carded ? onCard!.line : todo || st.reason!)));
             line.append(what);
             if (st.next && st.reason) {
               const why = el("span", { className: "next-why" });

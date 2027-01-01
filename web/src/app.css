@@ -1002,7 +1002,7 @@ label.field { display: grid; gap: 8px; }
 .header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .stop-discard { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-small); color: var(--brand-header-foreground); }
 button.destructive { color: var(--destructive-text); border-color: color-mix(in srgb, var(--destructive) 45%, var(--border)); }
-.page-header button.destructive { min-height: var(--hit); }
+.page-header button.destructive, .band-stop button { min-height: var(--hit); }
 input, select, textarea {
   font: inherit;
   background: var(--card); color: var(--card-foreground);

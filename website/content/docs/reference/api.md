@@ -1890,7 +1890,8 @@ a maintainer of the repository or the task's own requester where `access.start` 
 it, with write on GitHub either way (`not_maintainer` otherwise). `/stops` applies the transition of `factory/stop` (`not_running`
 when already ended). Plain `/retries` applies `/factory retry` (`Escalated` → `Queued`, proceeding on
 the scoper's first assumption when the escalation was a question, or showing a plan for approval on a
-`plan-first` task; a `Queued` task held by a model hold answers `not_escalated`). With `deeper: true`, `/retries` applies `/factory retry deeper` on
+`plan-first` task; a `Triaged` task that waits for another issue starts without it; a `Queued` task held by a
+model hold answers `not_escalated`). With `deeper: true`, `/retries` applies `/factory retry deeper` on
 `Escalated` or `NoOp`, stepping the task up once within its cap (`stepped_up` with `{workflow,
 ceilingMicroUSD}`, else `no_deeper_workflow` or `deeper_over_cap`). A plain retry of a task escalated at its enforced
 task cap, which still leaves less than a whole run, answers `task_cap_holds` and changes nothing. Answers `200 {"result"}` in

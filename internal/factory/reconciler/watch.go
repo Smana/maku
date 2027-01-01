@@ -569,17 +569,10 @@ func (r *Reconciler) escalated(ctx context.Context, cfg *config.Config, t *v1alp
 			p.HarnessSource = "rescue"
 			p.Cohort = "rescue"
 			p.Counted = false
-			markHandled(t, rc.ID)
 			r.leaveSplit(ctx, t, SplitDeclined)
 			r.unbounce(ctx, t)
-			after := t.Status.Reason
-			t.Status.Retries++
-			t.Status.RetriedBy = v1alpha1.Person(rc.Author)
-			t.Status.NextTrigger = "retry"
-			r.intervention(ctx, cfg, t, "retry")
+			r.retried(ctx, cfg, t, rc, t.Status.Reason)
 			r.to(t, retryPhase(t), "")
-			narrateLater(t, narrate.Retrying(t, rc.Author, after))
-			startAnyway(t, after)
 			return nil
 		}
 	}
@@ -611,18 +604,23 @@ func (r *Reconciler) escalated(ctx context.Context, cfg *config.Config, t *v1alp
 	if shown, err := r.showAssumedPlan(ctx, cfg, t, c); shown || err != nil {
 		return err
 	}
-	markHandled(t, c.ID)
 	r.leaveSplit(ctx, t, SplitDeclined) // SL4 (b): the task runs whole on its scope
 	r.unbounce(ctx, t)
-	after := t.Status.Reason
+	r.retried(ctx, cfg, t, c, t.Status.Reason)
+	r.to(t, retryPhase(t), "") // escalated before it had a room (foreign_room), or at intake: triage it again
+	return nil
+}
+
+// retried records on t that c, a maintainer's plain retry, sent it on again after it had stopped for reason
+// after, and says so on its issue.
+func (r *Reconciler) retried(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, c forge.Comment, after string) {
+	markHandled(t, c.ID)
 	t.Status.Retries++
 	t.Status.RetriedBy = v1alpha1.Person(c.Author) // D2: the retrier pays for the runs the retry causes
 	t.Status.NextTrigger = "retry"
 	r.intervention(ctx, cfg, t, "retry")
-	r.to(t, retryPhase(t), "") // escalated before it had a room (foreign_room), or at intake: triage it again
 	narrateLater(t, narrate.Retrying(t, c.Author, after))
 	startAnyway(t, after)
-	return nil
 }
 
 // noop handles a maintainer's `/factory retry deeper` (or deeper retry annotation) on a NoOp task,
