@@ -314,10 +314,10 @@ func Material(p Plan) ([]byte, error) {
 	}
 	for _, is := range p.Issues {
 		mi := materialIssue{
-			Index:      is.Index,
-			Title:      is.Title,
-			Body:       is.Body,
-			Class:      is.Class,
+			Index:           is.Index,
+			Title:           is.Title,
+			Body:            is.Body,
+			Class:           is.Class,
 			Roles:           list(is.Roles),
 			DependsOn:       list(is.DependsOn),
 			Repository:      is.Repository,

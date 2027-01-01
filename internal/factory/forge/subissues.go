@@ -17,7 +17,7 @@ import (
 type SubIssue struct {
 	// Repository is the sub-issue's own owner/name, which may differ from its parent's.
 	Repository string
-	Number int
+	Number     int
 	// ID is its database id, which AddSubIssue takes.
 	ID    int64
 	Title string
