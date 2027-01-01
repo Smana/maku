@@ -385,6 +385,49 @@ func TestProjectPageNamesOnlyWhatTheViewerReads(t *testing.T) {
 	}
 }
 
+// Whoever may push a tag to the repository is asked to release it, on the index as on the page. Anyone else who
+// reads it is told that a release is missing, and so is an admin when GitHub cannot say what they may do.
+func TestAReleaseIsAskedOfWhoMayPushATag(t *testing.T) {
+	waits := testMember("Smana/a", 414, "open")
+	waits.Tasks = []factoryv1.ProjectTask{{Name: "h2k9x4mb", Waiting: true}}
+	waits.BlockedBy = []factoryv1.ProjectBlocker{{Repository: "Smana/b", Issue: 90, Work: factoryv1.WorkDone, Release: &factoryv1.ProjectRelease{State: factoryv1.ReleaseWaiting}}}
+	for name, tc := range map[string]struct {
+		h     http.Header
+		down  bool
+		title string // the release's, empty for none
+		asked bool
+	}{
+		"who writes it":                        {h: header("writer"), title: "You release b", asked: true},
+		"who reads it, and writes another":     {h: header("reader"), title: "b needs a release"},
+		"an admin who writes it":               {h: admin("writer"), title: "You release b", asked: true},
+		"an admin who does not":                {h: admin("boss"), title: "b needs a release"},
+		"an admin, and GitHub does not answer": {h: admin("writer"), down: true, title: "b needs a release"},
+		"an admin with no GitHub account":      {h: admin("unlinked"), title: "b needs a release"},
+		"who does not read it is told of none": {h: header("dev1")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := world(map[string][]string{"Smana/a": {"writer", "reader", "dev1"}, "Smana/b": {"writer", "reader"}}, "unlinked")
+			w.writes, w.down = map[string][]string{"Smana/a": {"reader"}, "Smana/b": {"writer"}}, tc.down
+			e := setup(t, abc(t), w.option(), projectsOn(&fakeProjects{items: []factoryv1.Project{testProject(projectSSO, "Smana/a", 412, factoryv1.ProjectOpen, waits)}}))
+			view, _, _ := projectPage(t, e, projectSSO, tc.h)
+			var got projectwire.Release
+			for _, r := range view.Steps[0].Releases {
+				got = r
+			}
+			asks := 0
+			if tc.asked {
+				asks = 1
+			}
+			if got.Title != tc.title || (got.Need != "") != tc.asked || view.NeedsYou != asks {
+				t.Errorf("%d need them, %+v", view.NeedsYou, got)
+			}
+			if rows := projectRows(t, e, "", tc.h); rows[0].NeedsYou != asks {
+				t.Errorf("the index says %d, want %d", rows[0].NeedsYou, asks)
+			}
+		})
+	}
+}
+
 func TestProjectPageFailsClosed(t *testing.T) {
 	t.Run("an access check that cannot run is a 503 naming no repository", func(t *testing.T) {
 		e, w := ssoEnv(t, ssoProjects())

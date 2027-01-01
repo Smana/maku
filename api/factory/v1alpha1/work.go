@@ -81,3 +81,14 @@ func WorkOf(merged, reverted, begun time.Time, closed bool, closedAt time.Time, 
 	}
 	return ""
 }
+
+// Done reports whether b holds nothing back any more: its work is done and, where it has to be released, a version
+// that counts has it.
+func (b ProjectBlocker) Done() bool {
+	return b.Work == WorkDone && (b.Release == nil || b.Release.State == ReleaseDone)
+}
+
+// ToRelease reports whether all that is left is for a version to have it: its work is done, or on its way.
+func (b ProjectBlocker) ToRelease() bool {
+	return b.Release != nil && (b.Work == WorkDone || b.Work == "")
+}

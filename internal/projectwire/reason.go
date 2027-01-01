@@ -13,6 +13,7 @@ const (
 	ReasonCircle     = "circle"      // it and other issues wait for each other
 	ReasonHidden     = "hidden"      // an issue Maku cannot see blocks it
 	ReasonBlocked    = "blocked"     // an issue it comes after is not done
+	ReasonRelease    = "release"     // another repository has to release what it comes after, and nothing else holds it back
 	ReasonAmount     = "amount"      // what is left of the amount approved does not cover a run
 	ReasonTomorrow   = "tomorrow"    // today's tasks are used, so it starts tomorrow
 	ReasonNext       = "next"        // it waits for a free place, or its task is about to come

@@ -91,7 +91,10 @@ func standing(p *v1alpha1.Project, i int, at projectorder.Place, out projectwire
 	switch why {
 	case projectwire.ReasonNotStarted:
 		return unstarted(m, room, say)
-	case projectwire.ReasonCircle, projectwire.ReasonHidden, projectwire.ReasonBlocked:
+	case projectwire.ReasonCircle, projectwire.ReasonHidden, projectwire.ReasonBlocked, projectwire.ReasonRelease:
+		if why == projectwire.ReasonRelease && !slices.ContainsFunc(at.By, func(b v1alpha1.ProjectBlocker) bool { return v.sees(b.Repository, b.Issue) }) {
+			why = projectwire.ReasonBlocked // never leak release-waiting state when all blockers are unreadable
+		}
 		return why, say(summary.KindWaiting, "⏳", heldBy(m, at, v))
 	case "":
 		switch {
@@ -142,10 +145,19 @@ func heldBy(m v1alpha1.ProjectMember, at projectorder.Place, v Viewer) string {
 		return "Waits for " + issues(int(m.HiddenBlockers), "Maku can't see")
 	}
 	var named []string
+	var releases [][]v1alpha1.ProjectBlocker // by repository
 	unread, after := 0, ""
 	for _, b := range at.By {
 		if !v.sees(b.Repository, b.Issue) {
 			unread++
+			continue
+		}
+		if b.ToRelease() {
+			i := slices.IndexFunc(releases, func(of []v1alpha1.ProjectBlocker) bool { return strings.EqualFold(of[0].Repository, b.Repository) })
+			if i < 0 {
+				i, releases = len(releases), append(releases, nil)
+			}
+			releases[i] = append(releases[i], b)
 			continue
 		}
 		name := ref(m.Repository, b.Repository, int(b.Issue))
@@ -162,11 +174,12 @@ func heldBy(m v1alpha1.ProjectMember, at projectorder.Place, v Viewer) string {
 			after = ": " + name + " was closed without being done"
 		}
 	}
-	if n := len(named) - maxNamed; n > 0 {
-		named = append(named[:maxNamed], fmt.Sprintf("%d more", n))
-	}
-	if unread > 0 {
-		named = append(named, issues(unread, "you can't see"))
+	named = few(named, unread)
+	for _, of := range releases {
+		name, howFar := awaited(m.Repository, of, at.Shared)
+		if named = append(named, name); len(at.By) == len(of) { // it waits for nothing else
+			after = howFar
+		}
 	}
 	list := projectwire.AndList(named)
 	switch {
@@ -176,6 +189,17 @@ func heldBy(m v1alpha1.ProjectMember, at projectorder.Place, v Viewer) string {
 		return list + " waits for itself"
 	}
 	return list + " wait for each other"
+}
+
+// few is names, or the first of them and how many more there are, then how many issues the viewer may not read.
+func few(names []string, unread int) []string {
+	if n := len(names) - maxNamed; n > 0 {
+		names = append(names[:maxNamed], fmt.Sprintf("%d more", n))
+	}
+	if unread > 0 {
+		names = append(names, issues(unread, "you can't see"))
+	}
+	return names
 }
 
 // issues counts issues nobody may name: "an issue you can't see", "2 issues you can't see".

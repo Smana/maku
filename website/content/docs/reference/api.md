@@ -765,7 +765,7 @@ unfiltered object never leaves the broker.
   "state": "open",
   "observedAt": "2026-12-16T10:02:11Z",
   "progress": {"done": 4, "total": 6},
-  "needsYou": 1,
+  "needsYou": 2,
   "costMicroUSD": 8420000,
   "restricted": 0,
   "unserved": 2,
@@ -778,6 +778,16 @@ unfiltered object never leaves the broker.
     {
       "number": 1,
       "state": "now",
+      "releases": [
+        {
+          "repository": "acme/web",
+          "state": "waiting",
+          "title": "You release web",
+          "text": "now that #19 is merged. Maku sees the new version by itself.",
+          "waitedBy": 1,
+          "need": "Release web"
+        }
+      ],
       "members": [
         {
           "repository": "acme/platform",
@@ -809,7 +819,7 @@ unfiltered object never leaves the broker.
 | `id`, `title`, `url`, `repository`, `issue`, `state` | As a row of `GET /api/projects` |
 | `closedAt?` | When the umbrella closed |
 | `observedAt?` | When the factory last read the project on GitHub: the web UI says the data's age past three minutes. Absent before the first read |
-| `progress`, `needsYou` | Over the visible members, as on a row |
+| `progress`, `needsYou` | Over the visible members, as on a row. `needsYou` also counts the releases that wait for the caller |
 | `costMicroUSD?` | What the visible members' tasks cost, in millionths of a dollar. Absent while `restricted` is above zero: a total would reveal the hidden members' spend |
 | `restricted` | Members the caller may not read. They are in no step's `members` and in no group |
 | `unserved` | Members in repositories this factory does not serve |
@@ -821,7 +831,8 @@ unfiltered object never leaves the broker.
 | `start?` | What the next Start would cover: `issues` (`[{repository, issue}]`), those the caller may start, `amountMicroUSD`, the most these may cost together, and `others?` (`[{repository, issues}]`), how many wait for someone else, by repository. Absent when nothing is left to start, and while the umbrella is closed |
 | `mayControl?` | `true` when the caller may pause, resume and stop the project, and add to its amount: they may start tasks in the umbrella's repository |
 | `notStarted?` | While a Start is in force, the members that none covers, as in a step. They are in no step |
-| `steps` | `[{number, state, members, restricted?}]`, in order. An issue's step is one more than the highest step among the issues that block it, so a step's number is the same for every caller. `state` is `done`, `now` (the first step with work left) or `later`; `restricted?` counts its members the caller may not read. In a step the finished members come last |
+| `steps` | `[{number, state, releases?, members, restricted?}]`, in order. An issue's step is one more than the highest step among the issues that block it, and one that waits for a release also comes after the issues beside that release. A step's number is the same for every caller. `state` is `done`, `now` (the first step with work left) or `later`; `restricted?` counts its members the caller may not read. In a step the finished members come last |
+| `steps[].releases[]` | What another repository has to release before the step: `repository`; `state`, how far that is, as a [blocker's `release`]({{< relref "/docs/reference/project-crd.md#a-release" >}}) says, or the one with the most left to do when it gathers several issues; `title` and `text`, the same in one sentence; `waitedBy?`, how many of the members the caller sees wait for it, once somebody has started them; `need?`, what it then asks of a caller who may push a tag there, which `needsYou` counts. Absent when the step waits for none, and when the caller may not read that repository |
 | `steps[].members[]` | `repository`, `issue`, `title`, `url`, `state` (`open` or `closed`, the issue's); `room?`, the room of the member's newest task; `author?`, the GitHub login that started it; `status`, where the issue stands (`{kind, icon, text}`): the room's status line as the room list gives it while a task works on it, else `reason` in words; `reason`, below; `needsYou`, whether a room of the member waits on the caller, and `need?`, what for (`{room, kind, id, label, text}`, `label` the word for the link to it); `waitedBy?`, how many of the members the caller sees wait for this one; `pullRequests?` (`[{repository, number, state, url}]`, `state` one of `open`, `closed`, `merged`, at most 5, those of a repository the caller may read); `costMicroUSD`, the member's tasks' cost; `project?`, the id of the member's own project when it is itself an umbrella |
 | `groups?` | `[{repository, members}]`: the same members by repository, the umbrella's first, for a `maku` older than the steps. Absent when no member is visible |
 
@@ -842,6 +853,7 @@ and never named.
 | `circle` | It and other issues block each other |
 | `hidden` | An issue Maku can't see blocks it: one GitHub counts and does not list, or an unfinished one in a repository Maku does not serve |
 | `blocked` | An issue that blocks it is not done: open, dropped, or its change was reverted |
+| `release` | Another repository has to release what blocks it, and nothing else holds it back |
 | `amount` | What is left of the amount is too little for its next run |
 | `tomorrow` | The day's tasks, or the day's budget, are used up |
 | `next` | It waits for a free place, or the factory is about to make its task |

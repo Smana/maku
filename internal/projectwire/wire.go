@@ -67,10 +67,28 @@ const (
 type Step struct {
 	Number int    `json:"number"`
 	State  string `json:"state"`
+	// Releases are what other repositories have to release before the step: a step comes after them.
+	Releases []Release `json:"releases,omitempty"`
 	// Members keep the factory's order, those that are finished last.
 	Members []Member `json:"members"`
 	// Restricted counts the step's issues the viewer may not read.
 	Restricted int `json:"restricted,omitempty"`
+}
+
+// Release is a version that a repository has to publish before issues of the others can start. A person makes it,
+// outside Maku. Title and Text are one sentence. Once there is a version, Title and Need start with the
+// repository's name, a space and the version or versions: the web page links each to what GitHub ran for its tag.
+type Release struct {
+	Repository string `json:"repository"`
+	// State is how far it is: waiting or unseen until a version has all it gathers, then running, failed or
+	// passed as the version's checks say, and done once the version counts.
+	State string `json:"state"`
+	Title string `json:"title"`
+	Text  string `json:"text"`
+	// WaitedBy is how many of the issues the viewer sees wait for it: those that someone has started.
+	WaitedBy int `json:"waitedBy,omitempty"`
+	// Need is what it asks of a viewer who can make it, once an issue waits. Absent when it asks nothing.
+	Need string `json:"need,omitempty"`
 }
 
 // Group is the visible members of one repository.
@@ -104,8 +122,8 @@ type Member struct {
 	Project      string        `json:"project,omitempty"`
 }
 
-// Status is a status line as the room list gives it: fixed words, issue numbers and repository names, never
-// agent text. Kind is a room's status kind, or not-started.
+// Status is a status line as the room list gives it: fixed words, issue numbers, and the names of repositories, of
+// versions and of their checks, never agent text. Kind is a room's status kind, or not-started.
 type Status struct {
 	Kind string `json:"kind"`
 	Icon string `json:"icon"`

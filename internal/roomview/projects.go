@@ -80,9 +80,10 @@ func projectRow(r projectwire.Row, md bool) []string {
 
 // ProjectDetail writes one project's consolidated view (project/v1), in the web page's order: title, progress,
 // needs count and the amount, or the cost (omitted while any member is restricted); what holds the whole project;
-// what needs the caller; the steps, a finished one on one line; what is not started, and who starts it; and a single
-// footer line for restricted, unserved, and truncated counts when non-zero. The members of a broker from before the
-// steps are listed by repository. All GitHub and member text is made inert.
+// what needs the caller; the steps, a finished one on one line, and before each what has to be released for it;
+// what is not started, and who starts it; and a single footer line for restricted, unserved, and truncated counts
+// when non-zero. The members of a broker from before the steps are listed by repository. All GitHub and member
+// text is made inert.
 func ProjectDetail(w io.Writer, view projectwire.View, o Options) error {
 	c := &card{o: o}
 	title := c.text(view.Title, false)
@@ -131,6 +132,10 @@ func ProjectDetail(w io.Writer, view projectwire.View, o Options) error {
 	projectStands(view, c)
 	projectNeeds(view, c)
 	for _, s := range view.Steps {
+		for _, r := range s.Releases {
+			c.line("")
+			c.line(c.bold(c.text(r.Title, false)) + " " + c.text(r.Text, false))
+		}
 		projectStep(view.Repository, s, c)
 	}
 	projectNotStarted(view, c)
@@ -170,14 +175,24 @@ func ProjectDetail(w io.Writer, view projectwire.View, o Options) error {
 	return err
 }
 
-// projectNeeds is what the project asks of the caller, the amount before its members' needs in the steps' order, or
-// nothing.
+// projectNeeds is what the project, the releases and the members ask of the caller, in the steps' order, or nothing.
 func projectNeeds(view projectwire.View, c *card) {
 	var lines []string
 	if amount := projectAmountNeed(view, c); amount != "" {
 		lines = append(lines, amount)
 	}
+	waits := func(n int) string {
+		if n == 0 {
+			return ""
+		}
+		return " · " + plural(n, "issue waits for it", "issues wait for it")
+	}
 	for _, s := range view.Steps {
+		for _, r := range s.Releases {
+			if r.Need != "" {
+				lines = append(lines, "- "+c.text(r.Need, false)+waits(r.WaitedBy))
+			}
+		}
 		for _, m := range s.Members {
 			if m.Need == nil {
 				continue
@@ -186,10 +201,7 @@ func projectNeeds(view projectwire.View, c *card) {
 			if clean(m.Title) != "" {
 				line += " " + c.text(m.Title, false)
 			}
-			if m.WaitedBy > 0 {
-				line += " · " + plural(m.WaitedBy, "issue waits for it", "issues wait for it")
-			}
-			lines = append(lines, line+projectRoom(m.Need.Room, c))
+			lines = append(lines, line+waits(m.WaitedBy)+projectRoom(m.Need.Room, c))
 		}
 	}
 	if len(lines) == 0 {
