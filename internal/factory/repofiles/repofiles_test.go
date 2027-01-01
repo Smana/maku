@@ -52,6 +52,14 @@ func TestLintFindingCodes(t *testing.T) {
 			files:    map[string][]byte{repopath.OldFile: []byte("factory: prod-0\nhardening:\n  minAuthorTrust: blocked\n")},
 			wantCode: CodeHardeningInvalid,
 		},
+		"a workflow block": {
+			files:    map[string][]byte{repopath.File: []byte("factory: prod-0\nworkflow:\n  default: careful\n  testFirst: true\n  planGate: ask\n")},
+			wantCode: "",
+		},
+		"workflow_invalid the platform's key": {
+			files:    map[string][]byte{repopath.File: []byte("factory: prod-0\nworkflow:\n  budget: light\n")},
+			wantCode: CodeWorkflowInvalid,
+		},
 		"checks_invalid step timeout over file": {
 			files:    map[string][]byte{ChecksPath: []byte("version: 1\ntimeoutMinutes: 5\nsteps:\n  - name: build\n    run: go build ./...\n    ci: check\n    timeoutMinutes: 6\n")},
 			wantCode: CodeChecksInvalid,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { workflowLines } from "../src/class-card";
+import { defaultWorkflowLine, workflowLines } from "../src/class-card";
 import type { Catalogue } from "../src/settings";
 
 // The catalogue of a repository with three workflows, review-floor the default.
@@ -46,5 +46,25 @@ describe("a repository's workflows", () => {
     const cat = catalogue();
     cat.defaultWorkflow = "gone";
     expect(lines(cat)[0]).toBe("Default gone: not in the factory's list of workflows");
+  });
+});
+
+describe("the default workflow", () => {
+  const line = (defaultFrom?: string) => {
+    const [p] = defaultWorkflowLine({ ...catalogue(), defaultWorkflow: "careful", defaultFrom });
+    return { text: p.textContent, link: p.querySelector("a")?.href };
+  };
+  it("is the repository's own choice, from its file", () => {
+    expect(line(".github/maku.yaml")).toEqual({ text: "Default workflow: careful, from .github/maku.yaml", link: undefined });
+  });
+  it("is the platform's, with where the repository can pick another", () => {
+    expect(line("platform")).toEqual({
+      text: "Default workflow: careful, from the platform. This repository can pick another in .github/maku.yaml. How to pick one \u2197",
+      link: "https://maku.build/docs/reference/config/#a-repository-picks-its-workflow",
+    });
+  });
+  it("says nothing of its origin when the factory does not, as one that would refuse the key", () => {
+    expect(defaultWorkflowLine({ ...catalogue(), defaultWorkflow: "careful" })).toEqual([]);
+    expect(defaultWorkflowLine(null)).toEqual([]);
   });
 });

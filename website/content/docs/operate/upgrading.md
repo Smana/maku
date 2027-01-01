@@ -44,6 +44,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [A repository picks its workflow](#repository-workflow)
 - [A shipped workflow keeps what you leave out](#shipped-workflow-keys)
 - [Coordination is gone](#coordination-removed)
 - [Recommendations and five new advice migrations](#recommendations)
@@ -129,6 +130,16 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## A repository picks its workflow {#repository-workflow}
+
+A repository can now choose among the platform's workflows in its own `.github/maku.yaml`
+([how]({{< relref "/docs/reference/config.md#a-repository-picks-its-workflow" >}})). Nothing changes until one does.
+
+- **Upgrade the factory first.** An older one does not know the `workflow` key: it goes on owning the repository, and
+  stops its automatic merges until the key is gone or the factory is upgraded.
+- **Whoever can merge in a repository can now raise what its tasks may spend**: with `default: careful`, from $5.10 to
+  $13.60 a task. To keep the limit, set `spec.workflow.budget: standard` on its `Repository` before you upgrade.
+
 ## A shipped workflow keeps what you leave out {#shipped-workflow-keys}
 
 An entry named `quick`, `standard` or `careful` that writes only some keys now takes the others from the
@@ -154,7 +165,6 @@ its split, its code search and its judge, with no warning. Before you upgrade, t
   its implementer too. To keep what you run today, remove the line.
 
 See [change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}).
-
 ## Coordination is gone {#coordination-removed}
 
 **Breaking.** Coordination, which planned one change across two repositories, is removed. A

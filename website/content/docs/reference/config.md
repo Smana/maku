@@ -84,7 +84,7 @@ Each `repositories` entry:
 | `classes` | `<name>: {live, shadow, author: {adopt: {logins, branches}}, releaseAgeCheck, allowedFiles, protectedFiles, modifyOnly, maxPatchFiles, maxModifiedLines, diffShape, proof: {kind: rendered, check, workflow, allow}, holdoutChecks, requires, oracle: {probe: dead-links, workflow, maxFindings ≤ 16}, maxPerDay, monitor: {oracleRuns, flux: {source, within}, followUpWindow}}`; `requires` names up to 4 stages (`plan`, `tests`, `judge`, `review`) added to any workflow touching the class's paths and never removes a stage (`tests` requires `tests.paths` and `merge.contractCheck`, else the gate hands off as `required_stage_missing`); `oracle` needs `holdoutChecks`, `diffShape: links-only`, `modifyOnly: true`, a non-empty `allowedFiles`, and, when `maxModifiedLines` is set, `maxModifiedLines >= 2 x oracle.maxFindings` (a retarget changes two lines); `live` and `shadow` never both; every `live` or `shadow` class needs `allowedFiles` or `diffShape`; `allowedFiles` patterns anchored `^…$`; `author.adopt` and the semver shapes: see [adopted classes]({{< relref "/docs/concepts/factory.md#adopted-classes" >}}); `docs-links` holds `diffShape: links-only` built in; class names `review` and `skill` (reserved for skill requests) and workflow fields (`checks`, `testFirst`, `harness`, `harnessAllowed`, `escalation`) are refused ([upgrading]({{< relref "/docs/operate/upgrading.md#merge-policies-removals" >}})); see [merge policies]({{< relref "/docs/reference/merge-policies.md#a-binding" >}}) | Required when not served from a `Repository` |
 | `checks` | `{egress: [profiles]}`: what a run of a repository that declares checks requests beyond `github`, at most 4 of `pypi`, `npm`, `golang`, `crates`, `maven` (Maven Central and Gradle's plugin portal and distributions, for the Maven and Gradle wrappers), plus `mise-java.jdx.dev` during the install only, `node` (`nodejs.org` and `unofficial-builds.nodejs.org`, where `mise` installs precompiled glibc and musl Node binaries). The repository's `.github/agent-checks.yaml` never names egress | None: github only |
 | `merge` | `requiredChecks`, `verifyChecks`, `leakScanCheck` (in both lists), `contractCheck` (the job that runs a task's test contract: not one of `requiredChecks`, and set whenever the repository sets `workflow.testFirst`), `policyBotLogin` (required with `policyBot: true`), `policyBot` (true routes the gate through policy-bot, an opt-in; unset is false, so `maku/merge-gate` is the status branch protection requires, which needs `gateStatus`), `gateStatus` (posts the gate's verdict as the commit status `maku/merge-gate` on the pull request; unset is true; `demo` requires it), `configCheck` (controls the `maku/config` commit status on pull requests: `advisory`, the default when unset, posts only when a factory configuration file changes; `required` posts on every pull request head so a repository ruleset can require it), `mergerLogin` (bots), `autoRevert` (optional, false: on, the merger merges a green revert only at the head GitHub created), `paused` (optional `{reason}`: every automatic policy decision waits `paused`, approve-to-merge still works; remove it to resume), `maxPerDay` (the repository's auto-merges a day; unset inherits the guardrail's cap; `autoMergesPerDay` is refused), `fixRuns`, `checkReruns`, `verifyFor`, `revertWindow`, `awaitingCIFor`, `breaker: {window, maxReverts, maxFollowUps, recoverAfter}`, `approvalReuse` (`{sameFiles, ciFixPaths, maxLines, maxPushes}`, needs `approveToMerge`: carries a maintainer's approval of head A to a descendant head B when `sameFiles: true` and every path changed in A..B was already changed in base..A, or when a CI-fix run changed only paths matching a `ciFixPaths` RE2 pattern (a pattern that matches a gate path is refused); `maxLines` 1–400 caps the lines added and deleted in A..B, `maxPushes` 1–5 how often one approval carries; see [approval reuse]({{< relref "/docs/reference/merge-policies.md" >}})), `approveToMerge` (`awaitingCIFor` optional, 24h when omitted, `0s` for no bound; `maxFollowUps` and `recoverAfter` optional, 0 is off; `recoverAfter` below `window`; `approveToMerge` optional, false is off: on, a maintainer's `APPROVED` review of an agents pull request's current head arms the merger. It acts only when a class of any configured repository is live, shadow or monitored (factory-wide, as the merger key is): with none, the task hands off `merge_gate_off` before the approval is read) | Required |
-| `workflow` | `{default, testFirst, stepUp}`: `default` is the workflow a task runs when no label and no source names one (`standard` when unset; `none` is refused); `testFirst: true` starts every public task whose workflow's row sets `tests` with the tester and needs `merge.contractCheck`; `stepUp` (`auto`, `ask`, `off`; default `auto`) controls whether a failed task steps up automatically, waits with a deeper-run offer, or skips step-up | `standard`; no tester; `stepUp: auto` |
+| `workflow` | `{default, testFirst, stepUp}`: `default` is the workflow a task runs when no label and no source names one (`standard` when unset; `none` is refused); `testFirst: true` starts every public task whose workflow's row sets `tests` with the tester and needs `merge.contractCheck`; `stepUp` (`auto`, `ask`, `off`; default `auto`) controls whether a failed task steps up automatically, waits with a deeper-run offer, or skips step-up. The repository's own file may set `default`, `testFirst` and `planGate`, and [wins](#a-repository-picks-its-workflow) | `standard`; no tester; `stepUp: auto` |
 | `routines` | `[{name, mode, paused?, cron?, on?, repoPrompt?, skill?, workflow?, dataClass?, probeWorkflow?, probeArtifact?, probeFile?, probeAuthor?, oracleClass?, protectedPaths?, egress?, maxOpenPRs?, maxCostUSD?, cooldown?, maxFindings?, breaker?}]`; `mode` is `propose`, `draft`, `pr`, or `disabled`; binds a `Routine` ([The Routine CRD](#the-routine-crd)), tightening bounds only (`OverRoutine`, `MissingRef`, `DefinedTwice` against `schedules[]` or `agent-factory-routine-bindings`) | None; `repoPrompt` `true` |
 | `schedules` | Deprecated: still read, with a `Deprecated` condition on the `Repository`. Convert it to `routines` with `maku config migrate` | None |
 
@@ -245,13 +245,47 @@ factory: aws-0
 
 Every replica reads each listed repository's file at start and every 5 minutes, with the factory
 App. Absent, unparsable (the file names the factory with `factory: <name>`, and may also hold
-`mergePolicies` and a [`hardening`]({{< relref "/docs/concepts/hardening.md#the-repositorys-hardening-block" >}}) block, neither of which decides
-ownership) or naming another factory, the repository
+`mergePolicies`, a [`workflow`](#a-repository-picks-its-workflow) and a [`hardening`]({{< relref "/docs/concepts/hardening.md#the-repositorys-hardening-block" >}}) block, none of which
+decides ownership) or naming another factory, the repository
 gets no trigger-label or revert intake, no orphan scan, no routines or schedules, no RunLore issues
 (`409 repository_not_owned`), no API runs (`409 repository_not_owned`) and no merges (gate step
 `not_owned`, a human merges). Stop labels and the control issue still work. A read that fails keeps
 the last answer for 15 minutes, then the repository counts as not owned until a read succeeds.
 `maku_factory_repository_owned{repository}` shows the state.
+
+## A repository picks its workflow
+
+A repository chooses among the platform's workflows in its own file:
+
+```yaml
+# .github/maku.yaml
+factory: aws-0
+workflow:
+  default: careful   # one of the platform's workflows
+  testFirst: true    # public tasks write their tests before the code
+  planGate: auto     # a Plan first task does not wait for your approval
+```
+
+For each key, this file wins over the platform's `Repository` (`spec.workflow`). A maintainer's `workflow:` label
+still wins for one issue.
+
+| Key | Takes | Refused when |
+|---|---|---|
+| `default` | A workflow this factory defines | It defines none of that name |
+| `testFirst` | `true` or `false` | It is `true`, and the platform set no `merge.contractCheck` for the repository |
+| `planGate` | `ask` (the default: a Plan first task waits for your approval before any code) or `auto` | It is anything else |
+
+- **The money stays with the platform.** `budget`, `stepUp`, `planGateHours` and `small` are refused here. A
+  repository that picks `careful` still stops at the budget its `Repository` sets. Where the platform set none, a
+  task may spend what `careful` allows.
+- **The pull request says what changes**, in its `maku/config` status: "Default workflow: standard to careful. A task
+  may now spend up to $13.60 instead of $5.10." A choice this factory does not offer fails it, with the workflows it
+  has. `maku repo lint` cannot see that one: it runs offline. A commit is checked once: push again after the platform
+  adds the workflow.
+- **It is live within five minutes of the merge.** The repository's page then says so, under **Workflows**: "Default
+  workflow: careful, from .github/maku.yaml".
+- **A block with a fault keeps the last good one**, and never changes who owns the repository. The `Repository`'s
+  `ConfigValid` condition says what is wrong.
 
 ## Who may start work on a repository
 

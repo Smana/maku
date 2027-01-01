@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/redact"
 )
 
@@ -295,5 +297,80 @@ func TestConfigCheckStartRunsAndStopsOnCancel(t *testing.T) {
 	cancel()
 	if err := cc.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
+	}
+}
+
+// What a repository's own file does to its workflow is said on the pull request, with what a task may then spend (WS3).
+func TestConfigCheckSaysWhatAChoiceOfWorkflowChanges(t *testing.T) {
+	const names = "careful, quick, standard"
+	for name, tc := range map[string]struct {
+		now, head string
+		contract  string // the platform's merge.contractCheck
+		budget    string // and its workflow.budget
+		path      string // .github/maku.yaml when empty
+		want      string
+		refused   bool
+
+		factoryOnly bool // refused for what only the factory knows
+	}{
+		"careful": {head: "factory: aws-0\nworkflow: {default: careful}\n",
+			want: "valid: Default workflow: standard to careful. A task may now spend up to $13.60 instead of $5.10."},
+		"careful, under the file's old name": {head: "factory: aws-0\nworkflow: {default: careful}\n", path: repopath.OldFile,
+			want: "valid: Default workflow: standard to careful. A task may now spend up to $13.60 instead of $5.10."},
+		"back to the platform's": {now: "careful", head: "factory: aws-0\n",
+			want: "valid: Default workflow: careful to standard. A task may now spend up to $5.10 instead of $13.60."},
+		"another at the same price": {head: "factory: aws-0\nworkflow: {default: quick}\n", want: "valid: Default workflow: standard to quick."},
+		"tests first and no approval": {head: "factory: aws-0\nworkflow: {testFirst: true, planGate: auto}\n", contract: "Test contract",
+			want: "valid: Public tasks now write their tests first. A Plan first task no longer waits for your approval."},
+		"everything at once": {head: "factory: aws-0\nworkflow: {default: careful, testFirst: true, planGate: auto}\n", contract: "Test contract",
+			want: "valid: Default workflow: standard to careful. A task may now spend up to $13.60 instead of $5.10. Public tasks now write their tests first.…"},
+		"careful, under the platform's budget": {head: "factory: aws-0\nworkflow: {default: careful}\n", budget: "standard",
+			want: "valid: Default workflow: standard to careful."},
+		"the choice it has already": {now: "careful", head: "factory: aws-0\nworkflow: {default: careful}\n", want: configCheckValid},
+		"beside another change": {head: "factory: aws-0\ncapabilities: [grafana-v1]\nworkflow: {default: quick}\n",
+			want: "valid: Default workflow: standard to quick."},
+		"a file that names another factory": {head: "factory: gcp-0\nworkflow: {default: thorough}\n", want: `valid: ownership moved from "aws-0" to "gcp-0"`},
+		"an unknown workflow": {head: "factory: aws-0\nworkflow: {default: thorough}\n", refused: true, factoryOnly: true,
+			want: `.github/maku.yaml: workflow.default "thorough" is not one of this factory's workflows: ` + names},
+		"tests first without the contract check": {head: "factory: aws-0\nworkflow: {testFirst: true}\n", refused: true, factoryOnly: true,
+			want: ".github/maku.yaml: workflow.testFirst needs merge.contractCheck, which only the platform sets"},
+		"the platform's budget": {head: "factory: aws-0\nworkflow: {budget: light}\n", refused: true,
+			want: ".github/maku.yaml: workflow.budget is the platform's"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := cmp.Or(tc.path, repopath.File)
+			f := forgetest.NewFake()
+			f.SetOpenPRs(forge.PRSummary{Number: 20, BaseRef: "main", BaseSHA: ccBaseSHA, HeadSHA: ccHeadSHA})
+			f.SetCompareFiles(ccBaseSHA, ccHeadSHA, forge.FilePatch{Path: path, Status: "modified"})
+			f.SetFileContentAt(ccBaseSHA, forge.FileContent{Path: path, Bytes: []byte("factory: aws-0\n")})
+			f.SetFileContentAt(ccHeadSHA, forge.FileContent{Path: path, Bytes: []byte(tc.head)})
+			cc, _ := newTestConfigChecker(f, config.ConfigCheckAdvisory, true, nil)
+			profiles, _, _ := config.ShippedWorkflows()
+			cfg := &config.Config{Factory: "aws-0", FactoryLogin: "maku-factory[bot]", HarnessProfiles: profiles,
+				Tiers:        map[string]config.Tier{"standard": {TaskUSD: 5.1}, "frontier": {TaskUSD: 13.6}},
+				Repositories: []config.Repository{{Name: "acme/app", Merge: config.Merge{ContractCheck: tc.contract}}}}
+			cfg.Repositories[0].Workflow.Budget = tc.budget
+			cfg.SetWorkflowSource(func(string) (config.WorkflowChoice, bool) {
+				return config.WorkflowChoice{Default: tc.now}, tc.now != ""
+			})
+			cc.Cfg = config.NewLive(cfg)
+			cc.Pass(t.Context())
+
+			sts := f.Statuses(ccHeadSHA)
+			if len(sts) != 1 || (sts[0].State == "failure") != tc.refused || !strings.HasPrefix(sts[0].Description, tc.want) {
+				t.Fatalf("status %+v, want %q, refused %v", sts, tc.want, tc.refused)
+			}
+			if !tc.refused && sts[0].Description != tc.want {
+				t.Fatalf("status %q, want %q", sts[0].Description, tc.want)
+			}
+			got := f.Comments(20)
+			if (len(got) == 1 && strings.Contains(got[0], "workflow_invalid")) != tc.refused {
+				t.Fatalf("comments %q", got)
+			}
+			// maku repo lint runs offline: it passes a workflow that only the factory knows it does not have.
+			if tc.refused && strings.Contains(got[0], "Run `maku repo lint`") == tc.factoryOnly {
+				t.Fatalf("what to run next: %q", got[0])
+			}
+		})
 	}
 }

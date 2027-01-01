@@ -22,6 +22,7 @@ import (
 // agent_factory_config_fallbacks_total (Observability).
 const (
 	FileFence    = "fence"
+	FileWorkflow = "workflow"
 	FileMerge    = "merge"
 	FileSteering = "steering"
 	FileUpkeep   = "upkeep"

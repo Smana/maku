@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/factory/catalogue/offer"
 	"github.com/Smana/maku/internal/factory/config"
 )
 
@@ -126,6 +127,18 @@ func TestProfileOffered(t *testing.T) {
 	if got := c.Workflows(); !slices.Equal(got, []string{"careful", "quick"}) {
 		t.Fatalf("Workflows = %v: an unoffered default is left out, the rest by name", got)
 	}
+
+	t.Run("the default says where it comes from", func(t *testing.T) {
+		if c.DefaultFrom != offer.FromPlatform {
+			t.Fatalf("the platform's default is from %q", c.DefaultFrom)
+		}
+		cfg.SetWorkflowSource(func(string) (config.WorkflowChoice, bool) {
+			return config.WorkflowChoice{Default: "careful", File: ".github/maku.yaml"}, true
+		})
+		if c, _ := Build(cfg, "Smana/cloud-native-ref", false); c.DefaultWorkflow != "careful" || c.DefaultFrom != ".github/maku.yaml" {
+			t.Fatalf("the repository's own choice: %q from %q", c.DefaultWorkflow, c.DefaultFrom)
+		}
+	})
 
 	t.Run("step-up target and ceiling", func(t *testing.T) {
 		cfg := live()

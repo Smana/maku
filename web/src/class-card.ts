@@ -171,6 +171,19 @@ export function workflowLines(cat: Catalogue | null | undefined): string[] {
   return [...(def ? [`Default ${line(def)}`] : []), ...Object.keys(cat.profiles).sort().filter((name) => name !== def).map(line)];
 }
 
+// defaultWorkflowLine says where the repository's default workflow comes from, and how to pick another when it is the
+// platform's. It is empty when the factory does not say: that one would refuse a workflow in the repository's file.
+export function defaultWorkflowLine(cat: Catalogue | null | undefined): HTMLElement[] {
+  if (!cat?.defaultFrom) return [];
+  const p = el("p");
+  if (cat.defaultFrom !== "platform") p.append(`Default workflow: ${cat.defaultWorkflow}, from ${cat.defaultFrom}`);
+  else {
+    p.append(`Default workflow: ${cat.defaultWorkflow}, from the platform. This repository can pick another in .github/maku.yaml. `,
+      outLink("How to pick one", "https://maku.build/docs/reference/config/#a-repository-picks-its-workflow"));
+  }
+  return [p];
+}
+
 const drillWords = (d: string) => d === "passed" ? "done" : !d || d === "none" ? "not done" : d.replaceAll("_", " ");
 
 // progressWords is a policy's progress, each number with its judge (correctness signals CS7): in

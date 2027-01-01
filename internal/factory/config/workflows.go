@@ -207,6 +207,8 @@ type RepositoryWorkflow struct {
 	// Default is the workflow a task runs when nothing else names one; unset is standard.
 	// +kubebuilder:validation:MaxLength=253
 	Default string `json:"default,omitempty"`
+	// DefaultFrom is the repository's own file when that file chose Default, never a key of the config.
+	DefaultFrom string `json:"-"`
 	// TestFirst starts every public task whose workflow's row sets tests with a tester run that
 	// writes the failing tests first (v3 feature 4, TF1); needs merge.contractCheck.
 	TestFirst bool `json:"testFirst,omitempty"`
@@ -323,6 +325,12 @@ func (r *Repository) StepUpMode() string {
 		return r.Workflow.StepUp
 	}
 	return "auto"
+}
+
+// DefaultCeilingUSD is what a task of r may spend when nothing names its workflow: the task cap of the budget its
+// default workflow runs at.
+func (c *Config) DefaultCeilingUSD(r *Repository) float64 {
+	return c.Tiers[c.TaskTier(r, r.DefaultWorkflow(), "standard")].TaskUSD
 }
 
 // PlanGateMode is the repository's plan-gate policy: ask (default) or auto.

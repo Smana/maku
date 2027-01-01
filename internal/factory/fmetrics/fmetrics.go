@@ -995,14 +995,14 @@ func (s *Set) ConfigCheck(ctx context.Context, outcome string) {
 
 func validConfigFile(file string) bool {
 	switch file {
-	case "fence", "merge", "steering", "upkeep", "checks":
+	case "fence", "workflow", "merge", "steering", "upkeep", "checks":
 		return true
 	}
 	return false
 }
 
 // ConfigInvalid records whether a repository's default-branch config file category is currently
-// invalid (1) or valid (0), by closed file category: fence, merge, steering, upkeep or checks (D6).
+// invalid (1) or valid (0), by closed file category: fence, workflow, merge, steering, upkeep or checks (D6).
 func (s *Set) ConfigInvalid(_ context.Context, repository, file string, invalid bool) {
 	if s == nil || !validConfigFile(file) {
 		return

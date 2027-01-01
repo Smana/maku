@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/fence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/repofiles"
@@ -123,11 +124,11 @@ func (c *ConfigChecker) Pass(ctx context.Context) {
 		if c.Owned != nil && !c.Owned(repo.Name) {
 			continue
 		}
-		c.checkRepo(ctx, repo, cfg.FactoryLogin)
+		c.checkRepo(ctx, cfg, repo)
 	}
 }
 
-func (c *ConfigChecker) checkRepo(ctx context.Context, repo config.Repository, factoryLogin string) {
+func (c *ConfigChecker) checkRepo(ctx context.Context, cfg *config.Config, repo config.Repository) {
 	f, st, ok := c.Clients(repo.Name)
 	if !ok || f == nil || st == nil {
 		return
@@ -142,11 +143,11 @@ func (c *ConfigChecker) checkRepo(ctx context.Context, repo config.Repository, f
 		if ctx.Err() != nil {
 			return
 		}
-		c.checkPR(ctx, repo, factoryLogin, f, st, pr)
+		c.checkPR(ctx, cfg, repo, f, st, pr)
 	}
 }
 
-func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, factoryLogin string, f ConfigCheckForge, st ConfigCheckStatus, pr forge.PRSummary) {
+func (c *ConfigChecker) checkPR(ctx context.Context, cfg *config.Config, repo config.Repository, f ConfigCheckForge, st ConfigCheckStatus, pr forge.PRSummary) {
 	if !commitSHARE.MatchString(pr.HeadSHA) {
 		return
 	}
@@ -223,7 +224,18 @@ func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, fac
 	}
 
 	findings := repofiles.Lint(headFiles, baseFiles)
+	linted := len(findings) > 0
 	changes := repofiles.Diff(baseFiles, headFiles)
+	own := repopath.File
+	if _, ok := headFiles[own]; !ok {
+		own = repopath.OldFile
+	}
+	switch ch, err := workflowChange(cfg, repo, headFiles[own]); {
+	case err != nil:
+		findings = append(findings, repofiles.Finding{Path: own, Code: repofiles.CodeWorkflowInvalid, Message: err.Error()})
+	case ch != "": // first: the status has room for one, and this one says what a task may spend
+		changes = slices.Insert(changes, 0, repofiles.Change{Path: own, Kind: repofiles.ChangeWorkflow, Message: ch})
+	}
 
 	if len(findings) == 0 {
 		desc := configCheckValid
@@ -246,9 +258,9 @@ func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, fac
 		c.count(ctx, "error")
 		return
 	}
-	if factoryLogin != "" {
-		body := c.formatFindingsComment(findings, changes)
-		n := narrate.Narrator{Forge: f, Login: factoryLogin}
+	if cfg.FactoryLogin != "" {
+		body := c.formatFindingsComment(findings, changes, linted)
+		n := narrate.Narrator{Forge: f, Login: cfg.FactoryLogin}
 		if err := n.PostOnce(ctx, pr.Number, "config-check", narrate.Event{
 			Key:   pr.HeadSHA,
 			Class: narrate.ClassNeedsYou,
@@ -259,6 +271,37 @@ func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, fac
 	}
 	c.count(ctx, "failure")
 	c.mark(key)
+}
+
+// workflowChange says what file, repo's own at a pull request's head, changes in the workflow its tasks run: "" for
+// nothing (WS3). An error is a choice this factory does not offer. A block that does not parse is Lint's to name, and
+// a file that names another factory chooses among that one's workflows.
+func workflowChange(cfg *config.Config, repo config.Repository, file []byte) (string, error) {
+	if owner, err := fence.Parse(file); err != nil || owner != cfg.Factory {
+		return "", nil
+	}
+	choice, err := config.ReadWorkflowChoice(file)
+	if err != nil {
+		return "", nil
+	}
+	next, err := cfg.WithWorkflowChoice(repo.Name, choice)
+	if err != nil {
+		return "", err
+	}
+	var said []string
+	if was, now := repo.DefaultWorkflow(), next.DefaultWorkflow(); was != now {
+		said = append(said, fmt.Sprintf("Default workflow: %s to %s.", was, now))
+		if from, to := cfg.DefaultCeilingUSD(&repo), cfg.DefaultCeilingUSD(&next); from != to {
+			said = append(said, fmt.Sprintf("A task may now spend up to $%.2f instead of $%.2f.", to, from))
+		}
+	}
+	if on := next.Workflow.TestFirst; on != repo.Workflow.TestFirst {
+		said = append(said, "Public tasks "+map[bool]string{true: "now", false: "no longer"}[on]+" write their tests first.")
+	}
+	if gate := next.PlanGateMode(); gate != repo.PlanGateMode() {
+		said = append(said, "A Plan first task "+map[bool]string{true: "now waits", false: "no longer waits"}[gate == "ask"]+" for your approval.")
+	}
+	return strings.Join(said, " "), nil
 }
 
 func touchedFactoryPaths(patches []forge.FilePatch) []string {
@@ -286,7 +329,8 @@ func formatConfigFindingShort(f repofiles.Finding) string {
 	return fmt.Sprintf("%s: %s", f.Path, msg)
 }
 
-func (c *ConfigChecker) formatFindingsComment(findings []repofiles.Finding, changes []repofiles.Change) string {
+// formatFindingsComment: linted is whether `maku repo lint` finds any of them too.
+func (c *ConfigChecker) formatFindingsComment(findings []repofiles.Finding, changes []repofiles.Change, linted bool) string {
 	var b strings.Builder
 	b.WriteString("### `maku/config` validation failed\n\n")
 	for _, f := range findings {
@@ -302,7 +346,11 @@ func (c *ConfigChecker) formatFindingsComment(findings []repofiles.Finding, chan
 			fmt.Fprintf(&b, "- `%s` (`%s`): %s\n", ch.Path, ch.Kind, c.redact(ch.Message))
 		}
 	}
-	b.WriteString("\nRun `maku repo lint` locally to verify before pushing.")
+	if linted {
+		b.WriteString("\nRun `maku repo lint` locally to verify before pushing.")
+	} else {
+		b.WriteString("\n`maku repo lint` does not see this: it runs offline, and only the factory knows what its platform allows.")
+	}
 	return b.String()
 }
 

@@ -56,6 +56,8 @@ type File struct {
 	MergePolicies []config.Binding `json:"mergePolicies,omitempty"`
 	Hardening     json.RawMessage  `json:"hardening,omitempty"`
 	Capabilities  []string         `json:"capabilities,omitempty"`
+	// Workflow is not read here: a fault in it pauses no merge (config.ParseWorkflowChoice).
+	Workflow json.RawMessage `json:"workflow,omitempty"`
 }
 
 // Declares reports whether the file declares a policy: a file naming only the factory has none.

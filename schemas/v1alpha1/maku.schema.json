@@ -2,7 +2,7 @@
   "$id": "https://maku.build/schemas/v1alpha1/maku.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Single-owner fence, merge policy bindings, and hardening overrides for a repository (.github/maku.yaml). See https://maku.build/docs/reference/config/#the-ownership-fence, https://maku.build/docs/reference/config/#loops, and https://maku.build/docs/reference/config/#steering.",
+  "description": "Single-owner fence, choice of workflow, merge policy bindings, and hardening overrides for a repository (.github/maku.yaml). See https://maku.build/docs/reference/config/#the-ownership-fence, https://maku.build/docs/reference/config/#loops, and https://maku.build/docs/reference/config/#steering.",
   "properties": {
     "capabilities": {
       "description": "Versioned external capability binding IDs opted into by this repository (1 to 32 unique DNS labels ending in -v<N>).",
@@ -132,6 +132,31 @@
       },
       "maxItems": 32,
       "type": "array"
+    },
+    "workflow": {
+      "additionalProperties": false,
+      "description": "This repository's choice among the workflows its platform defines. What it leaves out stays as the platform's Repository sets it. See https://maku.build/docs/reference/config/#a-repository-picks-its-workflow.",
+      "properties": {
+        "default": {
+          "description": "The workflow a task runs when no label and no source names one.",
+          "maxLength": 253,
+          "minLength": 1,
+          "type": "string"
+        },
+        "planGate": {
+          "description": "Whether the plan of a Plan first task waits for approval before any code (ask, the default) or not (auto).",
+          "enum": [
+            "ask",
+            "auto"
+          ],
+          "type": "string"
+        },
+        "testFirst": {
+          "description": "Whether a tester writes the failing tests before the code, in public tasks. Needs the platform's merge.contractCheck.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
     }
   },
   "required": [

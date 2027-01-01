@@ -7,6 +7,7 @@
 package catalogue
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -112,6 +113,7 @@ func Build(cfg *config.Config, repository string, maintainer bool) (Catalogue, b
 		Maintainer:      maintainer,
 		Classes:         []Class{},
 		DefaultWorkflow: rc.DefaultWorkflow(),
+		DefaultFrom:     cmp.Or(rc.Workflow.DefaultFrom, offer.FromPlatform),
 		Profiles:        map[string]Profile{},
 		Outcomes:        cfg.OutcomesOr(),
 	}
@@ -132,7 +134,7 @@ func Build(cfg *config.Config, repository string, maintainer bool) (Catalogue, b
 		if !offered(name, cl) {
 			continue
 		}
-		c.Classes = append(c.Classes, Class{Name: name, Description: cl.Description, Mode: ModeOf(cl, gateOn), CeilingUSD: ceilingOf(cfg, rc)})
+		c.Classes = append(c.Classes, Class{Name: name, Description: cl.Description, Mode: ModeOf(cl, gateOn), CeilingUSD: cfg.DefaultCeilingUSD(rc)})
 	}
 	return c, true
 }
@@ -141,11 +143,6 @@ func Build(cfg *config.Config, repository string, maintainer bool) (Catalogue, b
 // author's adopted pull requests, not a detector's findings.
 func offered(name string, cl config.Class) bool {
 	return name != "revert" && !cl.Adopted() && cl.Oracle == nil
-}
-
-// ceilingOf is what a task may spend: the task cap of the tier the repository's default workflow runs at.
-func ceilingOf(cfg *config.Config, rc *config.Repository) float64 {
-	return cfg.Tiers[cfg.TaskTier(rc, rc.DefaultWorkflow(), "standard")].TaskUSD
 }
 
 func profileOf(cfg *config.Config, rc *config.Repository, name string, p config.HarnessProfile) Profile {

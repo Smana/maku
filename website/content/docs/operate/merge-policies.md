@@ -195,7 +195,8 @@ origin/main` prints the same per-consumer lines before the merge, and the
 
 The factory posts a `maku/config` commit status on pull requests that touch its files
 (`.github/maku.yaml`, `.github/agent-checks.yaml`, steering notes, upkeep prompts),
-running the same checks as `maku repo lint`, plus one findings comment when they fail. Set it per repository:
+running the same checks as `maku repo lint`, and one more: that the factory offers the workflow `.github/maku.yaml`
+picks. One comment lists what fails. Set it per repository:
 
 | `merge.configCheck` | The factory posts `maku/config` | Use it when |
 |---|---|---|

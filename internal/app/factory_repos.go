@@ -233,6 +233,15 @@ func (c *repoConns) get(name string) (repoConn, bool) {
 	return rc, ok
 }
 
+// blob is the file sha of repository, nil when the repository is not wired.
+func (c *repoConns) blob(ctx context.Context, repository, sha string) ([]byte, error) {
+	rc, ok := c.get(repository)
+	if !ok || rc.gh == nil {
+		return nil, nil
+	}
+	return rc.gh.Blob(ctx, sha)
+}
+
 // all is every served connection, a snapshot.
 func (c *repoConns) all() []repoConn {
 	c.mu.RLock()

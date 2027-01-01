@@ -9,7 +9,7 @@
 import { modeBadge } from "./badges";
 import { SignInRequired } from "./api";
 import { bindingEditor } from "./binding-editor";
-import { classCard, workflowLines } from "./class-card";
+import { classCard, defaultWorkflowLine, workflowLines } from "./class-card";
 import { commandText } from "./commands";
 import { recentDecisions } from "./decisions";
 import { filterField } from "./filter";
@@ -457,7 +457,7 @@ function sharedFolds(page: RepositoryPage): HTMLElement[] {
     return s;
   })))];
   const workflows = workflowLines(page.catalogue);
-  if (workflows.length) out.push(fold("repository-workflows", `Workflows (${workflows.length})`, list("workflow-list", workflows)));
+  if (workflows.length) out.push(fold("repository-workflows", `Workflows (${workflows.length})`, ...defaultWorkflowLine(page.catalogue), list("workflow-list", workflows)));
   const { protectedFiles, ...guardrails } = r.guardrails;
   const everywhere = Array.isArray(protectedFiles) ? protectedFiles as string[] : [];
   const added = (r.bindings ?? []).filter((b) => b.parameters.protectedFiles?.length);

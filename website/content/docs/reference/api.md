@@ -2014,6 +2014,8 @@ caller's GitHub login cannot be resolved. The body is `Cache-Control: no-store`:
   "evaluation": {"mode": "observe", "controlPercent": 20},
   "approveToMerge": true,
   "maintainer": true,
+  "defaultWorkflow": "links-solo",
+  "defaultFrom": ".github/maku.yaml",
   "classes": [
     {"name": "docs-links", "description": "Dead links in docs", "mode": "live", "ceilingUSD": 2,
      "floor": "links-solo", "allowed": [], "escalation": null}
@@ -2025,6 +2027,8 @@ caller's GitHub login cannot be resolved. The body is `Cache-Control: no-store`:
 }
 ```
 
+- **The default workflow:** what a task runs when no label names one. `defaultFrom` is the repository's own file when
+  it [picked it]({{< relref "/docs/reference/config.md#a-repository-picks-its-workflow" >}}), else `platform`.
 - **Classes offered:** every class of the repository except `revert` (the factory's own), adopted
   classes (`author.adopt`: another author's pull requests) and oracle classes (their tasks come from a
   detector). `review` is always offered, from the factory default when the repository omits it.

@@ -133,6 +133,8 @@ export interface CatalogueProfile {
 export interface Catalogue {
   repository: string; evaluation: { mode: string; controlPercent: number }; approveToMerge: boolean; maintainer: boolean;
   classes: CatalogueClass[]; defaultWorkflow: string; profiles: Record<string, CatalogueProfile>;
+  // The repository's own file that chose defaultWorkflow, or "platform"; unset from a factory that reads no choice there.
+  defaultFrom?: string;
 }
 export interface RepositoryPage {
   report: Report; promotions: Promotion[]; exceptions: Exception[];
