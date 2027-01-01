@@ -299,7 +299,8 @@ const (
 
 var profileRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$`)
 
-func (c *Config) validateMergePolicy(bad func(string, ...any)) {
+// validateWorkflows is what is wrong with each workflow, whoever wrote it.
+func (c *Config) validateWorkflows(bad func(string, ...any)) {
 	for _, name := range slices.Sorted(maps.Keys(c.HarnessProfiles)) {
 		p := c.HarnessProfiles[name]
 		if !profileRE.MatchString(name) {
@@ -383,6 +384,10 @@ func (c *Config) validateMergePolicy(bad func(string, ...any)) {
 			}
 		}
 	}
+}
+
+func (c *Config) validateMergePolicy(bad func(string, ...any)) {
+	c.validateWorkflows(bad)
 	c.PolicyManagement.Validate(bad)
 	if l := c.MergeGuardrails.MaxGrantLifetime.Duration; l < 0 || l > MaxGrantLifetime {
 		bad("mergeGuardrails.maxGrantLifetime must be 0 (the default, %s) to %s", DefaultGrantLifetime, MaxGrantLifetime)

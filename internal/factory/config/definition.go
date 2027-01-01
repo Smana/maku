@@ -363,48 +363,30 @@ func (c *Config) TaskTier(r *Repository, workflow, current string) string {
 // MaxCandidateDefinitionBytes bounds an unstored candidate workflow YAML sent to dry-run.
 const MaxCandidateDefinitionBytes = 64 * 1024
 
-// CompileCandidate parses, validates, and compiles an unstored candidate workflow YAML definition
-// against c without mutating c (WR11, Task I5). rawYAML may be either a single workflow mapping
-// (budget, stages, ...) or a document holding workflows (and optional roles) keyed by name. As in the
+// CompileCandidate is c with workflow name as rawYAML defines it, refused in the loader's own words for what the
+// loader would refuse; c is not changed and nothing is stored (WR11, Task I5). rawYAML may be either a single
+// workflow mapping (budget, stages, ...) or a document holding workflows (and optional roles) keyed by name. As in the
 // config, some keys of a shipped workflow are enough (WS1).
-func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, Stages, error) {
+func (c *Config) CompileCandidate(name string, rawYAML []byte) (*Config, error) {
 	if !profileRE.MatchString(name) {
-		return HarnessProfile{}, Stages{}, fmt.Errorf("workflow %q is not a valid workflow name", name)
+		return nil, fmt.Errorf("workflow %q is not a valid workflow name", name)
 	}
 	if len(rawYAML) == 0 || len(bytes.TrimSpace(rawYAML)) == 0 {
-		return HarnessProfile{}, Stages{}, errors.New("definition is empty")
+		return nil, errors.New("definition is empty")
 	}
 	if len(rawYAML) > MaxCandidateDefinitionBytes {
-		return HarnessProfile{}, Stages{}, fmt.Errorf("definition exceeds %d bytes", MaxCandidateDefinitionBytes)
+		return nil, fmt.Errorf("definition exceeds %d bytes", MaxCandidateDefinitionBytes)
 	}
 	js, err := yaml.YAMLToJSON(rawYAML)
 	if err != nil {
-		return HarnessProfile{}, Stages{}, fmt.Errorf("invalid YAML: %w", err)
+		return nil, fmt.Errorf("invalid YAML: %w", err)
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(js, &top); err != nil {
-		return HarnessProfile{}, Stages{}, fmt.Errorf("definition must be a YAML mapping: %w", err)
+		return nil, fmt.Errorf("definition must be a YAML mapping: %w", err)
 	}
 
-	// Build a read-only shallow clone of c so compilation never mutates the live Config.
-	tmp := Config{
-		Defaults:        c.Defaults,
-		Tiers:           c.Tiers,
-		Templates:       c.Templates,
-		Loops:           c.Loops,
-		Meter:           c.Meter,
-		Runs:            c.Runs,
-		HarnessProfiles: maps.Clone(c.HarnessProfiles),
-		Roles:           maps.Clone(c.Roles),
-		Repositories:    c.Repositories,
-	}
-	if tmp.HarnessProfiles == nil {
-		tmp.HarnessProfiles = map[string]HarnessProfile{}
-	}
-	if tmp.Roles == nil {
-		tmp.Roles = map[string]RoleDef{}
-	}
-
+	roles := map[string]RoleDef{}
 	var p HarnessProfile
 	if _, hasWorkflows := top["workflows"]; hasWorkflows {
 		var doc struct {
@@ -414,7 +396,7 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 		dec := json.NewDecoder(bytes.NewReader(js))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&doc); err != nil {
-			return HarnessProfile{}, Stages{}, fmt.Errorf("invalid definition: %w", err)
+			return nil, fmt.Errorf("invalid definition: %w", err)
 		}
 		var roleErrs []error
 		for _, rname := range slices.Sorted(maps.Keys(doc.Roles)) {
@@ -437,61 +419,60 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 					continue
 				}
 			}
-			tmp.Roles[rname] = rdef
+			roles[rname] = rdef
 		}
 		if len(roleErrs) > 0 {
-			return HarnessProfile{}, Stages{}, errors.Join(roleErrs...)
+			return nil, errors.Join(roleErrs...)
 		}
 		var ok bool
 		p, ok = doc.Workflows[name]
 		if !ok {
-			return HarnessProfile{}, Stages{}, fmt.Errorf("workflow %q not found in definition", name)
+			return nil, fmt.Errorf("workflow %q not found in definition", name)
 		}
 	} else {
 		dec := json.NewDecoder(bytes.NewReader(js))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&p); err != nil {
-			return HarnessProfile{}, Stages{}, fmt.Errorf("invalid workflow definition: %w", err)
+			return nil, fmt.Errorf("invalid workflow definition: %w", err)
 		}
-	}
-	if problems := c.overrideProblems(name, p); len(problems) > 0 {
-		return HarnessProfile{}, Stages{}, errors.New(strings.Join(problems, "\n"))
-	}
-	if startsFromShipped(name, p) {
-		p = MergeWorkflow(c.shippedBase(name, c.written.loops), p)
 	}
 
-	if len(p.Stages) > 0 {
-		st, _, err := tmp.compile(name, p)
-		if err != nil {
-			return HarnessProfile{}, Stages{}, err
+	cand := c.with(name, p)
+	cand.Roles = overlay(c.Roles, roles)
+	var problems []string
+	bad := func(f string, a ...any) {
+		if problem := fmt.Sprintf(f, a...); !slices.Contains(problems, problem) {
+			problems = append(problems, problem)
 		}
-		tmp.HarnessProfiles[name] = p
-		if problem := tmp.ignoredRow(name); problem != "" {
-			return HarnessProfile{}, Stages{}, errors.New(problem)
-		}
-		for i := range tmp.Repositories {
-			// The repository is not named: the caller may not read it.
-			if slices.Contains(tmp.testerNeedsCheck(&tmp.Repositories[i]), name) {
-				return HarnessProfile{}, Stages{}, fmt.Errorf("%s (a repository's default workflow or schedule is %s)", noContractCheck(name), name)
-			}
-		}
-		return p, st, nil
 	}
-	if p.Template == "" {
-		return HarnessProfile{}, Stages{}, fmt.Errorf("workflows.%s: stages is empty", name)
+	cand.validateWorkflows(bad)
+	if p = cand.HarnessProfiles[name]; len(p.Stages) == 0 && p.Template == "" {
+		bad("workflows.%s: stages is empty", name)
 	}
-	if p.Template != TemplateNone && !slices.Contains(templates(), p.Template) {
-		return HarnessProfile{}, Stages{}, fmt.Errorf("workflows.%s: template %q is not one of %v", name, p.Template, templates())
+	if problem := cand.ignoredRow(name); problem != "" {
+		bad("%s", problem)
 	}
-	if p.Budget != "" && !slices.Contains(tiers(), p.Budget) {
-		return HarnessProfile{}, Stages{}, fmt.Errorf("workflows.%s: budget %q is not one of %v", name, p.Budget, tiers())
+	for _, repo := range cand.Repos() {
+		// The repository is not named: the caller may not read it.
+		cand.validateWorkflow(&repo, func(f string, a ...any) {
+			bad("%s (a repository's default workflow or schedule is %s)", fmt.Sprintf(f, a...), name)
+		})
 	}
-	if p.Tier != "" && !slices.Contains(tiers(), p.Tier) {
-		return HarnessProfile{}, Stages{}, fmt.Errorf("workflows.%s: tier %q is not one of %v", name, p.Tier, tiers())
+	if len(problems) > 0 {
+		return nil, errors.New(strings.Join(problems, "\n"))
 	}
-	tmp.HarnessProfiles[name] = p
-	return p, tmp.StagesFor(nil, name, ""), nil
+	return cand, nil
+}
+
+// with is c with e as the platform's entry for workflow name, laid over the shipped one as the loader does.
+func (c *Config) with(name string, e HarnessProfile) *Config {
+	out := *c
+	out.written.workflows = overlay(c.written.workflows, map[string]HarnessProfile{name: e})
+	if startsFromShipped(name, e) {
+		e = MergeWorkflow(c.shippedBase(name, c.written.loops), e)
+	}
+	out.HarnessProfiles = overlay(c.HarnessProfiles, map[string]HarnessProfile{name: e})
+	return &out
 }
 
 // compiledLoop resolves a list-form workflow's implementer loop policy, nil when neither stall nor

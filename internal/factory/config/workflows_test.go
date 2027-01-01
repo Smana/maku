@@ -471,16 +471,17 @@ func TestASettingThatWorksIsNotRefused(t *testing.T) {
 // maku workflow dry-run accepts no definition the factory would refuse at load.
 func TestACandidateIsRefusedWhatTheLoaderRefuses(t *testing.T) {
 	const stages = "\nworkflows:\n  w: {budget: standard, stages: [{role: implementer}]}\n  old: {template: pair}\nloops:\n  old: {stallSteps: 10}\n"
-	c := mustParse(t, repoWith("workflow: {default: w}")+stages)
+	c := mustParse(t, repoWith("workflow: {default: w, budget: standard}")+stages)
 	const tester = "{budget: standard, stages: [{role: tester}, {role: implementer}]}"
 	for name, tc := range map[string]struct{ workflow, def, want string }{
 		"stages beside a loops row":                       {"old", "{budget: standard, stages: [{role: implementer}]}", "loops.old: workflow old is written as stages, so the row's stallSteps are ignored"},
 		"a tester on a repository with no contract check": {"w", tester, "workflow w always runs the tester: set merge.contractCheck"},
+		"a budget below a repository's":                   {"w", "{budget: light, stages: [{role: implementer}]}", `workflow.budget "standard" exceeds workflow w budget "light"`},
 		"a tester no repository's tasks start on":         {"new", tester, ""},
 		"a tester where the repository asks for it":       {"w", "{budget: standard, stages: [{role: tester, when: repository.testFirst}, {role: implementer}]}", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := c.CompileCandidate(tc.workflow, []byte(tc.def))
+			_, err := c.CompileCandidate(tc.workflow, []byte(tc.def))
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -493,6 +494,36 @@ func TestACandidateIsRefusedWhatTheLoaderRefuses(t *testing.T) {
 			// The caller may not read that repository: the refusal never names it.
 			if strings.Contains(err.Error(), c.Repositories[0].Name) {
 				t.Fatalf("the refusal names a repository: %v", err)
+			}
+		})
+	}
+}
+
+// A refused definition says what the loader says of the same entry, word for word: what is tried is what loads.
+func TestACandidateIsRefusedInTheLoadersWords(t *testing.T) {
+	for name, tc := range map[string]struct{ base, workflow, entry string }{
+		"a model that is no alias":     {metered, "careful", "{models: {reviewer: gpt-9}}"},
+		"a model with no price":        {metered, "careful", "{models: {reviewer: mistral-standard}}"},
+		"a model with no gateway":      {priced, "careful", "{models: {reviewer: tier-light}}"},
+		"the implementer's model":      {metered, "standard", "{models: {implementer: tier-light}}"},
+		"an effort that is none":       {metered, "careful", "{effort: {reviewer: max}}"},
+		"a judge with no price":        {metered, "careful", "{overrides: {implementer: {judge: mistral-light}}}"},
+		"too many rounds":              {metered, "careful", "{overrides: {reviewer: {maxRounds: 9}}}"},
+		"a step-up to no workflow":     {metered, "quick", "{stepUp: deep}"},
+		"a step-up that comes back":    {metered, "careful", "{stepUp: standard}"},
+		"a budget another steps up to": {metered, "standard", "{budget: light}"},
+		"a description too long":       {metered, "quick", "{description: " + strings.Repeat("long ", 30) + "}"},
+		"a split with no meter":        {clean, "mine", "{budget: standard, stages: [{role: scoper, split: {maxParts: 2}}, {role: implementer}]}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := mustParse(t, tc.base)
+			_, loaded := Parse([]byte(tc.base + "workflows: {" + tc.workflow + ": " + tc.entry + "}\n"))
+			if loaded == nil {
+				t.Fatal("the loader takes it")
+			}
+			_, err := c.CompileCandidate(tc.workflow, []byte(tc.entry))
+			if want := strings.TrimPrefix(loaded.Error(), "config: "); err == nil || err.Error() != want {
+				t.Fatalf("got  %v\nwant %s", err, want)
 			}
 		})
 	}

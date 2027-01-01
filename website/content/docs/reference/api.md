@@ -2153,7 +2153,7 @@ Simulates a workflow definition over recent ended `Task` objects readable by the
 mutating configuration or storing anything (`Cache-Control: no-store`). Requires a human token with
 the member role (`403 not_permitted` with no role, `403 human_only` for non-human callers,
 `400 workflow_required` without `workflow`, `400 bad_last` for negative `last`,
-`400 invalid_definition` when `definition` YAML fails validation or compilation,
+`400 invalid_definition` when the factory would refuse `definition` in its config, with the same words in `detail`,
 `404 unknown_workflow` when `definition` is omitted and `workflow` is not defined).
 
 Request body (at most 128 KiB):

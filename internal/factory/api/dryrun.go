@@ -15,7 +15,6 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/catalogue"
-	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/stages"
 )
 
@@ -71,26 +70,16 @@ func (s *Server) workflowDryRun(w http.ResponseWriter, r *http.Request) {
 		last = stages.MaxLast
 	}
 
-	// Validate & compile the candidate definition in memory without ever storing it,
-	// or resolve an existing workflow from the current config.
-	var profile config.HarnessProfile
+	// The definition is checked in memory and never stored; without one, the config's own workflow runs.
+	tried := cfg
 	if strings.TrimSpace(req.Definition) != "" {
-		compiled, _, cerr := cfg.CompileCandidate(req.Workflow, []byte(req.Definition))
-		if cerr != nil {
-			reply(w, http.StatusBadRequest, map[string]string{
-				"error":  "invalid_definition",
-				"detail": cerr.Error(),
-			})
+		if tried, err = cfg.CompileCandidate(req.Workflow, []byte(req.Definition)); err != nil {
+			reply(w, http.StatusBadRequest, map[string]string{"error": "invalid_definition", "detail": err.Error()})
 			return
 		}
-		profile = compiled
-	} else {
-		wf, ok := cfg.Workflow(req.Workflow)
-		if !ok {
-			refuse(w, http.StatusNotFound, "unknown_workflow")
-			return
-		}
-		profile = wf
+	} else if _, ok := cfg.Workflow(req.Workflow); !ok {
+		refuse(w, http.StatusNotFound, "unknown_workflow")
+		return
 	}
 
 	// Resolve readable repositories for this caller.
@@ -129,7 +118,7 @@ func (s *Server) workflowDryRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	res := stages.DryRun(cfg, req.Workflow, profile, repoFilter, visible, last)
+	res := stages.DryRun(tried, req.Workflow, tried.HarnessProfiles[req.Workflow], repoFilter, visible, last)
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusOK, res)
 }
