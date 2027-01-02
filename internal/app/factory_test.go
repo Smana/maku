@@ -22,7 +22,12 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
@@ -469,3 +474,89 @@ func TestServeFactory(t *testing.T) {
 		})
 	}
 }
+
+// servedKinds keeps only the kinds the API server serves, in configsource.Kinds' order: a kind
+// with no CRD at all, or none at the scheme's version, is skipped, one with a root scope is kept,
+// and any other lookup failure names the factory's resources. The fake client's RESTMapper stands
+// in for the server's discovery through the real IsObjectNamespaced path.
+func TestServedKinds(t *testing.T) {
+	gv := factoryv1.GroupVersion
+	namespaced, root := meta.RESTScopeNamespace, meta.RESTScopeRoot
+	// noScope is a mapping discovery could return whose scope cannot be read.
+	noScope := scopeFunc("")
+	mapper := func(served map[schema.GroupVersionKind]meta.RESTScope) meta.RESTMapper {
+		m := meta.NewDefaultRESTMapper([]schema.GroupVersion{gv})
+		for gvk, scope := range served {
+			m.Add(gvk, scope)
+		}
+		return m
+	}
+	// The objects come back as given, their TypeMeta empty: the scheme, not the object, holds
+	// the kind, so compare types.
+	kindOf := func(objs []client.Object) []string {
+		out := make([]string, 0, len(objs))
+		for _, o := range objs {
+			out = append(out, strings.TrimPrefix(fmt.Sprintf("%T", o), "*"))
+		}
+		return out
+	}
+	factory, repository, mergePolicy, routine := gv.WithKind("Factory"), gv.WithKind("Repository"), gv.WithKind("MergePolicy"), gv.WithKind("Routine")
+	for name, tc := range map[string]struct {
+		served map[schema.GroupVersionKind]meta.RESTScope
+		want   []string // the types kept, in configsource.Kinds' order; nil when nothing is served
+		err    string
+	}{
+		"a server serving none of the factory's kinds yields none, not an error": {served: map[schema.GroupVersionKind]meta.RESTScope{}},
+		"a kind without a CRD at the scheme's version is skipped, the others kept in order": {
+			served: map[schema.GroupVersionKind]meta.RESTScope{
+				factory: namespaced, repository: namespaced,
+				schema.GroupVersion{Group: gv.Group, Version: "v9"}.WithKind("MergePolicy"): namespaced, routine: namespaced,
+			},
+			want: []string{"v1alpha1.Factory", "v1alpha1.Repository", "v1alpha1.Routine"},
+		},
+		"a kind the server scopes at the root is served too": {
+			served: map[schema.GroupVersionKind]meta.RESTScope{factory: namespaced, repository: root, mergePolicy: namespaced, routine: root},
+			want:   []string{"v1alpha1.Factory", "v1alpha1.Repository", "v1alpha1.MergePolicy", "v1alpha1.Routine"},
+		},
+		"a mapping whose scope cannot be read fails the start, naming the factory's resources": {
+			served: map[schema.GroupVersionKind]meta.RESTScope{factory: namespaced, repository: namespaced, mergePolicy: noScope, routine: namespaced},
+			err:    "factory resources: scope cannot be identified",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			scheme := runtime.NewScheme()
+			if err := factoryv1.AddToScheme(scheme); err != nil {
+				t.Fatal(err)
+			}
+			cl := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper(tc.served)).Build()
+			got, err := servedKinds(cl)
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("err = %v, want one containing %q", err, tc.err)
+				}
+				if got != nil {
+					t.Fatalf("kinds = %v with an error, want none", kindOf(got))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("err = %v, want none", err)
+			}
+			if want, have := tc.want, kindOf(got); !slices.Equal(have, want) {
+				t.Fatalf("kinds = %v, want %v", have, want)
+			}
+		})
+	}
+	// A client that knows none of the kinds cannot answer for any of them: a failure that is
+	// not a missing CRD fails the start rather than caching nothing.
+	c := fake.NewClientBuilder().WithScheme(runtime.NewScheme()).Build()
+	if _, err := servedKinds(c); err == nil || !strings.Contains(err.Error(), "factory resources: ") {
+		t.Fatalf("err = %v, want one naming the factory's resources", err)
+	}
+}
+
+// scopeFunc is a RESTScope with the name it is given; discovery returning an empty one is the
+// failure servedKinds must report.
+type scopeFunc string
+
+func (s scopeFunc) Name() meta.RESTScopeName { return meta.RESTScopeName(s) }
