@@ -41,6 +41,40 @@ func (c *Config) JudgeChoices() []string {
 	})
 }
 
+// ModelLabels builds a short human-readable description for each known model alias in aliases,
+// covering tier meaning or the underlying served model and public-code scope. Aliases with no
+// description are omitted; returns nil when no alias has a description.
+func (c *Config) ModelLabels(aliases ...string) map[string]string {
+	var labels map[string]string
+	set := func(alias, desc string) {
+		if labels == nil {
+			labels = make(map[string]string, len(aliases))
+		}
+		labels[alias] = desc
+	}
+	for _, alias := range aliases {
+		switch alias {
+		case "agent-default":
+			set(alias, "coding agent's default")
+		case "tier-light":
+			set(alias, "light tier (fastest)")
+		case "tier-standard":
+			set(alias, "standard tier (balanced)")
+		case "tier-frontier":
+			set(alias, "frontier tier (most capable)")
+		default:
+			if served := ServedModel(alias); served != "" {
+				if PublicOnly(alias) {
+					set(alias, served+" (public code)")
+				} else {
+					set(alias, served)
+				}
+			}
+		}
+	}
+	return labels
+}
+
 // accepted are the names that check finds nothing against.
 func accepted(names []string, check func(bad func(string, ...any), name string)) []string {
 	return slices.DeleteFunc(names, func(name string) bool {

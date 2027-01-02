@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -82,6 +83,18 @@ func TestWorkflowsRoute(t *testing.T) {
 			if c := out.Choices; c == nil || !slices.Contains(c.Models, "gemini-standard") || slices.Contains(c.Models, "deepseek-light") ||
 				!slices.Contains(c.Judges, "mistral-light") || slices.Contains(c.Judges, "gemini-standard") {
 				t.Fatalf("choices %+v", c)
+			}
+			wantLabels := map[string]string{
+				"agent-default":   "coding agent's default",
+				"tier-light":      "light tier (fastest)",
+				"tier-standard":   "standard tier (balanced)",
+				"tier-frontier":   "frontier tier (most capable)",
+				"gemini-standard": "gemini-4-neon (public code)",
+				"kimi-frontier":   "k3.1-pro (public code)",
+				"mistral-light":   "mistral-small-2603 (public code)",
+			}
+			if !maps.Equal(out.Choices.ModelLabels, wantLabels) {
+				t.Fatalf("modelLabels = %v, want %v", out.Choices.ModelLabels, wantLabels)
 			}
 			if len(out.Workflows) != 4 || !slices.Equal(out.Workflows[1].DefaultIn, tc.want) {
 				t.Fatalf("workflows %+v", out.Workflows)

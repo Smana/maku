@@ -40,32 +40,45 @@ const page = async (body: unknown = { workflows: answer() }, status = 200) => {
   return { app, get };
 };
 const card = (app: HTMLElement, name: string) => app.querySelector<HTMLElement>(`.workflow[data-workflow="${name}"]`)!;
-// seen is the text of e that is on the screen.
+// seen is the text of e that is on the screen (excluding screen-reader-only text and decorative step badges).
 const seen = (e: Element) => {
   const c = e.cloneNode(true) as Element;
-  c.querySelectorAll(".sr-only").forEach((x) => x.remove());
+  c.querySelectorAll(".sr-only, .stage-step").forEach((x) => x.remove());
   return c.textContent;
 };
-// boxes are a workflow's stages as a person reads them: the column, then each line.
-const boxes = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".stage")].map((s) =>
-  [Number(s.style.getPropertyValue("--column")), ...[...s.querySelectorAll(".stage-box > *")].map(seen)]);
+// boxes are a workflow's stages in execution order: step number, title, model/effort, and what it does.
+const boxes = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".stage")].map((s) => [
+  Number(s.querySelector(".stage-step")?.textContent),
+  seen(s.querySelector(".stage-box strong")!),
+  s.querySelector(".stage-meta")?.textContent ?? "",
+  s.querySelector(".stage-does")?.textContent ?? "",
+]);
 
 afterEach(() => { history.replaceState(null, "", "/"); });
 
 describe("the Workflows page", () => {
-  it("shows every workflow, the same stage always in the same column", async () => {
+  it("shows every workflow's stages in execution order with step badges and arrows between consecutive steps", async () => {
     const { app } = await page();
     expect(app.querySelector("h1")?.textContent).toBe("Workflows");
     expect([...app.querySelectorAll(".workflow h2")].map((h) => h.textContent)).toEqual(["quick", "standard", "careful", "thorough"]);
-    expect(boxes(card(app, "quick"))).toEqual([[3, "Implementer", "standard model", "runs your checks"]]);
-    expect(boxes(card(app, "standard"))).toEqual([[3, "Implementer", "standard model", "runs your checks"], [5, "Reviewer yours", "gemini-standard, medium effort", "2 rounds"]]);
+    expect(boxes(card(app, "quick"))).toEqual([[1, "Implementer", "standard model", "runs your checks"]]);
+    expect(boxes(card(app, "standard"))).toEqual([
+      [1, "Implementer", "standard model", "runs your checks"],
+      [2, "Reviewer yours", "gemini-standard · medium effort", "2 rounds"],
+    ]);
     expect(boxes(card(app, "careful"))).toEqual([
-      [1, "Planner yours", "light model, low effort", "splits into up to 4 parts"],
+      [1, "Planner yours", "light model · low effort", "splits into up to 4 parts"],
       [2, "Tests first", "standard model", "only where a repository asks"],
       [3, "Implementer", "frontier model", "with code search"],
       [4, "Judge", "light model", "checks the evidence, 2 rounds"],
       [5, "Reviewer", "standard model", "2 rounds"],
     ]);
+    expect(card(app, "quick").querySelectorAll(".stage-arrow")).toHaveLength(0);
+    expect(card(app, "standard").querySelectorAll(".stage-arrow")).toHaveLength(1);
+    expect(card(app, "careful").querySelectorAll(".stage-arrow")).toHaveLength(4);
+    for (const a of app.querySelectorAll(".stage-arrow")) {
+      expect(a.getAttribute("aria-hidden")).toBe("true");
+    }
     const dashed = [...app.querySelectorAll(".stage[data-asked]")];
     expect(dashed.map((s) => seen(s.querySelector("strong")!))).toEqual(["Tests first"]);
   });
@@ -83,15 +96,36 @@ describe("the Workflows page", () => {
     expect(plain.app.querySelector(".workflow-legend")).toBeNull();
   });
 
-  it("puts a role of the platform's own in the judge's column, and says when it runs after the reviewer", async () => {
+  it("renders custom roles in their exact execution position as read-only roles", async () => {
     const { app } = await page();
     expect(boxes(card(app, "thorough"))).toEqual([
-      [3, "Implementer", "standard model", "runs your checks"],
-      [5, "Reviewer", "standard model", ""],
-      [4, "security-reviewer", "gemini-standard", "your own role, read-only, after the reviewer"],
+      [1, "Implementer", "standard model", "runs your checks"],
+      [2, "Reviewer", "standard model", ""],
+      [3, "security-reviewer", "gemini-standard", "your own role, read-only"],
+    ]);
+    expect([...card(app, "thorough").querySelectorAll<HTMLElement>(".stage")].map((s) => s.dataset.role)).toEqual([
+      "implementer", "reviewer", "security-reviewer",
     ]);
     const look = await page({ workflows: [{ ...answer()[0], name: "look", stages: [stage("triager")] }] });
-    expect(boxes(card(look.app, "look"))).toEqual([[3, "triager", "standard model", ""]]); // Maku's own: it only reads
+    expect(boxes(card(look.app, "look"))).toEqual([[1, "triager", "standard model", ""]]); // Maku's own: it only reads
+  });
+
+  it("renders an 8-step custom workflow in exact execution order 1..8 with arrows between consecutive steps", async () => {
+    const roles = ["scoper", "tester", "implementer", "judge", "reviewer", "security-reviewer", "docs-reviewer", "release-checker"];
+    const custom: Workflow = {
+      name: "deep-audit",
+      description: "Eight-stage pipeline.",
+      ceilingUSD: 25,
+      from: { description: "yours", budget: "yours", stepUp: "yours", stages: "yours" },
+      stages: roles.map((r) => stage(r)),
+    };
+    const { app } = await page({ workflows: [custom] });
+    const stages = [...card(app, "deep-audit").querySelectorAll<HTMLElement>(".stage")];
+    expect(stages).toHaveLength(8);
+    expect(stages.map((s) => s.dataset.role)).toEqual(roles);
+    expect(stages.map((s) => s.querySelector(".stage-step")?.textContent)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+    expect(stages.map((s) => s.querySelector(".stage-step")?.getAttribute("aria-hidden"))).toEqual(Array(8).fill("true"));
+    expect(stages.map((s) => s.querySelector(".stage-arrow") !== null)).toEqual([true, true, true, true, true, true, true, false]);
   });
 
   it("points to the next workflow, says it when that is not the one below, and nothing when a person takes over", async () => {
@@ -175,7 +209,8 @@ describe("the Workflows page", () => {
       ...answer()[0], name: "judged",
       stages: [{ role: "judge", model: "judge", judge: "evidence", rounds: 2, from: { judge: "shipped", maxRounds: "shipped" } }],
     }] });
-    expect(boxes(card(app, "judged"))).toEqual([[4, "Judge", "", "checks the evidence, 2 rounds"]]);
+    expect(boxes(card(app, "judged"))).toEqual([[1, "Judge", "", "checks the evidence, 2 rounds"]]);
+    expect(card(app, "judged").querySelector(".stage-meta")).toBeNull();
   });
 
   it("sets a name and a description as text", async () => {
@@ -218,7 +253,8 @@ describe("a stage's settings", () => {
   it("opens under its row, and says where each setting comes from", async () => {
     const { app } = await page();
     const reviewer = box(app, "standard", "reviewer");
-    expect(reviewer.textContent).toMatch(/^Reviewer in standard yours/); // which one, for a screen reader
+    const srText = (() => { const c = reviewer.cloneNode(true) as Element; c.querySelectorAll('[aria-hidden="true"]').forEach((x) => x.remove()); return c.textContent; })();
+    expect(srText).toMatch(/^Reviewer in standard yours/); // which one, for a screen reader
     expect([reviewer.getAttribute("aria-expanded"), panel(app, "standard").hidden]).toEqual(["false", true]);
     reviewer.click();
     expect([reviewer.getAttribute("aria-expanded"), panel(app, "standard").hidden]).toEqual(["true", false]);

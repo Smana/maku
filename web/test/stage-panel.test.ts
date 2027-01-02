@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentPrompt, stagePanel } from "../src/stage-panel";
-import { estimateWords, type Estimate } from "../src/stage-settings";
+import { estimateWords, modelOptionLabel, type Choices, type Estimate } from "../src/stage-settings";
 import { mountWorkflows, type Stage, type Workflow } from "../src/workflows-page";
 
 const stage = (role: string, over: Partial<Stage> = {}): Stage =>
@@ -21,7 +21,10 @@ const mine: Stage = { ...reviewer, model: "gemini-standard", effort: "medium", f
 
 const careful = (...stages: Stage[]): Workflow =>
   ({ name: "careful", ceilingUSD: 13.6, from: { stages: "shipped" }, stages: stages.length ? stages : [scoper, tester, implementer, judge, mine] });
-const choices = { models: ["agent-default", "tier-light", "gemini-standard"], judges: ["tier-light", "tier-standard"] };
+const choices: Choices = { models: ["agent-default", "tier-light", "gemini-standard"], judges: ["tier-light", "tier-standard"] };
+const MODEL_OPTIONS = ["agent-default — coding agent's default", "tier-light — light tier (fastest)", "gemini-standard"];
+const JUDGE_OPTIONS = ["tier-light — light tier (fastest)", "tier-standard — standard tier (balanced)"];
+const TIER_LIGHT_OPT = "tier-light — light tier (fastest)";
 const ENTRY = "workflows:\n  careful:\n    models: {reviewer: tier-light}\n    effort: {reviewer: medium}\n";
 
 interface Body { workflow: string; changes: Record<string, Record<string, unknown>> }
@@ -31,12 +34,17 @@ const refusal = (...lines: string[]) => json({ error: "invalid_definition", deta
 const answers = (after: Workflow, estimate: Partial<Estimate> = {}) => json({ workflow: "careful", last: 20, entry: ENTRY, after, estimate: { tasks: 20, ...estimate } });
 
 // open is the page on a stage of w, with a broker that answers each change with answer.
-async function open(role: string, w = careful(), answer: (body: Body) => Response | Promise<Response> = () => answers(w)) {
+async function open(
+  role: string,
+  w = careful(),
+  answer: (body: Body) => Response | Promise<Response> = () => answers(w),
+  opts: Choices = choices,
+) {
   history.replaceState(null, "", `/workflows?workflow=${w.name}&stage=${role}`);
   const app = document.createElement("div"), sent: Body[] = [];
   document.body.replaceChildren(app);
   await mountWorkflows(app, (async (path: RequestInfo | URL, init?: RequestInit) => {
-    if (String(path) === "/api/workflows") return json({ workflows: [w], choices });
+    if (String(path) === "/api/workflows") return json({ workflows: [w], choices: opts });
     if (String(path) !== "/api/workflows/dry-run") return json({}, 404);
     sent.push(JSON.parse(String(init?.body)) as Body);
     return answer(sent.at(-1)!);
@@ -62,20 +70,47 @@ afterEach(() => { history.replaceState(null, "", "/"); vi.unstubAllGlobals(); do
 
 describe("a stage's controls", () => {
   it.each<[string, Workflow, [string, string[]][]]>([
-    ["scoper", careful(), [["Model", ["standard model (agent-default)", ...choices.models]], ["Effort", ["high", "low", "medium"]],
+    ["scoper", careful(), [["Model", ["standard model (agent-default)", ...MODEL_OPTIONS]], ["Effort", ["high", "low", "medium"]],
       ["Splits", ["never", "into up to 2 parts", "into up to 3 parts", "into up to 4 parts", "into up to 5 parts"]]]],
-    ["tester", careful(), [["Model", ["standard model (agent-default)", ...choices.models]], ["Effort", ["high", "low", "medium"]]]],
+    ["tester", careful(), [["Model", ["standard model (agent-default)", ...MODEL_OPTIONS]], ["Effort", ["high", "low", "medium"]]]],
     ["implementer", careful(), [["Your checks", ["on", "off"]], ["Code search", ["on", "off"]]]],
     ["implementer", careful(alone, reviewer), [["Your checks", ["on", "off"]], ["Code search", ["on", "off"]],
-      ["If it stalls", ["a stop after 80 steps", "nothing"]], ["Judge", ["none", ...choices.judges]]]],
-    ["judge", careful(), [["Model", ["no judge", ...choices.judges]], ["Rounds", ["1", "2", "3", "4", "5"]]]],
-    ["reviewer", careful(), [["Model", ["follow the budget (standard model)", ...choices.models]], ["Effort", ["the agent's own", "low", "medium", "high"]],
+      ["If it stalls", ["a stop after 80 steps", "nothing"]], ["Judge", ["none", ...JUDGE_OPTIONS]]]],
+    ["judge", careful(), [["Model", ["no judge", ...JUDGE_OPTIONS]], ["Rounds", ["1", "2", "3", "4", "5"]]]],
+    ["reviewer", careful(), [["Model", ["follow the budget (standard model)", ...MODEL_OPTIONS]], ["Effort", ["the agent's own", "low", "medium", "high"]],
       ["Rounds", ["0", "1", "2", "3", "4", "5"]]]],
   ])("offers what a workflow may set on a %s", async (role, w, want) => {
     const { panel } = await open(role, w);
     expect([...panel.querySelectorAll("select")].map((s) => [s.labels![0].textContent, options(s)])).toEqual(want);
     expect([...panel.querySelectorAll("select")].map((s) => s.getAttribute("aria-label"))).toEqual(
       want.map(([name]) => `${name}, ${panel.querySelector("h3")!.textContent}`)); // which one, for a screen reader
+  });
+
+  it("formats model dropdown options with backend modelLabels and built-in fallbacks while keeping exact alias values", async () => {
+    expect(modelOptionLabel("agent-default")).toBe("agent-default — coding agent's default");
+    expect(modelOptionLabel("tier-light")).toBe("tier-light — light tier (fastest)");
+    expect(modelOptionLabel("tier-standard")).toBe("tier-standard — standard tier (balanced)");
+    expect(modelOptionLabel("tier-frontier")).toBe("tier-frontier — frontier tier (most capable)");
+    expect(modelOptionLabel("custom-model")).toBe("custom-model");
+    expect(modelOptionLabel("gemini-standard", { "gemini-standard": "Gemini 2.5 Pro" })).toBe("gemini-standard — Gemini 2.5 Pro");
+
+    const labelled: Choices = {
+      ...choices,
+      modelLabels: { "gemini-standard": "Gemini 2.5 Pro", "tier-light": "Claude Haiku" },
+    };
+    const cheaper = careful(scoper, tester, implementer, judge, { ...mine, model: "tier-light" });
+    const t = await open("reviewer", careful(), () => answers(cheaper, { usdPerTask: -0.12 }), labelled);
+    expect(options(t.control("Model"))).toEqual([
+      "follow the budget (standard model)",
+      "agent-default — coding agent's default",
+      "tier-light — Claude Haiku",
+      "gemini-standard — Gemini 2.5 Pro",
+    ]);
+    expect([...t.control("Model").options].map((o) => JSON.parse(o.value))).toEqual([
+      "", "agent-default", "tier-light", "gemini-standard",
+    ]);
+    t.choose("Model", "tier-light — Claude Haiku");
+    await vi.waitFor(() => expect(t.sent).toEqual([{ workflow: "careful", changes: { reviewer: { model: "tier-light" } } }]));
   });
 
   it.each<[string, Stage, string]>([
@@ -115,10 +150,10 @@ describe("trying a change", () => {
     expect(t.panel.querySelector(".stage-change")?.textContent).toBe(
       "Nothing is saved here: to keep a change, put this entry under Factory.spec.workflows (replacing any careful entry), or paste the agent prompt into your coding agent. Docs ↗",
     );
-    t.choose("Model", "tier-light");
+    t.choose("Model", TIER_LIGHT_OPT);
     await vi.waitFor(() => expect(t.says()).toBe("About $0.12 less per task, if it uses as many tokens as in your last 20 tasks. This says nothing about quality."));
     expect(t.sent).toEqual([{ workflow: "careful", changes: { reviewer: { model: "tier-light" } } }]);
-    expect(rows(t.panel)).toEqual([["Model", "tier-light", "was gemini-standard"], ["Effort", "medium", "yours"], ["Rounds", "2", "shipped"]]);
+    expect(rows(t.panel)).toEqual([["Model", TIER_LIGHT_OPT, "was gemini-standard"], ["Effort", "medium", "yours"], ["Rounds", "2", "shipped"]]);
     expect([t.panel.querySelector("pre")!.hidden, t.panel.querySelector("pre")!.textContent]).toEqual([false, ENTRY]);
     t.button("Copy careful")!.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(ENTRY));
@@ -131,7 +166,7 @@ describe("trying a change", () => {
 
   it("keeps the changes of each stage while the page is open, and drops one that is put back", async () => {
     const t = await open("reviewer", careful(), () => answers(cheaper));
-    t.choose("Model", "tier-light");
+    t.choose("Model", TIER_LIGHT_OPT);
     t.choose("Rounds", "1");
     t.box("scoper").click();
     t.choose("Splits", "never");
@@ -140,7 +175,7 @@ describe("trying a change", () => {
     t.choose("Splits", "into up to 4 parts");
     await vi.waitFor(() => expect(t.sent.at(-1)!.changes).toEqual({ reviewer: { model: "tier-light", maxRounds: 1 } }));
     t.box("reviewer").click();
-    expect(t.control("Model").selectedOptions[0].text).toBe("tier-light");
+    expect(t.control("Model").selectedOptions[0].text).toBe(TIER_LIGHT_OPT);
     t.choose("Model", "gemini-standard");
     t.choose("Rounds", "2");
     await vi.waitFor(() => expect([t.says(), t.button("Copy careful")]).toEqual(["Change a setting to see what it does to the cost of a task.", undefined]));
@@ -190,8 +225,8 @@ describe("trying a change", () => {
   it("shows a judge that a change brings, and one that it takes away", async () => {
     const without = careful(alone, reviewer), having = careful(implementer, judge, reviewer);
     const t = await open("implementer", without, () => answers(having));
-    t.choose("Judge", "tier-light");
-    await vi.waitFor(() => expect(rows(t.panel).find((r) => r[0] === "Judge")).toEqual(["Judge", "tier-light", "was none"]));
+    t.choose("Judge", TIER_LIGHT_OPT);
+    await vi.waitFor(() => expect(rows(t.panel).find((r) => r[0] === "Judge")).toEqual(["Judge", TIER_LIGHT_OPT, "was none"]));
     const u = await open("judge", having, () => answers(without));
     u.choose("Model", "no judge");
     await vi.waitFor(() => expect(rows(u.panel)).toEqual([["Model", "no judge", "was tier-light"]]));
@@ -260,11 +295,11 @@ describe("trying a change", () => {
     expect(t.box("reviewer").dataset.edited).toBeUndefined();
     expect(t.box("reviewer").querySelector(".stage-edited")).toBeNull();
 
-    t.choose("Model", "tier-light");
+    t.choose("Model", TIER_LIGHT_OPT);
     await vi.waitFor(() => expect(t.says()).toMatch(/^About \$0\.12 less per task/));
     expect(t.box("reviewer").dataset.edited).toBe("true");
-    expect(t.box("reviewer").querySelector("strong > .stage-edited")?.textContent).toBe("edited");
-    expect(t.box("reviewer").querySelector("strong > .stage-edited + .stage-chevron")).not.toBeNull();
+    expect(t.box("reviewer").querySelector("strong .stage-edited")?.textContent).toBe("edited");
+    expect(t.box("reviewer").querySelector("strong > .stage-head + .stage-chevron")).not.toBeNull();
     expect(reset.hidden).toBe(false);
     expect(panelReset().hidden).toBe(false);
 
@@ -296,7 +331,7 @@ describe("trying a change", () => {
     expect(t.button("Copy agent prompt")).toBeUndefined();
 
     // Reset via the stage-panel warm-amber Reset button clears all edits across stages too.
-    t.choose("Model", "tier-light");
+    t.choose("Model", TIER_LIGHT_OPT);
     await vi.waitFor(() => expect(panelReset().hidden).toBe(false));
     t.box("scoper").click();
     t.choose("Splits", "never");
@@ -313,7 +348,7 @@ describe("trying a change", () => {
     let finish!: () => void;
     const t = await open("reviewer", careful(), () => new Promise((done) => { finish = () => done(answers(cheaper, { usdPerTask: -0.2 })); }));
     const reset = t.app.querySelector<HTMLButtonElement>(".workflow-top button.btn-warn.workflow-reset")!;
-    t.choose("Model", "tier-light");
+    t.choose("Model", TIER_LIGHT_OPT);
     await vi.waitFor(() => expect(t.says()).toBe("Estimating…"));
     reset.click();
     expect(t.says()).toBe("Change a setting to see what it does to the cost of a task.");
@@ -343,7 +378,7 @@ describe("trying a change", () => {
   it("surfaces signed-out message and clears stale dry-run results on 401 SignInRequired", async () => {
     let signedOut = false;
     const t = await open("reviewer", careful(), () => signedOut ? new Response("", { status: 401 }) : answers(cheaper, { usdPerTask: -0.12 }));
-    t.choose("Model", "tier-light");
+    t.choose("Model", TIER_LIGHT_OPT);
     await vi.waitFor(() => expect(t.says()).toMatch(/^About \$0\.12 less per task/));
     expect(t.panel.querySelector("pre")!.hidden).toBe(false);
 
@@ -361,7 +396,7 @@ describe("trying a change", () => {
   it("says when it could not ask, and asks again", async () => {
     let up = false;
     const t = await open("reviewer", careful(), () => up ? answers(cheaper) : json({ error: "dry_run_unavailable" }, 503));
-    t.choose("Model", "tier-light");
+    t.choose("Model", TIER_LIGHT_OPT);
     await vi.waitFor(() => expect(t.panel.querySelector(".fetch-error p")?.textContent).toBe("The trial cannot run right now."));
     expect(t.button("Copy careful")).toBeUndefined();
     up = true;
@@ -372,7 +407,7 @@ describe("trying a change", () => {
 
   it("gives the entry without an estimate when the factory sends none", async () => {
     const t = await open("reviewer", careful(), () => json({ entry: "workflows:\n", after: cheaper }));
-    t.choose("Model", "tier-light");
+    t.choose("Model", TIER_LIGHT_OPT);
     await vi.waitFor(() => expect(t.says()).toBe("Maku can't estimate this now: GitHub did not say which repositories you can read."));
     expect(t.button("Copy careful")).toBeDefined();
   });
@@ -380,7 +415,7 @@ describe("trying a change", () => {
   it("sets what the factory sends as text", async () => {
     const hostile = '<img src="x" onerror="alert(1)">';
     const t = await open("reviewer", careful(), (b) => b.changes.reviewer.maxRounds ? refusal(hostile) : json({ entry: hostile, after: cheaper }));
-    t.choose("Model", "tier-light");
+    t.choose("Model", TIER_LIGHT_OPT);
     await vi.waitFor(() => expect(t.panel.querySelector("pre")!.textContent).toBe(hostile));
     t.choose("Rounds", "1");
     await vi.waitFor(() => expect(t.panel.querySelector(".stage-refusals")!.textContent).toBe(hostile));
@@ -425,7 +460,7 @@ describe("the open stage", () => {
   it("is under its own stage where the stages are in one column, and at the foot of the card elsewhere", async () => {
     let narrow = true;
     const turned: (() => void)[] = [];
-    vi.stubGlobal("matchMedia", (q: string) => ({ get matches() { return narrow && q === "(max-width: 900px)"; }, addEventListener: (_: string, f: () => void) => turned.push(f) }));
+    vi.stubGlobal("matchMedia", (q: string) => ({ get matches() { return narrow && q === "(max-width: 640px)"; }, addEventListener: (_: string, f: () => void) => turned.push(f) }));
     const t = await open("scoper");
     expect(t.panel.previousElementSibling).toBe(t.box("scoper"));
     t.box("judge").click();

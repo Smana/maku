@@ -23,6 +23,9 @@ type WorkflowList struct {
 type Choices struct {
 	Models []string `json:"models"`
 	Judges []string `json:"judges"`
+	// ModelLabels maps model aliases in Models and Judges to short human-readable descriptions (underlying served model
+	// and public-code scope, or tier meaning).
+	ModelLabels map[string]string `json:"modelLabels,omitempty"`
 }
 
 // Workflow is one of the factory's workflows, as the Workflows page shows it to one person.

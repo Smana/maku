@@ -3052,13 +3052,41 @@ details.workflow-default > summary:hover .state-pill { background: color-mix(in 
 .workflow-elsewhere { margin: var(--space-3) 0 0; font-size: var(--text-small); }
 .workflow-triage { margin: 0; }
 .yours { font: 500 var(--text-small)/var(--leading-small) var(--font-mono); color: var(--link); }
-.workflow-line { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-flow: row dense; gap: 12px 24px; margin: 0; padding: 0; list-style: none; }
-.workflow-line::before { content: ""; position: absolute; inset: 50% 0 auto; grid-row: 1 / 2; grid-column: var(--first) / var(--last); border-top: 1px solid var(--border); }
-.stage { position: relative; display: grid; grid-column: var(--column); }
-.stage-box { display: grid; align-content: start; justify-items: start; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--muted); color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); text-align: left; overflow-wrap: anywhere; }
+.workflow-line { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px 0; margin: 0; padding: 0; list-style: none; }
+.stage { position: relative; display: flex; align-items: stretch; }
+.stage-box {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  width: 224px; min-width: 204px; min-height: var(--hit); padding: 12px 14px;
+  border: 1px solid var(--border); border-left-width: 3px; border-left-color: color-mix(in srgb, var(--muted-foreground) 55%, var(--border));
+  border-radius: var(--radius-row); background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small);
+  text-align: left; overflow-wrap: anywhere;
+}
+.stage[data-role="implementer"] .stage-box,
+.stage[data-role="tester"] .stage-box,
+.stage[data-role="triager"] .stage-box { border-left-color: var(--flow-writer); }
+.stage[data-role="scoper"] .stage-box { border-left-color: var(--flow-plan); }
+.stage[data-role="judge"] .stage-box { border-left-color: var(--flow-judge); }
+.stage-box:hover { border-color: color-mix(in srgb, var(--primary) 55%, var(--border)); background: color-mix(in srgb, var(--primary) 6%, var(--card)); }
+.stage-box:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .stage-box[aria-expanded="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
-.stage-box strong { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; width: 100%; color: var(--foreground); font-size: var(--text-body); line-height: var(--leading-body); }
-.stage-chevron { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--muted-foreground); }
+.stage-box strong { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 6px; width: 100%; color: var(--foreground); font-size: var(--text-body); line-height: var(--leading-body); }
+.stage-head { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.stage-step {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  min-width: 22px; height: 22px; padding: 0 5px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--card); color: var(--muted-foreground);
+  font-family: var(--font-mono); font-size: var(--text-small); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums;
+}
+.stage-box[aria-expanded="true"] .stage-step { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.stage-meta { color: var(--card-foreground); font-size: var(--text-small); line-height: var(--leading-small); }
+.stage-does { color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); }
+.stage-arrow {
+  display: inline-flex; align-items: center; justify-content: center; align-self: center;
+  flex: none; width: 24px; color: var(--muted-foreground); font-size: var(--text-body); line-height: 1; opacity: 0.7; user-select: none;
+}
+.stage-chevron { flex: none; width: 14px; height: 14px; margin-top: 6px; margin-left: auto; color: var(--muted-foreground); }
 .stage-box[aria-expanded="true"] .stage-chevron { rotate: 90deg; color: var(--primary); }
 .stage-edited {
   display: inline-flex; align-items: center; padding: 1px 8px;
@@ -3085,10 +3113,7 @@ details.workflow-default > summary:hover .state-pill { background: color-mix(in 
 @media (prefers-reduced-motion: no-preference) {
   .stage-chevron, details.workflow-default > summary .state-pill::after { transition: rotate 150ms ease-out; }
 }
-.stage[data-asked] .stage-box { border-style: dashed; }
-/* The short line up to the box above: a second one in a column and, in one column, each one. */
-.stage::before { position: absolute; bottom: 100%; left: 24px; height: 12px; border-left: 1px solid var(--border); }
-.stage[data-below]::before { content: ""; }
+.stage[data-asked] .stage-box { border-style: dashed; border-left-style: solid; }
 /* The open stage: the foot of its card, on the page's surface. */
 .stage-panel { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-4) var(--space-8); margin: var(--space-4) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); padding: var(--space-4);
   border-top: 1px solid var(--border); border-radius: 0 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px); background: var(--muted); }
@@ -3120,17 +3145,20 @@ details.workflow-default > summary:hover .state-pill { background: color-mix(in 
 .stage-says:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .stage-entry { margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--card); white-space: pre; overflow-wrap: normal; }
 .stage-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-@media (max-width: 900px) { /* five columns need more than a tablet held upright */
+@media (max-width: 900px) {
   .workflow-cost { order: 0; }
   .workflow-what { flex-basis: 100%; }
-  .workflow-line { grid-template-columns: minmax(0, 1fr); }
-  .workflow-line::before { display: none; }
-  .stage { grid-column: 1; }
-  .stage + .stage::before { content: ""; }
   .stage-panel { grid-template-columns: minmax(0, 1fr); }
-  .stage .stage-panel { margin: var(--space-3) calc(-1 * var(--space-4)) 0; border-bottom: 1px solid var(--border); border-radius: 0; } /* a band under its own stage */
 }
 @media (max-width: 640px) {
+  .workflow-line { flex-direction: column; gap: 0; }
+  .stage { flex-direction: column; align-items: stretch; }
+  .stage-box { width: 100%; min-width: 0; }
+  .stage-arrow { display: none; }
+  .stage:not(:last-child)::after {
+    content: ""; display: block; width: 1px; height: 14px; margin-left: 26px; background: var(--border);
+  }
+  .stage .stage-panel { margin: var(--space-3) calc(-1 * var(--space-4)) 0; border-bottom: 1px solid var(--border); border-radius: 0; } /* a band under its own stage */
   .stage-settings { grid-template-columns: max-content minmax(0, 1fr); }
   .stage-settings .stage-from { grid-column: 2; margin-bottom: 4px; }
   /* A control has the whole width, under its name and where it comes from. */

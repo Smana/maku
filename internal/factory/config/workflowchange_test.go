@@ -230,3 +230,43 @@ func TestTheChoicesAreWhatTheLoaderTakes(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkflowModelLabels(t *testing.T) {
+	c := mustParse(t, metered)
+	for name, tc := range map[string]struct {
+		aliases []string
+		want    map[string]string
+	}{
+		"none":    {nil, nil},
+		"unknown": {[]string{"", "no-such-model"}, nil},
+		"built-in": {[]string{"agent-default", "tier-light", "tier-standard", "tier-frontier"}, map[string]string{
+			"agent-default": "coding agent's default",
+			"tier-light":    "light tier (fastest)",
+			"tier-standard": "standard tier (balanced)",
+			"tier-frontier": "frontier tier (most capable)",
+		}},
+		"provider aliases": {[]string{"gemini-standard", "mistral-light", "kimi-frontier"}, map[string]string{
+			"gemini-standard": "gemini-4-neon (public code)",
+			"mistral-light":   "mistral-small-2603 (public code)",
+			"kimi-frontier":   "k3.1-pro (public code)",
+		}},
+		"mixed and unknown": {[]string{"agent-default", "gemini-standard", "unknown", "tier-light", "agent-default"}, map[string]string{
+			"agent-default":   "coding agent's default",
+			"gemini-standard": "gemini-4-neon (public code)",
+			"tier-light":      "light tier (fastest)",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := c.ModelLabels(tc.aliases...)
+			if tc.want == nil {
+				if got != nil {
+					t.Fatalf("ModelLabels(%q) = %v, want nil", tc.aliases, got)
+				}
+				return
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Fatalf("ModelLabels(%q) = %v, want %v", tc.aliases, got, tc.want)
+			}
+		})
+	}
+}
