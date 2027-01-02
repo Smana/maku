@@ -1,11 +1,13 @@
 """agent-run's half of v3 feature 3 (offline proof 5): the rule, the milestone, the install phase, the final
 run on the head, its note and its deadline. agent-checks itself is test_agent_checks.py's."""
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -325,6 +327,118 @@ class FinalChecksTest(ChecksRig):
         self.assertEqual(agent_run.checks_note("implementer", cleaned),
                          "Harness (implementer): checks on %s: 1 pass." % self.head[:12])
 
+    def _env_with_origin_main(self):
+        origin = os.path.join(self.tmp, "origin.git")
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", origin], check=True)
+        subprocess.run(["git", "-C", self.repo, "remote", "add", "origin", origin], check=True)
+        subprocess.run(["git", "-C", self.repo, "push", "-q", "origin", "HEAD:refs/heads/main"], check=True)
+        subprocess.run(["git", "-C", self.repo, "fetch", "-q", "origin"], check=True)
+        return {**self.env, "BASE_REF": "main"}
+
+    def test_final_checks_skips_clean_no_change(self):
+        env = self._env_with_origin_main()
+        self.assertTrue(agent_run.clean_no_change(env))
+        notes = FakeNotes()
+        with mock.patch("agent_run._run_tool", side_effect=AssertionError("_run_tool must not be called")):
+            res = agent_run.final_checks(env, DECL, notes)
+        self.assertIsNone(res)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(notes.sent, [])
+
+    def test_final_checks_runs_on_commit_and_dirty_tree(self):
+        env = self._env_with_origin_main()
+        dirty = os.path.join(self.repo, "dirty.txt")
+        with open(dirty, "w") as f:
+            f.write("change\n")
+        with self.subTest("dirty tree"):
+            self.assertFalse(agent_run.clean_no_change(env))
+            res = agent_run.final_checks(env, DECL, FakeNotes())
+            self.assertIsNotNone(res)
+            self.assertEqual(self.calls(), ["--json"])
+        subprocess.run(["git", "-C", self.repo, "add", "dirty.txt"], check=True)
+        subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@t",
+                        "commit", "-q", "-m", "work"], check=True)
+        with self.subTest("commit past origin/main"):
+            self.assertFalse(agent_run.clean_no_change(env))
+            res = agent_run.final_checks(env, DECL, FakeNotes())
+            self.assertIsNotNone(res)
+            self.assertEqual(self.calls(), ["--json", "--json"])
+
+    def test_execute_checks_keeps_room_active_during_long_run(self):
+        passing = {"version": 1, "head": self.head, "steps": [{"name": "suites", "result": "pass"}]}
+
+        with self.subTest("sends keep-alive outside MAX_NOTES and stops cleanly"):
+            pn = agent_run.ProgressNotes("http://example.invalid/mcp", "implementer")
+            pn.sent = agent_run.MAX_NOTES
+            sent = []
+            got_two = threading.Event()
+
+            def fake_send(text):
+                sent.append(text)
+                if len(sent) >= 2:
+                    got_two.set()
+                return True
+
+            def slow_tool(_decl, _head, _timeout):
+                self.assertTrue(got_two.wait(5.0), "heartbeat did not fire twice")
+                return passing
+
+            with mock.patch.object(pn, "send", side_effect=fake_send), \
+                    mock.patch("agent_run._run_tool", side_effect=slow_tool):
+                res = agent_run._execute_checks(self.env, DECL, notes=pn, heartbeat_s=0.02)
+
+            self.assertEqual(res, passing)
+            self.assertGreaterEqual(len(sent), 2)
+            self.assertTrue(all(t == "Harness (implementer): running the repository's checks." for t in sent), sent)
+            self.assertIsNotNone(pn.last)
+            self.assertEqual([t for t in threading.enumerate() if t.name == "checks-heartbeat"], [])
+            after = len(sent)
+            time.sleep(0.08)
+            self.assertEqual(len(sent), after, "heartbeat must not send after _execute_checks returns")
+
+        with self.subTest("tolerates notes.send exceptions without failing checks"):
+            pn = agent_run.ProgressNotes("http://example.invalid/mcp", "implementer")
+            tried = threading.Event()
+
+            def failing_send(_text):
+                tried.set()
+                raise RuntimeError("broker unreachable")
+
+            def slow_tool(_decl, _head, _timeout):
+                self.assertTrue(tried.wait(5.0), "heartbeat did not attempt send")
+                return passing
+
+            with mock.patch.object(pn, "send", side_effect=failing_send), \
+                    mock.patch("agent_run._run_tool", side_effect=slow_tool), \
+                    mock.patch("sys.stderr", new=io.StringIO()):
+                res = agent_run._execute_checks(self.env, DECL, notes=pn, heartbeat_s=0.02)
+
+            self.assertEqual(res, passing)
+            self.assertGreaterEqual(pn.failures, 1)
+            self.assertEqual([t for t in threading.enumerate() if t.name == "checks-heartbeat"], [])
+
+        with self.subTest("final_checks forwards notes to _execute_checks"):
+            notes = FakeNotes()
+            got_one = threading.Event()
+            orig_send = notes.send
+
+            def spy_send(text):
+                ok = orig_send(text)
+                if agent_run.CHECKS_NOTE in text:
+                    got_one.set()
+                return ok
+
+            def slow_tool(_decl, _head, _timeout):
+                self.assertTrue(got_one.wait(5.0), "final_checks did not keep room active")
+                return passing
+
+            with mock.patch.object(notes, "send", side_effect=spy_send), \
+                    mock.patch.object(agent_run, "PENDING_NOTE_S", 0.02), \
+                    mock.patch("agent_run._run_tool", side_effect=slow_tool):
+                agent_run.final_checks(self.env, DECL, notes)
+
+            self.assertIn("Harness (implementer): running the repository's checks.", notes.sent)
+
 
 class MainChecksTest(unittest.TestCase):
     def _main(self, env, poll=0, decl=DECL):
@@ -542,6 +656,72 @@ class JudgedRunChecksOrderTest(ChecksRig):
         self.assertEqual(notes.checks_calls[0]["round"], 2)
         # Skipping final_checks when HEAD was already checked in drive()
         self.assertIsNone(agent_run.final_checks(self.env, DECL, notes, already_checked_head=checked["head"]))
+
+    def test_drive_skips_checks_on_clean_no_change(self):
+        import loop_policy
+        origin = os.path.join(self.tmp, "origin.git")
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", origin], check=True)
+        subprocess.run(["git", "-C", self.repo, "remote", "add", "origin", origin], check=True)
+        subprocess.run(["git", "-C", self.repo, "push", "-q", "origin", "HEAD:refs/heads/main"], check=True)
+        subprocess.run(["git", "-C", self.repo, "fetch", "-q", "origin"], check=True)
+        env = {**self.env, "BASE_REF": "main"}
+        self.assertTrue(agent_run.clean_no_change(env))
+
+        policy = loop_policy.Policy(stall_steps=80, continuations=2, judge_model=None)
+        state = loop_policy.State(start=self.head, mark=self.head)
+        notes = FakeChecksNotes()
+        checked = {}
+
+        with mock.patch("agent_run.poll", return_value=0), \
+                mock.patch("agent_run._run_tool") as run_tool, \
+                mock.patch("agent_run.continue_conversation") as cont, \
+                mock.patch("agent_run.save_state"), \
+                mock.patch("agent_run.stall_watch", return_value=lambda: None):
+            result = agent_run.drive(
+                env, "c1", mock.Mock(), policy, state, "task",
+                notes=notes, deadline=1000.0, clock=lambda: 0.0,
+                decl=DECL, checked=checked,
+            )
+
+        self.assertEqual(result, (0, None, ""))
+        run_tool.assert_not_called()
+        cont.assert_not_called()
+        self.assertEqual(notes.checks_calls, [])
+        self.assertEqual(notes.sent, [])
+        self.assertEqual(checked, {})
+
+    def test_drive_forwards_notes_to_execute_checks(self):
+        import loop_policy
+        policy = loop_policy.Policy(stall_steps=80, continuations=2, judge_model=None)
+        state = loop_policy.State(start=self.head, mark=self.head)
+        notes = FakeChecksNotes()
+        got_one = threading.Event()
+        orig_send = notes.send
+
+        def spy_send(text):
+            ok = orig_send(text)
+            if agent_run.CHECKS_NOTE in text:
+                got_one.set()
+            return ok
+
+        def slow_tool(_decl, _head, _timeout):
+            self.assertTrue(got_one.wait(5.0), "drive() did not keep room active during checks")
+            return {"version": 1, "head": self.head, "steps": [{"name": "suites", "result": "pass"}]}
+
+        with mock.patch.object(notes, "send", side_effect=spy_send), \
+                mock.patch.object(agent_run, "PENDING_NOTE_S", 0.02), \
+                mock.patch("agent_run.poll", return_value=0), \
+                mock.patch("agent_run._run_tool", side_effect=slow_tool), \
+                mock.patch("agent_run.save_state"), \
+                mock.patch("agent_run.stall_watch", return_value=lambda: None):
+            result = agent_run.drive(
+                self.env, "c1", mock.Mock(), policy, state, "task",
+                notes=notes, deadline=1000.0, clock=lambda: 0.0,
+                decl=DECL,
+            )
+
+        self.assertEqual(result, (0, None, ""))
+        self.assertIn("Harness (implementer): running the repository's checks.", notes.sent)
 
 
 if __name__ == "__main__":
