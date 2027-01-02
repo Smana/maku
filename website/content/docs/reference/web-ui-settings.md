@@ -1,16 +1,17 @@
 ---
 title: "Web UI reference and settings"
 weight: 140
-description: "Standing permissions, Repositories (/policies), System (/system), and Routines (/routines) routes, theme modes, room forks, UI component specifications and refusal codes for the Web UI."
+description: "Standing permissions, Repositories (/policies), System (/system), Workflows (/workflows), Projects (/projects), Plans (/plans/<id>), and Routines (/routines) routes, theme modes, room forks, UI component specifications and refusal codes for the Web UI."
 diataxis: reference
 ---
 
-Standing permissions, **Repositories** (`/policies`), **System** (`/system`), and **Routines** (`/routines`) routes, theme modes, room forks, UI component specifications and refusal codes for the [Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}).
+Standing permissions, **Repositories** (`/policies`), **System** (`/system`), **Workflows** (`/workflows`), **Projects** (`/projects`), **Plans** (`/plans/<id>`), and **Routines** (`/routines`) routes, theme modes, room forks, UI component specifications and refusal codes for the [Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}).
 
 ## Contents
 
 - [What each standing may do](#what-each-standing-may-do)
 - [Repositories and System](#settings)
+- [The Workflows page](#workflows-page)
 - [Routines](#routines)
 - [Skills tab](#skills-tab)
 - [Suggestions tab and header bell](#suggestions-tab)
@@ -115,6 +116,8 @@ one, and Escape clears it.
 from **System**, from **Workflows** on a repository's page and from the workflow's name in a room. Anyone signed in
 who can read one repository may open it. It needs a factory (`factoryURL`), and it changes nothing: workflows live in
 your platform's config ([Change a shipped workflow]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}})).
+
+{{< themed-img light="/images/web-ui/workflows-1280-light.png" dark="/images/web-ui/workflows-1280-dark.png" width="1280" height="1450" alt="The Workflows page: quick, standard, careful and thorough workflows with numbered stage flow cards, custom settings badges, dollar ceilings and step-up links." >}}
 
 | On a row | Means |
 |---|---|

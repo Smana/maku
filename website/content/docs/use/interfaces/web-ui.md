@@ -80,7 +80,7 @@ that need you: `(2) Rooms · Maku`. An install with an unsafe setting shows a ba
    **Accept recommendation**.
 2. Click an issue's title to read its text. Multi-PR plans show per-issue and total cost
    (`up to $5.10 each, $20.40 in all`) and order (`2 of 4 · starts after 1`). Project plans open on
-   [their own page]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-in-a-project" >}}).
+   `/plans/<id>` ([plan in a project]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-in-a-project" >}})).
 3. Maintainers (or writers, where the factory allows it) get **Start** or **Start all N**. The
    broker files the issues for your GitHub login and labels them; otherwise the form says whom to ask.
 4. The form then links the task's room once the list has it.
@@ -106,9 +106,10 @@ and a no-install entry for Claude Code and OpenCode ([CLI]({{< relref "/docs/use
 
 `/projects` lists visible projects with repositories, progress, needs and open counts; tick
 **Closed** for the last 30 days. A project's page shows what needs you first, then steps — finished
-steps on one line, open issues as cards linking to their room. **Start** runs them in order up to
-its cap, **Pause project** holds the rest, and **New task** files into the project
-([Group work in a project]({{< relref "/docs/use/repositories/projects.md" >}})).
+steps on one line, open issues as cards linking to their room, plus inter-repo release waits.
+**Start** runs them in order up to its cap, **Pause project** holds the rest, **Stop here** cancels
+unstarted work, and **New task** files into the project
+([Projects]({{< relref "/docs/use/repositories/projects.md" >}})).
 
 ## Routines {#routines}
 
@@ -143,14 +144,14 @@ old `/learning` bookmarks redirect to the repository's **Skills** tab.
 
 <span id="policies-and-system"></span>
 
-The gear opens `/system`: the broker's and the factory's versions (with a warning when they differ),
-the factory's name and namespace, the sign-in mode, the default harness, the merge policy stage,
-the hardening mode, whether routines can be saved from the UI, install notices, and the two
-recommendation switches (so you can turn them on or off before any tip exists). **Accounts**
-links `/link/github` and `/link/slack`.
+The gear opens `/system`: broker and factory versions (flagging skew), factory name and namespace,
+sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting,
+install notices, and the two recommendation switches. **Accounts** links `/link/github` and
+`/link/slack`.
 
-**Workflows** opens `/workflows`: what each one runs, stage by stage, which settings are yours, and where a failed
-task goes next ([reference]({{< relref "/docs/reference/web-ui-settings.md#workflows-page" >}})).
+**Workflows** opens `/workflows`: ordered stages, custom settings, step-up paths
+([reference]({{< relref "/docs/reference/web-ui-settings.md#workflows-page" >}})), and
+[try a change]({{< relref "/docs/reference/web-ui-settings.md#try-a-change" >}}) with cost estimates.
 
 {{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="800" alt="The System page: broker and factory versions, the install's environment and the linked accounts." >}}
 

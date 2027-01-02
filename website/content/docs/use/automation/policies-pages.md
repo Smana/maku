@@ -25,7 +25,7 @@ need write access to it.
 
 ## All repositories {#repositories}
 
-{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1672" alt="The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." >}}
+{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1748" alt="The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." >}}
 
 One row per repository: its live and shadow policies, the pull requests merged on their own and after
 a maintainer approved over the last 30 days, and the next step of the policy closest to going live.
@@ -66,7 +66,7 @@ with its own address:
 | **Skills** | `?tab=skills` | The default branch's [run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}}), their offered/loaded counts, 30-day outcome lines, and maintainer **Stop** / **Resume** controls |
 | **Suggestions** | `?tab=suggestions` | What Maku suggests for the whole repository: repeated-problem fixes, day-one setup checks, skill suggestions, and upkeep routines, with 90-day repository-wide dismissals for maintainers ([Recommendations]({{< relref "/docs/use/recommendations.md#repository-suggestions" >}})) |
 
-{{< themed-img light="/images/web-ui/suggestions-1280-light.png" dark="/images/web-ui/suggestions-1280-dark.png" width="1280" height="800" alt="One repository's Suggestions tab: repeated problems, setup checks, skill suggestions, and upkeep routines, each with its action and Dismiss button." >}}
+{{< themed-img light="/images/web-ui/suggestions-1280-light.png" dark="/images/web-ui/suggestions-1280-dark.png" width="1280" height="916" alt="One repository's Suggestions tab: repeated problems, setup checks, skill suggestions, and upkeep routines, each with its action and Dismiss button." >}}
 
 A link to one policy, `#class-<policy>`, opens its row. A command to run names your repository and has a
 **Copy** button.

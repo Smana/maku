@@ -15,7 +15,7 @@ repository. What routines are and how they are bounded: [Upkeep routines]({{< re
 
 ## Active routines (`/routines`) {#overview}
 
-{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="800" alt="The Routines page: one row per active routine with its repository, mode, last and next check, 14-day outcomes and an Actions menu." >}}
+{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="1138" alt="The Routines page: one row per active routine with its repository, mode, last and next check, 14-day outcomes and an Actions menu." >}}
 
 One row per bound routine, those that need attention (`paused`, `half-open`) first. Each shows:
 
@@ -48,7 +48,7 @@ From a terminal: `maku routine run|pause|resume <routine> --repo owner/name`.
 
 Open a routine's name for `/routines/<owner>/<repo>/<routine>`:
 
-{{< themed-img light="/images/web-ui/routine-detail-1280-light.png" dark="/images/web-ui/routine-detail-1280-dark.png" width="1280" height="936" alt="One routine's page: its schedule and limits, merge rate, cost per merge, open pull requests and next check, then its prompt and run history." >}}
+{{< themed-img light="/images/web-ui/routine-detail-1280-light.png" dark="/images/web-ui/routine-detail-1280-dark.png" width="1280" height="916" alt="One routine's page: its schedule and limits, merge rate, cost per merge, open pull requests and next check, then its prompt and run history." >}}
 
 | Section | Shows |
 |---|---|
@@ -61,7 +61,7 @@ Open a routine's name for `/routines/<owner>/<repo>/<routine>`:
 
 ## Bind a routine from the catalog (`/routines/catalog`) {#catalog}
 
-{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1254" alt="The routine catalog for one repository: each routine with what it needs, its cost limit per run, and Enable or Configure." >}}
+{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1754" alt="The routine catalog for one repository: each routine with what it needs, its cost limit per run, and Enable or Configure." >}}
 
 The catalog lists the starter routines and your platform's own, one line each. Open one to read what
 it looks for, what it needs, where it differs from the defaults and which repositories already use
