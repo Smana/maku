@@ -105,6 +105,7 @@ func TestCompletionBashOffers(t *testing.T) {
 		"maku retry t1 --":                  "--deeper",
 		"maku policy validate --output ":    "json",
 		"maku policy check --output ":       "json",
+		"maku policy init --from ":          "docs-links deps-patch deps-minor docs observability-rules",
 		"maku fork r1 --approvals ":         "attended unattended",
 		"maku db bootstrap --rotate":        "--rotate-passwords",
 		"maku policy validate --config ":    "",

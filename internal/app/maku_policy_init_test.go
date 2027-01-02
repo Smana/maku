@@ -58,7 +58,7 @@ func policyInitTestApp(t *testing.T) (Maku, *strings.Builder, *strings.Builder, 
 }
 
 func TestPolicyInitFromCatalog(t *testing.T) {
-	for _, cat := range []string{"docs-links", "docs", "deps-patch"} {
+	for _, cat := range []string{"docs-links", "deps-patch", "deps-minor", "docs", "observability-rules"} {
 		t.Run(cat, func(t *testing.T) {
 			m, out, _, calls := policyInitTestApp(t)
 			if err := m.run(t.Context(), []string{"policy", "init", "--repo", "Smana/a", "--from", cat}); err != nil {
@@ -158,8 +158,17 @@ func TestPolicyInitValidationErrors(t *testing.T) {
 	for _, args := range cases {
 		var out, errOut strings.Builder
 		m := Maku{Dir: t.TempDir(), Cwd: t.TempDir(), Out: &out, Err: &errOut}
-		if err := m.run(t.Context(), args); err == nil {
+		err := m.run(t.Context(), args)
+		if err == nil {
 			t.Errorf("expected error for %v, got nil (out=%q)", args, out.String())
+			continue
+		}
+		if len(args) == 4 && args[2] == "--from" && args[3] == "unknown" {
+			for _, want := range []string{"docs-links", "deps-patch", "deps-minor", "docs", "observability-rules"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("unknown --from error %q missing %q", err.Error(), want)
+				}
+			}
 		}
 	}
 }
