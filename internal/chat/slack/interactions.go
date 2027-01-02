@@ -242,6 +242,8 @@ func (a *App) dispatch(ctx context.Context, in interaction) string {
 		return a.actAction(ctx, in)
 	case actionModalAnswer, actionModalPlanRevise, actionModalQueue:
 		return a.modalOpenAction(ctx, in)
+	case actionTeamDMMute:
+		return a.teamDMMuteAction(ctx, in)
 	}
 	if isAdviceAction(in.ActionID) {
 		return a.adviceAction(ctx, in)
@@ -438,7 +440,8 @@ func parseInteraction(body []byte) (interaction, bool) {
 	// the version prefix, or a decision's JSON, which its family then refuses with its own line (the
 	// split: a value is read inside the family its id belongs to). Anything else is refused here.
 	isJSON, versioned := strings.HasPrefix(act.Value, "{"), strings.HasPrefix(act.Value, pressVersion+"|")
-	if !knownAction(act.ActionID) || (chat.IsWriteAction(act.ActionID) && !isJSON) || (!isJSON && !versioned) {
+	isMuteRoom := act.ActionID == actionTeamDMMute && roomRE.MatchString(act.Value)
+	if !knownAction(act.ActionID) || (chat.IsWriteAction(act.ActionID) && !isJSON) || (!isJSON && !versioned && !isMuteRoom) {
 		return interaction{}, false
 	}
 	ts := messageTSOf(p)
@@ -465,7 +468,8 @@ func knownAction(actionID string) bool {
 	case actionProposalConfirm, actionProposalPlanFirst, actionProposalCancel, actionProposalProfile,
 		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper,
 		actionPlanApprove, actionPlanSplit, actionSplitAccept, actionSplitDecline,
-		actionModalAnswer, actionModalPlanRevise, actionModalQueue:
+		actionModalAnswer, actionModalPlanRevise, actionModalQueue,
+		actionTeamDMMute:
 		return true
 	}
 	if isAdviceAction(actionID) {

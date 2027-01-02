@@ -49,6 +49,7 @@ func metaOf(t *testing.T, eventType string, v any) *Metadata {
 
 type post struct {
 	ts, channel, thread, text string
+	user                      string // non-empty for PostDMBlocks: target Slack user id
 	meta                      *Metadata
 	blocks                    json.RawMessage
 }
@@ -83,6 +84,7 @@ type fakeSlack struct {
 	msgErr              error
 	updateErr           error
 	names               map[string][2]string // user -> handle, display name
+	dmChannels          map[string]string    // user -> DM channel id (optional override for PostDMBlocks)
 	reads               []string             // every conversations.replies the App made: "message" or "thread"
 }
 
@@ -177,6 +179,28 @@ func (f *fakeSlack) PostCard(_ context.Context, channel, threadTS, text string, 
 	f.posts = append(f.posts, post{ts: ts, channel: channel, thread: threadTS, text: text, meta: meta, blocks: blocks})
 	f.msgs[ts] = Message{TS: ts, ThreadTS: threadTS, User: "U0BOT", Text: text, Metadata: meta}
 	return ts, nil
+}
+
+// PostDMBlocks records a 1:1 DM root card and returns the DM channel id and message ts.
+func (f *fakeSlack) PostDMBlocks(_ context.Context, userID, text string, blocks json.RawMessage, meta *Metadata) (string, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failPosts > 0 {
+		f.failPosts--
+		return "", "", errors.New("slack down")
+	}
+	dmCh := f.dmChannels[userID]
+	if dmCh == "" {
+		if strings.HasPrefix(userID, "U") {
+			dmCh = "D" + userID[1:]
+		} else {
+			dmCh = "D" + userID
+		}
+	}
+	ts := fmt.Sprintf("1729.%04d", 1000+len(f.posts))
+	f.posts = append(f.posts, post{ts: ts, channel: dmCh, user: userID, text: text, meta: meta, blocks: blocks})
+	f.msgs[ts] = Message{TS: ts, User: "U0BOT", Text: text, Metadata: meta}
+	return dmCh, ts, nil
 }
 
 // Update replaces the seeded message's text and records the call; Slack itself answers an update it

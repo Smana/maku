@@ -408,3 +408,263 @@ func TestBrokerIntentClassify(t *testing.T) {
 		t.Fatalf("%+v", c.Params)
 	}
 }
+
+func TestBrokerGetCommentExtendedFields(t *testing.T) {
+	var gotMethod, gotPath, gotAuth string
+	var status int
+	var answer string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer srv.Close()
+
+	b := Broker{URL: srv.URL, Tokens: staticTokens("tok"), HC: srv.Client()}
+
+	t.Run("decodes extended comment fields", func(t *testing.T) {
+		status = http.StatusOK
+		answer = `{
+			"room":"26zfnuxm",
+			"seq":12,
+			"author":"alice",
+			"via":"web",
+			"text":"@bob please check",
+			"restricted":false,
+			"originChannel":"C03TEAM",
+			"originThread":"1729.0001",
+			"repository":"Smana/maku",
+			"issue":42,
+			"roomTitle":"Fix flaky retry",
+			"mentions":[
+				{"login":"bob","userId":"U02BOB"},
+				{"userId":"U03CAROL","stubOnly":true,"delivered":true}
+			],
+			"dmThreads":[
+				{"room":"26zfnuxm","userId":"U02BOB","channel":"D02BOB","thread":"1729.0010","lastSeq":11}
+			]
+		}`
+		got, err := b.GetComment(t.Context(), "26zfnuxm", 12)
+		if err != nil {
+			t.Fatalf("GetComment: %v", err)
+		}
+		if gotMethod != http.MethodGet || gotPath != "/api/chat/comments/26zfnuxm/12" || gotAuth != "Bearer tok" {
+			t.Fatalf("request = %s %s auth=%q", gotMethod, gotPath, gotAuth)
+		}
+		want := Comment{
+			Room:          "26zfnuxm",
+			Seq:           12,
+			Author:        "alice",
+			Via:           "web",
+			Text:          "@bob please check",
+			Restricted:    false,
+			OriginChannel: "C03TEAM",
+			OriginThread:  "1729.0001",
+			Repository:    "Smana/maku",
+			Issue:         42,
+			RoomTitle:     "Fix flaky retry",
+			Mentions: []MentionTarget{
+				{Login: "bob", UserID: "U02BOB"},
+				{UserID: "U03CAROL", StubOnly: true, Delivered: true},
+			},
+			DMThreads: []DMThread{
+				{Room: "26zfnuxm", UserID: "U02BOB", Channel: "D02BOB", Thread: "1729.0010", LastSeq: 11},
+			},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("GetComment = %+v\nwant         %+v", got, want)
+		}
+	})
+
+	t.Run("backward compatible with minimal payload", func(t *testing.T) {
+		status = http.StatusOK
+		answer = `{"room":"26zfnuxm","seq":7,"author":"alice","via":"web","text":"hi","restricted":false}`
+		got, err := b.GetComment(t.Context(), "26zfnuxm", 7)
+		if err != nil {
+			t.Fatalf("GetComment: %v", err)
+		}
+		want := Comment{Room: "26zfnuxm", Seq: 7, Author: "alice", Via: "web", Text: "hi"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("GetComment = %+v, want %+v", got, want)
+		}
+	})
+}
+
+func TestBrokerDMThreads(t *testing.T) {
+	type captured struct {
+		method string
+		path   string
+		auth   string
+		ct     string
+		body   map[string]any
+	}
+	var mu sync.Mutex
+	var last captured
+	var respStatus int
+	var respBody string
+	var failOnce atomic.Bool
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var decoded map[string]any
+		_ = json.Unmarshal(raw, &decoded)
+		mu.Lock()
+		last = captured{
+			method: r.Method,
+			path:   r.URL.Path,
+			auth:   r.Header.Get("Authorization"),
+			ct:     r.Header.Get("Content-Type"),
+			body:   decoded,
+		}
+		st, body := respStatus, respBody
+		mu.Unlock()
+		if failOnce.CompareAndSwap(true, false) {
+			http.Error(w, "expired", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(st)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer srv.Close()
+
+	var tokSeq atomic.Int32
+	tokens := &Tokens{Fetch: func(context.Context) (*oauth2.Token, error) {
+		return &oauth2.Token{
+			AccessToken: fmt.Sprintf("tok-%d", tokSeq.Add(1)),
+			Expiry:      time.Now().Add(time.Hour),
+		}, nil
+	}}
+	b := Broker{URL: srv.URL, Tokens: tokens, HC: srv.Client()}
+
+	setResp := func(st int, body string) {
+		mu.Lock()
+		respStatus, respBody = st, body
+		mu.Unlock()
+	}
+	getLast := func() captured {
+		mu.Lock()
+		defer mu.Unlock()
+		return last
+	}
+
+	t.Run("PutDMThread sends PUT with full payload and retries 401", func(t *testing.T) {
+		setResp(http.StatusOK, `{"result":"ok"}`)
+		failOnce.Store(true)
+		err := b.PutDMThread(t.Context(), DMThreadPut{
+			Room:         "26zfnuxm",
+			UserID:       "U02BOB",
+			Channel:      "D02BOB",
+			Thread:       "1729.0010",
+			LastSeq:      12,
+			DeliveredSeq: 12,
+		})
+		if err != nil {
+			t.Fatalf("PutDMThread: %v", err)
+		}
+		got := getLast()
+		wantBody := map[string]any{
+			"room":         "26zfnuxm",
+			"userId":       "U02BOB",
+			"channel":      "D02BOB",
+			"thread":       "1729.0010",
+			"lastSeq":      float64(12),
+			"deliveredSeq": float64(12),
+		}
+		if got.method != http.MethodPut || got.path != "/api/chat/dm-threads" || got.ct != "application/json" ||
+			got.auth != "Bearer tok-2" || !reflect.DeepEqual(got.body, wantBody) {
+			t.Fatalf("captured = %+v, want body %+v", got, wantBody)
+		}
+	})
+
+	t.Run("PutDMThread omits zero optional seqs", func(t *testing.T) {
+		setResp(http.StatusNoContent, "")
+		err := b.PutDMThread(t.Context(), DMThreadPut{
+			Room:    "26zfnuxm",
+			UserID:  "U02BOB",
+			Channel: "D02BOB",
+			Thread:  "1729.0010",
+		})
+		if err != nil {
+			t.Fatalf("PutDMThread: %v", err)
+		}
+		got := getLast()
+		wantBody := map[string]any{
+			"room":    "26zfnuxm",
+			"userId":  "U02BOB",
+			"channel": "D02BOB",
+			"thread":  "1729.0010",
+		}
+		if !reflect.DeepEqual(got.body, wantBody) {
+			t.Fatalf("body = %+v, want %+v", got.body, wantBody)
+		}
+	})
+
+	t.Run("PutDMThread maps non-2xx to RouteError", func(t *testing.T) {
+		setResp(http.StatusBadRequest, `{"result":"bad_request"}`)
+		err := b.PutDMThread(t.Context(), DMThreadPut{Room: "bad"})
+		var re *RouteError
+		if !errors.As(err, &re) || re.Status != http.StatusBadRequest || re.Code != "bad_request" {
+			t.Fatalf("err = %v, want *RouteError 400 bad_request", err)
+		}
+		setResp(http.StatusInternalServerError, "boom")
+		err = b.PutDMThread(t.Context(), DMThreadPut{Room: "26zfnuxm"})
+		if err == nil || errors.As(err, &re) {
+			t.Fatalf("plain 500 err = %v, want non-RouteError error", err)
+		}
+	})
+
+	t.Run("RecordMentionDelivery returns alreadyDelivered false and true", func(t *testing.T) {
+		for _, already := range []bool{false, true} {
+			setResp(http.StatusOK, fmt.Sprintf(`{"alreadyDelivered":%t}`, already))
+			gotAlready, err := b.RecordMentionDelivery(t.Context(), "26zfnuxm", 12, "U02BOB")
+			if err != nil || gotAlready != already {
+				t.Fatalf("already=%t: got (%t, %v)", already, gotAlready, err)
+			}
+			got := getLast()
+			wantBody := map[string]any{
+				"room":   "26zfnuxm",
+				"seq":    float64(12),
+				"userId": "U02BOB",
+			}
+			if got.method != http.MethodPost || got.path != "/api/chat/dm-threads/delivered" ||
+				got.ct != "application/json" || !reflect.DeepEqual(got.body, wantBody) {
+				t.Fatalf("captured = %+v, want body %+v", got, wantBody)
+			}
+		}
+	})
+
+	t.Run("RecordMentionDelivery maps non-2xx to RouteError", func(t *testing.T) {
+		setResp(http.StatusNotFound, `{"result":"not_found"}`)
+		_, err := b.RecordMentionDelivery(t.Context(), "26zfnuxm", 99, "U02BOB")
+		var re *RouteError
+		if !errors.As(err, &re) || re.Status != http.StatusNotFound || re.Code != "not_found" {
+			t.Fatalf("err = %v, want *RouteError 404 not_found", err)
+		}
+	})
+
+	t.Run("MuteRoom sends POST to mute path", func(t *testing.T) {
+		setResp(http.StatusOK, `{"result":"muted"}`)
+		if err := b.MuteRoom(t.Context(), "26zfnuxm", "U02BOB"); err != nil {
+			t.Fatalf("MuteRoom: %v", err)
+		}
+		got := getLast()
+		wantBody := map[string]any{"userId": "U02BOB"}
+		if got.method != http.MethodPost || got.path != "/api/chat/dm-threads/26zfnuxm/mute" ||
+			got.ct != "application/json" || !reflect.DeepEqual(got.body, wantBody) {
+			t.Fatalf("captured = %+v, want body %+v", got, wantBody)
+		}
+	})
+
+	t.Run("MuteRoom maps non-2xx to RouteError", func(t *testing.T) {
+		setResp(http.StatusForbidden, `{"result":"not_linked"}`)
+		err := b.MuteRoom(t.Context(), "26zfnuxm", "U09UNK")
+		var re *RouteError
+		if !errors.As(err, &re) || re.Status != http.StatusForbidden || re.Code != "not_linked" {
+			t.Fatalf("err = %v, want *RouteError 403 not_linked", err)
+		}
+	})
+}

@@ -1012,3 +1012,94 @@ func TestEmitterProjectUpdated(t *testing.T) {
 		t.Fatal("disabled subscriber must not enqueue project.updated")
 	}
 }
+
+func TestRepoMatches(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		repos []string
+		repo  string
+		want  bool
+	}{
+		{"exact match", []string{"Smana/maku"}, "Smana/maku", true},
+		{"case-insensitive match", []string{"Smana/maku"}, "smana/MAKU", true},
+		{"wildcard matches arbitrary repo", []string{"*"}, "other-org/another-repo", true},
+		{"wildcard rejects empty repo", []string{"*"}, "", false},
+		{"exact rejects empty repo", []string{"Smana/maku"}, "", false},
+		{"non-matching repo", []string{"Smana/maku"}, "other-org/another-repo", false},
+		{"empty repos list", nil, "Smana/maku", false},
+		{"malformed wildcard does not match", []string{"*/*"}, "Smana/maku", false},
+		{"owner wildcard does not match", []string{"Smana/*"}, "Smana/maku", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := repoMatches(tc.repos, tc.repo); got != tc.want {
+				t.Fatalf("repoMatches(%v, %q) = %v, want %v", tc.repos, tc.repo, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEmitterWildcardRepositories(t *testing.T) {
+	var mu sync.Mutex
+	var wildBodies []string
+	wildSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		wildBodies = append(wildBodies, string(b))
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer wildSrv.Close()
+
+	var exactHits atomic.Int32
+	exactSrv := counting(&exactHits)
+	defer exactSrv.Close()
+
+	allEvents := []string{"room.ended", "routine.paused", "project.updated"}
+	rig := newEmitterRig(t, exactSrv.URL, allEvents) // slack-app scoped to Smana/ai-native-ref
+	rig.addSubscriber("wildcard", wildSrv.URL, allEvents)
+	rig.em.Subs[1].Repositories = []string{"*"}
+
+	rig.withRepo("aaaaaaaa", "other-org/alpha")
+	rig.withRepo("bbbbbbbb", "third-org/beta")
+	rig.withRepo("cccccccc", "") // unresolved repo must not match "*"
+	rig.start()
+
+	// Room events for arbitrary repositories go to wildcard, not exact.
+	rig.log("aaaaaaaa", fact(1, factsPhase("Done")))
+	rig.log("bbbbbbbb", fact(1, factsPhase("Done")))
+	rig.waitCursorOf(t, "wildcard", "aaaaaaaa", 1)
+	rig.waitCursorOf(t, "wildcard", "bbbbbbbb", 1)
+	rig.waitCursorOf(t, "slack-app", "aaaaaaaa", 1)
+	rig.waitCursorOf(t, "slack-app", "bbbbbbbb", 1)
+
+	// Sealed room with no resolved repository is still not delivered to wildcard.
+	rig.log("cccccccc", fact(1, factsPhase("Done")))
+	rig.log("cccccccc", seal(2))
+	rig.waitCursorOf(t, "wildcard", "cccccccc", 2)
+	if rig.outcome("wildcard", "unresolved") != 1 {
+		t.Fatalf("unresolved = %d, want 1", rig.outcome("wildcard", "unresolved"))
+	}
+
+	// RoutinePaused and ProjectUpdated deliver to wildcard for arbitrary repos, and reject empty repo.
+	if rig.em.RoutinePaused(rig.ctx, "", "dead-code", "consecutive_closed") {
+		t.Fatal("empty repo must not enqueue routine.paused even with wildcard")
+	}
+	if rig.em.ProjectUpdated(rig.ctx, "k3f7a2qz", "", "open") {
+		t.Fatal("empty repo must not enqueue project.updated even with wildcard")
+	}
+	if !rig.em.RoutinePaused(rig.ctx, "other-org/alpha", "dead-code", "consecutive_closed") {
+		t.Fatal("wildcard subscriber must enqueue routine.paused for arbitrary repo")
+	}
+	if !rig.em.ProjectUpdated(rig.ctx, "k3f7a2qz", "third-org/beta", "open") {
+		t.Fatal("wildcard subscriber must enqueue project.updated for arbitrary repo")
+	}
+
+	waitFor(t, "4 wildcard deliveries", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(wildBodies) == 4
+	})
+	if exactHits.Load() != 0 {
+		t.Fatalf("exact-repo subscriber hit %d times for foreign repos, want 0", exactHits.Load())
+	}
+}

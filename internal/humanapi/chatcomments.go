@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/ghidentity"
@@ -43,13 +44,41 @@ type ChatCommentDedupStore interface {
 
 var _ ChatCommentDedupStore = (*store.Store)(nil)
 
+type chatMentionTargetOut struct {
+	Login     string `json:"login,omitempty"`
+	UserID    string `json:"userId"`
+	StubOnly  bool   `json:"stubOnly,omitempty"`
+	Delivered bool   `json:"delivered,omitempty"`
+}
+
+type chatDMThreadOut struct {
+	Room    string `json:"room"`
+	UserID  string `json:"userId"`
+	Channel string `json:"channel"`
+	Thread  string `json:"thread"`
+	LastSeq int64  `json:"lastSeq,omitempty"`
+}
+
 type chatCommentOut struct {
-	Room       string `json:"room"`
-	Seq        int64  `json:"seq"`
-	Author     string `json:"author,omitempty"`
-	Via        string `json:"via,omitempty"`
-	Text       string `json:"text,omitempty"`
-	Restricted bool   `json:"restricted"`
+	Room          string                 `json:"room"`
+	Seq           int64                  `json:"seq"`
+	Author        string                 `json:"author,omitempty"`
+	Via           string                 `json:"via,omitempty"`
+	Text          string                 `json:"text,omitempty"`
+	Restricted    bool                   `json:"restricted"`
+	OriginChannel string                 `json:"originChannel,omitempty"`
+	OriginThread  string                 `json:"originThread,omitempty"`
+	Repository    string                 `json:"repository,omitempty"`
+	Issue         int                    `json:"issue,omitempty"`
+	RoomTitle     string                 `json:"roomTitle,omitempty"`
+	Mentions      []chatMentionTargetOut `json:"mentions,omitempty"`
+	DMThreads     []chatDMThreadOut      `json:"dmThreads,omitempty"`
+}
+
+// chatLinkLister is the optional ChatLinksOf method (*store.Store implements it on ChatLinks, and
+// SlackLink.Store exposes it as well).
+type chatLinkLister interface {
+	ChatLinksOf(ctx context.Context, sub string) ([]store.ChatLink, error)
 }
 
 type chatCommentIn struct {
@@ -97,16 +126,11 @@ func (s *Server) chatCommentGet(w http.ResponseWriter, r *http.Request) {
 		s.log().WarnContext(ctx, "chat comment unreadable", "read", "room", errAttr(err))
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
 		return
-	case !found || roomCR.Spec.Repository == "" || !s.sponsoredRepoAllowed(p.ID, roomCR.Spec.Repository):
+	case !found || roomCR.Spec.Repository == "" || !s.chatSponsoredRepoAllowed(p, roomCR.Spec.Repository):
 		chatAnswer(w, http.StatusNotFound, slackNotFound)
 		return
 	}
-	// Lock 3: never return text or author for non-public rooms unless allowPrivateRepos is set.
-	if roomCR.Spec.DataClass != "public" && !cfg.AllowPrivateRepos {
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, chatCommentOut{Room: roomID, Seq: seq, Restricted: true})
-		return
-	}
+	restricted := roomCR.Spec.DataClass != "public" && !cfg.AllowPrivateRepos
 	evs, err := s.Log.Range(ctx, roomID, seq-1, 1)
 	switch {
 	case errors.Is(err, store.ErrNoRoom):
@@ -130,23 +154,258 @@ func (s *Server) chatCommentGet(w http.ResponseWriter, r *http.Request) {
 		chatAnswer(w, http.StatusNotFound, slackNotFound)
 		return
 	}
+	authorSub, _ := strings.CutPrefix(ev.Actor.ID, "human:")
+	mentions := s.resolveCommentMentions(ctx, cfg, roomCR, seq, authorSub, mp.Mentions, restricted)
+	// Lock 3: never return text, author, repository, title, or DM threads for non-public rooms
+	// unless allowPrivateRepos is set; verified mention targets are stub-only.
+	if restricted {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, chatCommentOut{
+			Room:       roomID,
+			Seq:        seq,
+			Restricted: true,
+			Mentions:   mentions,
+		})
+		return
+	}
 	author := ""
-	if sub, ok := strings.CutPrefix(ev.Actor.ID, "human:"); ok && sub != "" {
+	if authorSub != "" {
 		author = s.actorAuthorLogin(ctx, roomCR, authn.Principal{
 			Kind: envelope.ActorHuman,
 			ID:   ev.Actor.ID,
-			Sub:  sub,
+			Sub:  authorSub,
 		})
 	}
+	var rawDMThreads []store.ChatDMThread
+	if s.ChatDMThreads != nil {
+		var derr error
+		rawDMThreads, derr = s.ChatDMThreads.ChatDMThreadsByRoom(ctx, cfg.Name, cfg.WorkspaceID, roomID, s.now())
+		if derr != nil {
+			s.log().WarnContext(ctx, "chat comment dm threads unreadable", "room", roomID, errAttr(derr))
+			rawDMThreads = nil
+		}
+	}
+	originChannel, originThread := s.commentOrigin(ctx, cfg, roomID, mp.ExternalID, rawDMThreads)
+	var issue int
+	var roomTitle string
+	if t := roomCR.Status.Task; t != nil {
+		issue = int(t.Issue)
+		roomTitle = t.IssueTitle
+	}
+	dmThreads := s.filterCommentDMThreads(ctx, cfg, roomCR, authorSub, rawDMThreads)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, chatCommentOut{
-		Room:       roomID,
-		Seq:        seq,
-		Author:     author,
-		Via:        mp.Via,
-		Text:       mp.Text,
-		Restricted: false,
+		Room:          roomID,
+		Seq:           seq,
+		Author:        author,
+		Via:           mp.Via,
+		Text:          mp.Text,
+		Restricted:    false,
+		OriginChannel: originChannel,
+		OriginThread:  originThread,
+		Repository:    roomCR.Spec.Repository,
+		Issue:         issue,
+		RoomTitle:     roomTitle,
+		Mentions:      mentions,
+		DMThreads:     dmThreads,
 	})
+}
+
+func (s *Server) chatLinksOf(ctx context.Context, sub string) ([]store.ChatLink, bool, error) {
+	if lister, ok := s.ChatLinks.(chatLinkLister); ok && lister != nil {
+		links, err := lister.ChatLinksOf(ctx, sub)
+		return links, true, err
+	}
+	if s.SlackLink != nil && s.SlackLink.Store != nil {
+		links, err := s.SlackLink.Store.ChatLinksOf(ctx, sub)
+		return links, true, err
+	}
+	return nil, false, nil
+}
+
+func (s *Server) roomMuted(ctx context.Context, principal, roomID string) (bool, error) {
+	if s.Subscriptions == nil {
+		return false, nil
+	}
+	rows, err := s.Subscriptions.SubscriptionsFor(ctx, principal)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if row.TargetKind == store.TargetRoom && row.TargetID == roomID {
+			return row.Mode == store.SubMute, nil
+		}
+	}
+	return false, nil
+}
+
+// latestChatUser returns the most recently linked user ID for (provider, workspace) from links
+// (ChatLinksOf returns oldest-first).
+func latestChatUser(links []store.ChatLink, provider, workspace string) string {
+	var best store.ChatLink
+	found := false
+	for _, l := range links {
+		if l.Provider != provider || l.Workspace != workspace || !chatUserShaped(provider, l.User) {
+			continue
+		}
+		if !found || !l.LinkedAt.Before(best.LinkedAt) {
+			best = l
+			found = true
+		}
+	}
+	if !found {
+		return ""
+	}
+	return best.User
+}
+
+// resolveCommentMentions resolves @login mentions in a KindTeamComment to verified provider user
+// IDs, failing closed on any missing link, inactive user, GitHub read denial, or room mute.
+func (s *Server) resolveCommentMentions(ctx context.Context, cfg ProviderConfig, roomCR *v1alpha1.Room, seq int64,
+	authorSub string, logins []string, stubOnly bool) []chatMentionTargetOut {
+	if len(logins) == 0 || s.Identity == nil || s.Access == nil {
+		return nil
+	}
+	var delivered map[string]bool
+	if s.ChatDMThreads != nil {
+		var err error
+		delivered, err = s.ChatDMThreads.ChatMentionDeliveredUsers(ctx, cfg.Name, cfg.WorkspaceID, roomCR.Name, seq, s.now())
+		if err != nil {
+			s.log().WarnContext(ctx, "chat comment mention deliveries unreadable", "room", roomCR.Name, "seq", seq, errAttr(err))
+			delivered = nil
+		}
+	}
+	seenLogins := map[string]bool{}
+	seenUsers := map[string]bool{}
+	var out []chatMentionTargetOut
+	for _, raw := range logins {
+		login := strings.ToLower(strings.TrimSpace(raw))
+		if !validHumanGitHubLogin(login) || seenLogins[login] {
+			continue
+		}
+		seenLogins[login] = true
+		principal, reject := s.resolveGitHubLogin(ctx, roomCR.Spec.Repository, login)
+		if reject != "" {
+			continue
+		}
+		sub, ok := strings.CutPrefix(principal, "human:")
+		if !ok || sub == "" || (authorSub != "" && sub == authorSub) {
+			continue
+		}
+		person := authn.Principal{Kind: envelope.ActorHuman, ID: principal, Sub: sub}
+		if err := s.active(ctx, person); err != nil {
+			continue
+		}
+		rctx, rcancel := context.WithTimeout(ctx, accessWait)
+		canRead, err := s.Access.CanRead(rctx, roomCR.Spec.Repository, login)
+		rcancel()
+		if err != nil || !canRead {
+			continue
+		}
+		muted, err := s.roomMuted(ctx, principal, roomCR.Name)
+		if err != nil {
+			s.log().WarnContext(ctx, "chat comment: subscriptions unreadable", "room", roomCR.Name, errAttr(err))
+			continue
+		}
+		if muted {
+			continue
+		}
+		links, hasLister, err := s.chatLinksOf(ctx, sub)
+		if !hasLister {
+			return nil
+		}
+		if err != nil {
+			s.log().WarnContext(ctx, "chat comment: chat links unreadable", "room", roomCR.Name, errAttr(err))
+			continue
+		}
+		userID := latestChatUser(links, cfg.Name, cfg.WorkspaceID)
+		if userID == "" || seenUsers[userID] {
+			continue
+		}
+		seenUsers[userID] = true
+		target := chatMentionTargetOut{
+			UserID:    userID,
+			StubOnly:  stubOnly,
+			Delivered: delivered[userID],
+		}
+		if !stubOnly {
+			target.Login = login
+		}
+		out = append(out, target)
+	}
+	return out
+}
+
+// commentOrigin extracts the originating channel from ExternalID (<provider>:<channel>:<msgTS>)
+// and resolves its thread ID from the room's bound channel thread or live DM threads.
+func (s *Server) commentOrigin(ctx context.Context, cfg ProviderConfig, roomID, externalID string, rawDMThreads []store.ChatDMThread) (channel, thread string) {
+	parts := strings.SplitN(externalID, ":", 3)
+	if len(parts) != 3 || parts[0] != cfg.Name || !chatChannelShaped(cfg.Name, parts[1]) {
+		return "", ""
+	}
+	channel = parts[1]
+	if s.ChatThreads != nil {
+		if th, found, err := s.ChatThreads.ChatThreadByRoom(ctx, cfg.Name, cfg.WorkspaceID, roomID, s.now()); err == nil && found && th.Channel == channel {
+			return channel, th.Thread
+		}
+	}
+	for _, dm := range rawDMThreads {
+		if dm.Channel == channel {
+			return channel, dm.Thread
+		}
+	}
+	return channel, ""
+}
+
+// filterCommentDMThreads returns the live DM threads whose owners are still linked, active, able
+// to read the room's repository, not muted on the room, and not the comment's own author.
+func (s *Server) filterCommentDMThreads(ctx context.Context, cfg ProviderConfig, roomCR *v1alpha1.Room,
+	authorSub string, raw []store.ChatDMThread) []chatDMThreadOut {
+	if len(raw) == 0 || s.ChatLinks == nil || s.Identity == nil || s.Access == nil {
+		return nil
+	}
+	var out []chatDMThreadOut
+	for _, dm := range raw {
+		sub, found, err := s.ChatLinks.ChatLink(ctx, cfg.Name, cfg.WorkspaceID, dm.UserID)
+		if err != nil || !found || sub == "" {
+			continue
+		}
+		if authorSub != "" && sub == authorSub {
+			continue
+		}
+		principal := "human:" + sub
+		person := authn.Principal{Kind: envelope.ActorHuman, ID: principal, Sub: sub}
+		if err := s.active(ctx, person); err != nil {
+			continue
+		}
+		rctx, rcancel := context.WithTimeout(ctx, accessWait)
+		login, err := s.Identity.Login(rctx, sub, roomCR.Spec.Repository)
+		if err != nil || login == "" {
+			rcancel()
+			continue
+		}
+		canRead, err := s.Access.CanRead(rctx, roomCR.Spec.Repository, login)
+		rcancel()
+		if err != nil || !canRead {
+			continue
+		}
+		muted, err := s.roomMuted(ctx, principal, roomCR.Name)
+		if err != nil {
+			s.log().WarnContext(ctx, "chat comment: subscriptions unreadable", "room", roomCR.Name, errAttr(err))
+			continue
+		}
+		if muted {
+			continue
+		}
+		out = append(out, chatDMThreadOut{
+			Room:    dm.RoomID,
+			UserID:  dm.UserID,
+			Channel: dm.Channel,
+			Thread:  dm.Thread,
+			LastSeq: dm.LastSeq,
+		})
+	}
+	return out
 }
 
 // chatCommentPost serves POST /api/chat/comments to a configured chat provider's sponsored
@@ -159,7 +418,7 @@ func (s *Server) chatCommentPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in, ok := decodeChatCommentBody(w, r)
-	if !ok || !chatCommentShapedIn(cfg.Name, in) {
+	if !ok || !chatCommentShapedIn(cfg.Name, in, s.ChatDMThreads != nil) {
 		chatAnswer(w, http.StatusBadRequest, slackBadRequest)
 		return
 	}
@@ -195,9 +454,25 @@ func (s *Server) chatCommentPost(w http.ResponseWriter, r *http.Request) {
 		s.log().WarnContext(ctx, "chat comment unreadable", "read", "room", errAttr(err))
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
 		return
-	case !found || roomCR.Spec.Repository == "" || !s.sponsoredRepoAllowed(p.ID, roomCR.Spec.Repository):
+	case !found || roomCR.Spec.Repository == "" || !s.chatSponsoredRepoAllowed(p, roomCR.Spec.Repository):
 		chatAnswer(w, http.StatusNotFound, slackNotFound)
 		return
+	}
+	var dmRow store.ChatDMThread
+	isDM := chatIsDM(cfg.Name, in.Channel)
+	if isDM {
+		var dmFound bool
+		dmRow, dmFound, err = s.ChatDMThreads.ChatDMThreadByChannel(ctx, cfg.Name, cfg.WorkspaceID, in.Channel, in.Thread, s.now())
+		switch {
+		case err != nil:
+			s.log().WarnContext(ctx, "chat comment unreadable", "read", "chat dm thread", errAttr(err))
+			chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
+			return
+		case !dmFound || dmRow.RoomID != in.Room || dmRow.UserID != in.User:
+			s.recordChatTeamComment(ctx, via, "refused")
+			chatAnswer(w, http.StatusNotFound, slackNotFound)
+			return
+		}
 	}
 	if roomCR.Spec.DataClass != "public" && !cfg.AllowPrivateRepos {
 		s.recordChatTeamComment(ctx, via, "restricted")
@@ -368,6 +643,17 @@ func (s *Server) chatCommentPost(w http.ResponseWriter, r *http.Request) {
 			s.recordChatMention(ctx, via, "recorded", int64(n))
 		}
 	}
+	if s.Mentions != nil && authorLogin != "" {
+		if _, merr := s.Mentions.MarkMentionsRead(ctx, roomCR.Name, authorLogin, s.now()); merr != nil {
+			s.log().WarnContext(ctx, "chat comment appended, mentions not marked read", "room", roomCR.Name, "seq", ev.Seq, errAttr(merr))
+		}
+	}
+	if isDM && s.ChatDMThreads != nil {
+		dmRow.LastSeq = ev.Seq
+		if derr := s.ChatDMThreads.UpsertChatDMThread(ctx, dmRow, s.now()); derr != nil {
+			s.log().WarnContext(ctx, "chat comment appended, dm thread last_seq not refreshed", "room", roomCR.Name, "seq", ev.Seq, errAttr(derr))
+		}
+	}
 	writeChatCommentPost(w, http.StatusOK, chatCommentPostOut{Result: chatCommentRecorded, Seq: ev.Seq})
 }
 
@@ -384,9 +670,9 @@ func decodeChatCommentBody(w http.ResponseWriter, r *http.Request) (chatCommentI
 	return in, true
 }
 
-func chatCommentShapedIn(provider string, in chatCommentIn) bool {
+func chatCommentShapedIn(provider string, in chatCommentIn, allowDM bool) bool {
 	return envelope.ValidID(in.Room) && chatChannelShaped(provider, in.Channel) &&
-		!chatIsDM(provider, in.Channel) &&
+		(allowDM || !chatIsDM(provider, in.Channel)) &&
 		chatThreadShaped(provider, in.Thread) && chatThreadShaped(provider, in.MessageTS) &&
 		chatUserShaped(provider, in.User)
 }

@@ -337,7 +337,7 @@ func TestBrokerClient_Comments(t *testing.T) {
 		t.Fatalf("GetComment: %v", err)
 	}
 	want := Comment{Room: "26zfnuxm", Seq: 7, Author: "alice", Via: "web", Text: "looks good"}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("GetComment = %+v, want %+v", got, want)
 	}
 	if path, _ := rs.last(); path != "/api/chat/comments/26zfnuxm/7" {

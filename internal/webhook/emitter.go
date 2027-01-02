@@ -274,6 +274,17 @@ func (e *Emitter) initSubs() {
 	})
 }
 
+// repoMatches reports whether a subscriber's repositories list covers repo, matching either
+// case-insensitively or via the "*" wildcard. An empty repo never matches, even with "*".
+func repoMatches(repos []string, repo string) bool {
+	if repo == "" {
+		return false
+	}
+	return slices.ContainsFunc(repos, func(r string) bool {
+		return r == "*" || strings.EqualFold(r, repo)
+	})
+}
+
 // RoutinePaused enqueues a routine.paused webhook for every enabled subscriber matching repo and
 // subscribed to "routine.paused". It returns true if at least one subscriber was queued.
 func (e *Emitter) RoutinePaused(_ context.Context, repo, routine, reason string) bool {
@@ -286,7 +297,7 @@ func (e *Emitter) RoutinePaused(_ context.Context, repo, routine, reason string)
 	for _, st := range e.subs {
 		if st.disabled.Load() ||
 			!slices.Contains(st.Events, "routine.paused") ||
-			!slices.ContainsFunc(st.Repositories, func(r string) bool { return strings.EqualFold(r, repo) }) {
+			!repoMatches(st.Repositories, repo) {
 			continue
 		}
 		if len(st.paused) >= maxPausedQueue {
@@ -325,7 +336,7 @@ func (e *Emitter) ProjectUpdated(_ context.Context, project, repo, state string)
 	for _, st := range e.subs {
 		if st.disabled.Load() ||
 			!slices.Contains(st.Events, "project.updated") ||
-			!slices.ContainsFunc(st.Repositories, func(r string) bool { return strings.EqualFold(r, repo) }) {
+			!repoMatches(st.Repositories, repo) {
 			continue
 		}
 		if len(st.paused) >= maxPausedQueue {
@@ -675,7 +686,7 @@ func (e *Emitter) work(ctx context.Context, s *subState, room string) (held bool
 		return false
 	}
 	var tr *Tracker
-	if slices.ContainsFunc(s.Repositories, func(r string) bool { return strings.EqualFold(r, repo) }) {
+	if repoMatches(s.Repositories, repo) {
 		if tr, err = e.tracker(ctx, workerKey{s.Name, room}, repo, cur); err != nil {
 			e.Logger.Warn("webhook: warm tracker", "subscriber", s.Name, "room", room, "error", err)
 			return true

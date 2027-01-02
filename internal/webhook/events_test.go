@@ -486,9 +486,10 @@ func TestSourceRoutineAndNoOpAndRoutinePaused(t *testing.T) {
 	}
 }
 
-// D9: human team_comment events written outside Slack emit an ID-only room.team_comment webhook
-// carrying room, repo and seq (zero comment text, mentions or actor); inbound Slack comments
-// (via == "slack") emit nothing so they never loop back.
+// D9: human team_comment events (web, cli, and slack) emit an ID-only room.team_comment webhook
+// carrying room, repo and seq (zero comment text, mentions or actor); origin-thread anti-loop
+// suppression lives in maku-slack so Slack replies mentioning teammates or sent in DM threads can
+// notify other Slack surfaces.
 func TestTeamCommentEvent(t *testing.T) {
 	if !slices.Contains(Types(), "room.team_comment") {
 		t.Fatalf("Types() missing room.team_comment: %v", Types())
@@ -523,7 +524,7 @@ func TestTeamCommentEvent(t *testing.T) {
 		{"via empty emits", commentEv(5, ""), `{"type":"room.team_comment","room":"aaaaaaaa","repo":"Smana/ai-native-ref","seq":5}`},
 		{"via web emits", commentEv(6, "web"), `{"type":"room.team_comment","room":"aaaaaaaa","repo":"Smana/ai-native-ref","seq":6}`},
 		{"via cli emits", commentEv(7, "cli"), `{"type":"room.team_comment","room":"aaaaaaaa","repo":"Smana/ai-native-ref","seq":7}`},
-		{"via slack suppressed", commentEv(8, "slack"), ""},
+		{"via slack emits", commentEv(8, "slack"), `{"type":"room.team_comment","room":"aaaaaaaa","repo":"Smana/ai-native-ref","seq":8}`},
 		{"agent actor team_comment ignored", func() envelope.Event {
 			ev := commentEv(12, "web")
 			ev.Actor = envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:7f3cq2xz"}

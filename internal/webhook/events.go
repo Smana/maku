@@ -153,8 +153,8 @@ type Tracker struct {
 
 // Events is what ev means to a subscriber of room, whose repository is repo: none, one or a few
 // events, each carrying ids, states and codes only. Regular messages are never decoded (M3);
-// team_comment messages written outside Slack emit an id-only room.team_comment carrying room, repo
-// and seq (never comment text).
+// human team_comment messages emit an id-only room.team_comment carrying room, repo and seq
+// (never comment text, mentions or actor).
 func (t *Tracker) Events(room, repo string, ev envelope.Event) []Event {
 	out := t.events(room, repo, ev)
 	for i := range out {
@@ -211,9 +211,8 @@ func (t *Tracker) events(room, repo string, ev envelope.Event) []Event {
 		}
 		var p struct {
 			Kind envelope.MessageKind `json:"kind"`
-			Via  string               `json:"via"`
 		}
-		if json.Unmarshal(ev.Payload, &p) == nil && p.Kind == envelope.KindTeamComment && p.Via != "slack" {
+		if json.Unmarshal(ev.Payload, &p) == nil && p.Kind == envelope.KindTeamComment {
 			return []Event{{Type: "room.team_comment", Room: room, Repo: repo, Seq: ev.Seq}}
 		}
 		return nil
