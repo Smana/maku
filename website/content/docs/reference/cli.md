@@ -335,18 +335,23 @@ handoff. Candidate repositories come from the factory's served `Repository` obje
 catalog (cached for 60 s); `human.intake.plan.repositories` is optional and narrows that list when
 set, logging a warning for any entry the factory does not serve.
 
-`maku mcp` makes the loop the same whatever model drives the client:
+Through `maku mcp`, `handoff` is the broker's tool. The relay forwards the tool list and every
+call unchanged, so the description and the argument descriptions your agent reads are the
+broker's own, and the relay adds nothing to a plan, an answer or a refusal:
 
-| It does | So that |
-|---|---|
-| lists `handoff` with a description and argument descriptions of its own | a model that read no skill calls it at once with your words, and reads no file and runs no git first |
-| fills `repository` from the `origin` of your workspace's checkout when the agent names none | the plan lands in the repository you are in, without a shell call |
-| adds `next` to every `handoff` and `start` result, in `structuredContent` and as a last text block | each result names the one call to make, with the id in it: ask the question, `start`, `wait`, or stop |
-| turns an answer that only says "accept the rest" into `acceptRest: true`, and drops `text`, `repository` and `context` sent again beside an `id` | a continuation is never refused for its shape |
-| tells a planner refusal a second try can pass (`planner_invalid`, `invalid_draft`, `planner_timeout`) from the others | the agent retries once, then stops in one line; it never rewords your request to get past a refusal |
-| ends `unavailable`, and a call the broker never received (`unreachable`), with `maku doctor` | a broker that cannot be reached is one step for you, not a retry loop |
+- A call that names no `repository` is planned against the repositories the broker serves, and
+  you are asked when several are possible. Nothing reads your agent's workspace for `handoff`.
+- A continuation is `{id, answer}` or `{id, acceptRest: true}`. Any other field beside `id`
+  (`text`, `repository`, `context`, `candidates`, `evidence`, `project`), or `answer` and
+  `acceptRest` both set or both absent, is refused with `invalid_arguments`. No component turns an
+  answer of "accept the rest" into `acceptRest: true`: the agent offers that choice itself, when
+  your client can ask a multiple-choice question (the broker's agent line says so).
+- The broker's result names the next call itself (the plan's next step and the agent line), and a
+  refusal your agent may retry says so in its own text.
+- The relay writes text of its own only when the broker cannot be reached: `unavailable: ...`,
+  followed by `next: ... maku doctor`, which names the fix.
 
-Source: `internal/maku/handoffnext.go`, `internal/maku/workspacerepo.go`.
+Source: `internal/humanapi/handoff.go`, `internal/maku/mcp.go`.
 
 The broker still computes and checks the plan's hash across the stored plan and the one `start`
 re-validates, including your chosen workflow. When you change `workflow` in
