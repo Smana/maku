@@ -3051,7 +3051,7 @@ details.workflow-default > summary:hover .state-pill { background: color-mix(in 
 .settings .workflow-results + .workflow-results { margin-top: 4px; }
 .workflow-elsewhere { margin: var(--space-3) 0 0; font-size: var(--text-small); }
 .workflow-triage { margin: 0; }
-.yours { font: 500 var(--text-small)/var(--leading-small) var(--font-mono); color: var(--link); }
+.yours { font: 500 var(--text-small)/var(--leading-small) var(--font-mono); color: var(--link); white-space: nowrap; }
 .workflow-line { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px 0; margin: 0; padding: 0; list-style: none; }
 .stage { position: relative; display: flex; align-items: stretch; }
 .stage-box {
@@ -3119,17 +3119,18 @@ details.workflow-default > summary:hover .state-pill { background: color-mix(in 
   border-top: 1px solid var(--border); border-radius: 0 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px); background: var(--muted); }
 .stage-panel[hidden] { display: none; }
 .settings .stage-title { margin: 0 0 var(--space-2); color: var(--muted-foreground); overflow-wrap: anywhere; }
-.stage-settings { display: grid; grid-template-columns: max-content auto minmax(max-content, 1fr); align-items: baseline; gap: 4px var(--space-4); margin: 0; }
+.stage-settings { display: grid; grid-template-columns: max-content minmax(0, auto) minmax(min-content, 1fr); align-items: baseline; gap: 4px var(--space-4); margin: 0; }
 .stage-settings > div { display: contents; }
 .stage-settings dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .stage-settings :is(dt, .stage-from), .stage-change { color: var(--muted-foreground); }
 .stage-from, .stage-change { font-size: var(--text-small); }
+.stage-settings .stage-from { overflow-wrap: break-word; }
 .stage-change { margin: 0; }
 /* Trying a change: a control for each setting, all as wide as the widest, and beside them what the changes do. */
 .stage-panel:has(.stage-result) { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 1100px) { .stage-panel:has(.stage-result) { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); } }
-.stage-form { grid-template-columns: max-content auto minmax(0, 1fr); row-gap: var(--space-2); }
-.stage-form select { width: 100%; }
+.stage-form { grid-template-columns: max-content minmax(11rem, 1fr) minmax(min-content, max-content); row-gap: var(--space-2); }
+.stage-form select { width: 100%; max-width: 100%; min-width: 0; }
 :is(.stage-note, .stage-refused, .stage-refusals, .stage-result .stage-change) { font-size: var(--text-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
 .settings .stage-note { margin: var(--space-3) 0 0; color: var(--muted-foreground); }
 .stage-form .stage-refused { grid-column: 2 / -1; }
