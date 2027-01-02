@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/api/v1alpha1"
@@ -383,5 +385,87 @@ func TestConnectMergerOverTheFactoryAppsFiles(t *testing.T) {
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want the cancelled mint (the key and id were read and signed)", err)
+	}
+}
+
+// stubManager is the one method serveFactory calls on a manager.Manager; the rest stay unset.
+type stubManager struct {
+	manager.Manager
+	start func(context.Context) error
+}
+
+func (m stubManager) Start(ctx context.Context) error { return m.start(ctx) }
+
+// serveFactory ends when the context, the manager or an auxiliary loop ends, cancels the others
+// so they stop too, marks the drain, and returns the one failure: the manager's wrapped, an
+// auxiliary loop's as it was.
+func TestServeFactory(t *testing.T) {
+	errManager, errExtra := errors.New("manager"), errors.New("extra")
+	// loop is a serving loop: it signals once it runs, serves until its context ends, then
+	// reports what it saw and returns nil as a manager does on a signal.
+	loop := func() (serve func(context.Context) error, started <-chan struct{}, seen <-chan error) {
+		up := make(chan struct{}, 1)
+		seenCh := make(chan error, 1)
+		return func(ctx context.Context) error {
+			up <- struct{}{}
+			<-ctx.Done()
+			seenCh <- ctx.Err()
+			return nil
+		}, up, seenCh
+	}
+	for name, c := range map[string]struct {
+		fails   string // the loop that ends the run first: none, "manager" or "extra"
+		want    error
+		wrapped bool // the manager's error is wrapped as "manager: …"; an auxiliary loop's is not
+	}{
+		"the context ended, and the manager and the loops stopped with it": {fails: "none"},
+		"the manager failed, and its loops were cancelled":                 {fails: "manager", want: errManager, wrapped: true},
+		"an auxiliary loop failed, and the manager was cancelled":          {fails: "extra", want: errExtra},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			down := newDrainFlag(t.Context())
+			mgr, mgrStarted, mgrSeen := loop()
+			var extras []func(context.Context) error
+			var started []<-chan struct{}
+			var seen []<-chan error
+			extra, extraStarted, extraSeen := loop()
+			switch c.fails {
+			case "none":
+				extras, started, seen = append(extras, extra), append(started, mgrStarted, extraStarted), append(seen, mgrSeen, extraSeen)
+				// The run ends by a signal once every loop serves.
+				go func() {
+					for _, up := range started {
+						<-up
+					}
+					cancel()
+				}()
+			case "manager":
+				mgr = func(context.Context) error { return errManager }
+				extras, seen = append(extras, extra), append(seen, extraSeen)
+			case "extra":
+				extras = append(extras, func(context.Context) error { return errExtra })
+				seen = append(seen, mgrSeen)
+			}
+			err := serveFactory(ctx, slog.New(slog.DiscardHandler), stubManager{start: mgr}, down, "agent-factory", extras...)
+			if !errors.Is(err, c.want) || strings.HasPrefix(fmt.Sprint(err), "manager: ") != c.wrapped {
+				t.Fatalf("err = %v, want %v (wrapped %v)", err, c.want, c.wrapped)
+			}
+			// Each loop that was not the failure saw its context end: that is what stops it.
+			for _, s := range seen {
+				if got := <-s; !errors.Is(got, context.Canceled) {
+					t.Fatalf("a stopped loop saw %v, want its context cancelled", got)
+				}
+			}
+			// The drain begins from the context's own callback: a bounded wait, no sleep.
+			for !down.Draining() {
+				select {
+				case <-time.After(time.Millisecond):
+				case <-t.Context().Done():
+					t.Fatal("the drain never began")
+				}
+			}
+		})
 	}
 }
