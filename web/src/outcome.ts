@@ -53,7 +53,11 @@ function result(s: Summary): (string | Node)[] {
   const phase = taskPhase(s);
   switch (phase) {
     case "Done": case "Merged": {
-      if (!st.pr) return ["Finished"];
+      if (!st.pr) {
+        if (st.reasonCode === "proposal_filed") return ["Proposal filed"];
+        if (st.reasonCode === "proposal_ready") return ["Proposal ready"];
+        return ["Finished"];
+      }
       const at = s.flow?.milestones?.find((m) => mergedPhase(m.phase))?.at;
       return at ? [`${mergeWords(st)} · `, timeText(at)] : [mergeWords(st)];
     }
@@ -72,8 +76,10 @@ function result(s: Summary): (string | Node)[] {
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
-function why(st: Summary["status"]): string {
-  if (!["Escalated", "Stopped", "Rejected", "Reverted", "Closed"].includes(st.phase)) return "";
+function why(s: Summary): string {
+  const st = s.status;
+  if (st.state === "done") return "";
+  if (!["Escalated", "Stopped", "Rejected", "Reverted", "Closed"].includes(taskPhase(s))) return "";
   const text = st.reason || (st.reasonCode && st.reasonCode !== "cancelled" ? reasonText(st.reasonCode) : "");
   if (!text) return "";
   const b = st.budget;
@@ -106,7 +112,7 @@ let ids = 0;
 export function renderOutcome(root: HTMLElement, s: Summary): void {
   const st = s.status;
   const report = [...nodesOf(s)].reverse().find((n) => n.handoff);
-  const key = JSON.stringify([st.phase, st.reason, st.reasonCode, st.pr, st.policy?.mergedHow, st.evidence, st.budget, st.spend, st.spendFinal, st.state,
+  const key = JSON.stringify([st.phase, st.reason, st.reasonCode, st.pr, st.issue, st.policy?.mergedHow, st.evidence, st.budget, st.spend, st.spendFinal, st.state,
     s.flow?.milestones, nodesOf(s)]);
   if (root.dataset.key === key) return;
   root.dataset.key = key;
@@ -121,8 +127,11 @@ export function renderOutcome(root: HTMLElement, s: Summary): void {
     dl.append(el("dt", { textContent: name }), dd);
   };
   fact("Result", result(s));
-  fact("Why it stopped", [why(st)]);
+  fact("Why it stopped", [why(s)]);
   if (st.pr) fact("Pull request", [outLink(`#${st.pr.number}`, st.pr.url)]);
+  if ((st.reasonCode === "proposal_filed" || st.reasonCode === "proposal_ready") && st.issue?.url) {
+    fact("Proposal", [outLink(`#${st.issue.number}`, st.issue.url)]);
+  }
   fact("Checks", [checks(st.evidence)]);
   fact("Cost", [cost(s)]);
   if (report) fact(`The ${personaLabel(report.persona || report.role)} reports`, inlineCode(report.handoff!));
