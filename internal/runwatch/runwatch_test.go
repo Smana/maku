@@ -220,8 +220,13 @@ func TestEndReason(t *testing.T) {
 		refused bool // the broker refused the run's bridge (F15)
 	}{
 		{"the agent finished", run("Succeeded", "", early), "finished", "agent_finished", false},
+		{"a succeeded run that finished at its deadline finished", run("Succeeded", "", late), "finished", "agent_finished", false},
 		{"the agent reported an error", run("Failed", "", early), "error", "agent_error", false},
 		{"the agent got stuck", run("Failed", "", early), "stuck", "agent_stuck", false},
+		{"a failed run whose harness mirrored finished before its deadline lost its pod", run("Failed", "", early), "finished", "pod_lost", false},
+		{"a failed run whose harness mirrored finished at its deadline hit the deadline", run("Failed", "", late), "finished", "deadline", false},
+		{"a failed run whose harness mirrored finished within the deadline toleration hit the deadline", run("Failed", "", late.Add(-deadlineToleration)), "finished", "deadline", false},
+		{"a failed run whose harness mirrored finished with no finish time lost its pod", run("Failed", "", time.Time{}), "finished", "pod_lost", false},
 		{"a still-running agent past its budget hit the deadline", run("Failed", "", late), "running", "deadline", false},
 		{"within the toleration of the deadline is the deadline", run("Failed", "", late.Add(-deadlineToleration)), "running", "deadline", false},
 		{"a still-running agent before its deadline lost its pod", run("Failed", "", early), "running", "pod_lost", false},
@@ -591,7 +596,8 @@ func TestEndReasonReadsTheLoopEndFirst(t *testing.T) {
 		{"the judge said impossible", run("Failed", ""), "finished", "judge_impossible", "judge_impossible"},
 		{"the continuations are spent", run("Failed", ""), "finished", "not_met", "not_met"},
 		{"the scoper's tool-call limit", run("Failed", ""), "paused", "budget_calls", "budget_calls"},
-		{"an unknown end is ignored", run("Failed", ""), "finished", "met", "agent_finished"},
+		{"an unknown end is ignored", run("Failed", ""), "finished", "met", "pod_lost"},
+		{"an unknown end keeps harness error", run("Failed", ""), "error", "met", "agent_error"},
 		{"a succeeded run ignores an end", run("Succeeded", ""), "finished", "stalled", "agent_finished"},
 		{"the budget wins", run("BudgetExhausted", "budget-run"), "paused", "stalled", "budget-run"},
 		{"a revocation wins", run("Revoked", "manual"), "paused", "stalled", "revoked"},
