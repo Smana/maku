@@ -7,7 +7,13 @@ const live = () => document.getElementById("copy-live")?.textContent;
 
 describe("copyButton", () => {
   beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); Reflect.deleteProperty(navigator, "clipboard"); document.body.replaceChildren(); });
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, "clipboard");
+    document.body.replaceChildren();
+  });
 
   it("says Copied only once the clipboard took the text, for 2 s", async () => {
     let took = () => {};
@@ -45,5 +51,62 @@ describe("copyButton", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(b.textContent).toBe("Copy failed: select the text");
     expect(told).toEqual([false]);
+  });
+
+  it("bails out cleanly when a connected button is disconnected before the reset timer or clipboard settles", async () => {
+    let resolvePending!: () => void;
+    const writeText = vi
+      .fn<(_: string) => Promise<void>>()
+      .mockResolvedValueOnce()
+      .mockImplementationOnce(() => new Promise<void>((r) => { resolvePending = r; }));
+    clipboard(writeText);
+
+    const b1 = copyButton("Copy", "x");
+    document.body.append(b1);
+    b1.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([b1.textContent, live()]).toEqual(["Copied", "Copied"]);
+
+    b1.remove();
+    document.getElementById("copy-live")!.textContent = "Other announcement";
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(b1.textContent).toBe("Copied");
+    expect(live()).toBe("Other announcement");
+
+    const told: boolean[] = [];
+    const b2 = copyButton("Copy", "y", (ok) => told.push(ok));
+    document.body.append(b2);
+    b2.click();
+    b2.remove();
+    resolvePending();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(b2.textContent).toBe("Copy");
+    expect(live()).toBe("Other announcement");
+    expect(told).toEqual([]);
+  });
+
+  it("bails out cleanly when document is absent on teardown", async () => {
+    let resolvePending!: () => void;
+    const writeText = vi
+      .fn<(_: string) => Promise<void>>()
+      .mockResolvedValueOnce()
+      .mockImplementationOnce(() => new Promise<void>((r) => { resolvePending = r; }));
+    clipboard(writeText);
+
+    const b1 = copyButton("Copy", "x");
+    document.body.append(b1);
+    b1.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(b1.textContent).toBe("Copied");
+
+    const b2 = copyButton("Copy", "y");
+    document.body.append(b2);
+    b2.click();
+
+    vi.stubGlobal("document", undefined);
+    resolvePending();
+    await expect(vi.advanceTimersByTimeAsync(2000)).resolves.not.toThrow();
+    expect(b1.textContent).toBe("Copied");
+    expect(b2.textContent).toBe("Copy");
   });
 });

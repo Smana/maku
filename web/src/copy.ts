@@ -7,7 +7,8 @@
 const COPIED_MS = 2000;
 
 // The region is there before the first press: one that arrives with its words is often not read.
-function region(): HTMLElement {
+function region(): HTMLElement | null {
+  if (typeof document === "undefined" || !document.body) return null;
   let live = document.getElementById("copy-live");
   if (!live) {
     live = document.createElement("span");
@@ -18,7 +19,10 @@ function region(): HTMLElement {
   }
   return live;
 }
-const announce = (text: string) => { region().textContent = text; };
+const announce = (text: string) => {
+  const live = region();
+  if (live) live.textContent = text;
+};
 
 // copyText puts text on the clipboard and resolves whether it went.
 export async function copyText(text: string): Promise<boolean> {
@@ -38,12 +42,16 @@ export function copyButton(label: string, text: string | (() => string), onResul
   region();
   let back: ReturnType<typeof setTimeout> | undefined;
   b.onclick = async () => {
+    let wasConnected = b.isConnected;
     const copied = await copyText(typeof text === "string" ? text : text());
+    if (typeof document === "undefined" || (wasConnected && !b.isConnected)) return;
+    wasConnected = wasConnected || b.isConnected;
     const words = copied ? "Copied" : "Copy failed: select the text";
     b.textContent = words;
     announce(words);
     clearTimeout(back);
     back = setTimeout(() => {
+      if (typeof document === "undefined" || (wasConnected && !b.isConnected)) return;
       b.textContent = label;
       announce("");
     }, COPIED_MS);

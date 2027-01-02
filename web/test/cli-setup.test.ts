@@ -31,7 +31,7 @@ async function open(body: object) {
 const stubClipboard = (writeText?: (t: string) => Promise<void>) =>
   Object.defineProperty(navigator, "clipboard", { value: writeText ? { writeText } : undefined, configurable: true });
 
-afterEach(() => { vi.useRealTimers(); stubClipboard(undefined); });
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); stubClipboard(undefined); document.body.replaceChildren(); });
 
 describe("the CLI setup fold", () => {
   it("says what it is for in its summary", () => {
@@ -75,7 +75,9 @@ describe("the CLI setup fold", () => {
     const writeText = vi.fn((_: string) => Promise.resolve());
     stubClipboard(writeText);
     const { steps } = await open(oidc);
+    vi.useFakeTimers();
     for (const s of steps) s.querySelector<HTMLButtonElement>("button.cli-copy")!.click();
+    await vi.advanceTimersByTimeAsync(2000);
     expect(writeText.mock.calls.map((c) => c[0])).toEqual(steps.map((s) => s.querySelector("pre")!.textContent));
   });
 
@@ -110,8 +112,10 @@ it("a step's Copy button writes the exact text and names its step", async () => 
   const writeText = vi.fn((_: string) => Promise.resolve());
   stubClipboard(writeText);
   const { steps } = await open(oidc);
+  vi.useFakeTimers();
   const b = steps[1].querySelector<HTMLButtonElement>("button.cli-copy")!;
   b.click();
+  await vi.advanceTimersByTimeAsync(2000);
   expect(writeText).toHaveBeenCalledWith(steps[1].querySelector("pre")!.textContent);
   expect(steps[1].querySelector(`#${b.getAttribute("aria-describedby")}`)?.textContent).toBe("Point it at this broker");
 });
