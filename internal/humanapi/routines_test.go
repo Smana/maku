@@ -308,6 +308,19 @@ func TestRoutineDigestRoute(t *testing.T) {
 	if code != http.StatusOK || gw.tokens[2] != "tok-maint" {
 		t.Fatalf("human = %d tokens=%v", code, gw.tokens)
 	}
+
+	// Wildcard "*" sponsored principal forwards nil repos when unfiltered and accepts any valid repo filter.
+	e.srv.SponsoredRepositories = map[string]map[string]bool{
+		"system:slack-app": {"*": true},
+	}
+	code, _ = sendJSON(t, e, http.MethodGet, "/api/routines/digest", bearer("slack-app"), "")
+	if code != http.StatusOK || gw.repos[3] != "" {
+		t.Fatalf("wildcard default = %d repos=%v", code, gw.repos)
+	}
+	code, _ = sendJSON(t, e, http.MethodGet, "/api/routines/digest?repository=other/repo", bearer("slack-app"), "")
+	if code != http.StatusOK || gw.repos[4] != "other/repo" {
+		t.Fatalf("wildcard scoped = %d repos=%v", code, gw.repos)
+	}
 }
 
 func TestRoutineCatalogPreviewPutProxy(t *testing.T) {

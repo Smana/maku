@@ -1556,13 +1556,14 @@ func (h HumanConfig) validate(system []string) []error {
 		}
 		repos := map[string]bool{}
 		for _, r := range sp.Repositories {
+			key := strings.ToLower(r)
 			switch {
-			case !repositoryRE.MatchString(r):
-				errs = append(errs, fmt.Errorf("human.mcp.sponsored.%s.repositories: %q is not owner/name", sp.Name, r))
-			case repos[r]:
+			case r != "*" && !repositoryRE.MatchString(r):
+				errs = append(errs, fmt.Errorf("human.mcp.sponsored.%s.repositories: %q must be owner/name or \"*\"", sp.Name, r))
+			case repos[key]:
 				errs = append(errs, fmt.Errorf("human.mcp.sponsored.%s.repositories: %q is listed twice", sp.Name, r))
 			}
-			repos[r] = true
+			repos[key] = true
 		}
 		seen[sp.Name] = true
 	}

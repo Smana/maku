@@ -176,6 +176,11 @@ func TestChatProjectGet(t *testing.T) {
 		if code, _ := chatDo(t, e, http.MethodGet, "/api/chat/projects/u234567z", "slack-app", ""); code != http.StatusNotFound {
 			t.Fatalf("unscoped project = %d, want 404", code)
 		}
+		// Wildcard "*" SponsoredRepositories covers any served repository.
+		e.srv.SponsoredRepositories = map[string]map[string]bool{"system:slack-app": {"*": true}}
+		if code, _ := chatDo(t, e, http.MethodGet, "/api/chat/projects/u234567z", "slack-app", ""); code != http.StatusOK {
+			t.Fatalf("wildcard project = %d, want 200", code)
+		}
 		// Nil SponsoredRepositories fails closed -> 404.
 		e.srv.SponsoredRepositories = nil
 		if code, _ := chatDo(t, e, http.MethodGet, "/api/chat/projects/"+projectSSO, "slack-app", ""); code != http.StatusNotFound {
