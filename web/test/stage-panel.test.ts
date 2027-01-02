@@ -66,7 +66,15 @@ const rows = (panel: HTMLElement) => [...panel.querySelectorAll<HTMLElement>(".s
     ...[...r.querySelectorAll<HTMLElement>("dd ~ dd:not([hidden])")].map((d) => d.textContent)]);
 const options = (s: HTMLSelectElement) => [...s.options].map((o) => o.text);
 
-afterEach(() => { history.replaceState(null, "", "/"); vi.unstubAllGlobals(); document.querySelector(".signed-out")?.remove(); });
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  Reflect.deleteProperty(navigator, "clipboard");
+  document.body.replaceChildren();
+  history.replaceState(null, "", "/");
+  vi.unstubAllGlobals();
+  document.querySelector(".signed-out")?.remove();
+});
 
 describe("a stage's controls", () => {
   it.each<[string, Workflow, [string, string[]][]]>([
@@ -155,13 +163,17 @@ describe("trying a change", () => {
     expect(t.sent).toEqual([{ workflow: "careful", changes: { reviewer: { model: "tier-light" } } }]);
     expect(rows(t.panel)).toEqual([["Model", TIER_LIGHT_OPT, "was gemini-standard"], ["Effort", "medium", "yours"], ["Rounds", "2", "shipped"]]);
     expect([t.panel.querySelector("pre")!.hidden, t.panel.querySelector("pre")!.textContent]).toEqual([false, ENTRY]);
+    vi.useFakeTimers();
     t.button("Copy careful")!.click();
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(ENTRY));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writeText).toHaveBeenCalledWith(ENTRY);
     t.button("Copy agent prompt")!.click();
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(agentPrompt("careful", ENTRY)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writeText).toHaveBeenCalledWith(agentPrompt("careful", ENTRY));
     const copiedPrompt = writeText.mock.calls.at(-1)![0];
     expect(copiedPrompt).toContain("`Factory.spec.workflows.careful`");
     expect(copiedPrompt).toContain("```yaml\n" + ENTRY.trimEnd() + "\n```");
+    await vi.advanceTimersByTimeAsync(2000);
   });
 
   it("keeps the changes of each stage while the page is open, and drops one that is put back", async () => {
