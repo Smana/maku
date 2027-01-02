@@ -35,32 +35,27 @@ export interface Workflow extends Pick<CatalogueProfile, "stepUp" | "stepUpCeili
   from: Record<string, string>;
 }
 
-// The same stage is always in the same column. A role of the platform's own only reads, as the judge does, and shares
-// its column. A triager is alone in its workflow: it looks into a task and changes nothing.
-const COLUMNS = new Map([["scoper", 1], ["tester", 2], ["implementer", 3], ["triager", 3], ["judge", 4], ["reviewer", 5]]);
-const columnOf = (s: Stage): number => COLUMNS.get(s.role) ?? 4;
-
-const line = (text: string) => el("span", { textContent: text });
+// Known shipped stage roles. A role outside this set is a platform-defined read-only role.
+const KNOWN_ROLES = new Set(["scoper", "tester", "implementer", "triager", "judge", "reviewer"]);
 
 // does is what a stage does, in a few words; "" for one that only does its work.
-function does(s: Stage, before: Stage[]): string {
-  const own = !COLUMNS.has(s.role);
+function does(s: Stage): string {
+  const own = !KNOWN_ROLES.has(s.role);
   return [
     s.when ? "only where a repository asks" : "",
     s.role === "judge" ? "checks the evidence" : "",
     own ? "your own role, read-only" : "",
-    own && before.some((b) => b.role === "reviewer") ? "after the reviewer" : "",
     s.checks ? "runs your checks" : "",
     ...stageDoes(s.role === "judge" ? { ...s, judge: undefined } : s),
   ].filter(Boolean).join(", ");
 }
 
-// stageItem is one stage of w: a button that opens its settings in panel.
-function stageItem(w: Workflow, s: Stage, before: Stage[], panel: HTMLElement, tries?: Tries): HTMLLIElement {
+// stageItem is one stage of w in execution order: a button that opens its settings in panel, followed by an arrow
+// connector to the next stage when one follows.
+function stageItem(w: Workflow, s: Stage, step: number, isLast: boolean, panel: HTMLElement, tries?: Tries): HTMLLIElement {
   const li = el("li", { className: "stage" });
-  li.style.setProperty("--column", String(columnOf(s)));
+  li.dataset.role = s.role;
   if (s.when) li.dataset.asked = "";
-  if (before.some((b) => columnOf(b) === columnOf(s))) li.dataset.below = ""; // under the one that has its column
   const box = el("button", { className: "stage-box", type: "button" });
   box.dataset.stage = s.role;
   box.setAttribute("aria-expanded", "false");
@@ -68,18 +63,29 @@ function stageItem(w: Workflow, s: Stage, before: Stage[], panel: HTMLElement, t
   box.onclick = () => toggle(w, s, box, panel, tries);
   const label = stageName(s.role);
   const name = el("strong");
-  name.append(...marked(w.from.stages !== "yours" && Object.values(s.from).includes("yours"), label,
+  const head = el("span", { className: "stage-head" });
+  const badge = el("span", { className: "stage-step", textContent: String(step) });
+  badge.setAttribute("aria-hidden", "true");
+  head.append(badge, ...marked(w.from.stages !== "yours" && Object.values(s.from).includes("yours"), label,
     el("span", { className: "sr-only", textContent: ` in ${w.name}` })));
+  const chevron = icon("chevron");
+  chevron.classList.add("stage-chevron");
+  name.append(head, chevron);
+  box.append(name);
   const model = modelWords(s);
   const spec = [
     model.toLowerCase() === label.toLowerCase() ? "" : model,
     s.from.effort === "agent" || !s.effort ? "" : `${s.effort} effort`,
-  ].filter(Boolean).join(", ");
-  const chevron = icon("chevron");
-  chevron.classList.add("stage-chevron");
-  name.append(chevron);
-  box.append(name, line(spec), line(does(s, before)));
+  ].filter(Boolean).join(" · ");
+  if (spec) box.append(el("span", { className: "stage-meta", textContent: spec }));
+  const detail = does(s);
+  if (detail) box.append(el("span", { className: "stage-does", textContent: detail }));
   li.append(box);
+  if (!isLast) {
+    const conn = el("span", { className: "stage-arrow", textContent: "→" });
+    conn.setAttribute("aria-hidden", "true");
+    li.append(conn);
+  }
   return li;
 }
 
@@ -91,8 +97,9 @@ function syncEdited(card: HTMLElement, edited: Set<string>, reset?: HTMLButtonEl
       box.dataset.edited = "true";
       if (!box.querySelector(".stage-edited")) {
         const badge = el("span", { className: "stage-edited", textContent: "edited" });
+        const head = box.querySelector(".stage-head");
         const chevron = box.querySelector(".stage-chevron");
-        if (chevron) chevron.before(badge); else box.querySelector("strong")?.append(badge);
+        if (head) head.append(badge); else if (chevron) chevron.before(badge); else box.querySelector("strong")?.append(badge);
       }
     } else {
       delete box.dataset.edited;
@@ -109,9 +116,9 @@ function syncEdited(card: HTMLElement, edited: Set<string>, reset?: HTMLButtonEl
 
 const opened = (card: HTMLElement) => card.querySelector<HTMLElement>('.stage-box[aria-expanded="true"]');
 
-// inColumn is the width at which the stages are in one column (app.css). place then puts the open stage of a card under
+// inColumn is the width at which the stages stack vertically (app.css). place then puts the open stage of a card under
 // its own box, and else at the foot of the card.
-const inColumn = () => typeof matchMedia === "function" ? matchMedia("(max-width: 900px)") : undefined;
+const inColumn = () => typeof matchMedia === "function" ? matchMedia("(max-width: 640px)") : undefined;
 function place(card: HTMLElement): void {
   const panel = card.querySelector(".stage-panel")!, box = opened(card);
   if (box && inColumn()?.matches) box.after(panel); else card.append(panel);
@@ -194,10 +201,7 @@ function workflowCard(w: Workflow, elsewhere: boolean, tries?: Tries, register?:
   const panel = el("div", { className: "stage-panel", id: `stage-of-${slug(w.name)}`, hidden: true });
   if (stages.length) {
     const ol = el("ol", { className: "workflow-line" });
-    const columns = stages.map(columnOf); // the line that joins the boxes goes from the first column to the last
-    ol.style.setProperty("--first", String(Math.min(...columns)));
-    ol.style.setProperty("--last", String(Math.max(...columns) + 1));
-    ol.append(...stages.map((s, i) => stageItem(w, s, stages.slice(0, i), panel, tries)));
+    ol.append(...stages.map((s, i) => stageItem(w, s, i + 1, i === stages.length - 1, panel, tries)));
     card.append(ol);
   } else card.append(el("p", { className: "workflow-triage", textContent: "Triage chooses its stages for each task." }));
   card.append(...workflowResults(w.results));

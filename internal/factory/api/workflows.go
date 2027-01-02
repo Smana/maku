@@ -33,8 +33,16 @@ func (s *Server) workflows(w http.ResponseWriter, r *http.Request) {
 			s.addResults(r.Context(), cfg, readable, out)
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		reply(w, http.StatusOK, catalogue.WorkflowList{Workflows: out,
-			Choices: &catalogue.Choices{Models: cfg.ModelChoices(), Judges: cfg.JudgeChoices()}})
+		models := cfg.ModelChoices()
+		judges := cfg.JudgeChoices()
+		reply(w, http.StatusOK, catalogue.WorkflowList{
+			Workflows: out,
+			Choices: &catalogue.Choices{
+				Models:      models,
+				Judges:      judges,
+				ModelLabels: cfg.ModelLabels(append(slices.Clone(models), judges...)...),
+			},
+		})
 	case err != nil:
 		refuse(w, http.StatusServiceUnavailable, reasonLinkUnverified)
 	default:

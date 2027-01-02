@@ -7,7 +7,20 @@ import { stageName } from "./workflow-words";
 import type { Stage, Workflow } from "./workflows-page";
 
 // Choices are the models that a change may name (Go's offer.Choices).
-export interface Choices { models: string[]; judges: string[] }
+export interface Choices { models: string[]; judges: string[]; modelLabels?: Record<string, string> }
+
+const FALLBACK_MODEL_LABELS: Record<string, string> = {
+  "agent-default": "coding agent's default",
+  "tier-light": "light tier (fastest)",
+  "tier-standard": "standard tier (balanced)",
+  "tier-frontier": "frontier tier (most capable)",
+};
+
+// modelOptionLabel formats a model alias with a human-readable description for dropdown options.
+export function modelOptionLabel(alias: string, labels?: Record<string, string>): string {
+  const desc = labels?.[alias] || FALLBACK_MODEL_LABELS[alias];
+  return desc ? `${alias} — ${desc}` : alias;
+}
 
 // Change is what a person tries on a stage (Go's config.StageChange). "" leaves a model to the budget and an effort to
 // the coding agent; shipped is Maku's own stage, under the rest.
@@ -36,7 +49,7 @@ const each = <V>(values: V[], words: (v: V) => string = String): [V, string][] =
 
 // settingsOf is what may be set on stage role of w: the same list for every stage, so that two versions of one compare
 // setting by setting. today is the workflow as it runs, when w is a change of it.
-export function settingsOf(w: Workflow, role: string, { models, judges }: Choices = { models: [], judges: [] }, today = w): Setting[] {
+export function settingsOf(w: Workflow, role: string, { models, judges, modelLabels }: Choices = { models: [], judges: [] }, today = w): Setting[] {
   const find = (r: string, of = w) => of.stages?.find((x) => x.role === r);
   const s: Stage = find(role) ?? { role, from: {} }, judge = find("judge"), judged = !!find("judge", today);
   const named = (x: Stage) => modelWords(x) === x.model ? x.model : `${modelWords(x)} (${x.model})`;
@@ -44,12 +57,12 @@ export function settingsOf(w: Workflow, role: string, { models, judges }: Choice
   const fixed = role === "implementer"; // a workflow sets neither
   const judgedBy = (name: string, none: string): Setting => ({
     name, value: judge ? named(judge) : none, from: (judge ?? find("implementer"))?.from.judge,
-    key: "judge", at: judge?.model ?? "none", may: each(["none", ...judges], (j) => j === "none" ? none : j),
+    key: "judge", at: judge?.model ?? "none", may: each(["none", ...judges], (j) => j === "none" ? none : modelOptionLabel(j, modelLabels)),
   });
   return [
     role === "judge" ? judgedBy("Model", "no judge") : {
       name: "Model", value: named(s), from: s.from.model, key: "model", at: budget ? "" : s.model,
-      may: fixed ? [] : each(["", ...models], (m) => m || (budget ? named(s) : `follow the budget (${s.tier} model)`)),
+      may: fixed ? [] : each(["", ...models], (m) => m ? modelOptionLabel(m, modelLabels) : (budget ? named(s) : `follow the budget (${s.tier} model)`)),
     },
     { name: "On private code", value: s.privateModel ?? "", from: s.privateModel && "private" },
     {

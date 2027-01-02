@@ -149,7 +149,8 @@ function settingRow(today: Setting, id: string, title: string, onTry?: (value: u
   const draw = (x: Setting, chosen = x.at, refused: string[] = []) => {
     row.hidden = !x.from;
     if (control) control.value = JSON.stringify(chosen); else value.textContent = x.value;
-    from.replaceChildren(control && JSON.stringify(chosen) !== now ? `was ${may.find(([v]) => v === now)?.[1] ?? today.value}`
+    const prev = (may.find(([v]) => v === now)?.[1] ?? today.value).split(" — ")[0];
+    from.replaceChildren(control && JSON.stringify(chosen) !== now ? `was ${prev}`
       : x.from === "yours" ? mark() : ORIGINS[x.from ?? ""] ?? x.from ?? "");
     why.hidden = !refused.length;
     why.textContent = refused.join(" ");
