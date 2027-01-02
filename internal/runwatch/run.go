@@ -248,8 +248,11 @@ func readyTransition(u *unstructured.Unstructured) time.Time {
 // that did was admitted later, and ends on what it did. loopEnd is the loop policy's end reason the
 // bridge recorded (harness_end): it names a Failed run's end before the harness status does, since a
 // stalled conversation is paused, not finished (loop policy harness R13). It counts on a Failed run
-// only, which is what agent-run's exit 1 becomes. A recorded end outranks deadline and pod_lost on that run, so an agent can relabel only its own run. It is pure: a run with no end time (no finishedAt,
-// no Ready transition) is never judged past its deadline.
+// only, which is what agent-run's exit 1 becomes. A recorded end outranks deadline and pod_lost on
+// that run, so an agent can relabel only its own run. A Failed run never reports agent_finished
+// even when the harness mirrored finished before the pod was lost or timed out: without a loop end,
+// error, or stuck status it falls through to deadline or pod_lost. It is pure: a run with no end
+// time (no finishedAt, no Ready transition) is never judged past its deadline.
 func EndReason(r Run, harnessStatus, loopEnd string, refused bool) string {
 	if r.Deleted {
 		return "deleted"
@@ -274,7 +277,9 @@ func EndReason(r Run, harnessStatus, loopEnd string, refused bool) string {
 	}
 	switch harnessStatus {
 	case "finished":
-		return "agent_finished"
+		if r.Phase == "Succeeded" {
+			return "agent_finished"
+		}
 	case "error":
 		return "agent_error"
 	case "stuck":
