@@ -1,0 +1,229 @@
+# SPDX-License-Identifier: Apache-2.0
+# Codegen drift probe for Maku's `codegen-drift` routine (dogfooded on Smana/maku).
+# Runs Maku's deterministic generators (CRDs, schemas, chart seams, reasons, policy explainer,
+# embedded UI bundle, and go mod tidy), inspects git status for drifted or untracked generated
+# files, and uploads v1 findings.json as the `findings` artifact.
+
+name: Codegen drift probe
+
+on:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    name: Detect codegen drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3.6.3
+        with:
+          cache: false
+          install_args: aqua:go-task/task go nodejs
+
+      - name: The Go caches, outside the checkout
+        run: |
+          {
+            echo "GOCACHE=$HOME/.cache/go-build"
+            echo "GOMODCACHE=$HOME/go/pkg/mod"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-static-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-${{ github.sha }}
+          restore-keys: |
+            go-static-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-
+            go-static-${{ runner.os }}-
+
+      - name: Run generators and emit findings.json
+        env:
+          OUT_FILE: findings.json
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import posixpath
+          import re
+          import subprocess
+
+          MAX_DOC_BYTES = 950_000
+          MAX_ID_BYTES = 160
+          MAX_FILE_BYTES = 512
+          MAX_SUMMARY_BYTES = 400
+          MAX_EVIDENCE_BYTES = 512
+          MAX_FIX_HINT_BYTES = 400
+
+          # Deterministic generators verified by `task check:static`, ordered so generated
+          # TypeScript sources update before the embedded UI bundle rebuilds.
+          GENERATORS = [
+              "task crd:gen",
+              "task chart:seams",
+              "task install:schemas",
+              "go run ./hack/gen-reasons.go",
+              "go run ./hack/gen-policy-explainer.go",
+              "task ui:build",
+              "go mod tidy",
+          ]
+
+          out_file = os.environ.get("OUT_FILE", "findings.json")
+
+          def clip_utf8(text: str, limit: int) -> str:
+              cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", text)
+              cleaned = re.sub(r"\s+", " ", cleaned).strip()
+              raw = cleaned.encode("utf-8")
+              if len(raw) <= limit:
+                  return cleaned
+              suffix = b"..."
+              cut = raw[: max(0, limit - len(suffix))]
+              while cut and (cut[-1] & 0xC0) == 0x80:
+                  cut = cut[:-1]
+              try:
+                  head = cut.decode("utf-8")
+              except UnicodeDecodeError:
+                  head = cut.decode("utf-8", errors="ignore")
+              return head.rstrip() + "..."
+
+          def valid_rel_path(p: str) -> bool:
+              if not p or p.startswith("/") or "\\" in p or "\x00" in p:
+                  return False
+              if any(ord(ch) < 32 or ord(ch) == 127 for ch in p):
+                  return False
+              if len(p.encode("utf-8")) > MAX_FILE_BYTES:
+                  return False
+              norm = posixpath.normpath(p)
+              return norm == p and norm not in (".", "..") and not norm.startswith("../")
+
+          def make_id(path: str) -> str:
+              safe = re.sub(r"[^A-Za-z0-9._:/-]", "_", path)
+              candidate = f"codegen:{safe}"
+              if 1 <= len(candidate) <= MAX_ID_BYTES:
+                  return candidate
+              digest = hashlib.sha256(path.encode("utf-8")).hexdigest()[:12]
+              keep = MAX_ID_BYTES - len("codegen::") - len(digest)
+              return f"codegen:{safe[:keep]}:{digest}"
+
+          def git_status_map() -> dict[str, str]:
+              proc = subprocess.run(
+                  ["git", "status", "--porcelain=v1", "-z", "-uall"],
+                  capture_output=True,
+                  check=True,
+              )
+              tokens = proc.stdout.split(b"\x00")
+              drifted: dict[str, str] = {}
+              idx = 0
+              while idx < len(tokens):
+                  rec = tokens[idx]
+                  idx += 1
+                  if not rec:
+                      continue
+                  xy = rec[:2].decode("utf-8", errors="replace")
+                  try:
+                      rel = rec[3:].decode("utf-8")
+                  except UnicodeDecodeError:
+                      if xy[:1] in ("R", "C") and idx < len(tokens):
+                          idx += 1
+                      continue
+                  if xy[:1] in ("R", "C") and idx < len(tokens):
+                      idx += 1
+                  rel = posixpath.normpath(rel) if rel else ""
+                  if rel == out_file or not valid_rel_path(rel):
+                      continue
+                  drifted[rel] = xy
+              return drifted
+
+          def diff_evidence(xy: str, path: str, gen_cmd: str) -> str:
+              code = xy.strip() or "M"
+              if "?" in xy:
+                  size = os.path.getsize(path) if os.path.isfile(path) else 0
+                  return clip_utf8(
+                      f"git status {code}: untracked generated file ({size} bytes) produced by `{gen_cmd}`",
+                      MAX_EVIDENCE_BYTES,
+                  )
+              stat = subprocess.run(
+                  ["git", "diff", "--numstat", "HEAD", "--", path],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              ).stdout.strip()
+              hunk = subprocess.run(
+                  ["git", "diff", "--unified=0", "--no-color", "HEAD", "--", path],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              ).stdout.splitlines()
+              preview = [
+                  ln for ln in hunk
+                  if ln.startswith(("@@", "+", "-")) and not ln.startswith(("+++", "---"))
+              ][:4]
+              parts = [f"git status {code}"]
+              if stat:
+                  parts_cols = stat.split("\t")
+                  if len(parts_cols) >= 2:
+                      if parts_cols[0] == "-" and parts_cols[1] == "-":
+                          parts.append("(binary file)")
+                      else:
+                          parts.append(f"(+{parts_cols[0]}/-{parts_cols[1]} lines)")
+              if preview:
+                  parts.append(" ".join(preview))
+              return clip_utf8(" ".join(parts), MAX_EVIDENCE_BYTES)
+
+          first_gen: dict[str, str] = {}
+          for gen_cmd in GENERATORS:
+              print(f"==> {gen_cmd}", flush=True)
+              subprocess.run(["bash", "-e", "-o", "pipefail", "-c", gen_cmd], check=True)
+              for rel in git_status_map():
+                  first_gen.setdefault(rel, gen_cmd)
+
+          drifted = git_status_map()
+          items = []
+          for rel in sorted(drifted):
+              xy = drifted[rel]
+              gen_cmd = first_gen.get(rel, GENERATORS[0])
+              if "?" in xy:
+                  summary = f"Generated file {rel} is missing from git after running `{gen_cmd}`."
+              elif "D" in xy:
+                  summary = f"Tracked generated file {rel} was removed by `{gen_cmd}`."
+              else:
+                  summary = f"Generated file {rel} is out of date with `{gen_cmd}`."
+              item = {
+                  "id": make_id(rel),
+                  "file": rel,
+                  "summary": clip_utf8(summary, MAX_SUMMARY_BYTES),
+                  "evidence": diff_evidence(xy, rel, gen_cmd),
+                  "fixHint": clip_utf8(
+                      f"Run `{gen_cmd}`, stage the updated {rel}, and verify repository checks pass with a clean working tree.",
+                      MAX_FIX_HINT_BYTES,
+                  ),
+              }
+              trial = json.dumps({"v": 1, "items": [*items, item]}, indent=2)
+              if len(trial.encode("utf-8")) > MAX_DOC_BYTES:
+                  break
+              items.append(item)
+
+          with open(out_file, "w", encoding="utf-8") as fh:
+              json.dump({"v": 1, "items": items}, fh, indent=2)
+              fh.write("\n")
+          print(f"wrote {len(items)} codegen-drift finding(s) to {out_file}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings
+          path: findings.json
+          if-no-files-found: error
+          retention-days: 30
