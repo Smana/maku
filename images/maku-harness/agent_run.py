@@ -605,6 +605,7 @@ NOTE_FAILURES = 3
 NOTE_TIMEOUT_S = 2
 NOTE_SPAN = "agent-run.room_progress"
 JOBS_NOTE = "waiting for a command the agent left running in the background."
+CHECKS_NOTE = "running the repository's checks."
 # The factory reads this note, word for word (implement.go's uncommittedNote): #1179.
 UNCOMMITTED_NOTE = "the agent ended with uncommitted changes and no commit."
 MILESTONES = {
@@ -1530,7 +1531,33 @@ def _checks_payload(res: dict, text: str, round_num: int) -> dict:
     return payload
 
 
-def _execute_checks(env: dict, decl, start_span=None, started: float = 0.0, clock=time.monotonic, on_run=None) -> dict:
+def _checks_heartbeat(notes, role: str, interval_s: float, stop: threading.Event, clock=time.monotonic) -> None:
+    """Keeps the factory's no-activity window (StuckAfter) open while agent-checks blocks in a subprocess:
+    a note every PENDING_NOTE_S, outside MAX_NOTES (matching ProgressNotes.waiting)."""
+    failures = getattr(notes, "failures", 0)
+    if failures >= NOTE_FAILURES:
+        return
+    text = "Harness (%s): %s" % (role, CHECKS_NOTE)
+    note_clock = getattr(notes, "clock", clock)
+    while not stop.wait(interval_s):
+        try:
+            if notes.send(text):
+                if hasattr(notes, "last"):
+                    notes.last = note_clock()
+            failures = 0
+            if hasattr(notes, "failures"):
+                notes.failures = 0
+        except Exception as exc:  # noqa: BLE001 -- a note must never fail the run
+            failures += 1
+            if hasattr(notes, "failures"):
+                notes.failures = failures
+            print("agent-run: progress note not posted: %s" % exc, file=sys.stderr, flush=True)
+            if failures >= NOTE_FAILURES:
+                return
+
+
+def _execute_checks(env: dict, decl, start_span=None, started: float = 0.0, clock=time.monotonic, on_run=None,
+                    notes=None, heartbeat_s: float | None = None) -> dict:
     """Runs agent-checks --json on the current HEAD (never trusting any file the agent wrote), writes
     CHECKS_DIR/<head>.json, emits CHECKS_SPAN, and returns the cleaned result."""
     head_sha = _git_out("rev-parse", "HEAD")
@@ -1556,7 +1583,21 @@ def _execute_checks(env: dict, decl, start_span=None, started: float = 0.0, cloc
                     pass
             if on_run:
                 on_run()
-            res = _run_tool(decl, head_sha, timeout) or {"version": 1, "head": head_sha, "skipped": "unreadable result"}
+            interval = PENDING_NOTE_S if heartbeat_s is None else heartbeat_s
+            stop_hb, hb = None, None
+            if notes is not None and interval > 0:
+                stop_hb = threading.Event()
+                role = getattr(notes, "role", None) or env.get("ROLE") or "agent"
+                hb = threading.Thread(target=_checks_heartbeat, args=(notes, role, interval, stop_hb, clock),
+                                      name="checks-heartbeat", daemon=True)
+                hb.start()
+            try:
+                res = _run_tool(decl, head_sha, timeout) or {"version": 1, "head": head_sha, "skipped": "unreadable result"}
+            finally:
+                if stop_hb is not None:
+                    stop_hb.set()
+                if hb is not None:
+                    hb.join()
             if not res.get("skipped"):
                 _publish(path, res)
         error = "checks_" + res["skipped"].replace(" ", "_") if res.get("skipped") else "checks_failed" if _checks_failed(res) else None
@@ -1585,12 +1626,12 @@ def final_checks(env: dict, decl, notes=None, start_span=None, started: float = 
     """When an implementer's conversation ends finished, runs the repository's checks once on HEAD,
     hands a failure back to the model once if a time box remains, re-runs once if HEAD moved, and
     publishes the structured result through room_checks (falling back to room_progress)."""
-    if not decl or env.get("ROLE") != "implementer":
+    if not decl or env.get("ROLE") != "implementer" or clean_no_change(env):
         return None
     cur = _git_out("rev-parse", "HEAD")
     if already_checked_head and already_checked_head == cur:
         return None
-    res = _execute_checks(env, decl, start_span, started, clock, on_run=on_run)
+    res = _execute_checks(env, decl, start_span, started, clock, on_run=on_run, notes=notes)
     round_num = 1
     if _checks_failed(res) and cid:
         seconds = box_for(deadline, clock)
@@ -1614,7 +1655,7 @@ def final_checks(env: dict, decl, notes=None, start_span=None, started: float = 
                 interrupt(cid)
                 settle(cid, clock, sleep)
             if _git_out("rev-parse", "HEAD") != fix_before:
-                res = _execute_checks(env, decl, start_span, started, clock, on_run=on_run)
+                res = _execute_checks(env, decl, start_span, started, clock, on_run=on_run, notes=notes)
                 round_num = 2
     _publish_checks(env, res, round_num, notes)
     return res
@@ -2579,7 +2620,7 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
             if done:
                 boxed(done[1], done[0])
                 continue
-        if code == 0 and decl and env.get("ROLE") == "implementer":
+        if code == 0 and decl and env.get("ROLE") == "implementer" and not clean_no_change(env):
             cur = _git_out("rev-parse", "HEAD")
             if cur != checked_head:
                 if checks_fixed and cur == fix_before and saved_res is not None:
@@ -2588,7 +2629,7 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
                         checked["head"] = cur
                     _publish_checks(env, saved_res, 1, notes)
                 else:
-                    res = _execute_checks(env, decl, start_span, started, clock)
+                    res = _execute_checks(env, decl, start_span, started, clock, notes=notes)
                     round_num = 2 if checks_fixed else 1
                     if _checks_failed(res) and not checks_fixed:
                         seconds = box_for(deadline, clock)
