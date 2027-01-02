@@ -389,7 +389,7 @@ func (s *Server) sponsoredRepoAllowed(principalID, repo string) bool {
 	}
 	allowed := s.SponsoredRepositories[principalID]
 	for r, ok := range allowed {
-		if ok && strings.EqualFold(r, repo) {
+		if ok && (r == "*" || strings.EqualFold(r, repo)) {
 			return true
 		}
 	}

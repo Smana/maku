@@ -274,31 +274,34 @@ func (s *Server) routineDigest(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Sponsored {
 		allowed := s.SponsoredRepositories[p.ID]
+		wildcard := allowed["*"]
 		var allowedList []string
 		for repo, ok := range allowed {
-			if ok {
+			if ok && repo != "*" {
 				allowedList = append(allowedList, repo)
 			}
 		}
 		slices.Sort(allowedList)
 		if len(repos) > 0 {
-			scoped := make([]string, 0, len(repos))
-			for _, asked := range repos {
-				matched := ""
-				for _, allow := range allowedList {
-					if strings.EqualFold(allow, asked) {
-						matched = allow
-						break
+			if !wildcard {
+				scoped := make([]string, 0, len(repos))
+				for _, asked := range repos {
+					matched := ""
+					for _, allow := range allowedList {
+						if strings.EqualFold(allow, asked) {
+							matched = allow
+							break
+						}
 					}
+					if matched == "" {
+						refuseJSON(w, http.StatusForbidden, "repository_not_allowed")
+						return
+					}
+					scoped = append(scoped, matched)
 				}
-				if matched == "" {
-					refuseJSON(w, http.StatusForbidden, "repository_not_allowed")
-					return
-				}
-				scoped = append(scoped, matched)
+				repos = scoped
 			}
-			repos = scoped
-		} else {
+		} else if !wildcard {
 			if len(allowedList) == 0 {
 				raw, _ := json.Marshal(map[string]any{
 					"window":       cmp.Or(window, "7d"),

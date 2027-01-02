@@ -941,7 +941,19 @@ func TestSponsoredConfigRepositoriesValidateAndKeyByPrincipal(t *testing.T) {
 	if !got["system:slack-app"]["acme/api"] || !got["system:slack-app"]["acme/web"] || len(got["system:slack-app"]) != 2 {
 		t.Fatalf("%v", got)
 	}
-	for name, repos := range map[string]string{"a bad shape": "[acme]", "a duplicate": "[acme/api, acme/api]"} {
+	wild, err := Load(write(t, valid+fmt.Sprintf(base, `["*"]`)))
+	if err != nil {
+		t.Fatalf("wildcard: %v", err)
+	}
+	if !wild.Human.MCP.SponsoredRepositories()["system:slack-app"]["*"] {
+		t.Fatalf("wildcard missing: %v", wild.Human.MCP.SponsoredRepositories())
+	}
+	for name, repos := range map[string]string{
+		"a bad shape":         "[acme]",
+		"a duplicate":         "[acme/api, acme/api]",
+		"case-fold duplicate": "[Acme/API, acme/api]",
+		"duplicate wildcard":  `["*", "*"]`,
+	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Load(write(t, valid+fmt.Sprintf(base, repos))); err == nil || !strings.Contains(err.Error(), "human.mcp.sponsored.slack-app.repositories") {
 				t.Fatalf("got %v", err)
