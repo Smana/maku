@@ -73,7 +73,7 @@ pages, in `maku policy` and in the comments names who judged it: a signal, a mai
 | **agreed** | A maintainer merged a shadow or audited decision unchanged, at the judged head, or approved that exact commit before Maku or a bot merged it | The maintainer read every line | `clean`, `mergedUnchanged` |
 | **quiet** | The monitor's window ended with no revert, no regression, no follow-up | Right | `verdict=healthy` |
 | **regression** | A monitor signal turned bad inside the window | Every bad merge | `verdict=regression` |
-| **wrong call** | A merge reverted or [reported by a maintainer]({{< relref "/docs/reference/merge-policies.md#wrong-call" >}}), a judged head they requested changes on, a failed audit, or a merge made alone that regressed or needed a fix. The count restarts | A drill, a pull request closed in shadow | `wrong`, `bad` |
+| **wrong call** | A merge reverted or [reported by a maintainer](https://maku.build/docs/reference/merge-policies/#wrong-call), a judged head they requested changes on, a failed audit, or a merge made alone that regressed or needed a fix. The count restarts | A drill, a pull request closed in shadow | `wrong`, `bad` |
 
 "Verified" is never shown alone: `merged_verified` reads "main stayed green", and the monitor's
 `verified` reads "RunLore: resolved".
@@ -86,9 +86,9 @@ The signal comes from fields the policy already has. Nobody declares it twice.
 
 | Signal | Derived from | Establishes | Leaves open |
 |---|---|---|---|
-| Determining shape | `diffShape: links-only`, `semver-patch`, `semver-minor` (and `docs-links`' built-in shape) | Every changed line has one mechanical meaning | The target: the new page's words, the upstream release. A [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}}) shows what it changes in your manifests |
+| Determining shape | `diffShape: links-only`, `semver-patch`, `semver-minor` (and `docs-links`' built-in shape) | Every changed line has one mechanical meaning | The target: the new page's words, the upstream release. A [rendered proof](https://maku.build/docs/use/automation/rendered-proof/) shows what it changes in your manifests |
 | Oracle | `oracle` | A detector outside the pull request named the defect, and the diff removes exactly that | The detector's own errors |
-| Contract | `requires` holds both `plan` and `tests`, and the task ran under a [test contract]({{< relref "/docs/concepts/factory.md#the-tester-stage" >}}) | A test written before the change, from a plan a maintainer approved, is red at the base and green at the head | Behaviour the plan did not name |
+| Contract | `requires` holds both `plan` and `tests`, and the task ran under a [test contract](https://maku.build/docs/concepts/factory/#the-tester-stage) | A test written before the change, from a plan a maintainer approved, is red at the base and green at the head | Behaviour the plan did not name |
 
 These are bounds or supporting evidence, never a signal:
 
@@ -102,7 +102,7 @@ These are bounds or supporting evidence, never a signal:
 
 A policy is **prose** when every path its `allowedFiles` can match, and its `companionFiles` when it
 has any, ends in `.md`, `.mdx`, `.rst` or `.adoc`: nothing checks its meaning.
-Once live, it [asks a maintainer about one merge in five]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}),
+Once live, it [asks a maintainer about one merge in five](https://maku.build/docs/reference/merge-policies/#the-audit),
 labelled `factory/audit:<policy>`. Merge it unchanged to agree. Closing it, or changing it before the
 merge, is a wrong call. Unanswered, the policy soon waits. A policy with no signal that is not prose does
 not merge alone: bound live, it is served in shadow and says `Unchecked`.
