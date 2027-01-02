@@ -69,6 +69,48 @@ describe("the Outcome block", () => {
       .toBe("Too little task budget left for a run: 8.4 M tokens used, limit 3 M");
     expect(facts(sum({ phase: "Escalated", reason: "the agent stopped on an error", budget: { usedTokens: 1, limitTokens: 2 } }, {}))["Why it stopped"]).toBe("The agent stopped on an error");
     expect(facts(sum({ phase: "Escalated", reasonCode: "never_heard_of" }, {}))["Why it stopped"]).toBe("Something this page does not know (never_heard_of)");
+    expect(facts(sum({ phase: "Closed", reasonCode: "ci_red" }, { milestones: [{ phase: "Escalated", at: "2026-10-04T10:40:00Z", seq: 80 }] }))["Why it stopped"]).toBe("CI stayed red after the fix runs");
+    expect(facts(sum({ phase: "Closed", reasonCode: "stopped_by_label" }, {}))["Why it stopped"]).toBe("A maintainer applied factory/stop");
+  });
+  it("names a filed or ready proposal, links its issue, and omits why it stopped", () => {
+    const issue = { number: 1253, url: "https://github.com/Smana/maku/issues/1253", labelledBy: "smana" };
+    const filedRoot = document.createElement("section");
+    renderOutcome(filedRoot, sum({ phase: "Closed", state: "done", reasonCode: "proposal_filed", issue }, { milestones: done }));
+    const filed = Object.fromEntries([...filedRoot.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]));
+    expect(filed.Result).toBe("Proposal filed");
+    expect(filed.Proposal).toBe("#1253 ↗");
+    expect(filed).not.toHaveProperty("Why it stopped");
+    expect(filedRoot.querySelector<HTMLAnchorElement>("dd a")!.href).toBe(issue.url);
+
+    const ready = facts(sum({ phase: "Closed", state: "done", reasonCode: "proposal_ready", issue }, { milestones: done }));
+    expect(ready.Result).toBe("Proposal ready");
+    expect(ready.Proposal).toBe("#1253 ↗");
+    expect(ready).not.toHaveProperty("Why it stopped");
+
+    const noIssue = facts(sum({ phase: "Closed", state: "done", reasonCode: "proposal_filed" }, { milestones: done }));
+    expect(noIssue.Result).toBe("Proposal filed");
+    expect(noIssue).not.toHaveProperty("Proposal");
+    expect(noIssue).not.toHaveProperty("Why it stopped");
+
+    const otherDone = facts(sum({ phase: "Closed", state: "done", reasonCode: "findings_posted", issue }, { milestones: done }));
+    expect(otherDone.Result).toBe("Finished");
+    expect(otherDone).not.toHaveProperty("Proposal");
+    expect(otherDone).not.toHaveProperty("Why it stopped");
+
+    const closedNoOp = facts(sum({ phase: "Closed", reasonCode: "no_change" }, { milestones: [{ phase: "NoOp", at: "2026-10-04T10:42:00Z", seq: 80 }] }));
+    expect(closedNoOp.Result).toBe("Finished: nothing to change");
+    expect(closedNoOp).not.toHaveProperty("Why it stopped");
+
+    const closedMerged = facts(sum({ phase: "Closed", pr, reasonCode: "merged" }, { milestones: [{ phase: "Merged", at: "2026-10-04T10:42:00Z", seq: 80 }] }));
+    expect(closedMerged).not.toHaveProperty("Why it stopped");
+  });
+  it("rebuilds when a proposal issue link arrives after the first render", () => {
+    const root = document.createElement("section");
+    renderOutcome(root, sum({ phase: "Closed", state: "done", reasonCode: "proposal_filed" }, { milestones: done }));
+    expect(root.querySelector("dd a")).toBeNull();
+    const issue = { number: 1253, url: "https://github.com/Smana/maku/issues/1253" };
+    renderOutcome(root, sum({ phase: "Closed", state: "done", reasonCode: "proposal_filed", issue }, { milestones: done }));
+    expect(root.querySelector<HTMLAnchorElement>("dd a")!.href).toBe(issue.url);
   });
   it("leaves out what the broker does not hold", () => {
     expect(facts(sum({ phase: "Closed" }))).toEqual({ Result: "Closed before any run started" });
