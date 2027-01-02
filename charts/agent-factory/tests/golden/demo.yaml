@@ -3297,9 +3297,9 @@ spec:
   dataClass: public
   defaultPrompt: Add focused unit or regression tests for the single uncovered function
     reported in the findings below without modifying production code. Do not use time.Sleep
-    or skip tests, and verify the new and existing tests pass with -race. If the function
-    cannot be tested cleanly without changing production code, make no changes and finish
-    without opening a pull request.
+    or skip tests, and verify the new and existing tests pass (with -race when supported
+    by the sandbox toolchain). If the function cannot be tested cleanly without changing
+    production code, make no changes and finish without opening a pull request.
   description: Add focused unit or regression tests for uncovered functions reported
     by CI findings.
   maxCostUSD: 2
