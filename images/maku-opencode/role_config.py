@@ -20,6 +20,7 @@ BASE_DENY_RULES = (
     {"action": "webfetch", "resource": "*", "effect": "deny"},
     {"action": "websearch", "resource": "*", "effect": "deny"},
     {"action": "external_directory", "resource": "*", "effect": "deny"},
+    {"action": "question", "resource": "*", "effect": "deny"},
 )
 
 # Skills for task runs: the bootstrap writes an offered skill's files, read-only, under

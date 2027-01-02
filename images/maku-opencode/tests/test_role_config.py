@@ -36,6 +36,22 @@ class RoleConfigTest(unittest.TestCase):
         self.assertIn({"action": "subagent", "resource": "*", "effect": "deny"}, perms)
         self.assertIn({"action": "webfetch", "resource": "*", "effect": "deny"}, perms)
         self.assertIn({"action": "external_directory", "resource": "*", "effect": "deny"}, perms)
+        self.assertIn({"action": "question", "resource": "*", "effect": "deny"}, perms)
+
+    def test_every_role_denies_question_tool(self):
+        expected = {"action": "question", "resource": "*", "effect": "deny"}
+        for role in ("implementer", "tester", "reviewer", "triager", "search", "nonsense"):
+            for always_ask in (False, True):
+                perms = role_config._role_permissions(role, test_paths=["**"], always_ask=always_ask)
+                self.assertIn(expected, perms, (role, always_ask))
+                last = [r for r in perms if r["action"] in ("question", "*")][-1]
+                self.assertEqual(last, expected, (role, always_ask))
+
+        cfg = role_config.role_config(PUBLIC, test_paths=["**"])
+        for role in ("implementer", "reviewer", "tester", "triager", "search"):
+            perms = cfg["agents"][role]["permissions"]
+            last = [r for r in perms if r["action"] in ("question", "*")][-1]
+            self.assertEqual(last, expected, role)
 
     def test_tester_edits_are_limited_to_declared_test_paths(self):
         c = role_config.role_config({"ROLE": "tester", "MODEL": "agent-default"}, test_paths=["tests/**"])
@@ -133,7 +149,9 @@ class RoleConfigTest(unittest.TestCase):
         # OpenCode keeps the skill files' allow and write denies as written, after the base external_directory deny.
         perms = doc["agents"]["implementer"]["permissions"]
         self.assertEqual(perms[-len(role_config.SKILL_FILES_RULES):], list(role_config.SKILL_FILES_RULES))
+        self.assertIn({"action": "question", "resource": "*", "effect": "deny"}, perms)
         self.assertNotIn(role_config.SKILL_FILES_RULE, doc["agents"]["triager"]["permissions"])
+        self.assertIn({"action": "question", "resource": "*", "effect": "deny"}, doc["agents"]["triager"]["permissions"])
 
 
 class SkillsTest(unittest.TestCase):
