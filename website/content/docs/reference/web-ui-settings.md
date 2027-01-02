@@ -120,7 +120,7 @@ your platform's config ([Change a shipped workflow]({{< relref "/docs/reference/
 |---|---|
 | **Default in acme/api**, or in several repositories | They run it when nothing names another workflow. Only the repositories you can read are counted and named |
 | `up to $5.10` | The most one task may spend. A repository can lower it (`workflow.budget`) |
-| A stage | Its model, its effort when one is set, and what it does: `splits into up to 4 parts`, `with code search`, `2 rounds`. The same stage is always in the same column |
+| A stage | Its model, its effort when one is set, and what it does: `splits into up to 4 parts`, `with code search`, `2 rounds`. Stages render left-to-right in **numbered execution order** (`1`, `2`, `3`, …) connected by `→` arrows, wrapping cleanly on longer workflows and narrow screens |
 | A dashed stage | It runs only where a repository asks for it (`workflow.testFirst`) |
 | `yours` | Your platform's config sets it. The rest comes with Maku |
 | An arrow, or a sentence | Where a task goes when it fails. With neither, a person takes it |
@@ -152,10 +152,12 @@ in, so its numbers differ.
 
 ### Try a change to a workflow {#try-a-change}
 
-In an open stage of [the Workflows page](#workflows-page), give a setting another value. The page says what that does to
-the cost of a task, and writes the workflow's entry. **Nothing is saved**: your changes last until you leave or reload the
-page. To keep them, press **Copy careful**: the entry starts at `workflows:`. Merge it into your platform's config at its
-top level, which is `spec` in a `Factory` object, in place of any `careful` there.
+In an open stage of [the Workflows page](#workflows-page), give a setting another value. Model and judge dropdowns
+display **human-readable model labels** (`alias — description`, e.g. `tier-light — light tier (fastest)`). The page says
+what that does to the cost of a task, and writes the workflow's entry. **Nothing is saved**: your changes last until you
+leave or reload the page. To keep them, press **Copy careful** (the entry starts at `workflows:`; merge it into your
+platform's config at its top level, which is `spec` in a `Factory` object, in place of any `careful` there) or **Copy
+agent prompt**.
 
 | You see | Means |
 |---|---|
@@ -166,6 +168,9 @@ top level, which is `spec` in a `Factory` object, in place of any `careful` ther
 | `No finished task shows how many tokens this stage uses` | The stage has not run yet in this workflow, or only before Maku kept its tokens |
 | The entry | All your settings of this workflow, of its other stages too. The factory has loaded it as it loads its config. What it leaves out [comes from Maku]({{< relref "/docs/reference/config.md#change-a-shipped-workflow" >}}). A workflow of your own is written whole |
 | `Your platform's config would refuse this` | The reason is under the setting, or under this line, in the words the factory would use at its start |
+| **Copy `<workflow>`** | Copies the resulting `workflows:` YAML entry for your platform's config |
+| **Copy agent prompt** | Copies a ready-to-paste prompt asking a coding agent to apply the tried change to your platform's config |
+| **Reset** | Clears your unsaved edits in this stage back to the values currently served by your factory |
 | **Back to shipped** | The entry without your settings of this stage |
 
 The implementer's model and effort have no list: its model comes from the workflow's budget (`tiers`), which other

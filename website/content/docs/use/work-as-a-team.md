@@ -104,6 +104,12 @@ When `syncTeamComments` is enabled (the default whenever channel `feedMode` is n
 | **Slack → Web UI** | Plain human replies in a filed thread (without `@maku`) are verified against the author's linked Slack and GitHub accounts and appear live in the **Team** tab. |
 | **Commanding the bot** | Mention `@maku` inside the thread (`@maku status`, `@maku queue: ...`, `@maku stop`) or click buttons and modals (**Answer**, **Revise plan**, **Queue note**). Any linked co-maintainer with GitHub standing can act. |
 
+- **Mention pings & 1:1 DM threads:** in bound channels, verified `@login` tokens in mirrored
+  **Team** comments rewrite to `<@U...>` in-place so teammates get pinged without duplicate DMs. In
+  unbound or DM-filed rooms, `@mentions` open a 1:1 Slack DM thread (with a **Mute this room**
+  button) where subsequent **Team** comments follow and plain replies mirror back to **Team**.
+  Private rooms without private-repository mirroring enabled send a zero-metadata stub DM only
+  (**Open in Maku**, with no thread binding or reply sync).
 - **Unlinked teammates:** if someone without a `/link/slack` account replies in a synced thread,
   nothing is written to the room; they receive one private ephemeral nudge to run `@maku link`.
 - **Private repositories (Lock 3):** when `human.chat.providers.slack.allowPrivateRepos` is `false`

@@ -14,7 +14,7 @@ Every way to talk to Maku, on one page: GitHub, the room page, Slack, your codin
 | Label | What happens |
 |---|---|
 | `factory/ready` | Starts the issue as a task |
-| `workflow:<name>` | Before `factory/ready`: picks `workflow:quick`, `workflow:careful`, or another configured workflow (no label: triage picks one) |
+| `workflow:<name>` | Before `factory/ready`: picks `workflow:quick`, `workflow:careful`, or another configured workflow (no label: uses the repository default in `.github/maku.yaml`, else triage picks one) |
 | `harness:<name>` | Before `factory/ready`: a maintainer picks `harness:openhands`, `harness:opencode` or `harness:codex` (no label runs the factory's default, `defaults.harness`, which is OpenHands when unset) |
 | `model:<alias>` | Before `factory/ready`: a maintainer pins the implementer and the reviewer to one gateway alias, such as `mistral-standard`; a provider alias needs a public task |
 | `factory/stop` | Ends the task's runs; its branch stays. On the pinned control issue, it stops every task |
@@ -103,6 +103,7 @@ Start an issue body with these lines and label it `factory/ready` (maintainers o
 | `stop` or **Stop**, then **Confirm** (a maintainer) | Ends the task's run; the pull request stays open |
 | `retry`, **Retry** or **Run again deeper**, then **Confirm** (a maintainer) | Runs an escalated task again, or one workflow up |
 | `inbox`, `my tasks`, `help` (in a DM) | What waits on you, your open rooms, what the App understands |
+| Plain reply in a Team DM thread, or **Mute this room** | Mirrors your reply back to **Team**, or silences further Team comment DMs for that room |
 
 ## In your coding agent {#coding-agent}
 

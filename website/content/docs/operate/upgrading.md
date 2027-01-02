@@ -44,6 +44,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [Conversational Team Rooms DM threads](#team-rooms-dm-threads)
 - [A repository publishes releases](#repository-releases)
 - [A project's next agent is told what came before](#project-handover)
 - [Tasks started from New task move on by themselves](#new-task-steps-up)
@@ -132,6 +133,13 @@ a cluster.
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## Conversational Team Rooms DM threads {#team-rooms-dm-threads}
+
+`maku-slack` now delivers **Team** room `@mention` notifications into per-participant direct-message threads, mirrors follow-up replies both ways, and supports muting a room from its DM thread ([chat DM thread routes]({{< relref "/docs/reference/api.md#put-and-post-apichatdm-threads" >}})).
+
+- **Upgrade `maku-broker` before `maku-slack`.** The broker's `migrate` init container applies the additive migration `20270102120000_chat_dm_threads.sql` (`chat_dm_threads` and `chat_mention_deliveries`) and serves `PUT /api/chat/dm-threads`, `POST /api/chat/dm-threads/delivered` and `POST /api/chat/dm-threads/{room}/mute`. An older broker returns `404` on those routes until upgraded.
+- **Optional `"*"` repository wildcard.** [`webhooks[].repositories`]({{< relref "/docs/reference/config.md#broker-fields" >}}) and [`human.mcp.sponsored[].repositories`]({{< relref "/docs/reference/config.md#broker-fields" >}}) now accept `"*"` alongside `owner/name` entries (deduplicated case-insensitively; an empty `human.mcp.sponsored[].repositories` still fails closed), so subscribers and chat principals such as `maku-slack` can cover every served repository without listing each one.
 
 ## A repository publishes releases {#repository-releases}
 

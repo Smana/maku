@@ -584,8 +584,9 @@ Errors before a WebSocket upgrade are plain-text HTTP errors.
 | `POST /api/chat/verify` | Edge-event signature verification (`transport: events` only) for non-write callbacks and non-write `block_actions` clicks, so the adapter never holds `signing-secret` ([`/api/chat/verify`](#post-apichatverify)) |
 | `GET /api/chat/repos`, `GET /api/chat/home` | Dynamic per-user eligible repository resolution and App Home dashboard for a linked chat user, scoped to the calling provider and workspace; Lock 3 stubs non-public rooms while `allowPrivateRepos: false` ([`/api/chat/repos`](#get-apichatrepos), [`/api/chat/home`](#get-apichathome)) |
 | `GET` / `PUT /api/chat/threads`, `GET` / `PATCH /api/chat/threads/{room}` | Broker-backed `room ↔ thread` map in Postgres `chat_threads` (including `rootMessageId` and `projectId`), scoped to the calling provider and workspace, bound at first write (`409 thread_conflict` on reassignment; [`/api/chat/threads`](#get-put-and-patch-apichatthreads)) |
-| `GET /api/chat/comments/{room}/{seq}`, `POST /api/chat/comments` | Bidirectional **Team** comment mirroring for bound non-DM threads under Lock 3, active `chat_links`, GitHub `CanRead` standing, deduplication, and redaction ([`/api/chat/comments`](#get-apichatcommentsroomseq-and-post-apichatcomments)) |
-| `GET /api/chat/projects/{id}`, `GET` / `PUT /api/chat/project-cards` | Lock-3 filtered `project/v1` reads for chat (bounded by `human.mcp.sponsored[].repositories`) and per-workspace live Project card message bindings in Postgres `chat_project_cards` ([`/api/chat/projects`](#get-apichatprojectsid-and-get--put-apichatproject-cards)) |
+| `PUT /api/chat/dm-threads`, `POST /api/chat/dm-threads/delivered`, `POST /api/chat/dm-threads/{room}/mute` | Per-participant **Team** room DM thread bindings in Postgres `chat_dm_threads`, idempotent `@mention` delivery tracking in `chat_mention_deliveries`, and live-standing room DM mutes ([`/api/chat/dm-threads`](#put-and-post-apichatdm-threads)) |
+| `GET /api/chat/comments/{room}/{seq}`, `POST /api/chat/comments` | Bidirectional **Team** comment mirroring for bound channel and participant DM threads under Lock 3, `human.mcp.sponsored[].repositories`, active `chat_links`, GitHub `CanRead` standing, deduplication, and redaction ([`/api/chat/comments`](#get-apichatcommentsroomseq-and-post-apichatcomments)) |
+| `GET /api/chat/projects/{id}`, `GET` / `PUT /api/chat/project-cards` | Lock-3 filtered `project/v1` reads for chat (bounded by `human.mcp.sponsored[].repositories`, accepting `owner/name` or `"*"`) and per-workspace live Project card message bindings in Postgres `chat_project_cards` ([`/api/chat/projects`](#get-apichatprojectsid-and-get--put-apichatproject-cards)) |
 | `POST /api/chat/tasks` | Files a confirmed `handoff` plan (`confirm:task`) from the broker's stored plan and binds its room threads; required on `transport: events` ([`/api/chat/tasks`](#post-apichattasks)) |
 | `POST /api/chat/decisions`, `/stops`, `/retries`, `/answers` | Proof-verified `forge.push` approval decisions (`decide:approve`/`deny`; fail closed on `socket` unless `allowUnsignedDecisions: true`), stops, retries (`confirm:retry`, `confirm:retry_deeper`) and scoper question answers ([`/api/chat/decisions`, `/stops`, `/retries` and `/answers`](#post-apichatdecisions-stops-retries-and-answers)) |
 | `POST /api/chat/plans`, `/splits`, `/steers`, `/amends` | Conversational loop routes for `plan_review`, `split_proposed`, queued next-run `steer` notes and `task_amended` spec amendments ([`/api/chat/plans`, `/splits`, `/steers` and `/amends`](#post-apichatplans-splits-steers-and-amends)) |
@@ -1727,6 +1728,27 @@ pinnedMessage?, taskID?, rootMessageId?, projectId?, endMessage?, doneMentioned?
 isDM, expiresAt}`. `isDM` is the broker's, from the channel id. Each write pushes the row's expiry
 30 days out. Bodies are `application/json`, at most 8 KiB, unknown fields refused (`400 bad_request`).
 
+### `PUT` and `POST /api/chat/dm-threads`
+
+Served when a chat provider is enabled, to that provider's sponsored principal only (`403
+{"result": "forbidden"}` otherwise), scoped to the caller's configured provider and workspace. Each
+route checks that the target `room` CR exists with a non-empty `spec.repository` allowed by the
+principal's `human.mcp.sponsored[].repositories` (`owner/name` or `"*"`; empty fails closed with
+`404 {"result": "not_found"}`). Request bodies are strict `application/json`, at most 8 KiB, unknown
+fields refused (`400 {"result": "bad_request"}`); `200` responses carry `Cache-Control: no-store`.
+
+| Method and path | Request body | `200` response and behavior |
+|---|---|---|
+| `PUT /api/chat/dm-threads` | `{"room", "userId", "channel", "thread", "lastSeq"?, "deliveredSeq"?}` (`room` is an 8-character room id; `channel` must be a DM channel id such as `D…` on Slack; `lastSeq >= 0`, `deliveredSeq >= 0`) | `200 {"ok": true}`. Upserts the `(provider, workspace, room, userId)` binding in Postgres `chat_dm_threads` (keeping `GREATEST(last_seq)` and refreshing the 30-day expiry) and, when `deliveredSeq > 0`, also records mention delivery at `deliveredSeq` in `chat_mention_deliveries`. Rate-limited against the principal's read budget (`429 {"result": "rate_limited"}`) |
+| `POST /api/chat/dm-threads/delivered` | `{"room", "seq", "userId"}` (`room` is an 8-character room id; `seq > 0`) | `200 {"alreadyDelivered": <bool>}`. Idempotently records in Postgres `chat_mention_deliveries` (30-day expiry) that the comment `@mention` at `seq` in `room` was delivered to `userId`, returning `true` when an unexpired record already existed. Rate-limited against the principal's read budget (`429 {"result": "rate_limited"}`) |
+| `POST /api/chat/dm-threads/{room}/mute` | `{"userId"}` (path `{room}` is an 8-character room id) | `200 {"ok": true}`. Verifies an active `chat_links` row and active IdP account (`403 {"result": "not_linked"}`), linked GitHub login (`403 {"result": "not_linked"}`), and live GitHub `CanRead` permission on the room's repository (`403 {"result": "not_permitted"}`, or `503 {"result": "access_unverified"}` when IdP/GitHub checks fail transiently), then upserts a `mode: "mute"` room subscription for `human:<sub>`. Rate-limited per `(provider/workspace/userId)` (`429 {"result": "rate_limited"}`) |
+
+All three routes return `400 {"result": "bad_request"}` on malformed JSON or invalid identifiers,
+`403 {"result": "forbidden"}` for non-provider callers, `404 {"result": "not_found"}` when the room
+is unknown or outside `human.mcp.sponsored[].repositories`, `429 {"result": "rate_limited"}` past
+the read limiter, and `503 {"result": "unavailable"}` when room or store dependencies are
+unavailable.
+
 ### `POST /api/chat/verify`
 
 Served when a provider runs `transport: events`, to its sponsored principal only. The adapter forwards
@@ -1797,20 +1819,23 @@ This read is delegated, and wider than every other chat read:
 ### `GET /api/chat/comments/{room}/{seq}` and `POST /api/chat/comments`
 
 Served when a chat provider is enabled, to that provider's sponsored principal only (`403`
-otherwise), supporting bidirectional **Team** comment sync between the Web UI and bound non-DM
-threads.
+otherwise), supporting bidirectional **Team** comment sync between the Web UI and bound channel or
+participant DM threads on repositories allowed by `human.mcp.sponsored[].repositories` (`owner/name`
+or `"*"`).
 
 - **`GET /api/chat/comments/{room}/{seq}`** returns one redacted `team_comment` event as
-  `200 {"room", "seq", "author"?, "via"?, "text"?, "restricted"}` (`Cache-Control: no-store`).
-  Non-`team_comment` events or unknown rooms return `404 not_found`. When the room's `dataClass` is
-  not `public` and the provider's `allowPrivateRepos` is false, it returns
-  `{"room", "seq", "restricted": true}` with zero author or text.
+  `200 {"room", "seq", "author"?, "via"?, "text"?, "restricted", "originChannel"?, "originThread"?, "repository"?, "issue"?, "roomTitle"?, "mentions"?, "dmThreads"?}` (`Cache-Control: no-store`).
+  Non-`team_comment` events, unknown rooms, or rooms outside `human.mcp.sponsored[].repositories`
+  return `404 not_found`. When the room's `dataClass` is not `public` and the provider's
+  `allowPrivateRepos` is false, it returns `{"room", "seq", "restricted": true, "mentions"?}` (with
+  `stubOnly: true` mention targets and zero author, text, repository, title or DM threads).
 - **`POST /api/chat/comments`** (body at most 32 KiB: `{"room", "channel", "thread", "messageTS",
-  "user", "text"}`) appends one inbound human thread reply as a `team_comment` (`via: "slack"`,
-  `externalId: "slack:<channel>:<messageTS>"`) after verifying Lock 3 (`restricted`), active
-  `chat_links` (`not_linked`), GitHub `CanRead` on the room's repository (`not_permitted`),
-  deduplication in Postgres `chat_comment_dedup` (`duplicate`), gitleaks redaction, and `@mention`
-  extraction. Response `200 {"result": "recorded"|"duplicate"|"not_linked"|"not_permitted"|"restricted"|"sealed", "seq"?}`.
+  "user", "text"}`) appends one inbound human reply from a bound channel thread or matching
+  participant `chat_dm_threads` thread (`404 not_found` on an unbound or mismatched DM thread) as a
+  `team_comment` (`via: "slack"`, `externalId: "slack:<channel>:<messageTS>"`) after verifying Lock
+  3 (`restricted`), active `chat_links` (`not_linked`), GitHub `CanRead` on the room's repository
+  (`not_permitted`), deduplication in Postgres `chat_comment_dedup` (`duplicate`), gitleaks
+  redaction, and `@mention` extraction. Response `200 {"result": "recorded"|"duplicate"|"not_linked"|"not_permitted"|"restricted"|"sealed", "seq"?}` (or `503 {"result": "access_unverified"|"unavailable"}`).
 
 ### `GET /api/chat/projects/{id}` and `GET` / `PUT /api/chat/project-cards`
 
@@ -1820,7 +1845,8 @@ otherwise), scoped strictly to the caller's configured provider and workspace.
 - **`GET /api/chat/projects/{id}`** returns a Lock-3 filtered [`project/v1`](#get-apiprojectsid)
   view (plus optional `"private": true` when Lock 3 collapsed the umbrella repository itself into a
   restricted stub) for projects whose umbrella repository is in the principal's
-  `human.mcp.sponsored[].repositories` list (`404 not_found` outside it — empty fails closed). When
+  `human.mcp.sponsored[].repositories` list (`owner/name`, or `"*"` for all served repositories;
+  `404 not_found` outside it — empty fails closed). When
   `allowPrivateRepos` is false, private member repositories or non-public member rooms collapse into
   `restricted` counts, omit `costMicroUSD`, and are named in no other member's words.
 - **`GET /api/chat/projects?selector=<id|owner/name#N|url>[&user=<u>][&repo=<r>...]`** resolves a

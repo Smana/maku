@@ -102,8 +102,8 @@
           <div class="maku-ledger-item">
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v10H8l-4 4V6z"/><path d="M9 10h6"/><path d="M9 13h4"/></svg>
             <div>
-              <h3>Hand work over from your coding agent</h3>
-              <p>Connect Claude Code, Codex, OpenCode, Cursor, Copilot, or Gemini once with <code>maku setup</code> to hand off tasks, answer questions, and check progress without leaving your editor. You can also start work from Slack, the Web UI, or a GitHub label—always with your approval before anything runs.</p>
+              <h3>Coding-agent handoff &amp; multi-repo projects</h3>
+              <p>Connect Claude Code, Codex, OpenCode, Cursor, Copilot, or Gemini once with <code>maku setup</code> to hand off single tasks or multi-repo projects without leaving your editor. Run linked <a href="{{ "docs/use/repositories/projects/" | relURL }}">Projects</a> with Start, Pause, and Stop controls, step order, inter-repo release waits, and a shared plan approval page—or start work from Slack, the Web UI, or a GitHub label.</p>
               <a href="{{ "docs/use/interfaces/coding-agents/" | relURL }}">Coding agents &amp; MCP →</a>
             </div>
           </div>
@@ -111,8 +111,8 @@
           <div class="maku-ledger-item">
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
             <div>
-              <h3>Focused diffs, verified checks, live steering</h3>
-              <p>Tasks aim for the smallest change, run your repository's declared checks in every workflow before handoff, and flag unasked edits, missing tests, and where to look first on both the pull request and the room card. Every run streams into an append-only, PostgreSQL-audited room where you can steer live, approve gated commands from the raw diff, or fork from any event.</p>
+              <h3>Ordered workflows, verified checks &amp; live steering</h3>
+              <p>Choose each repository's default workflow in <code>.github/maku.yaml</code>, inspect ordered stage flows on <a href="{{ "docs/reference/web-ui-settings/#workflows-page" | relURL }}"><code>/workflows</code></a>, and test changes with a try-before-you-apply cost estimate and YAML copy. Tasks aim for focused diffs, run declared sandbox checks before handoff, and stream into append-only, PostgreSQL-audited rooms where you can steer live, approve gated commands, or fork from any event.</p>
               <a href="{{ "docs/use/workflow/following-and-steering/" | relURL }}">Following &amp; steering →</a>
             </div>
           </div>
@@ -121,7 +121,7 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
             <div>
               <h3>Scheduled upkeep routines</h3>
-              <p>Turn recurring maintenance—broken links, red Renovate updates, doc drift, dead code, flaky tests, and duplicated helpers—into routines triggered on a schedule or by a red default branch or alert. Each runs inside an open-PR limit, an isolated daily budget, and a yield breaker so noise stops itself.</p>
+              <p>Turn recurring maintenance into routines from the 11-routine catalog and 6 turnkey reference probes—covering broken links, red Renovate updates, doc drift, dead code, flaky tests, duplicated helpers, coverage gaps, CI speedups, codegen drift, and vuln triage—triggered on a schedule or by a red default branch or alert. Each runs inside an open-PR limit, an isolated daily budget, and a yield breaker so noise stops itself.</p>
               <a href="{{ "docs/use/automation/upkeep-routines/" | relURL }}">Upkeep routines →</a>
             </div>
           </div>
@@ -138,6 +138,10 @@
 
         <p class="maku-ledger-note">
           <span class="maku-ledger-note-label">Also built in:</span>
+          <a href="{{ "docs/reference/web-ui-settings/#workflows-page" | relURL }}">Workflows page</a>
+          <span aria-hidden="true">·</span>
+          <a href="{{ "docs/use/repositories/projects/" | relURL }}">Multi-repo projects</a>
+          <span aria-hidden="true">·</span>
           <a href="{{ "docs/install/observability/" | relURL }}">Observability &amp; tracing</a>
           <span aria-hidden="true">·</span>
           <a href="{{ "docs/install/cluster-tools/" | relURL }}">Read-only cluster tools</a>
