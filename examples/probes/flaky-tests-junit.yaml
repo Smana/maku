@@ -1,0 +1,750 @@
+# SPDX-License-Identifier: Apache-2.0
+# A flaky-tests probe for Maku's `actions-findings` upkeep routines. Copy this file to
+# .github/workflows/flaky-tests-junit.yaml on your default branch, then bind the catalog
+# `flaky-tests` Routine on your Repository:
+#
+#   routines:
+#     - name: flaky-tests
+#       mode: draft
+#       cron: "45 5 * * *"
+#       probeWorkflow: flaky-tests-junit.yaml
+#
+# How it works:
+#  - Queries the last 14 days of completed workflow runs on the default branch via `gh api`
+#    (read-only `contents: read` and `actions: read`).
+#  - Combines two complementary flake detectors:
+#      1. Test-report artifacts matching ARTIFACT_REGEX (JUnit XML, including `<flakyFailure>` /
+#         `<rerunFailure>` / duplicate retry `<testcase>` entries, and Go `go test -json` streams).
+#      2. Retried workflow runs (`run_attempt > 1`) where a job failed on an earlier attempt and
+#         succeeded on a retry of the exact same commit (`head_sha`), extracting the failing test
+#         symbol and source file from the failed attempt's log.
+#  - Reports ONLY intermittent failures (a test must record both failures and passes, either failing
+#    and passing on the same `head_sha`/retry or alternating across default-branch commits, and is
+#    excluded whenever it fails consistently across the newest 2+ default-branch commits).
+#  - Emits deterministic IDs (`flaky:<file>:<symbol>`) in a strict `v: 1` `findings.json` uploaded
+#    as the `findings` artifact (`retention-days: 14`) expected by
+#    `internal/factory/upkeep/findings.go`.
+
+name: Flaky tests probe
+
+on:
+  schedule:
+    - cron: "20 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    name: Flaky tests probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Detect intermittent test failures over the last 14 days
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SELF_WORKFLOW: ${{ github.workflow }}
+          LOOKBACK_DAYS: "14"
+          ARTIFACT_REGEX: "(?i)(junit|test-result|test-report|gotest|go-test)"
+          MAX_RUNS: "80"
+          MAX_ARTIFACT_RUNS: "40"
+          MAX_RETRY_LOGS: "20"
+          MAX_ITEMS: "100"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python3 - findings.json <<'PY'
+          import datetime as dt
+          import hashlib
+          import io
+          import json
+          import os
+          import posixpath
+          import re
+          import subprocess
+          import sys
+          import unicodedata
+          import xml.etree.ElementTree as ET
+          import zipfile
+          from collections import defaultdict
+
+          ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,160}$")
+          GO_FAIL_RE = re.compile(r"^\s*--- FAIL:\s+([A-Za-z0-9_./-]+)\s+\(")
+          GO_LOC_RE = re.compile(r"\b([A-Za-z0-9_.-]+_test\.go):(\d+):")
+          PYTEST_FAIL_RE = re.compile(r"^FAILED\s+([^\s:]+\.py)::([^\s]+)")
+          JEST_FAIL_FILE_RE = re.compile(r"^\s*FAIL\s+([^\s]+\.(?:test|spec)\.[A-Za-z0-9]+)\b")
+          GRADLE_FAIL_RE = re.compile(r"^([A-Za-z0-9_.$]+)\s+>\s+([A-Za-z0-9_]+)\(\)\s+FAILED\s*$")
+          MAVEN_FAIL_RE = re.compile(r"^\[ERROR\]\s+([A-Za-z0-9_.$]+)\.([A-Za-z0-9_]+):(\d+)\b")
+          ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+          TS_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+")
+
+          TEST_FILE_PATTERNS = (
+              "_test.go",
+              "_test.py",
+              "Test.java",
+              "Tests.java",
+              "IT.java",
+              "Test.kt",
+              ".test.ts",
+              ".spec.ts",
+              ".test.tsx",
+              ".spec.tsx",
+              ".test.js",
+              ".spec.js",
+              ".test.jsx",
+              ".spec.jsx",
+          )
+          SKIP_DIRS = {".git", "vendor", "node_modules", "dist", "build", "__pycache__"}
+
+          def clip_utf8(text: str, limit: int) -> str:
+              raw = text.encode("utf-8")
+              if len(raw) <= limit:
+                  return text
+              return raw[: limit - 3].decode("utf-8", errors="ignore").rstrip() + "..."
+
+          def clean_relpath(raw_path: str) -> str | None:
+              if not raw_path:
+                  return None
+              candidate = raw_path.strip().replace("\\", "/")
+              while candidate.startswith("./"):
+                  candidate = candidate[2:]
+              if not candidate or "\x00" in candidate:
+                  return None
+              if any(unicodedata.category(ch).startswith("C") for ch in candidate):
+                  return None
+              norm = posixpath.normpath(candidate)
+              if (
+                  norm in (".", "..")
+                  or norm.startswith("/")
+                  or norm.startswith("../")
+                  or len(norm.encode("utf-8")) > 512
+              ):
+                  return None
+              return norm
+
+          class RepoIndex:
+              def __init__(self, root: str) -> None:
+                  self.root = root
+                  self.go_module = self._read_go_module()
+                  self.all_files: set[str] = set()
+                  self.by_basename: dict[str, list[str]] = defaultdict(list)
+                  self.go_func_loc: dict[tuple[str, str], tuple[str, int]] = {}
+                  self.global_func_loc: dict[str, list[tuple[str, int]]] = defaultdict(list)
+                  self._scan()
+
+              def _read_go_module(self) -> str:
+                  gomod = os.path.join(self.root, "go.mod")
+                  if not os.path.isfile(gomod):
+                      return ""
+                  try:
+                      with open(gomod, "r", encoding="utf-8", errors="replace") as fh:
+                          for line in fh:
+                              m = re.match(r"^\s*module\s+(\S+)", line)
+                              if m:
+                                  return m.group(1).strip()
+                  except OSError:
+                      pass
+                  return ""
+
+              def _is_test_file(self, base: str) -> bool:
+                  return base.startswith("test_") and base.endswith(".py") or any(
+                      base.endswith(suf) for suf in TEST_FILE_PATTERNS
+                  )
+
+              def _scan(self) -> None:
+                  fn_patterns = (
+                      re.compile(r"^\s*func\s+(Test[A-Za-z0-9_]+|Fuzz[A-Za-z0-9_]+)\s*\("),
+                      re.compile(r"^\s*(?:async\s+)?def\s+(test_[A-Za-z0-9_]+)\s*\("),
+                      re.compile(r"^\s*(?:public\s+|protected\s+|private\s+)?void\s+([A-Za-z0-9_]+)\s*\("),
+                  )
+                  for dirpath, dirnames, filenames in os.walk(self.root):
+                      dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+                      rel_dir = os.path.relpath(dirpath, self.root).replace("\\", "/")
+                      if rel_dir == ".":
+                          rel_dir = ""
+                      for fname in filenames:
+                          rel = f"{rel_dir}/{fname}" if rel_dir else fname
+                          clean = clean_relpath(rel)
+                          if not clean:
+                              continue
+                          self.all_files.add(clean)
+                          self.by_basename[fname].append(clean)
+                          if not self._is_test_file(fname):
+                              continue
+                          full = os.path.join(self.root, clean)
+                          try:
+                              with open(full, "r", encoding="utf-8", errors="replace") as fh:
+                                  for lineno, line in enumerate(fh, 1):
+                                      for pat in fn_patterns:
+                                          m = pat.match(line)
+                                          if m:
+                                              sym = m.group(1)
+                                              self.global_func_loc[sym].append((clean, lineno))
+                                              if fname.endswith("_test.go"):
+                                                  self.go_func_loc[(rel_dir, sym)] = (clean, lineno)
+                                              break
+                          except OSError:
+                              continue
+
+              def pkg_to_dir(self, pkg: str) -> str:
+                  pkg = pkg.strip()
+                  if not pkg:
+                      return ""
+                  if self.go_module and pkg == self.go_module:
+                      return ""
+                  if self.go_module and pkg.startswith(self.go_module + "/"):
+                      return pkg[len(self.go_module) + 1 :]
+                  return pkg
+
+              def resolve(self, raw_file: str, classname: str, symbol: str, raw_line: int = 0) -> tuple[str | None, int]:
+                  base_sym = symbol.split("/", 1)[0].split("[", 1)[0].split("::", 1)[-1].strip()
+
+                  # 1. Explicit relative path present in checkout (or clean relative path).
+                  clean = clean_relpath(raw_file)
+                  if clean and clean in self.all_files:
+                      return clean, max(0, raw_line)
+
+                  # 2. Go package / classname + basename or test symbol lookup.
+                  pkg_dir = self.pkg_to_dir(classname)
+                  if raw_file:
+                      base_name = posixpath.basename(raw_file.replace("\\", "/"))
+                      if pkg_dir:
+                          cand = clean_relpath(f"{pkg_dir}/{base_name}")
+                          if cand and cand in self.all_files:
+                              return cand, max(0, raw_line)
+                      matches = self.by_basename.get(base_name, [])
+                      if len(matches) == 1:
+                          return matches[0], max(0, raw_line)
+                  if (pkg_dir, base_sym) in self.go_func_loc:
+                      f_path, f_line = self.go_func_loc[(pkg_dir, base_sym)]
+                      return f_path, raw_line if raw_line > 0 else f_line
+
+                  # 3. Dotted Python / JVM classname -> file path in checkout.
+                  if classname:
+                      slash_cls = classname.replace(".", "/")
+                      for ext in (".py", ".java", ".kt"):
+                          cand = clean_relpath(f"{slash_cls}{ext}")
+                          if cand and cand in self.all_files:
+                              return cand, max(0, raw_line)
+                      cls_base = classname.rsplit(".", 1)[-1]
+                      for ext in (".java", ".kt", ".py"):
+                          matches = [
+                              p for p in self.by_basename.get(f"{cls_base}{ext}", [])
+                              if p.endswith(f"{slash_cls}{ext}") or len(self.by_basename.get(f"{cls_base}{ext}", [])) == 1
+                          ]
+                          if len(matches) == 1:
+                              return matches[0], max(0, raw_line)
+
+                  # 4. Unique test function symbol across checkout test files.
+                  locs = self.global_func_loc.get(base_sym, [])
+                  if len(locs) == 1:
+                      f_path, f_line = locs[0]
+                      return f_path, raw_line if raw_line > 0 else f_line
+
+                  # 5. Clean explicit relative file from report even if generated/moved.
+                  if clean:
+                      return clean, max(0, raw_line)
+                  return None, 0
+
+          def gh_api_bytes(endpoint: str) -> bytes | None:
+              proc = subprocess.run(
+                  ["gh", "api", "--method", "GET", endpoint],
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  check=False,
+              )
+              if proc.returncode != 0:
+                  return None
+              return proc.stdout
+
+          def gh_api_json(endpoint: str) -> dict | list | None:
+              raw = gh_api_bytes(endpoint)
+              if not raw:
+                  return None
+              try:
+                  return json.loads(raw.decode("utf-8"))
+              except (UnicodeDecodeError, json.JSONDecodeError):
+                  return None
+
+          def parse_junit_xml(raw: bytes) -> list[dict[str, object]]:
+              head = raw[:4096].upper()
+              if b"<!DOCTYPE" in head or b"<!ENTITY" in head:
+                  return []
+              try:
+                  root = ET.fromstring(raw.decode("utf-8", errors="replace"))
+              except ET.ParseError:
+                  return []
+
+              def local_tag(tag: str) -> str:
+                  return tag.rsplit("}", 1)[-1]
+
+              records: list[dict[str, object]] = []
+              suites = [root] if local_tag(root.tag) == "testsuite" else [
+                  el for el in root.iter() if local_tag(el.tag) == "testsuite"
+              ]
+              if not suites and local_tag(root.tag) == "testcase":
+                  suites = [root]
+
+              for suite in suites:
+                  suite_file = suite.attrib.get("file", "") if local_tag(suite.tag) == "testsuite" else ""
+                  suite_pkg = suite.attrib.get("package", "") or suite.attrib.get("name", "")
+                  cases = [suite] if local_tag(suite.tag) == "testcase" else [
+                      el for el in suite if local_tag(el.tag) == "testcase"
+                  ]
+                  for tc in cases:
+                      name = (tc.attrib.get("name") or "").strip()
+                      if not name:
+                          continue
+                      classname = (tc.attrib.get("classname") or suite_pkg or "").strip()
+                      file_attr = (tc.attrib.get("file") or suite_file or "").strip()
+                      try:
+                          line_attr = int(tc.attrib.get("line") or 0)
+                      except ValueError:
+                          line_attr = 0
+
+                      child_tags = {local_tag(ch.tag) for ch in tc}
+                      msg = ""
+                      for ch in tc:
+                          ct = local_tag(ch.tag)
+                          if ct in ("failure", "error", "flakyFailure", "flakyError", "rerunFailure", "rerunError"):
+                              msg = (ch.attrib.get("message") or (ch.text or "")).strip().splitlines()[0:1]
+                              msg = msg[0].strip() if msg else ""
+                              break
+
+                      if child_tags & {"flakyFailure", "flakyError", "rerunFailure", "rerunError"}:
+                          records.append({"file": file_attr, "line": line_attr, "classname": classname, "symbol": name, "outcome": "fail", "msg": msg, "intra_retry": True})
+                          records.append({"file": file_attr, "line": line_attr, "classname": classname, "symbol": name, "outcome": "pass", "msg": "", "intra_retry": True})
+                      elif child_tags & {"failure", "error"}:
+                          records.append({"file": file_attr, "line": line_attr, "classname": classname, "symbol": name, "outcome": "fail", "msg": msg, "intra_retry": False})
+                      elif "skipped" in child_tags:
+                          continue
+                      else:
+                          records.append({"file": file_attr, "line": line_attr, "classname": classname, "symbol": name, "outcome": "pass", "msg": "", "intra_retry": False})
+              return records
+
+          def parse_go_test_json(raw: bytes) -> list[dict[str, object]]:
+              locs: dict[tuple[str, str], tuple[str, int, str]] = {}
+              records: list[dict[str, object]] = []
+              for raw_line in raw.decode("utf-8", errors="replace").splitlines():
+                  s = raw_line.strip()
+                  if not s.startswith("{"):
+                      continue
+                  try:
+                      ev = json.loads(s)
+                  except json.JSONDecodeError:
+                      continue
+                  if not isinstance(ev, dict):
+                      continue
+                  action = ev.get("Action")
+                  test_name = (ev.get("Test") or "").strip()
+                  pkg = (ev.get("Package") or "").strip()
+                  if not test_name or not action:
+                      continue
+                  if action == "output":
+                      out = str(ev.get("Output") or "")
+                      m = GO_LOC_RE.search(out)
+                      if m and (pkg, test_name) not in locs:
+                          locs[(pkg, test_name)] = (m.group(1), int(m.group(2)), out.strip())
+                  elif action in ("pass", "fail"):
+                      loc_file, loc_line, loc_msg = locs.get((pkg, test_name), ("", 0, ""))
+                      records.append({
+                          "file": loc_file,
+                          "line": loc_line,
+                          "classname": pkg,
+                          "symbol": test_name,
+                          "outcome": action,
+                          "msg": loc_msg if action == "fail" else "",
+                          "intra_retry": False,
+                      })
+              return records
+
+          def parse_retry_job_log(raw: bytes) -> list[dict[str, object]]:
+              records: list[dict[str, object]] = []
+              seen: set[tuple[str, str, str]] = set()
+              last_go_loc: tuple[str, int] = ("", 0)
+              current_jest_file = ""
+              for raw_line in raw.decode("utf-8", errors="replace").splitlines():
+                  line = ANSI_RE.sub("", raw_line)
+                  line = TS_PREFIX_RE.sub("", line).rstrip()
+                  m_loc = GO_LOC_RE.search(line)
+                  if m_loc:
+                      last_go_loc = (m_loc.group(1), int(m_loc.group(2)))
+                  m_go = GO_FAIL_RE.match(line)
+                  if m_go:
+                      sym = m_go.group(1)
+                      key = (last_go_loc[0], "", sym)
+                      if key not in seen:
+                          seen.add(key)
+                          records.append({"file": last_go_loc[0], "line": last_go_loc[1], "classname": "", "symbol": sym})
+                      last_go_loc = ("", 0)
+                      continue
+                  m_py = PYTEST_FAIL_RE.match(line)
+                  if m_py:
+                      f_path, sym = m_py.group(1), m_py.group(2)
+                      key = (f_path, "", sym)
+                      if key not in seen:
+                          seen.add(key)
+                          records.append({"file": f_path, "line": 0, "classname": "", "symbol": sym})
+                      continue
+                  m_mv = MAVEN_FAIL_RE.match(line)
+                  if m_mv:
+                      cls, sym, lno = m_mv.group(1), m_mv.group(2), int(m_mv.group(3))
+                      key = ("", cls, sym)
+                      if key not in seen:
+                          seen.add(key)
+                          records.append({"file": "", "line": lno, "classname": cls, "symbol": sym})
+                      continue
+                  m_gr = GRADLE_FAIL_RE.match(line)
+                  if m_gr:
+                      cls, sym = m_gr.group(1), m_gr.group(2)
+                      key = ("", cls, sym)
+                      if key not in seen:
+                          seen.add(key)
+                          records.append({"file": "", "line": 0, "classname": cls, "symbol": sym})
+                      continue
+                  m_jf = JEST_FAIL_FILE_RE.match(line)
+                  if m_jf:
+                      current_jest_file = m_jf.group(1)
+                      continue
+                  if current_jest_file and line.lstrip().startswith(("● ", "× ", "✕ ")):
+                      sym = line.lstrip()[2:].strip()
+                      if sym and len(sym) <= 200:
+                          key = (current_jest_file, "", sym)
+                          if key not in seen:
+                              seen.add(key)
+                              records.append({"file": current_jest_file, "line": 0, "classname": "", "symbol": sym})
+              return records
+
+          def make_finding_id(file_path: str, symbol: str) -> str:
+              raw = f"flaky:{file_path}:{symbol}"
+              clean = re.sub(r"[^A-Za-z0-9._:/-]+", "_", raw)
+              if len(clean) > 160:
+                  digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+                  clean = f"{clean[:147]}:{digest}"
+              assert ID_RE.match(clean), f"invalid finding id: {clean}"
+              return clean
+
+          def classify_observations(obs_list: list[dict[str, object]]) -> dict[str, object] | None:
+              # Sort chronologically: oldest -> newest.
+              ordered = sorted(obs_list, key=lambda o: (str(o["created_at"]), int(o["run_id"]), int(o.get("attempt", 1))))
+              fails = [o for o in ordered if o["outcome"] == "fail"]
+              passes = [o for o in ordered if o["outcome"] == "pass"]
+              if not fails or not passes:
+                  return None
+
+              # Group outcomes by distinct head_sha in chronological order of first appearance.
+              sha_order: list[str] = []
+              sha_outcomes: dict[str, set[str]] = defaultdict(set)
+              for o in ordered:
+                  sha = str(o["head_sha"])
+                  if sha not in sha_outcomes:
+                      sha_order.append(sha)
+                  sha_outcomes[sha].add(str(o["outcome"]))
+
+              # Never report a test that is currently consistently failing across the newest 2+ commits.
+              if len(sha_order) >= 2 and all("pass" not in sha_outcomes[s] for s in sha_order[-2:]):
+                  return None
+
+              same_sha_shas = [s for s in sha_order if {"fail", "pass"} <= sha_outcomes[s]]
+              retry_confirmed = any(bool(o.get("retry")) for o in ordered) or bool(same_sha_shas)
+
+              # Compute pass<->fail transitions and fail->pass recoveries across runs.
+              seq = [str(o["outcome"]) for o in ordered]
+              transitions = sum(1 for a, b in zip(seq, seq[1:]) if a != b)
+              recoveries = sum(1 for a, b in zip(seq, seq[1:]) if a == "fail" and b == "pass")
+              newest_sha_passed = "pass" in sha_outcomes[sha_order[-1]]
+
+              if not retry_confirmed:
+                  # Without same-SHA proof, require >=2 failures, at least one fail->pass recovery,
+                  # and either a passing newest commit or >=3 transitions so a one-off broken commit
+                  # or an active regression on main is never misclassified as flaky.
+                  if len(fails) < 2 or recoveries < 1 or not (newest_sha_passed or transitions >= 3):
+                      return None
+
+              last_fail = fails[-1]
+              return {
+                  "retry_confirmed": retry_confirmed,
+                  "same_sha_count": len(same_sha_shas),
+                  "fail_count": len(fails),
+                  "pass_count": len(passes),
+                  "total_count": len(ordered),
+                  "last_msg": str(last_fail.get("msg") or ""),
+                  "sample_runs": sorted({int(o["run_id"]) for o in fails})[-3:],
+              }
+
+          def collect_from_github(idx: RepoIndex) -> tuple[dict[tuple[str, str], list[dict[str, object]]], dict[tuple[str, str], int]]:
+              repo = os.environ["REPO"]
+              self_wf = os.environ.get("SELF_WORKFLOW", "")
+              lookback_days = max(1, int(os.environ.get("LOOKBACK_DAYS", "14")))
+              max_runs = max(1, int(os.environ.get("MAX_RUNS", "80")))
+              max_art_runs = max(1, int(os.environ.get("MAX_ARTIFACT_RUNS", "40")))
+              max_retry_logs = max(1, int(os.environ.get("MAX_RETRY_LOGS", "20")))
+              art_re = re.compile(os.environ.get("ARTIFACT_REGEX", r"(?i)(junit|test-result|test-report|gotest|go-test)"))
+
+              branch = os.environ.get("DEFAULT_BRANCH", "").strip()
+              if not branch:
+                  repo_meta = gh_api_json(f"repos/{repo}")
+                  branch = str((repo_meta or {}).get("default_branch") or "main")
+
+              since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=lookback_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+              runs: list[dict] = []
+              page = 1
+              while len(runs) < max_runs:
+                  payload = gh_api_json(
+                      f"repos/{repo}/actions/runs?branch={branch}&status=completed&created=>={since}&per_page=100&page={page}"
+                  )
+                  batch = (payload or {}).get("workflow_runs") if isinstance(payload, dict) else None
+                  if not batch:
+                      break
+                  for r in batch:
+                      if self_wf and r.get("name") == self_wf:
+                          continue
+                      if str(r.get("path") or "").endswith("/flaky-tests-junit.yaml"):
+                          continue
+                      runs.append(r)
+                      if len(runs) >= max_runs:
+                          break
+                  if len(batch) < 100:
+                      break
+                  page += 1
+
+              observations: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
+              best_line: dict[tuple[str, str], int] = {}
+
+              def record(raw_file: str, raw_line: int, cls: str, sym: str, run: dict, outcome: str, attempt: int, retry: bool, msg: str) -> None:
+                  sym = sym.strip()
+                  if not sym or len(sym.encode("utf-8")) > 256:
+                      return
+                  rel_file, line = idx.resolve(raw_file, cls, sym, raw_line)
+                  if not rel_file:
+                      return
+                  key = (rel_file, sym)
+                  if line > 0 and best_line.get(key, 0) == 0:
+                      best_line[key] = line
+                  observations[key].append({
+                      "run_id": int(run["id"]),
+                      "head_sha": str(run.get("head_sha") or ""),
+                      "created_at": str(run.get("created_at") or ""),
+                      "attempt": attempt,
+                      "outcome": outcome,
+                      "retry": retry,
+                      "msg": msg,
+                  })
+
+              # 1. Inspect JUnit XML / Go-test-JSON artifacts on recent default-branch runs.
+              art_runs_checked = 0
+              runs_with_retry_artifacts: set[int] = set()
+              for run in runs:
+                  if art_runs_checked >= max_art_runs:
+                      break
+                  run_id = int(run["id"])
+                  attempt = int(run.get("run_attempt") or 1)
+                  art_payload = gh_api_json(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100")
+                  artifacts = (art_payload or {}).get("artifacts") if isinstance(art_payload, dict) else None
+                  if not artifacts:
+                      continue
+                  matching = [
+                      a for a in artifacts
+                      if not a.get("expired")
+                      and int(a.get("size_in_bytes") or 0) <= 50 * 1024 * 1024
+                      and art_re.search(str(a.get("name") or ""))
+                  ]
+                  if not matching:
+                      continue
+                  art_runs_checked += 1
+                  run_records: list[dict[str, object]] = []
+                  for art in matching:
+                      blob = gh_api_bytes(f"repos/{repo}/actions/artifacts/{art['id']}/zip")
+                      if not blob:
+                          continue
+                      try:
+                          with zipfile.ZipFile(io.BytesIO(blob)) as zf:
+                              for info in zf.infolist():
+                                  if info.is_dir() or info.file_size > 32 * 1024 * 1024:
+                                      continue
+                                  lower = info.filename.lower()
+                                  data = zf.read(info.filename)
+                                  if lower.endswith(".xml"):
+                                      run_records.extend(parse_junit_xml(data))
+                                  elif lower.endswith((".json", ".jsonl", ".ndjson")):
+                                      run_records.extend(parse_go_test_json(data))
+                      except zipfile.BadZipFile:
+                          continue
+
+                  # Detect intra-artifact duplicate testcases where one failed and one passed.
+                  by_test: dict[tuple[str, str], set[str]] = defaultdict(set)
+                  for rec in run_records:
+                      by_test[(str(rec["classname"]), str(rec["symbol"]))].add(str(rec["outcome"]))
+                  for rec in run_records:
+                      pair = by_test[(str(rec["classname"]), str(rec["symbol"]))]
+                      is_retry = bool(rec.get("intra_retry")) or ({"fail", "pass"} <= pair)
+                      if is_retry:
+                          runs_with_retry_artifacts.add(run_id)
+                      record(
+                          str(rec["file"]),
+                          int(rec["line"]),
+                          str(rec["classname"]),
+                          str(rec["symbol"]),
+                          run,
+                          str(rec["outcome"]),
+                          attempt,
+                          is_retry,
+                          str(rec.get("msg") or ""),
+                      )
+
+              # 2. Inspect retried workflow runs (`run_attempt > 1`) where a job failed then passed on retry.
+              retry_logs_fetched = 0
+              for run in runs:
+                  attempt = int(run.get("run_attempt") or 1)
+                  run_id = int(run["id"])
+                  if attempt <= 1 or run_id in runs_with_retry_artifacts or retry_logs_fetched >= max_retry_logs:
+                      continue
+                  latest_payload = gh_api_json(f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
+                  latest_jobs = (latest_payload or {}).get("jobs") if isinstance(latest_payload, dict) else None
+                  if not latest_jobs:
+                      continue
+                  passed_names = {
+                      str(j.get("name") or "")
+                      for j in latest_jobs
+                      if j.get("conclusion") == "success" and j.get("name")
+                  }
+                  if not passed_names:
+                      continue
+
+                  for prev in range(1, attempt):
+                      if retry_logs_fetched >= max_retry_logs:
+                          break
+                      prev_payload = gh_api_json(f"repos/{repo}/actions/runs/{run_id}/attempts/{prev}/jobs?per_page=100")
+                      prev_jobs = (prev_payload or {}).get("jobs") if isinstance(prev_payload, dict) else None
+                      for job in prev_jobs or []:
+                          if retry_logs_fetched >= max_retry_logs:
+                              break
+                          jname = str(job.get("name") or "")
+                          if job.get("conclusion") != "failure" or jname not in passed_names:
+                              continue
+                          retry_logs_fetched += 1
+                          log_bytes = gh_api_bytes(f"repos/{repo}/actions/jobs/{job['id']}/logs")
+                          if not log_bytes:
+                              continue
+                          for rec in parse_retry_job_log(log_bytes[: 8 * 1024 * 1024]):
+                              record(
+                                  str(rec["file"]),
+                                  int(rec["line"]),
+                                  str(rec["classname"]),
+                                  str(rec["symbol"]),
+                                  run,
+                                  "fail",
+                                  prev,
+                                  True,
+                                  f"Failed in job '{jname}' (attempt {prev}) and passed on retry (attempt {attempt}).",
+                              )
+                              record(
+                                  str(rec["file"]),
+                                  int(rec["line"]),
+                                  str(rec["classname"]),
+                                  str(rec["symbol"]),
+                                  run,
+                                  "pass",
+                                  attempt,
+                                  True,
+                                  "",
+                              )
+
+              return observations, best_line
+
+          def main() -> None:
+              out_path = sys.argv[1]
+              max_items = max(1, int(os.environ.get("MAX_ITEMS", "100")))
+              lookback_days = max(1, int(os.environ.get("LOOKBACK_DAYS", "14")))
+              idx = RepoIndex(os.getcwd())
+
+              fixture_path = os.environ.get("OFFLINE_FIXTURE_JSON", "").strip()
+              if fixture_path:
+                  with open(fixture_path, "r", encoding="utf-8") as fh:
+                      fx = json.load(fh)
+                  observations: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
+                  best_line: dict[tuple[str, str], int] = {}
+                  for row in fx:
+                      rel, ln = idx.resolve(row.get("file", ""), row.get("classname", ""), row["symbol"], int(row.get("line", 0)))
+                      if rel:
+                          key = (rel, row["symbol"])
+                          if ln > 0 and best_line.get(key, 0) == 0:
+                              best_line[key] = ln
+                          observations[key].append(row)
+              else:
+                  observations, best_line = collect_from_github(idx)
+
+              ranked: list[tuple[int, int, str, str, dict[str, object]]] = []
+              seen_ids: set[str] = set()
+
+              for (rel_file, symbol), obs_list in observations.items():
+                  verdict = classify_observations(obs_list)
+                  if not verdict:
+                      continue
+                  finding_id = make_finding_id(rel_file, symbol)
+                  if finding_id in seen_ids:
+                      continue
+                  seen_ids.add(finding_id)
+
+                  fails = int(verdict["fail_count"])
+                  total = int(verdict["total_count"])
+                  retry_ok = bool(verdict["retry_confirmed"])
+                  runs_str = ", ".join(f"#{rid}" for rid in verdict["sample_runs"])
+                  mode_note = "failed and passed on retry/same commit" if retry_ok else "alternated between failure and pass across default-branch commits"
+                  summary = clip_utf8(
+                      f"Flaky test {symbol} in {rel_file} ({fails}/{total} failures over {lookback_days}d; {mode_note}).",
+                      400,
+                  )
+                  msg_tail = f" Last failure: {verdict['last_msg']}" if verdict["last_msg"] else ""
+                  evidence = clip_utf8(
+                      f"Observed {fails} failure(s) and {verdict['pass_count']} pass(es) on default branch over {lookback_days}d (runs {runs_str}).{msg_tail}",
+                      512,
+                  )
+                  fix_hint = clip_utf8(
+                      "Reproduce with -race / repeated runs (e.g. go test -race -count=20 or pytest --count=20), eliminate wall-clock sleeps, shared state, or unordered map/async races without weakening assertions.",
+                      400,
+                  )
+                  line = best_line.get((rel_file, symbol), 0)
+                  item: dict[str, object] = {
+                      "id": finding_id,
+                      "file": rel_file,
+                      "symbol": symbol,
+                      "summary": summary,
+                      "evidence": evidence,
+                      "fixHint": fix_hint,
+                  }
+                  if line > 0:
+                      item["line"] = line
+                  ranked.append((0 if retry_ok else 1, -fails, rel_file, symbol, item))
+
+              ranked.sort(key=lambda r: (r[0], r[1], r[2], r[3]))
+              items: list[dict[str, object]] = []
+              for _, _, _, _, item in ranked[:max_items]:
+                  trial = json.dumps({"v": 1, "items": items + [item]}, ensure_ascii=False)
+                  if len(trial.encode("utf-8")) > 950_000:
+                      break
+                  items.append(item)
+
+              doc = {"v": 1, "items": items}
+              with open(out_path, "w", encoding="utf-8") as out_fh:
+                  json.dump(doc, out_fh, indent=2, ensure_ascii=False)
+                  out_fh.write("\n")
+              print(f"flaky-tests probe: wrote {len(items)} intermittent finding(s) to {out_path}")
+
+          if __name__ == "__main__":
+              main()
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings
+          path: findings.json
+          if-no-files-found: error
+          retention-days: 14

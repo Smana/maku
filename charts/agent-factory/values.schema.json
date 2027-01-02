@@ -179,7 +179,7 @@
               "description": "Catalog policies left out: the platform keeps its own objects of these names.",
               "type": "array",
               "uniqueItems": true,
-              "items": {"type": "string", "enum": ["docs-links", "revert", "deps-patch", "docs"]}
+              "items": {"type": "string", "enum": ["docs-links", "revert", "deps-patch", "deps-minor", "docs", "observability-rules"]}
             }
           }
         }
@@ -199,7 +199,7 @@
               "description": "Catalog routines left out: the platform keeps its own objects of these names.",
               "type": "array",
               "uniqueItems": true,
-              "items": {"type": "string", "enum": ["dead-links", "renovate-red", "doc-drift", "dead-code", "flaky-tests", "dup-unifier", "kb-gaps"]}
+              "items": {"type": "string", "enum": ["dead-links", "renovate-red", "doc-drift", "dead-code", "flaky-tests", "dup-unifier", "kb-gaps", "ci-optimize", "tests-coverage-gaps", "codegen-drift", "vuln-triage"]}
             }
           }
         }

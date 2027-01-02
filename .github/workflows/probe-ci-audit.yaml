@@ -1,0 +1,459 @@
+# SPDX-License-Identifier: Apache-2.0
+# CI hygiene and optimization probe for Maku's `ci-optimize` routine (dogfooded on Smana/maku).
+# Audits .github/workflows/*.yaml for missing timeouts, missing PR concurrency cancellation,
+# unpinned action references, and slow uncached jobs (>8m p95 over the last 7 days on main),
+# uploading v1 findings.json as the `findings` artifact.
+
+name: CI audit probe
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    name: CI audit probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Audit workflows and recent default-branch job durations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          LOOKBACK_DAYS: "7"
+          SLOW_P95_SECONDS: "480"
+          MAX_RUNS_INSPECTED: "40"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' >/dev/null 2>&1 || {
+            echo "PyYAML (python3-yaml) is required on the runner" >&2
+            exit 1
+          }
+
+          python3 - findings.json <<'PY'
+          import datetime as dt
+          import glob
+          import hashlib
+          import json
+          import math
+          import os
+          import posixpath
+          import re
+          import subprocess
+          import sys
+          import yaml
+
+          out_path = sys.argv[1]
+          repo = os.environ.get("REPO", "").strip()
+          default_branch = os.environ.get("DEFAULT_BRANCH", "").strip() or "main"
+          lookback_days = int(os.environ.get("LOOKBACK_DAYS", "7"))
+          slow_p95_sec = float(os.environ.get("SLOW_P95_SECONDS", "480"))
+          max_runs = int(os.environ.get("MAX_RUNS_INSPECTED", "40"))
+          skip_gh_api = os.environ.get("SKIP_GH_API", "") == "1"
+
+          EXPR_OPEN = "$" + "{{"
+          ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,160}$")
+          SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+          DOCKER_DIGEST_RE = re.compile(r"^docker://.+@sha256:[0-9a-fA-F]{64}$")
+          CACHE_ACTION_RE = re.compile(
+              r"(^|/)(cache|cache/restore|cache/save|mise-action|rust-cache|sccache-action|"
+              r"magic-nix-cache-action|setup-gradle)@",
+              re.IGNORECASE,
+          )
+
+          class LineLoader(yaml.SafeLoader):
+              pass
+
+          class LineDict(dict):
+              __slots__ = ("_line", "_key_lines")
+              def __init__(self, *args, **kwargs):
+                  super().__init__(*args, **kwargs)
+                  self._line = 1
+                  self._key_lines = {}
+
+          def _construct_mapping(loader, node):
+              loader.flatten_mapping(node)
+              mapping = LineDict()
+              mapping._line = node.start_mark.line + 1
+              for key_node, val_node in node.value:
+                  key = loader.construct_object(key_node, deep=False)
+                  val = loader.construct_object(val_node, deep=False)
+                  if key in mapping:
+                      raise yaml.constructor.ConstructorError(
+                          "while constructing a mapping",
+                          node.start_mark,
+                          f"duplicate key {key!r}",
+                          key_node.start_mark,
+                      )
+                  mapping[key] = val
+                  mapping._key_lines[key] = key_node.start_mark.line + 1
+              return mapping
+
+          LineLoader.add_constructor(
+              yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+              _construct_mapping,
+          )
+
+          def clamp_utf8(text: str, limit: int) -> str:
+              raw = text.encode("utf-8")
+              if len(raw) <= limit:
+                  return text
+              trimmed = raw[: max(0, limit - 3)].decode("utf-8", errors="ignore").rstrip()
+              return trimmed + "..."
+
+          def safe_id(raw_id: str) -> str:
+              cleaned = re.sub(r"[^A-Za-z0-9._:/-]", "_", raw_id)
+              if len(cleaned.encode("utf-8")) > 160:
+                  digest = hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:12]
+                  cleaned = f"{cleaned[:147]}:{digest}"
+              if not ID_RE.match(cleaned):
+                  raise ValueError(f"invalid finding id: {cleaned!r}")
+              return cleaned
+
+          def valid_rel_path(path: str) -> bool:
+              if not path or len(path.encode("utf-8")) > 512:
+                  return False
+              if path.startswith("/") or "\\" in path or "\x00" in path:
+                  return False
+              if any(ord(ch) < 32 or ord(ch) == 127 for ch in path):
+                  return False
+              norm = posixpath.normpath(path)
+              return norm == path and norm not in (".", "..") and not norm.startswith("../")
+
+          def key_line(mapping, key, default=None) -> int:
+              if isinstance(mapping, LineDict):
+                  fallback = mapping._line if default is None else default
+                  return mapping._key_lines.get(key, fallback)
+              return 1 if default is None else default
+
+          def has_pull_request_trigger(triggers) -> bool:
+              if isinstance(triggers, str):
+                  return triggers == "pull_request"
+              if isinstance(triggers, list):
+                  return "pull_request" in triggers
+              if isinstance(triggers, dict):
+                  return "pull_request" in triggers
+              return False
+
+          def cancels_in_progress(concurrency) -> bool:
+              if not isinstance(concurrency, dict):
+                  return False
+              group = concurrency.get("group")
+              if not isinstance(group, str) or not group.strip():
+                  return False
+              cip = concurrency.get("cancel-in-progress")
+              if cip is True:
+                  return True
+              if isinstance(cip, str) and EXPR_OPEN in cip and cip.strip().lower() != "false":
+                  return True
+              return False
+
+          def is_pinned_uses(uses: str) -> bool:
+              ref_str = uses.strip()
+              if ref_str.startswith("./"):
+                  return True
+              if ref_str.startswith("docker://"):
+                  return bool(DOCKER_DIGEST_RE.match(ref_str))
+              if "@" not in ref_str:
+                  return False
+              _, ref = ref_str.rsplit("@", 1)
+              return bool(SHA40_RE.match(ref))
+
+          def job_has_cache(job_cfg: dict) -> bool:
+              steps = job_cfg.get("steps")
+              if not isinstance(steps, list):
+                  return False
+              for step in steps:
+                  if not isinstance(step, dict):
+                      continue
+                  uses = step.get("uses")
+                  with_cfg = step.get("with") if isinstance(step.get("with"), dict) else {}
+                  if isinstance(uses, str):
+                      if CACHE_ACTION_RE.search(uses):
+                          if with_cfg.get("cache") is not False and str(with_cfg.get("cache", "")).lower() != "false":
+                              return True
+                  cache_val = with_cfg.get("cache")
+                  if cache_val not in (None, False, "") and str(cache_val).lower() != "false":
+                      return True
+                  if with_cfg.get("cache-from"):
+                      return True
+              return False
+
+          def compile_job_name_matcher(job_id: str, job_cfg: dict) -> re.Pattern:
+              raw_name = job_cfg.get("name")
+              if not isinstance(raw_name, str) or not raw_name.strip():
+                  return re.compile(rf"^{re.escape(job_id)}(?: \(.*\))?$")
+              parts = re.split(r"\$\{\{.*?\}\}", raw_name.strip())
+              pattern = ".+".join(re.escape(p) for p in parts)
+              return re.compile(rf"^{pattern}(?: \(.*\))?$")
+
+          def parse_iso(ts: str | None) -> dt.datetime | None:
+              if not ts or not isinstance(ts, str):
+                  return None
+              return dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+          def percentile_95(values: list[float]) -> float:
+              ordered = sorted(values)
+              idx = min(len(ordered) - 1, max(0, math.ceil(0.95 * len(ordered)) - 1))
+              return ordered[idx]
+
+          def gh_api_json(endpoint: str) -> dict:
+              proc = subprocess.run(
+                  ["gh", "api", "-H", "Accept: application/vnd.github+json", endpoint],
+                  check=True,
+                  capture_output=True,
+                  text=True,
+              )
+              return json.loads(proc.stdout)
+
+          workflow_paths = sorted(
+              set(glob.glob(".github/workflows/*.yaml") + glob.glob(".github/workflows/*.yml"))
+          )
+
+          items: list[dict] = []
+          uncached_by_wf: dict[str, list[dict]] = {}
+
+          for wf_raw in workflow_paths:
+              wf_path = wf_raw.replace("\\", "/")
+              if not valid_rel_path(wf_path):
+                  continue
+              with open(wf_path, encoding="utf-8") as fh:
+                  doc = yaml.load(fh, Loader=LineLoader)
+              if not isinstance(doc, dict):
+                  continue
+
+              triggers = doc.get("on") if "on" in doc else doc.get(True)
+              trigger_line = key_line(doc, "on", key_line(doc, True, 1))
+              jobs = doc.get("jobs")
+              if not isinstance(jobs, dict):
+                  continue
+
+              runner_jobs = [
+                  (str(jid), jcfg)
+                  for jid, jcfg in jobs.items()
+                  if isinstance(jcfg, dict) and "uses" not in jcfg
+              ]
+
+              no_timeout: list[tuple[str, int]] = []
+              for jid, jcfg in runner_jobs:
+                  if "timeout-minutes" not in jcfg:
+                      no_timeout.append((jid, key_line(jobs, jid, 1)))
+              if no_timeout:
+                  first_job, first_line = no_timeout[0]
+                  names = ", ".join(j for j, _ in no_timeout)
+                  items.append(
+                      {
+                          "id": safe_id(f"ci:{wf_path}:missing-timeout"),
+                          "file": wf_path,
+                          "line": first_line,
+                          "symbol": clamp_utf8(first_job, 256),
+                          "summary": clamp_utf8(
+                              f"{wf_path} has {len(no_timeout)} job(s) without timeout-minutes ({names}), "
+                              f"risking 360-minute hung runners.",
+                              400,
+                          ),
+                          "evidence": clamp_utf8(
+                              f"Jobs missing timeout-minutes in {wf_path}: {names} "
+                              f"(first at line {first_line}). GitHub Actions defaults unset jobs to 360 minutes.",
+                              512,
+                          ),
+                          "fixHint": clamp_utf8(
+                              f"Propose adding an explicit timeout-minutes bound (for example 10-30 minutes) "
+                              f"to each runner job ({names}) in {wf_path}.",
+                              400,
+                          ),
+                      }
+                  )
+
+              if has_pull_request_trigger(triggers):
+                  top_ok = cancels_in_progress(doc.get("concurrency"))
+                  jobs_ok = bool(runner_jobs) and all(
+                      cancels_in_progress(jcfg.get("concurrency")) for _, jcfg in runner_jobs
+                  )
+                  if not (top_ok or jobs_ok):
+                      conc_line = key_line(doc, "concurrency", trigger_line)
+                      items.append(
+                          {
+                              "id": safe_id(f"ci:{wf_path}:missing-concurrency"),
+                              "file": wf_path,
+                              "line": conc_line,
+                              "symbol": "concurrency",
+                              "summary": clamp_utf8(
+                                  f"pull_request workflow {wf_path} does not cancel superseded runs via "
+                                  f"concurrency.cancel-in-progress.",
+                                  400,
+                              ),
+                              "evidence": clamp_utf8(
+                                  f"{wf_path} triggers on pull_request (line {trigger_line}) without a "
+                                  f"top-level or all-jobs concurrency group setting cancel-in-progress.",
+                                  512,
+                              ),
+                              "fixHint": clamp_utf8(
+                                  f"Propose a top-level concurrency block keyed by workflow and PR/ref with "
+                                  f"cancel-in-progress enabled for pull_request events in {wf_path}.",
+                                  400,
+                              ),
+                          }
+                      )
+
+              unpinned: list[tuple[str, str, int]] = []
+              for jid, jcfg in jobs.items():
+                  if not isinstance(jcfg, dict):
+                      continue
+                  j_uses = jcfg.get("uses")
+                  if isinstance(j_uses, str) and not is_pinned_uses(j_uses):
+                      unpinned.append((str(jid), j_uses.strip(), key_line(jcfg, "uses", key_line(jobs, jid, 1))))
+                  steps = jcfg.get("steps")
+                  if not isinstance(steps, list):
+                      continue
+                  for step in steps:
+                      if not isinstance(step, dict):
+                          continue
+                      s_uses = step.get("uses")
+                      if isinstance(s_uses, str) and not is_pinned_uses(s_uses):
+                          unpinned.append((str(jid), s_uses.strip(), key_line(step, "uses", key_line(jobs, jid, 1))))
+              if unpinned:
+                  first_job, first_uses, first_line = unpinned[0]
+                  refs = ", ".join(dict.fromkeys(u for _, u, _ in unpinned))
+                  items.append(
+                      {
+                          "id": safe_id(f"ci:{wf_path}:unpinned-action"),
+                          "file": wf_path,
+                          "line": first_line,
+                          "symbol": clamp_utf8(first_job, 256),
+                          "summary": clamp_utf8(
+                              f"{wf_path} has {len(unpinned)} unpinned uses: reference(s) ({refs}) "
+                              f"not pinned to a 40-hex commit SHA.",
+                              400,
+                          ),
+                          "evidence": clamp_utf8(
+                              f"Unpinned uses: references in {wf_path} (first at line {first_line} in job "
+                              f"{first_job}): {refs}.",
+                              512,
+                          ),
+                          "fixHint": clamp_utf8(
+                              f"Propose pinning each external uses: reference in {wf_path} to its immutable "
+                              f"40-character commit SHA with a trailing version comment.",
+                              400,
+                          ),
+                      }
+                  )
+
+              wf_uncached = []
+              for jid, jcfg in runner_jobs:
+                  if not job_has_cache(jcfg):
+                      wf_uncached.append(
+                          {
+                              "job_id": jid,
+                              "line": key_line(jobs, jid, 1),
+                              "matcher": compile_job_name_matcher(jid, jcfg),
+                              "durations": [],
+                          }
+                      )
+              if wf_uncached:
+                  uncached_by_wf[wf_path] = wf_uncached
+
+          if uncached_by_wf and repo and not skip_gh_api:
+              since_iso = (
+                  dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=lookback_days)
+              ).strftime("%Y-%m-%dT%H:%M:%SZ")
+              runs_ep = (
+                  f"repos/{repo}/actions/runs?branch={default_branch}"
+                  f"&status=completed&created=%3E%3D{since_iso}&per_page=100"
+              )
+              runs_data = gh_api_json(runs_ep)
+              inspected = 0
+              for run in runs_data.get("workflow_runs") or []:
+                  if inspected >= max_runs:
+                      break
+                  wf_path = str(run.get("path") or "").lstrip("/")
+                  targets = uncached_by_wf.get(wf_path)
+                  if not targets:
+                      continue
+                  run_id = run.get("id")
+                  if not run_id:
+                      continue
+                  inspected += 1
+                  jobs_data = gh_api_json(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")
+                  for rjob in jobs_data.get("jobs") or []:
+                      if rjob.get("status") != "completed":
+                          continue
+                      if rjob.get("conclusion") in ("cancelled", "skipped"):
+                          continue
+                      started = parse_iso(rjob.get("started_at"))
+                      completed = parse_iso(rjob.get("completed_at"))
+                      if not started or not completed or completed < started:
+                          continue
+                      dur = (completed - started).total_seconds()
+                      rname = str(rjob.get("name") or "")
+                      for target in targets:
+                          if target["matcher"].match(rname):
+                              target["durations"].append(dur)
+
+              for wf_path in sorted(uncached_by_wf.keys()):
+                  slow_jobs = []
+                  for target in uncached_by_wf[wf_path]:
+                      if not target["durations"]:
+                          continue
+                      p95 = percentile_95(target["durations"])
+                      if p95 > slow_p95_sec:
+                          slow_jobs.append((p95, target["job_id"], target["line"], len(target["durations"])))
+                  if not slow_jobs:
+                      continue
+                  slow_jobs.sort(reverse=True)
+                  top_p95, top_job, top_line, _ = slow_jobs[0]
+                  detail = ", ".join(
+                      f"{jid} (p95 {p95 / 60.0:.1f}m across {cnt} run(s))"
+                      for p95, jid, _, cnt in slow_jobs
+                  )
+                  items.append(
+                      {
+                          "id": safe_id(f"ci:{wf_path}:slow-uncached-job"),
+                          "file": wf_path,
+                          "line": top_line,
+                          "symbol": clamp_utf8(top_job, 256),
+                          "summary": clamp_utf8(
+                              f"{wf_path} has {len(slow_jobs)} slow uncached job(s) over "
+                              f"{slow_p95_sec / 60.0:.0f}m p95 on {default_branch}: {detail}.",
+                              400,
+                          ),
+                          "evidence": clamp_utf8(
+                              f"Over the last {lookback_days} days on {default_branch}, gh api job timings "
+                              f"exceeded {slow_p95_sec:.0f}s p95 without cache setup: {detail}.",
+                              512,
+                          ),
+                          "fixHint": clamp_utf8(
+                              f"Propose read-only cache restoration (written on {default_branch}, restored on PRs) "
+                              f"or job sharding for {top_job} in {wf_path}.",
+                              400,
+                          ),
+                      }
+                  )
+
+          doc = {"v": 1, "items": items}
+          payload = json.dumps(doc, indent=2) + "\n"
+          if len(payload.encode("utf-8")) > (1 << 20):
+              raise SystemExit("findings.json exceeds 1 MiB cap")
+          with open(out_path, "w", encoding="utf-8") as fh:
+              fh.write(payload)
+          print(f"wrote {len(items)} CI audit findings to {out_path}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings
+          path: findings.json
+          if-no-files-found: error
+          retention-days: 30

@@ -18,10 +18,16 @@ upkeep budget, probe) before it becomes a task charged to `system:upkeep`.
 
 ## Turn routines on {#turn-on}
 
-1. **The catalog.** The umbrella chart renders seven catalog `Routine` objects (`dead-links`,
-   `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`) with
-   `routines.catalog.enabled: true`, the default. They are inert until a repository binds one.
-   `routines.catalog.exclude` leaves out a name you keep as your own `Routine`.
+1. **The catalog.** The umbrella chart renders eleven catalog `Routine` objects (`dead-links`,
+   `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`,
+   `ci-optimize`, `tests-coverage-gaps`, `codegen-drift`, `vuln-triage`) with
+   `routines.catalog.enabled: true`, the default. They are inert until a repository binds one;
+   `ci-optimize` runs in `mode: propose` (a read-only triager opening a proposal issue, because
+   agents never hold `workflows: write`). Turnkey `actions-findings` probe workflows live in
+   [`examples/probes/`](https://github.com/Smana/maku/tree/main/examples/probes)
+   (`deadcode-go.yaml`, `flaky-tests-junit.yaml`, `coverage-gaps.yaml`, `ci-audit.yaml`,
+   `codegen-drift.yaml`, `vuln-triage.yaml`). `routines.catalog.exclude` leaves out a name you keep
+   as your own `Routine`.
 2. **The budget.** Routines spend from their own day, `budgets.upkeepDailyUSD`. Unset, it is
    the smaller of $10 and a quarter of `factoryDailyUSD`; `0` turns routine spend off. A routine
    task's own ceiling is $2 unless the `Routine` or the binding sets `maxCostUSD`.

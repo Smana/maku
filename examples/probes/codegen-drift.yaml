@@ -1,0 +1,199 @@
+# SPDX-License-Identifier: Apache-2.0
+# Reference actions-findings probe for the catalog `codegen-drift` routine.
+#
+# Copy this file to `.github/workflows/codegen-drift.yaml` on your default branch (`main`), set
+# `GENERATE_CMD` to your repository's deterministic generator(s), and bind `codegen-drift` under
+# `Repository.spec.routines[]` with `probeWorkflow: codegen-drift.yaml`.
+#
+# The job runs on a daily schedule (and on maintainer `workflow_dispatch`), executes `GENERATE_CMD`
+# with read-only repository permissions, inspects `git status --porcelain=v1 -z -uall`, and uploads
+# a `v: 1` `findings.json` artifact named `findings` with one item per drifted file (`codegen:<file>`).
+# If the generator itself crashes, the job fails rather than uploading a misleading empty report.
+
+name: Codegen drift probe
+
+on:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Detect codegen drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # Uncomment if your generators are pinned in mise.toml (keep cache disabled on probe runs):
+      # - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3.6.3
+      #   with:
+      #     cache: false
+
+      - name: Run generators and emit findings.json
+        env:
+          # Customize for your repository's deterministic code, schema, or chart generators:
+          #   GENERATE_CMD: "task crd:gen"
+          #   GENERATE_CMD: "helm-docs"
+          #   GENERATE_CMD: "buf generate"
+          #   GENERATE_CMD: "task crd:gen && go mod tidy"
+          GENERATE_CMD: "go mod tidy && go generate ./..."
+          OUT_FILE: findings.json
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          bash -e -o pipefail -c "$GENERATE_CMD"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import posixpath
+          import re
+          import subprocess
+
+          MAX_DOC_BYTES = 950_000
+          MAX_ID_BYTES = 160
+          MAX_FILE_BYTES = 512
+          MAX_SUMMARY_BYTES = 400
+          MAX_EVIDENCE_BYTES = 512
+          MAX_FIX_HINT_BYTES = 400
+
+          gen_cmd = os.environ["GENERATE_CMD"].strip()
+          out_file = os.environ.get("OUT_FILE", "findings.json")
+
+          def clip_utf8(text: str, limit: int) -> str:
+              cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", text)
+              cleaned = re.sub(r"\s+", " ", cleaned).strip()
+              raw = cleaned.encode("utf-8")
+              if len(raw) <= limit:
+                  return cleaned
+              suffix = b"..."
+              cut = raw[: max(0, limit - len(suffix))]
+              while cut and (cut[-1] & 0xC0) == 0x80:
+                  cut = cut[:-1]
+              try:
+                  head = cut.decode("utf-8")
+              except UnicodeDecodeError:
+                  head = cut.decode("utf-8", errors="ignore")
+              return head.rstrip() + "..."
+
+          def valid_rel_path(p: str) -> bool:
+              if not p or p.startswith("/") or "\\" in p or "\x00" in p:
+                  return False
+              if any(ord(ch) < 32 or ord(ch) == 127 for ch in p):
+                  return False
+              if len(p.encode("utf-8")) > MAX_FILE_BYTES:
+                  return False
+              norm = posixpath.normpath(p)
+              return norm == p and norm not in (".", "..") and not norm.startswith("../")
+
+          def make_id(path: str) -> str:
+              safe = re.sub(r"[^A-Za-z0-9._:/-]", "_", path)
+              candidate = f"codegen:{safe}"
+              if 1 <= len(candidate) <= MAX_ID_BYTES:
+                  return candidate
+              digest = hashlib.sha256(path.encode("utf-8")).hexdigest()[:12]
+              keep = MAX_ID_BYTES - len("codegen::") - len(digest)
+              return f"codegen:{safe[:keep]}:{digest}"
+
+          def diff_evidence(xy: str, path: str) -> str:
+              code = xy.strip() or "M"
+              if "?" in xy:
+                  size = os.path.getsize(path) if os.path.isfile(path) else 0
+                  return clip_utf8(
+                      f"git status {code}: untracked generated file ({size} bytes) produced by `{gen_cmd}`",
+                      MAX_EVIDENCE_BYTES,
+                  )
+              stat = subprocess.run(
+                  ["git", "diff", "--numstat", "HEAD", "--", path],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              ).stdout.strip()
+              hunk = subprocess.run(
+                  ["git", "diff", "--unified=0", "--no-color", "HEAD", "--", path],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              ).stdout.splitlines()
+              preview = [
+                  ln for ln in hunk
+                  if ln.startswith(("@@", "+", "-")) and not ln.startswith(("+++", "---"))
+              ][:4]
+              parts = [f"git status {code}"]
+              if stat:
+                  parts_cols = stat.split("\t")
+                  if len(parts_cols) >= 2:
+                      parts.append(f"(+{parts_cols[0]}/-{parts_cols[1]} lines)")
+              if preview:
+                  parts.append(" ".join(preview))
+              return clip_utf8(" ".join(parts), MAX_EVIDENCE_BYTES)
+
+          proc = subprocess.run(
+              ["git", "status", "--porcelain=v1", "-z", "-uall"],
+              capture_output=True,
+              check=True,
+          )
+          tokens = proc.stdout.split(b"\x00")
+          drifted: dict[str, str] = {}
+          idx = 0
+          while idx < len(tokens):
+              rec = tokens[idx]
+              idx += 1
+              if not rec:
+                  continue
+              xy = rec[:2].decode("utf-8", errors="replace")
+              try:
+                  rel = rec[3:].decode("utf-8")
+              except UnicodeDecodeError:
+                  if xy[:1] in ("R", "C") and idx < len(tokens):
+                      idx += 1
+                  continue
+              if xy[:1] in ("R", "C") and idx < len(tokens):
+                  idx += 1
+              rel = posixpath.normpath(rel) if rel else ""
+              if rel == out_file or not valid_rel_path(rel):
+                  continue
+              drifted[rel] = xy
+
+          items = []
+          for rel in sorted(drifted):
+              xy = drifted[rel]
+              if "?" in xy:
+                  summary = f"Generated file {rel} is missing from git after running `{gen_cmd}`."
+              elif "D" in xy:
+                  summary = f"Tracked generated file {rel} was removed by `{gen_cmd}`."
+              else:
+                  summary = f"Generated file {rel} is out of date with `{gen_cmd}`."
+              item = {
+                  "id": make_id(rel),
+                  "file": rel,
+                  "summary": clip_utf8(summary, MAX_SUMMARY_BYTES),
+                  "evidence": diff_evidence(xy, rel),
+                  "fixHint": clip_utf8(
+                      f"Run `{gen_cmd}`, stage the updated {rel}, and verify repository checks pass with a clean working tree.",
+                      MAX_FIX_HINT_BYTES,
+                  ),
+              }
+              trial = json.dumps({"v": 1, "items": [*items, item]}, indent=2)
+              if len(trial.encode("utf-8")) > MAX_DOC_BYTES:
+                  break
+              items.append(item)
+
+          with open(out_file, "w", encoding="utf-8") as fh:
+              json.dump({"v": 1, "items": items}, fh, indent=2)
+              fh.write("\n")
+          print(f"wrote {len(items)} codegen-drift finding(s) to {out_file}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings
+          path: findings.json
+          if-no-files-found: error
+          retention-days: 30

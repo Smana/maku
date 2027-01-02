@@ -107,7 +107,7 @@ Each binding's own state, on `Repository.status.routines[]`: `accepted`, `reason
 
 ## The starter catalog
 
-The umbrella chart ships seven `Routine`s labelled `maku.ogenki.io/catalog: "true"`
+The umbrella chart ships eleven `Routine`s labelled `maku.ogenki.io/catalog: "true"`
 (`routines.catalog.enabled`; leave one out with `routines.catalog.exclude`). They do nothing until
 a repository binds them.
 
@@ -120,6 +120,12 @@ a repository binds them.
 | `flaky-tests` | Stabilizes tests CI reports as flaky more than once |
 | `dup-unifier` | Consolidates small, high-confidence duplicated helpers |
 | `kb-gaps` | Drafts one knowledge-base entry for the oldest open knowledge-gap issue RunLore filed |
+| `ci-optimize` | Proposes safe CI speedups for slow workflows or jobs flagged by CI findings (bind in `mode: propose`: runs a read-only triager, as agents never hold `workflows: write`) |
+| `tests-coverage-gaps` | Adds focused unit or regression tests for uncovered functions reported by CI findings |
+| `codegen-drift` | Regenerates drifted generated files reported by CI findings |
+| `vuln-triage` | Remediates a single call-graph-reachable vulnerability reported by CI findings |
+
+Turnkey `actions-findings` reference probe workflows live in [`examples/probes/`](https://github.com/Smana/maku/tree/main/examples/probes) (`deadcode-go.yaml`, `flaky-tests-junit.yaml`, `coverage-gaps.yaml`, `ci-audit.yaml`, `codegen-drift.yaml`, `vuln-triage.yaml`).
 
 ## Editing from the web UI
 

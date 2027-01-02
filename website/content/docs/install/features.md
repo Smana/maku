@@ -60,9 +60,9 @@ files, before you commit.
 
 | Capability | Turn it on | Default | Also needs |
 |---|---|---|---|
-| Upkeep routines (scheduled and on `on:` triggers) | `routines.catalog.enabled` ships seven starter `Routine`s; **Repository** `spec.routines[]` binds one | catalog on, every routine inert until bound | ([upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}})) |
+| Upkeep routines (scheduled and on `on:` triggers) | `routines.catalog.enabled` ships eleven starter `Routine`s; **Repository** `spec.routines[]` binds one | catalog on, every routine inert until bound | ([upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}})) |
 | Editing routine bindings from the web | `maku-factory.config.routines.uiWrite: true` | off | not for GitOps-managed repositories: the preflight warns `ui_write_gitops_managed` |
-| The merge policy catalog (`docs-links`, `deps-patch`, `docs`) | `mergePolicies.catalog.enabled` | on, each policy in shadow until promoted | ([merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}})) |
+| The merge policy catalog (`docs-links`, `deps-patch`, `deps-minor`, `docs`, `observability-rules`) | `mergePolicies.catalog.enabled` | on, each policy in shadow until promoted | ([merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}})) |
 
 ## Observability
 

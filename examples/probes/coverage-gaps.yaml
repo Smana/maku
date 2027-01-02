@@ -1,0 +1,257 @@
+# SPDX-License-Identifier: Apache-2.0
+# A coverage-gaps probe for Maku's `actions-findings` upkeep routines. Copy this file to
+# .github/workflows/coverage-gaps.yaml on your default branch, then bind the `coverage-gaps`
+# Routine on your Repository:
+#
+#   routines:
+#     - name: coverage-gaps
+#       mode: draft
+#       cron: "30 4 * * 1"
+#       probeWorkflow: coverage-gaps.yaml
+#
+# How it works:
+#  - Runs `go test -coverprofile` across TEST_PKGS and extracts per-function statement coverage
+#    via `go tool cover -func`.
+#  - Intersects functions below MIN_COVERAGE (default 50.0%) with Go files modified on the default
+#    branch in the last 30 days (`git log --since='30 days ago' --name-only`), skipping `*_test.go`
+#    and generated files (`zz_generated*` or `// Code generated ... DO NOT EDIT.`).
+#  - Sorts candidates by lowest coverage first, then highest 30-day commit churn, and writes a
+#    strict v1 `findings.json` (`id: "cov:<file>:<symbol>"`) uploaded as the `findings` artifact
+#    read by Maku's `actions-findings` probe (`internal/factory/upkeep/findings.go`).
+#  - Holds read-only `contents: read` permissions and zero secrets beyond checkout. To satisfy
+#    `requireConsecutive: 2` without waiting two weekly ticks, a maintainer can trigger two runs
+#    on `main` via `workflow_dispatch`.
+
+name: Coverage gaps probe
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Coverage gaps probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Measure coverage on recently changed Go files
+        env:
+          GOTOOLCHAIN: auto
+          TEST_PKGS: ./...
+          MIN_COVERAGE: "50.0"
+          CHURN_SINCE: "30 days ago"
+          MAX_ITEMS: "50"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          read -ra pkgs <<< "$TEST_PKGS"
+          go list -f '{{.ImportPath}}	{{.Dir}}' "${pkgs[@]}" > "$RUNNER_TEMP/pkgs.tsv"
+          go test -coverprofile="$RUNNER_TEMP/coverage.out" "${pkgs[@]}"
+          go tool cover -func="$RUNNER_TEMP/coverage.out" > "$RUNNER_TEMP/cover-func.txt"
+          git log --since="$CHURN_SINCE" --name-only --pretty=format: -- '*.go' > "$RUNNER_TEMP/churn.txt"
+
+          python3 - "$RUNNER_TEMP" findings.json <<'PY'
+          import hashlib
+          import json
+          import os
+          import posixpath
+          import re
+          import sys
+
+          tmp_dir, out_path = sys.argv[1], sys.argv[2]
+          repo_root = os.path.realpath(os.getcwd())
+          min_cov = float(os.environ.get("MIN_COVERAGE", "50.0"))
+          max_items = int(os.environ.get("MAX_ITEMS", "50"))
+
+          ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,160}$")
+          COVER_LINE_RE = re.compile(r"^(.+):(\d+):\s+(\S+)\s+(\d+(?:\.\d+)?)%$")
+          METHOD_DECL_RE = re.compile(
+              r"^\s*func\s*\(\s*(?:[A-Za-z_]\w*\s+)?\*?([A-Za-z_]\w*)(?:\[.*\])?\s*\)\s*([A-Za-z_]\w*)"
+          )
+          GENERATED_RE = re.compile(r"^// Code generated .* DO NOT EDIT\.$", re.MULTILINE)
+
+          def clamp_utf8(text: str, limit: int) -> str:
+              raw = text.encode("utf-8")
+              if len(raw) <= limit:
+                  return text
+              trimmed = raw[: max(0, limit - 3)].decode("utf-8", errors="ignore").rstrip()
+              return trimmed + "..."
+
+          def safe_id(raw_id: str) -> str:
+              cleaned = re.sub(r"[^A-Za-z0-9._:/-]", "_", raw_id)
+              if len(cleaned.encode("utf-8")) > 160:
+                  digest = hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:12]
+                  cleaned = f"{cleaned[:147]}:{digest}"
+              if not ID_RE.match(cleaned):
+                  raise ValueError(f"invalid finding id: {cleaned!r}")
+              return cleaned
+
+          def valid_rel_path(path: str) -> bool:
+              if not path or len(path.encode("utf-8")) > 512:
+                  return False
+              if path.startswith("/") or "\\" in path or "\x00" in path:
+                  return False
+              if any(ord(ch) < 32 or ord(ch) == 127 for ch in path):
+                  return False
+              norm = posixpath.normpath(path)
+              return norm == path and norm not in (".", "..") and not norm.startswith("../")
+
+          pkg_to_rel: dict[str, str] = {}
+          with open(os.path.join(tmp_dir, "pkgs.tsv"), encoding="utf-8") as fh:
+              for raw in fh:
+                  line = raw.rstrip("\n")
+                  if not line or "\t" not in line:
+                      continue
+                  imp, abs_dir = line.split("\t", 1)
+                  rel_dir = os.path.relpath(os.path.realpath(abs_dir), repo_root).replace(os.sep, "/")
+                  pkg_to_rel[imp] = "" if rel_dir == "." else rel_dir
+
+          sorted_pkgs = sorted(pkg_to_rel.keys(), key=len, reverse=True)
+
+          def resolve_repo_file(import_file: str) -> str | None:
+              for imp in sorted_pkgs:
+                  prefix = imp + "/"
+                  if import_file.startswith(prefix):
+                      tail = import_file[len(prefix):]
+                      rel_dir = pkg_to_rel[imp]
+                      rel = f"{rel_dir}/{tail}" if rel_dir else tail
+                      return rel if valid_rel_path(rel) else None
+              if valid_rel_path(import_file) and os.path.isfile(import_file):
+                  return import_file
+              return None
+
+          churn: dict[str, int] = {}
+          with open(os.path.join(tmp_dir, "churn.txt"), encoding="utf-8") as fh:
+              for raw in fh:
+                  rel = raw.strip().replace("\\", "/")
+                  if not rel or not valid_rel_path(rel):
+                      continue
+                  base = posixpath.basename(rel)
+                  if base.endswith("_test.go") or base.startswith("zz_generated"):
+                      continue
+                  if not os.path.isfile(rel):
+                      continue
+                  churn[rel] = churn.get(rel, 0) + 1
+
+          file_cache: dict[str, list[str] | None] = {}
+
+          def load_non_generated_lines(rel_file: str) -> list[str] | None:
+              if rel_file in file_cache:
+                  return file_cache[rel_file]
+              try:
+                  with open(rel_file, encoding="utf-8") as fh:
+                      content = fh.read()
+              except OSError:
+                  file_cache[rel_file] = None
+                  return None
+              header = "\n".join(content.splitlines()[:10])
+              if GENERATED_RE.search(header):
+                  file_cache[rel_file] = None
+                  return None
+              lines = content.splitlines()
+              file_cache[rel_file] = lines
+              return lines
+
+          def resolve_symbol(lines: list[str], line_no: int, fallback: str) -> str:
+              if 1 <= line_no <= len(lines):
+                  m = METHOD_DECL_RE.match(lines[line_no - 1])
+                  if m:
+                      return f"{m.group(1)}.{m.group(2)}"
+              return fallback
+
+          candidates_by_id: dict[str, dict] = {}
+          with open(os.path.join(tmp_dir, "cover-func.txt"), encoding="utf-8") as fh:
+              for raw in fh:
+                  line = raw.strip()
+                  if not line or line.startswith("total:"):
+                      continue
+                  m = COVER_LINE_RE.match(line)
+                  if not m:
+                      continue
+                  imp_file, line_s, func_name, pct_s = m.groups()
+                  pct = float(pct_s)
+                  if pct >= min_cov:
+                      continue
+                  rel_file = resolve_repo_file(imp_file)
+                  if not rel_file or rel_file not in churn:
+                      continue
+                  base = posixpath.basename(rel_file)
+                  if base.endswith("_test.go") or base.startswith("zz_generated"):
+                      continue
+                  lines = load_non_generated_lines(rel_file)
+                  if lines is None:
+                      continue
+                  line_no = int(line_s)
+                  symbol = clamp_utf8(resolve_symbol(lines, line_no, func_name), 256)
+                  fid = safe_id(f"cov:{rel_file}:{symbol}")
+                  prev = candidates_by_id.get(fid)
+                  if prev is not None and prev["pct"] <= pct:
+                      continue
+                  candidates_by_id[fid] = {
+                      "id": fid,
+                      "file": rel_file,
+                      "line": line_no,
+                      "symbol": symbol,
+                      "pct": pct,
+                      "churn": churn[rel_file],
+                  }
+
+          ranked = sorted(
+              candidates_by_id.values(),
+              key=lambda c: (c["pct"], -c["churn"], c["file"], c["line"]),
+          )[:max_items]
+
+          items = []
+          for c in ranked:
+              test_file = c["file"][:-3] + "_test.go"
+              commits = c["churn"]
+              commit_word = "commit" if commits == 1 else "commits"
+              items.append(
+                  {
+                      "id": c["id"],
+                      "file": c["file"],
+                      "line": c["line"],
+                      "symbol": c["symbol"],
+                      "summary": clamp_utf8(
+                          f"{c['symbol']} in {c['file']} has {c['pct']:.1f}% statement coverage "
+                          f"({commits} {commit_word} in the last 30 days).",
+                          400,
+                      ),
+                      "evidence": clamp_utf8(
+                          f"go tool cover reported {c['pct']:.1f}% statement coverage "
+                          f"(below {min_cov:.1f}% threshold); git log counted {commits} {commit_word} "
+                          f"touching {c['file']} in the last 30 days.",
+                          512,
+                      ),
+                      "fixHint": clamp_utf8(
+                          f"Add focused table-driven unit tests in {test_file} exercising {c['symbol']} "
+                          f"branches and error paths without weakening existing assertions.",
+                          400,
+                      ),
+                  }
+              )
+
+          doc = {"v": 1, "items": items}
+          payload = json.dumps(doc, indent=2) + "\n"
+          if len(payload.encode("utf-8")) > (1 << 20):
+              raise SystemExit("findings.json exceeds 1 MiB cap")
+          with open(out_path, "w", encoding="utf-8") as fh:
+              fh.write(payload)
+          print(f"wrote {len(items)} coverage-gap findings to {out_path}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings
+          path: findings.json
+          if-no-files-found: error
+          retention-days: 30

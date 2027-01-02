@@ -275,7 +275,7 @@ func Upgrade(file []byte) ([]byte, error) {
 // isCatalogPolicy reports whether name is one of the shipped catalog policies (MR2, MR9).
 func isCatalogPolicy(name string) bool {
 	switch name {
-	case "docs", "docs-links", "deps-patch", "revert":
+	case "docs", "docs-links", "deps-patch", "deps-minor", "observability-rules", "revert":
 		return true
 	}
 	return false

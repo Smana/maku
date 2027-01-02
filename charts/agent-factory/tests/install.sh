@@ -529,9 +529,9 @@ reasons=$(kubectl -n "$NS" get pods -l app.kubernetes.io/name=agent-factory -o j
 ! grep -qE 'CreateContainerConfigError|ContainerCannotRun|InvalidImageName|ErrImage' <<<"$reasons" ||
   die "the factory failed before it started (a mount or the image)"
 
-step "the merge policy catalog: three labelled MergePolicies admitted; a platform's own of a catalog name fails the render"
+step "the merge policy catalog: five labelled MergePolicies admitted; a platform's own of a catalog name fails the render"
 n=$(kubectl -n "$NS" get mergepolicies -l maku.ogenki.io/catalog=true -o name | wc -l)
-[[ $n == 3 ]] || die "the API server holds $n catalog MergePolicies, want 3"
+[[ $n == 5 ]] || die "the API server holds $n catalog MergePolicies, want 5"
 # A platform's own MergePolicy/docs: the installed one with its catalog label removed. The render
 # reads it (lookup) and fails naming it, before any apply; listed in exclude, the render passes.
 kubectl -n "$NS" label mergepolicy docs maku.ogenki.io/catalog- >/dev/null
@@ -542,7 +542,7 @@ grep -qF 'MergePolicy docs exists and is not the catalog'"'"'s: add it to mergeP
 helm template af charts/agent-factory -n "$NS" "${values[@]}" --dry-run=server --set-json 'mergePolicies.catalog.exclude=["docs"]' >/dev/null ||
   die "the render with docs excluded fails"
 kubectl -n "$NS" label mergepolicy docs maku.ogenki.io/catalog=true >/dev/null
-echo "ok: four catalog policies; MergePolicy docs not the catalog's fails the render, and passes once excluded"
+echo "ok: five catalog policies; MergePolicy docs not the catalog's fails the render, and passes once excluded"
 
 step "per-run tokens (v4 D10): the factory writes run token Secrets and reads none; a run waits for its own"
 # The dummy App never mints, and the factory never passes start-up: the Roles, the admission policy

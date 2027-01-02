@@ -15,7 +15,7 @@ only the ownership fence in `.github/maku.yaml` (`factory: <name>`). No `MergePo
 manifest and no `.policy.yml` rule is needed (`maku/merge-gate` is the gate status by default):
 
 1. Every served `Repository` automatically evaluates [the catalog](#the-catalog) (`docs-links`,
-   `deps-patch`, `docs`) in `shadow`.
+   `deps-patch`, `deps-minor`, `docs`, `observability-rules`) in `shadow`.
 2. On every agent pull request, the gate evaluates the diff against all candidate policies
    ([selection from the diff](#selection-from-the-diff)) and writes a `shadow_would_arm` record for
    each shadow policy that holds, regardless of any issue label.
@@ -51,7 +51,9 @@ bound, since no binding supplies one:
 |---|---|---|---|
 | `docs-links` | Link targets in Markdown, nothing else, 20 lines | `diffShape: links-only` | `low` (5) |
 | `deps-patch` | Renovate patch updates after their release age (`renovate/stability-days`): adopted from `renovate[bot]` on `renovate/` branches, 3 files, 10 lines, 2 a day | `diffShape: semver-patch` | `low` (5) |
+| `deps-minor` | Renovate minor updates after their release age (`renovate/stability-days`): adopted from `renovate[bot]` on `renovate/` branches, 3 files, 10 lines, 2 a day (shadow only until paired with a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}}), `proof: rendered`) | `diffShape: semver-minor` | `low` (5) |
 | `docs` | Prose in Markdown files (`^.+\.mdx?$`), 5 files, 100 lines, 2 a day | `allowedFiles` | `standard` (20) |
+| `observability-rules` | Alerting and recording rule updates (`^observability/.+\.ya?ml$`), 3 files, 40 lines, 2 a day, backed by a human-approved plan and red-at-base rule tests | `allowedFiles`, `requires: [plan, tests, review]` | `standard` (20) |
 
 ```yaml
 kind: MergePolicy
@@ -77,6 +79,19 @@ spec:
   evidence: low
 ---
 kind: MergePolicy
+metadata: {name: deps-minor}
+spec:
+  description: "Renovate minor updates, after their release age (shadow only; add a rendered proof to go live)."
+  author: {adopt: {logins: ["renovate[bot]"], branches: ['^renovate/']}}
+  diffShape: semver-minor
+  modifyOnly: true
+  maxPatchFiles: 3
+  maxModifiedLines: 10
+  releaseAgeCheck: renovate/stability-days
+  maxPerDay: 2
+  evidence: low
+---
+kind: MergePolicy
 metadata: {name: docs}
 spec:
   description: Prose in Markdown files, small changes.
@@ -84,6 +99,17 @@ spec:
   maxPatchFiles: 5
   maxModifiedLines: 100
   maxPerDay: 2
+  evidence: standard
+---
+kind: MergePolicy
+metadata: {name: observability-rules}
+spec:
+  description: Alerting and recording rule updates backed by an approved plan and tests.
+  allowedFiles: ['^observability/.+\.ya?ml$']
+  maxPatchFiles: 3
+  maxModifiedLines: 40
+  maxPerDay: 2
+  requires: [plan, tests, review]
   evidence: standard
 ```
 
@@ -124,6 +150,14 @@ file holds once `renovate/stability-days` passes. A move to `1.5.0` does not: `c
 In shadow the record reads `decision=shadow:shadow_would_arm … signal=semver-patch:ok`. A maintainer
 who merges it unchanged makes it an agreed decision: 5 promote the policy.
 
+**`deps-minor`.** Renovate's `renovate/foo-1.x` branch moving `version: 1.4.2` to `1.5.0` holds in
+`shadow` once `renovate/stability-days` passes (`signal=semver-minor:ok`). Because a `live`
+`semver-minor` policy requires a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}})
+(`proof: {kind: rendered, allow: versions}`), the shipped catalog policy stays in `shadow` so every
+repository collects evidence out of the box; to take minor updates `live`, disable `deps-minor` and
+bind a proof-backed policy with `proofCheck` and `proofWorkflow`
+([`examples/merge-policies/deps-minor-rendered.yaml`](https://github.com/Smana/maku/blob/main/examples/merge-policies/deps-minor-rendered.yaml)).
+
 **`docs`.** An agent's rewording of two paragraphs in `README.md` (18 lines) holds once a reviewer
 approves. Six changed files do not: `patch_too_large`, "6 files changed, limit 5".
 
@@ -132,6 +166,15 @@ approves. Six changed files do not: `patch_too_large`, "6 files changed, limit 5
 
 The record reads `… signal=none`: nothing judged the meaning. Twenty agreed decisions promote it.
 Once it is live, Maku still [asks a maintainer about one merge in five](#the-audit).
+
+**`observability-rules`.** An agent updating alerting or recording rules under
+`observability/alerts/api.yaml` and adding their rule tests (at most 3 files and 40 lines, 2 a day)
+holds only when a person approved the plan (`plan`), the tester stage established red-at-base rule
+tests that pass on the head (`tests`, requiring `tests.paths` and `merge.contractCheck`), and the
+built-in reviewer approved the commit (`review`), recording `signal=contract:ok` (`requires: [plan,
+tests, review]`, 20 agreed decisions; see
+[`examples/merge-policies/observability-rules.yaml`](https://github.com/Smana/maku/blob/main/examples/merge-policies/observability-rules.yaml)).
+Missing `plan`, `tests`, or `review` refuses `required_stage_missing`.
 
 #### Which link moves need a reviewer {#link-moves}
 
@@ -215,7 +258,7 @@ inherits the guardrail's daily cap.
 
 | Default | Value |
 |---|---|
-| Zero-binding `Repository` | Evaluates all three catalog policies in `shadow` |
+| Zero-binding `Repository` | Evaluates all five catalog policies in `shadow` |
 | Selection | Strictest `live` policy whose conditions hold on the diff |
 | Guardrails when unset | `^\.github/`, `^\.policy\.yml$`, `^CODEOWNERS$`; `10` files, `300` lines, `5` per day |
 | Promotion minimum | `5` agreed decisions (`evidence: low`) or `20` (`standard`), plus one drill per repository |
@@ -229,7 +272,7 @@ inherits the guardrail's daily cap.
 | Term | Meaning | Code |
 |---|---|---|
 | Policy | A `MergePolicy` object: one bounded merge rule, named by the object. What it may say is in [policies and bindings](#policies-and-bindings) | `config.PolicySpec` |
-| Catalog | The three `MergePolicy` objects (`docs-links`, `deps-patch`, `docs`) shipped by the `agent-factory` chart and evaluated in `shadow` by every served `Repository` unless bound otherwise | `internal/factory/resources/bindings.go` |
+| Catalog | The five `MergePolicy` objects (`docs-links`, `deps-patch`, `deps-minor`, `docs`, `observability-rules`) shipped by the `agent-factory` chart and evaluated in `shadow` by every served `Repository` unless bound otherwise | `internal/factory/resources/bindings.go` |
 | Binding | One entry of `mergePolicies` (on a `Repository` or in `.github/maku.yaml`): a policy's name, its `mode` (`live`, `shadow`, `disabled`), and this repository's narrowing parameters | `config.Binding` |
 | Repository policy | The `mergePolicies` bindings of `.github/maku.yaml` on the default branch. A file with `factory:` alone is the ownership fence and binds no policy | `internal/factory/mergepolicy/policy.go` |
 | Central config | `Factory` and config-file settings: `workflows`, `mergeDefaults`, `mergeGuardrails`, `policyManagement.stage`, and per repository `classAuthority`, maintainers, `merge`, `workflow`, `schedules`, budgets | `internal/factory/config/mergepolicy.go` |
@@ -651,11 +694,14 @@ mergePolicies:
     protectedFiles: ['^infrastructure/base/crossplane/configuration-core/']
 ```
 
-Minor updates get a policy of their own, `deps-minor`: the same author, `diffShape: semver-minor`,
-`modifyOnly`, the same caps and release age, no daily cap of its own. A binding in `mode: live` is
-refused until the policy has a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}}):
-without one it collects evidence and never merges. `deps-patch` needs one to go `live` too, where the
-`Repository` sets `merge.fluxSource`.
+Minor updates ship in the catalog as `deps-minor`: the same author, `diffShape: semver-minor`,
+`modifyOnly`, the same file/line caps, `maxPerDay: 2`, `evidence: low`, and release age. A binding in
+`mode: live` is refused until the policy declares a
+[rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}}) (`proof: {kind: rendered,
+allow: versions}`): without one `deps-minor` collects shadow evidence and never merges (to go `live`,
+disable `deps-minor` and bind a proof-backed policy such as
+[`examples/merge-policies/deps-minor-rendered.yaml`](https://github.com/Smana/maku/blob/main/examples/merge-policies/deps-minor-rendered.yaml)).
+`deps-patch` needs one to go `live` too, where the `Repository` sets `merge.fluxSource`.
 
 <!-- check: repository -->
 ```yaml
