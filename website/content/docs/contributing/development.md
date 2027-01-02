@@ -6,8 +6,8 @@ diataxis: reference
 ---
 
 **[CONTRIBUTING.md](https://github.com/Smana/maku/blob/main/CONTRIBUTING.md) is the workflow** (prerequisites, `task check`, commits,
-migrations, releases) and **[AGENTS.md](https://github.com/Smana/maku/blob/main/AGENTS.md) is the coding standard** (conventions, the
-package map, test rules, security rules). This page adds only what those two leave out: how the store
+migrations, releases) and **[AGENTS.md](https://github.com/Smana/maku/blob/main/AGENTS.md) is the coding standard** (conventions, test
+rules, security rules), and [Code layout]({{< relref "/docs/reference/components.md#code-layout" >}}) the package map. This page adds only what those two leave out: how the store
 test harness mirrors the cluster, and the checks around a migration.
 
 ## The store test harness
