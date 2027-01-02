@@ -337,7 +337,7 @@ spec:
       sizeLimit: 2Gi
     name: home
   - emptyDir:
-      sizeLimit: 2Gi
+      sizeLimit: 6Gi
     name: tmp
   - emptyDir:
       medium: Memory
