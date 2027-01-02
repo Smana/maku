@@ -5,6 +5,8 @@ package runctl
 import (
 	"testing"
 
+	"k8s.io/apimachinery/pkg/api/resource"
+
 	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/factory/runs"
 )
@@ -55,6 +57,32 @@ func TestPodCarriesTheBindingCap(t *testing.T) {
 				if env[k] != v {
 					t.Fatalf("%s = %q, want %q", k, env[k], v)
 				}
+			}
+		})
+	}
+}
+
+func TestPodEmptyDirSizeLimits(t *testing.T) {
+	p := Pod(run("run-abcdefgh"), testConfig(t), testModel, "abcdefgh")
+	got := map[string]resource.Quantity{}
+	for _, v := range p.Spec.Volumes {
+		if v.EmptyDir != nil && v.EmptyDir.SizeLimit != nil {
+			got[v.Name] = *v.EmptyDir.SizeLimit
+		}
+	}
+	for name, want := range map[string]string{
+		"workspace": "10Gi",
+		"home":      "2Gi",
+		"tmp":       "6Gi",
+		"git-cache": "1Mi",
+	} {
+		t.Run(name, func(t *testing.T) {
+			q, ok := got[name]
+			if !ok {
+				t.Fatalf("emptyDir volume %q missing or has no sizeLimit", name)
+			}
+			if wantQ := resource.MustParse(want); !q.Equal(wantQ) {
+				t.Fatalf("emptyDir %q sizeLimit = %s, want %s", name, q.String(), wantQ.String())
 			}
 		})
 	}

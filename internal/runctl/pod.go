@@ -336,7 +336,7 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 		modelVolumeSource(r, c, deadline, &mode),
 		{Name: "github", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: c.GitSecretFor(r), DefaultMode: &mode,
 			Items: []corev1.KeyToPath{{Key: "token", Path: "token"}}}}},
-		emptyDir("workspace", size.scratch, false), emptyDir("home", "2Gi", false), emptyDir("tmp", "2Gi", false),
+		emptyDir("workspace", size.scratch, false), emptyDir("home", "2Gi", false), emptyDir("tmp", "6Gi", false),
 		emptyDir("git-cache", "1Mi", true),
 	}
 	var inits []corev1.Container
