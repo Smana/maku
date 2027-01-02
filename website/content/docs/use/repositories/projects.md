@@ -74,6 +74,8 @@ Do not put it on the umbrella: the factory removes it there.
 
 ## 4. Follow it, and decide what comes next
 
+{{< themed-img light="/images/web-ui/project-detail-1280-light.png" dark="/images/web-ui/project-detail-1280-dark.png" width="1280" height="886" alt="A cross-repository project page: progress and budget bar, Pause project button, a Needs you pull request card, and step-ordered issue cards across two repositories." >}}
+
 On the project's page ([web UI]({{< relref "/docs/use/interfaces/web-ui.md#projects" >}})):
 
 - The first line gives the progress (finished members over those you see) and what is spent of the

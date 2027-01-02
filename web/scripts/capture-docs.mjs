@@ -67,6 +67,19 @@ async function pickRoom(page, kind) {
   return (want ?? all[0]).id;
 }
 
+// Project pick: first open project (preferring one spanning multiple repositories or with open work).
+async function pickProject(page) {
+  const list = await page.evaluate(async () => {
+    const r = await fetch("/api/projects");
+    if (!r.ok) throw new Error(`GET /api/projects: ${r.status}`);
+    return r.json();
+  });
+  const open = list.filter((p) => p.state === "open");
+  const want = open.find((p) => (p.repositories ?? 0) > 1) ?? open[0] ?? list[0];
+  if (!want) throw new Error("GET /api/projects: no projects available");
+  return want.id;
+}
+
 // The terminal setup names this install: its address and ids stay out of a public picture. The page may
 // redraw the text at any time, so they are replaced right before the shot and looked for right after it.
 const example = (page) => page.evaluate((origin) => {
@@ -136,6 +149,8 @@ const shots = [
   } },
   { name: "suggestions-1280", path: "/policies/Smana/cloud-native-ref?tab=suggestions", view: desktop, full: true, wait: 4000 },
   { name: "settings-env-1280", path: "/system", view: desktop },
+  { name: "workflows-1280", path: "/workflows", view: desktop, full: true },
+  { name: "project-detail-1280", project: true, view: desktop, full: true },
 ];
 
 const only = new Set(process.argv.slice(2));
@@ -152,7 +167,7 @@ try {
       await ctx.addInitScript((t) => localStorage.setItem("app-wizard:theme", t), theme);
       const page = await ctx.newPage();
       if (!s.path) await page.goto(base + "/", { waitUntil: "networkidle" });
-      const path = s.path ?? `/r/${await pickRoom(page, s.room)}`;
+      const path = s.path ?? (s.project ? `/projects/${await pickProject(page)}` : `/r/${await pickRoom(page, s.room)}`);
       await page.goto(base + path, { waitUntil: "networkidle" });
       await settle(page, s.wait ?? 1500);
       if (s.before) await s.before(page);

@@ -21,7 +21,7 @@ Schemas, guardrails and worked recipes: [Merge policies reference]({{< relref "/
 
 Open **Repositories** (`/policies`) in the web UI, or run `maku policy list --repository owner/name`, to see every bound policy, its mode, conditions, and shadow evidence.
 
-{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1672" alt="The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before a promotion." >}}
+{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1748" alt="The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before a promotion." >}}
 
 Open a repository for each policy's track record and promotion blockers; **Approval memory** saves rules for paths that always need approval ([how]({{< relref "/docs/use/automation/policies-pages.md#approval-memory" >}})).
 
@@ -122,3 +122,4 @@ decision comments. For `docs-links` bound live with a holdout, under the reposit
 
 - [Merge policies reference]({{< relref "/docs/reference/merge-policies.md" >}}): catalog definitions, field tiers, worked examples, repository binding recipes, CLI simulation/promotion workflows, decision reasons, rollback, and troubleshooting.
 - [The merge gate]({{< relref "/docs/concepts/factory.md#the-merge-gate" >}}): fixed base, decision records, adopted classes, and post-merge monitoring.
+- Worked YAML manifests in [`examples/merge-policies/`](https://github.com/Smana/maku/tree/main/examples/merge-policies): scoped docs, `deps-minor` with a rendered proof, `observability-rules`, and a factory config.

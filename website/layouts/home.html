@@ -26,11 +26,11 @@
             <div class="maku-chrome" aria-hidden="true">
               <span class="maku-chrome-glyph">&gt;_</span>
               <span class="maku-chrome-title">Maku in 90 seconds</span>
-              <span class="maku-chrome-meta">1:25 · with sound &amp; captions</span>
+              <span class="maku-chrome-meta">1:28 · with sound &amp; captions</span>
             </div>
-            <video controls playsinline preload="metadata" poster="{{ "media/maku-overview-poster.jpg" | relURL }}" width="1920" height="1080" aria-label="Maku overview video (1:25, with narration and burned-in English captions): handing off a fix from a coding agent, Slack or a GitHub issue, or a whole project, to agents in Kubernetes sandboxes, following runs live in a shared room or in Slack, steering them, shaping the workflow, keeping budget, network, and merge controls outside the sandbox, promoting merge policies from shadow to live in Git, and trying Maku locally with task demo">
+            <video controls playsinline preload="metadata" poster="{{ "media/maku-overview-poster.jpg" | relURL }}" width="1920" height="1080" aria-label="Maku overview video (1:28, with narration and burned-in English captions): handing off a fix from a coding agent, Slack or a GitHub issue, or a whole project, to agents in Kubernetes sandboxes, following runs live in a shared room or in Slack, steering them, shaping the workflow, keeping budget, network, and merge controls outside the sandbox, promoting merge policies from shadow to live in Git, and trying Maku locally with task demo">
               <source src="{{ "media/maku-overview.mp4" | relURL }}" type="video/mp4" />
-              <a href="{{ "media/maku-overview.mp4" | relURL }}">Download the overview video (MP4, 1:25)</a>
+              <a href="{{ "media/maku-overview.mp4" | relURL }}">Download the overview video (MP4, 1:28)</a>
             </video>
           </div>
         </div>
@@ -102,8 +102,8 @@
           <div class="maku-ledger-item">
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v10H8l-4 4V6z"/><path d="M9 10h6"/><path d="M9 13h4"/></svg>
             <div>
-              <h3>Hand work over from your coding agent</h3>
-              <p>Connect Claude Code, Codex, OpenCode, Cursor, Copilot, or Gemini once with <code>maku setup</code> to hand off tasks, answer questions, and check progress without leaving your editor. You can also start work from Slack, the Web UI, or a GitHub label—always with your approval before anything runs.</p>
+              <h3>Coding-agent handoff &amp; multi-repo projects</h3>
+              <p>Connect Claude Code, Codex, OpenCode, Cursor, Copilot, or Gemini once with <code>maku setup</code> to hand off single tasks or multi-repo projects without leaving your editor. Run linked <a href="{{ "docs/use/repositories/projects/" | relURL }}">Projects</a> with Start, Pause, and Stop controls, step order, inter-repo release waits, and a shared plan approval page—or start work from Slack, the Web UI, or a GitHub label.</p>
               <a href="{{ "docs/use/interfaces/coding-agents/" | relURL }}">Coding agents &amp; MCP →</a>
             </div>
           </div>
@@ -111,8 +111,8 @@
           <div class="maku-ledger-item">
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
             <div>
-              <h3>Focused diffs, verified checks, live steering</h3>
-              <p>Tasks aim for the smallest change, run your repository's declared checks in every workflow before handoff, and flag unasked edits, missing tests, and where to look first on both the pull request and the room card. Every run streams into an append-only, PostgreSQL-audited room where you can steer live, approve gated commands from the raw diff, or fork from any event.</p>
+              <h3>Ordered workflows, verified checks &amp; live steering</h3>
+              <p>Choose each repository's default workflow in <code>.github/maku.yaml</code>, inspect ordered stage flows on <a href="{{ "docs/reference/web-ui-settings/#workflows-page" | relURL }}"><code>/workflows</code></a>, and test changes with a try-before-you-apply cost estimate and YAML copy. Tasks aim for focused diffs, run declared sandbox checks before handoff, and stream into append-only, PostgreSQL-audited rooms where you can steer live, approve gated commands, or fork from any event.</p>
               <a href="{{ "docs/use/workflow/following-and-steering/" | relURL }}">Following &amp; steering →</a>
             </div>
           </div>
@@ -121,7 +121,7 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
             <div>
               <h3>Scheduled upkeep routines</h3>
-              <p>Turn recurring maintenance—broken links, red Renovate updates, doc drift, dead code, flaky tests, and duplicated helpers—into routines triggered on a schedule or by a red default branch or alert. Each runs inside an open-PR limit, an isolated daily budget, and a yield breaker so noise stops itself.</p>
+              <p>Turn recurring maintenance into routines from the 11-routine catalog and 6 turnkey reference probes—covering broken links, red Renovate updates, doc drift, dead code, flaky tests, duplicated helpers, coverage gaps, CI speedups, codegen drift, and vuln triage—triggered on a schedule or by a red default branch or alert. Each runs inside an open-PR limit, an isolated daily budget, and a yield breaker so noise stops itself.</p>
               <a href="{{ "docs/use/automation/upkeep-routines/" | relURL }}">Upkeep routines →</a>
             </div>
           </div>
@@ -138,6 +138,10 @@
 
         <p class="maku-ledger-note">
           <span class="maku-ledger-note-label">Also built in:</span>
+          <a href="{{ "docs/reference/web-ui-settings/#workflows-page" | relURL }}">Workflows page</a>
+          <span aria-hidden="true">·</span>
+          <a href="{{ "docs/use/repositories/projects/" | relURL }}">Multi-repo projects</a>
+          <span aria-hidden="true">·</span>
           <a href="{{ "docs/install/observability/" | relURL }}">Observability &amp; tracing</a>
           <span aria-hidden="true">·</span>
           <a href="{{ "docs/install/cluster-tools/" | relURL }}">Read-only cluster tools</a>
@@ -165,6 +169,8 @@
         <div class="maku-tabs" role="tablist" aria-label="Maku Web UI views">
           <button type="button" class="maku-tab" role="tab" id="tab-rooms" aria-controls="panel-rooms" aria-selected="true">Room list</button>
           <button type="button" class="maku-tab" role="tab" id="tab-room" aria-controls="panel-room" aria-selected="false" tabindex="-1">Live room</button>
+          <button type="button" class="maku-tab" role="tab" id="tab-projects" aria-controls="panel-projects" aria-selected="false" tabindex="-1">Projects</button>
+          <button type="button" class="maku-tab" role="tab" id="tab-workflows" aria-controls="panel-workflows" aria-selected="false" tabindex="-1">Workflows</button>
           <button type="button" class="maku-tab" role="tab" id="tab-suggestions" aria-controls="panel-suggestions" aria-selected="false" tabindex="-1">Suggestions</button>
           <button type="button" class="maku-tab" role="tab" id="tab-policies" aria-controls="panel-policies" aria-selected="false" tabindex="-1">Merge policies</button>
           <button type="button" class="maku-tab" role="tab" id="tab-routines" aria-controls="panel-routines" aria-selected="false" tabindex="-1">Upkeep routines</button>
@@ -192,6 +198,28 @@
           </div>
         </div>
 
+        <div class="maku-panel" role="tabpanel" id="panel-projects" aria-labelledby="tab-projects" hidden>
+          <figure class="maku-shot">
+            <img class="maku-shot-light" src="{{ "images/web-ui/project-detail-1280-light.png" | relURL }}" alt="Maku in Day theme. A cross-repository project page: progress and budget bar, Pause project button, a Needs you pull request card, and step-ordered issue cards across two repositories." width="1280" height="886" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/project-detail-1280-dark.png" | relURL }}" alt="Maku in Night theme. A cross-repository project page: progress and budget bar, Pause project button, a Needs you pull request card, and step-ordered issue cards across two repositories." width="1280" height="886" loading="lazy" decoding="async" />
+          </figure>
+          <div class="maku-panel-bar">
+            <span>Follow linked issues across repositories step by step with one budget cap, inter-repo release waits, and Start, Pause, or Stop controls.</span>
+            <a href="{{ "docs/use/repositories/projects/" | relURL }}">Multi-repo projects →</a>
+          </div>
+        </div>
+
+        <div class="maku-panel" role="tabpanel" id="panel-workflows" aria-labelledby="tab-workflows" hidden>
+          <figure class="maku-shot">
+            <img class="maku-shot-light" src="{{ "images/web-ui/workflows-1280-light.png" | relURL }}" alt="Maku in Day theme. The Workflows page: quick, standard, careful and thorough workflows with numbered stage flow cards, custom settings badges, dollar ceilings and step-up links." width="1280" height="1450" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/workflows-1280-dark.png" | relURL }}" alt="Maku in Night theme. The Workflows page: quick, standard, careful and thorough workflows with numbered stage flow cards, custom settings badges, dollar ceilings and step-up links." width="1280" height="1450" loading="lazy" decoding="async" />
+          </figure>
+          <div class="maku-panel-bar">
+            <span>Inspect every workflow's ordered stages, custom platform settings, and step-up paths—and test stage changes with a cost estimate before copying YAML.</span>
+            <a href="{{ "docs/reference/web-ui-settings/#workflows-page" | relURL }}">The Workflows page →</a>
+          </div>
+        </div>
+
         <div class="maku-panel" role="tabpanel" id="panel-suggestions" aria-labelledby="tab-suggestions" hidden>
           <figure class="maku-shot">
             <img class="maku-shot-light" src="{{ "images/web-ui/suggestions-1280-light.png" | relURL }}" alt="Maku in Day theme. The Suggestions tab for one repository: repeated-problem fixes, setup checks, skill suggestions, and upkeep routines, each with an action or Dismiss button." width="1280" height="916" loading="lazy" decoding="async" />
@@ -216,8 +244,8 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-routines" aria-labelledby="tab-routines" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/routines-overview-1280-light.png" | relURL }}" alt="Maku in Day theme. The Routines page: one row per active routine with its repository, mode, last and next check, 14-day outcomes and an Actions menu." width="1280" height="839" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-overview-1280-dark.png" | relURL }}" alt="Maku in Night theme. The Routines page: one row per active routine with its repository, mode, last and next check, 14-day outcomes and an Actions menu." width="1280" height="839" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/routines-overview-1280-light.png" | relURL }}" alt="Maku in Day theme. The Routines page: one row per active routine with its repository, mode, last and next check, 14-day outcomes and an Actions menu." width="1280" height="1138" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-overview-1280-dark.png" | relURL }}" alt="Maku in Night theme. The Routines page: one row per active routine with its repository, mode, last and next check, 14-day outcomes and an Actions menu." width="1280" height="1138" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Inspect active routines, browse starter and custom <code>Routine</code> definitions, and run across propose, draft, or PR modes with yield breakers and an isolated upkeep budget.</span>

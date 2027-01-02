@@ -105,7 +105,7 @@ on it; internal-class rooms are excluded ([the outcome line]({{< relref "/docs/u
 Anyone who can read the repository sees the tab; opening a skill shows its `SKILL.md`, files,
 loaded runs and stop history.
 
-{{< themed-img light="/images/web-ui/skill-detail-1280-light.png" dark="/images/web-ui/skill-detail-1280-dark.png" width="1280" height="1126" alt="A skill's page: its rendered SKILL.md beside its offered and loaded counts and the runs that loaded it." >}}
+{{< themed-img light="/images/web-ui/skill-detail-1280-light.png" dark="/images/web-ui/skill-detail-1280-dark.png" width="1280" height="1162" alt="A skill's page: its rendered SKILL.md beside its offered and loaded counts and the runs that loaded it." >}}
 
 To stop a skill, choose **Stop** and enter a reason (up to 500 bytes, redacted before storage).
 Only repository writers can stop or resume a skill. Immediately, no run — including runs already in

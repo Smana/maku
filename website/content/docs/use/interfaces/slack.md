@@ -54,12 +54,12 @@ plus a short thread of milestones and pause cards. Channel `feedMode` controls w
 - `off`: Slack-filed threads only.
 
 **Calm threads and Team sync.** Filed threads stay silent on plain replies. With Team sync on
-(default when `feedMode` is not `off`), replies from linked teammates mirror silently into the
-room's **Team** panel, and **Team** comments from the Web UI mirror back into the thread. An
-unlinked teammate gets one private ephemeral nudge to run `@maku link`. When private chat access is
-off, non-public tasks post a restricted stub (room link only) and never mirror comments. See
-[Work as a team]({{< relref "/docs/use/work-as-a-team.md#slack-sync" >}}) for the full multiplayer
-workflow and broker sync requirements.
+(default when `feedMode` is not `off`), linked teammates' replies mirror silently into **Team**, and
+**Team** comments mirror back with verified `@login` pings rewritten to `<@U...>`. In unbound or DM
+rooms, `@mentions` open a 1:1 DM thread (with **Mute**) whose replies mirror back to **Team**.
+Unlinked teammates get one ephemeral `@maku link` nudge. Without private chat access (Lock 3),
+private rooms post only a restricted stub (and stub DM) and never mirror comments. See
+[Work as a team]({{< relref "/docs/use/work-as-a-team.md#slack-sync" >}}) for the full workflow.
 
 Mention `@maku` inside a filed thread to read the task:
 
@@ -120,8 +120,9 @@ Answered at once, with no model, in a DM (or by DM when mentioned in a channel):
 | `project <id\|owner/repo#N>` | Current Project card for that project |
 | `help` | What the App understands |
 
-The **Home** tab shows your link status, up to ten needs, and up to ten open rooms. An optional
-team feed posts one read-only line per DM-filed task in a shared channel without quoting your DM.
+The **Home** tab shows your link status, up to ten needs, up to ten open rooms, and up to five open
+projects. An optional team feed posts one read-only line per DM-filed task in a shared channel
+without quoting your DM.
 
 When a task you started from Slack goes badly, the App may ask you **What went wrong?** in a private
 message, at most once a day. **Stop asking** turns that off. A channel can also get a weekly line
