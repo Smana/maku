@@ -43,8 +43,17 @@ type OpenCodeHarness struct {
 	hc         *http.Client
 	maxBody    int64
 
-	mu       sync.Mutex
-	password string
+	mu            sync.Mutex
+	password      string
+	orderedSID    string
+	entries       []openCodeOrderEntry
+	seenIDs       map[string]bool
+	seenMalformed int
+}
+
+type openCodeOrderEntry struct {
+	id           string
+	malformedIdx int // >= 0 for Malformed events; -1 for keyed events
 }
 
 var _ HarnessAPI = (*OpenCodeHarness)(nil)
@@ -327,6 +336,68 @@ func (o *OpenCodeHarness) fetchAllEvents(ctx context.Context, sid string) ([]Raw
 	return all, nil
 }
 
+// canonicalize projects OpenCode's mutable message snapshot onto a per-session
+// append-only order. OpenCode mutates assistant messages in place while
+// streaming and executing tools, so new normalized events (such as tool calls
+// or observations) can appear before a previously observed ID in all.
+// Recording each event's first-seen position keeps cursors monotonic across
+// polls without retaining raw payloads.
+func (o *OpenCodeHarness) canonicalize(sid string, all []RawEvent) []RawEvent {
+	byID := make(map[string]RawEvent, len(all))
+	var malformed []RawEvent
+	for _, e := range all {
+		if e.Malformed {
+			malformed = append(malformed, e)
+			continue
+		}
+		if _, dup := byID[e.ID]; !dup {
+			byID[e.ID] = e
+		}
+	}
+
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.orderedSID != sid {
+		o.orderedSID = sid
+		o.entries = nil
+		o.seenIDs = make(map[string]bool, len(byID))
+		o.seenMalformed = 0
+	} else if o.seenIDs == nil {
+		o.seenIDs = make(map[string]bool, len(byID))
+	}
+
+	malIdx := 0
+	for _, e := range all {
+		if e.Malformed {
+			if malIdx >= o.seenMalformed {
+				o.entries = append(o.entries, openCodeOrderEntry{malformedIdx: malIdx})
+				o.seenMalformed = malIdx + 1
+			}
+			malIdx++
+			continue
+		}
+		if o.seenIDs[e.ID] {
+			continue
+		}
+		o.seenIDs[e.ID] = true
+		o.entries = append(o.entries, openCodeOrderEntry{id: e.ID, malformedIdx: -1})
+	}
+
+	ordered := make([]RawEvent, 0, len(o.entries))
+	for _, entry := range o.entries {
+		if entry.malformedIdx >= 0 {
+			if entry.malformedIdx < len(malformed) {
+				ordered = append(ordered, malformed[entry.malformedIdx])
+			}
+			continue
+		}
+		if e, ok := byID[entry.id]; ok {
+			ordered = append(ordered, e)
+		}
+	}
+	return ordered
+}
+
 // Next returns the normalized events after c.
 func (o *OpenCodeHarness) Next(ctx context.Context, c Cursor) ([]RawEvent, Cursor, error) {
 	evs, next, _, err := o.next(ctx, c)
@@ -342,6 +413,7 @@ func (o *OpenCodeHarness) next(ctx context.Context, c Cursor) ([]RawEvent, Curso
 	if err != nil {
 		return nil, c, false, err
 	}
+	all = o.canonicalize(sid, all)
 
 	start := 0
 	if c.LastID != "" {
@@ -410,6 +482,7 @@ func (o *OpenCodeHarness) skip(ctx context.Context, n int64, take func(RawEvent)
 	if err != nil {
 		return Cursor{}, err
 	}
+	all = o.canonicalize(sid, all)
 	var c Cursor
 	seen := map[string]bool{}
 	for _, e := range all {

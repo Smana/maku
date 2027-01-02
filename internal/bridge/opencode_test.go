@@ -440,3 +440,314 @@ func TestOpenCodeStatusFuncSuppliesSessionPasswordAndTerminal(t *testing.T) {
 		t.Fatalf("Conversation when terminal = %+v, %v", c, err)
 	}
 }
+
+func TestOpenCodeToolAddedAfterStreamingTextIsNotDropped(t *testing.T) {
+	ctx := bounded(t)
+	f := &fakeOpenCodeServer{
+		sessionID: "ses_stream1",
+		password:  "pw-stream1",
+		active:    true,
+		messages: []json.RawMessage{
+			json.RawMessage(`{"id":"m1","type":"assistant","content":[{"type":"text","text":"Let me check that."}]}`),
+		},
+	}
+	srv := f.start(t)
+	sf, pf, tf := setupOpenCodeFiles(t, f.sessionID, f.password)
+	h := NewOpenCodeHarnessWithFiles(srv.URL, sf, pf, tf)
+
+	// Poll 1: streaming assistant text arrives before the tool call is added.
+	evs, cur, err := h.Next(ctx, Cursor{})
+	if err != nil || !slices.Equal(ids(evs), []string{"m1:assistant"}) || cur != (Cursor{LastID: "m1:assistant", Count: 1}) {
+		t.Fatalf("poll 1 = %v %+v %v, want [m1:assistant] Count=1", ids(evs), cur, err)
+	}
+
+	// Poll 2: OpenCode mutates m1 in place, adding a running shell tool c1.
+	// normalizeOpenCodeAssistant places m1:tool:c1:call before m1:assistant, so
+	// slicing after c.LastID without canonical ordering would permanently drop it.
+	f.mu.Lock()
+	f.messages[0] = json.RawMessage(`{"id":"m1","type":"assistant","content":[
+		{"type":"text","text":"Let me check that."},
+		{"type":"tool","id":"c1","name":"shell","state":{"status":"running","input":{"command":"git status"}}}
+	]}`)
+	f.mu.Unlock()
+
+	evs, next, err := h.Next(ctx, cur)
+	if err != nil || !slices.Equal(ids(evs), []string{"m1:tool:c1:call"}) || next != (Cursor{LastID: "m1:tool:c1:call", Count: 2}) {
+		t.Fatalf("poll 2 = %v %+v %v, want [m1:tool:c1:call] Count=2", ids(evs), next, err)
+	}
+	// Idle poll returns nothing and holds cursor.
+	again, still, err := h.Next(ctx, next)
+	if err != nil || len(again) != 0 || still != next {
+		t.Fatalf("idle poll = %v %+v %v", ids(again), still, err)
+	}
+}
+
+func TestOpenCodeToolResultAfterAssistantTextAndParallelTools(t *testing.T) {
+	t.Run("text and tool completes in place", func(t *testing.T) {
+		ctx := bounded(t)
+		f := &fakeOpenCodeServer{
+			sessionID: "ses_obs1",
+			password:  "pw-obs1",
+			active:    true,
+			messages: []json.RawMessage{
+				json.RawMessage(`{"id":"m1","type":"assistant","content":[
+					{"type":"tool","id":"c1","name":"shell","state":{"status":"running","input":{"command":"ls"}}},
+					{"type":"text","text":"Running ls."}
+				]}`),
+			},
+		}
+		srv := f.start(t)
+		sf, pf, tf := setupOpenCodeFiles(t, f.sessionID, f.password)
+		h := NewOpenCodeHarnessWithFiles(srv.URL, sf, pf, tf)
+
+		evs, cur, err := h.Next(ctx, Cursor{})
+		if err != nil || !slices.Equal(ids(evs), []string{"m1:tool:c1:call", "m1:assistant"}) || cur.Count != 2 {
+			t.Fatalf("poll 1 = %v %+v %v", ids(evs), cur, err)
+		}
+
+		f.mu.Lock()
+		f.messages[0] = json.RawMessage(`{"id":"m1","type":"assistant","content":[
+			{"type":"tool","id":"c1","name":"shell","state":{"status":"completed","input":{"command":"ls"},"content":[{"type":"text","text":"ok"}]}},
+			{"type":"text","text":"Running ls."}
+		]}`)
+		f.mu.Unlock()
+
+		evs, next, err := h.Next(ctx, cur)
+		if err != nil || !slices.Equal(ids(evs), []string{"m1:tool:c1:obs"}) || next != (Cursor{LastID: "m1:tool:c1:obs", Count: 3}) {
+			t.Fatalf("poll 2 = %v %+v %v, want [m1:tool:c1:obs] Count=3", ids(evs), next, err)
+		}
+	})
+
+	t.Run("parallel tools c1 completes while c2 stays running", func(t *testing.T) {
+		ctx := bounded(t)
+		f := &fakeOpenCodeServer{
+			sessionID: "ses_obs2",
+			password:  "pw-obs2",
+			active:    true,
+			messages: []json.RawMessage{
+				json.RawMessage(`{"id":"m1","type":"assistant","content":[
+					{"type":"tool","id":"c1","name":"shell","state":{"status":"running","input":{"command":"cmd1"}}},
+					{"type":"tool","id":"c2","name":"shell","state":{"status":"running","input":{"command":"cmd2"}}}
+				]}`),
+			},
+		}
+		srv := f.start(t)
+		sf, pf, tf := setupOpenCodeFiles(t, f.sessionID, f.password)
+		h := NewOpenCodeHarnessWithFiles(srv.URL, sf, pf, tf)
+
+		evs, cur, err := h.Next(ctx, Cursor{})
+		if err != nil || !slices.Equal(ids(evs), []string{"m1:tool:c1:call", "m1:tool:c2:call"}) || cur.Count != 2 {
+			t.Fatalf("poll 1 = %v %+v %v", ids(evs), cur, err)
+		}
+
+		f.mu.Lock()
+		f.messages[0] = json.RawMessage(`{"id":"m1","type":"assistant","content":[
+			{"type":"tool","id":"c1","name":"shell","state":{"status":"completed","input":{"command":"cmd1"},"content":[{"type":"text","text":"out1"}]}},
+			{"type":"tool","id":"c2","name":"shell","state":{"status":"running","input":{"command":"cmd2"}}}
+		]}`)
+		f.mu.Unlock()
+
+		evs, next, err := h.Next(ctx, cur)
+		if err != nil || !slices.Equal(ids(evs), []string{"m1:tool:c1:obs"}) || next != (Cursor{LastID: "m1:tool:c1:obs", Count: 3}) {
+			t.Fatalf("poll 2 = %v %+v %v, want [m1:tool:c1:obs] Count=3", ids(evs), next, err)
+		}
+
+		f.mu.Lock()
+		f.messages[0] = json.RawMessage(`{"id":"m1","type":"assistant","content":[
+			{"type":"tool","id":"c1","name":"shell","state":{"status":"completed","input":{"command":"cmd1"},"content":[{"type":"text","text":"out1"}]}},
+			{"type":"tool","id":"c2","name":"shell","state":{"status":"completed","input":{"command":"cmd2"},"content":[{"type":"text","text":"out2"}]}}
+		]}`)
+		f.mu.Unlock()
+
+		evs, final, err := h.Next(ctx, next)
+		if err != nil || !slices.Equal(ids(evs), []string{"m1:tool:c2:obs"}) || final != (Cursor{LastID: "m1:tool:c2:obs", Count: 4}) {
+			t.Fatalf("poll 3 = %v %+v %v, want [m1:tool:c2:obs] Count=4", ids(evs), final, err)
+		}
+	})
+}
+
+func TestOpenCodeConfirmerSettlesToolAfterStreamingText(t *testing.T) {
+	f := &fakeOpenCodeServer{
+		sessionID: "ses_confirm1",
+		password:  "pw-confirm1",
+		active:    true,
+		messages: []json.RawMessage{
+			json.RawMessage(`{"id":"m1","type":"assistant","content":[{"type":"text","text":"Checking repo status."}]}`),
+		},
+	}
+	srv := f.start(t)
+	sf, pf, tf := setupOpenCodeFiles(t, f.sessionID, f.password)
+	fb := &fakeBroker{resume: wire.Resume{Approvals: wire.ApprovalPolicy{Profile: "attended"}}}
+	r := newRig(t, NewOpenCodeHarnessWithFiles(srv.URL, sf, pf, tf), fb)
+	c := confirming(r)
+
+	var (
+		rawMu   sync.Mutex
+		rawSeen []string
+	)
+	r.b.OnRaw = func(e RawEvent) {
+		rawMu.Lock()
+		rawSeen = append(rawSeen, e.ID)
+		rawMu.Unlock()
+		c.Observe(e)
+	}
+
+	ctx, stop := r.run(t)
+	eventually(ctx, t, "partial assistant text is mirrored", func() bool {
+		return len(fb.stored(wire.StreamEvents)) == 1
+	})
+
+	// Mutate m1 in place with a running shell tool and park OpenCode waiting for permission.
+	f.mu.Lock()
+	f.messages[0] = json.RawMessage(`{"id":"m1","type":"assistant","content":[
+		{"type":"text","text":"Checking repo status."},
+		{"type":"tool","id":"c1","name":"shell","state":{"status":"running","input":{"command":"git status"}}}
+	]}`)
+	f.permissions = []map[string]any{{"id": "perm_1", "action": "shell", "resources": []string{"git status"}}}
+	f.mu.Unlock()
+
+	eventually(ctx, t, "Confirmer answers the pending permission after observing m1:tool:c1:call", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.replies) == 1
+	})
+	stop()
+
+	rawMu.Lock()
+	seen := slices.Clone(rawSeen)
+	rawMu.Unlock()
+	if !slices.Contains(seen, "m1:tool:c1:call") {
+		t.Fatalf("OnRaw saw %v, want m1:tool:c1:call", seen)
+	}
+
+	f.mu.Lock()
+	replies := slices.Clone(f.replies)
+	f.mu.Unlock()
+	wantPath := "/api/session/" + f.sessionID + "/permission/perm_1/reply"
+	if len(replies) != 1 || replies[0]["path"] != wantPath || replies[0]["decision"] != "once" {
+		t.Fatalf("permission replies = %+v, want single 'once' reply to %s", replies, wantPath)
+	}
+	if !slices.ContainsFunc(fb.stored(wire.StreamEvents), func(it wire.Item) bool {
+		return it.Type == envelope.ToolCall && payloadHas(it, `"callId":"c1"`)
+	}) {
+		t.Fatalf("events = %+v, want tool_call c1 mirrored", fb.stored(wire.StreamEvents))
+	}
+}
+
+func TestOpenCodeBackpressureCursorAndAheadStayConsistent(t *testing.T) {
+	ctx := bounded(t)
+	f := &fakeOpenCodeServer{
+		sessionID: "ses_bp1",
+		password:  "pw-bp1",
+		active:    true,
+		messages: []json.RawMessage{
+			json.RawMessage(`{"id":"m0","type":"user","text":"run tests"}`),
+		},
+	}
+	srv := f.start(t)
+	sf, pf, tf := setupOpenCodeFiles(t, f.sessionID, f.password)
+	h := NewOpenCodeHarnessWithFiles(srv.URL, sf, pf, tf)
+
+	// Both cursors start past m0:user before backpressure begins.
+	evs, base, err := h.Next(ctx, Cursor{})
+	if err != nil || !slices.Equal(ids(evs), []string{"m0:user"}) {
+		t.Fatalf("base = %v %+v %v", ids(evs), base, err)
+	}
+	ahead, cursor := base, base
+	var aheadIDs []string
+
+	// Advance ahead across m1 mutating in place: text -> tool:call -> tool:obs.
+	stages := []json.RawMessage{
+		json.RawMessage(`{"id":"m1","type":"assistant","content":[{"type":"text","text":"Running tests."}]}`),
+		json.RawMessage(`{"id":"m1","type":"assistant","content":[
+			{"type":"text","text":"Running tests."},
+			{"type":"tool","id":"c1","name":"shell","state":{"status":"running","input":{"command":"go test ./..."}}}
+		]}`),
+		json.RawMessage(`{"id":"m1","type":"assistant","content":[
+			{"type":"text","text":"Running tests."},
+			{"type":"tool","id":"c1","name":"shell","state":{"status":"completed","input":{"command":"go test ./..."},"content":[{"type":"text","text":"PASS"}]}}
+		]}`),
+	}
+	for i, msg := range stages {
+		f.mu.Lock()
+		if len(f.messages) == 1 {
+			f.messages = append(f.messages, msg)
+		} else {
+			f.messages[1] = msg
+		}
+		f.mu.Unlock()
+
+		var got []RawEvent
+		got, ahead, err = h.Next(ctx, ahead)
+		if err != nil {
+			t.Fatalf("ahead stage %d: %v", i, err)
+		}
+		aheadIDs = append(aheadIDs, ids(got)...)
+	}
+
+	// Now advance the lagging cursor from before m1.
+	lagEvs, cursor, err := h.Next(ctx, cursor)
+	if err != nil {
+		t.Fatalf("lagging cursor Next: %v", err)
+	}
+	wantIDs := []string{"m1:assistant", "m1:tool:c1:call", "m1:tool:c1:obs"}
+	if !slices.Equal(aheadIDs, wantIDs) {
+		t.Fatalf("ahead IDs = %v, want %v", aheadIDs, wantIDs)
+	}
+	if !slices.Equal(ids(lagEvs), aheadIDs) || cursor != ahead {
+		t.Fatalf("lagging cursor saw %v (%+v), ahead saw %v (%+v)", ids(lagEvs), cursor, aheadIDs, ahead)
+	}
+}
+
+func TestOpenCodeCanonicalOrderPreservesMalformedAndSessionSwitch(t *testing.T) {
+	ctx := bounded(t)
+	f := &fakeOpenCodeServer{
+		sessionID: "ses_mal1",
+		password:  "pw-mal1",
+		active:    true,
+		messages: []json.RawMessage{
+			json.RawMessage(`{"id":"m1","type":"assistant","content":[{"type":"text","text":"hi"}]}`),
+			json.RawMessage(`{"type":"user","text":"missing id"}`),
+		},
+	}
+	srv := f.start(t)
+	sf, pf, tf := setupOpenCodeFiles(t, f.sessionID, f.password)
+	h := NewOpenCodeHarnessWithFiles(srv.URL, sf, pf, tf)
+
+	// Poll 1: keyed event followed by malformed event.
+	evs, cur, err := h.Next(ctx, Cursor{})
+	if err != nil || len(evs) != 2 || !evs[1].Malformed || cur != (Cursor{LastID: "m1:assistant", Count: 2, Unkeyed: 1}) {
+		t.Fatalf("poll 1 = %+v %+v %v", evs, cur, err)
+	}
+
+	// Poll 2: m1 mutates in place adding a tool call before the trailing malformed event.
+	f.mu.Lock()
+	f.messages[0] = json.RawMessage(`{"id":"m1","type":"assistant","content":[
+		{"type":"text","text":"hi"},
+		{"type":"tool","id":"c1","name":"shell","state":{"status":"running","input":{"command":"pwd"}}}
+	]}`)
+	f.mu.Unlock()
+
+	evs, next, err := h.Next(ctx, cur)
+	if err != nil || !slices.Equal(ids(evs), []string{"m1:tool:c1:call"}) || next != (Cursor{LastID: "m1:tool:c1:call", Count: 3, Unkeyed: 0}) {
+		t.Fatalf("poll 2 = %v %+v %v, want [m1:tool:c1:call] Count=3", ids(evs), next, err)
+	}
+
+	// Session switch resets canonical order so old cursor is lost and fresh cursor reads new session.
+	f.mu.Lock()
+	f.sessionID = "ses_mal2"
+	f.messages = []json.RawMessage{
+		json.RawMessage(`{"id":"m9","type":"user","text":"new session"}`),
+	}
+	f.mu.Unlock()
+	if err := os.WriteFile(sf, []byte("ses_mal2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.Next(ctx, next); !errors.Is(err, ErrCursorLost) {
+		t.Fatalf("old cursor after session switch = %v, want ErrCursorLost", err)
+	}
+	evs, fresh, err := h.Next(ctx, Cursor{})
+	if err != nil || !slices.Equal(ids(evs), []string{"m9:user"}) || fresh != (Cursor{LastID: "m9:user", Count: 1}) {
+		t.Fatalf("fresh session poll = %v %+v %v", ids(evs), fresh, err)
+	}
+}
