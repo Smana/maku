@@ -39,7 +39,7 @@ type compSpec struct {
 // completionExtras are the flags a usage line describes in prose rather than in its synopsis.
 var completionExtras = map[string][]compFlag{
 	"policy init": {
-		{name: "--from", takes: true, values: []string{"docs-links", "docs", "deps-patch"}},
+		{name: "--from", takes: true, values: policyInitCatalog},
 		{name: "--name", takes: true},
 		{name: "--files", takes: true},
 		{name: "--json"},

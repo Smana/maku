@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	policyInitCatalog = []string{"docs-links", "docs", "deps-patch"}
+	policyInitCatalog = []string{"docs-links", "deps-patch", "deps-minor", "docs", "observability-rules"}
 	policyInitNameRE  = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$`)
 )
 
@@ -43,7 +43,7 @@ type policyInitResult struct {
 func (r Maku) policyInit(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("policy init", flag.ContinueOnError)
 	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
-	from := fs.String("from", "", "catalogue policy: docs-links, docs or deps-patch")
+	from := fs.String("from", "", "catalogue policy: docs-links, deps-patch, deps-minor, docs or observability-rules")
 	name := fs.String("name", "", "policy name for a custom --files skeleton")
 	var files patternList
 	fs.Var(&files, "files", "RE2 path pattern (^...$) for a custom skeleton; repeatable")
@@ -131,7 +131,7 @@ func buildInitBinding(from, name string, files []string) (config.Binding, error)
 		return config.Binding{Name: from, Mode: config.ModeShadow}, nil
 	}
 	if name == "" {
-		return config.Binding{}, errors.New("policy init: pass --from docs-links|docs|deps-patch or --name NAME --files RE")
+		return config.Binding{}, fmt.Errorf("policy init: pass --from %s or --name NAME --files RE", strings.Join(policyInitCatalog, "|"))
 	}
 	if !policyInitNameRE.MatchString(name) {
 		return config.Binding{}, fmt.Errorf("policy init: %q is not a valid policy name", name)
