@@ -248,6 +248,34 @@ func TestUpdateAndCardWire(t *testing.T) {
 		})
 	})
 
+	t.Run("PostDMBlocks returns DM channel id and ts with blocks and metadata", func(t *testing.T) {
+		var path string
+		var got map[string]json.RawMessage
+		c := slackServer(t, func(p string, _ *http.Request, b []byte) string {
+			path = p
+			if err := json.Unmarshal(b, &got); err != nil {
+				t.Fatalf("body: %v", err)
+			}
+			return `{"ok":true,"channel":"D01ALICE","ts":"1729.0009"}`
+		})
+		meta := metaOf(t, teamDMEventType, teamDMPayload{Room: "aaaaaaaa"})
+		dmCh, ts, err := c.PostDMBlocks(context.Background(), "U01ALICE", "Mentioned", json.RawMessage(card), meta)
+		if err != nil || dmCh != "D01ALICE" || ts != "1729.0009" {
+			t.Fatalf("PostDMBlocks = (%q, %q, %v), want (D01ALICE, 1729.0009, nil)", dmCh, ts, err)
+		}
+		if path != "/api/chat.postMessage" {
+			t.Fatalf("path %s", path)
+		}
+		if have, want := keys(got), "blocks,channel,metadata,text,unfurl_links,unfurl_media"; have != want {
+			t.Fatalf("fields %s, want %s", have, want)
+		}
+		fields(t, got, map[string]string{
+			"channel": `"U01ALICE"`, "text": `"Mentioned"`,
+			"blocks": card, "unfurl_links": "false", "unfurl_media": "false",
+			"metadata": `{"event_type":"maku_team_dm","event_payload":{"room":"aaaaaaaa"}}`,
+		})
+	})
+
 	// A card's prose is mrkdwn carrying <@user> mentions and & in room names. encoding/json escapes
 	// both, and Slack reads them back as the same characters: the bytes below are the wire's.
 	t.Run("HTML-significant text reaches the wire escaped", func(t *testing.T) {

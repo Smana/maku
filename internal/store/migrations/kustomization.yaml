@@ -57,6 +57,7 @@ configMapGenerator:
       - ./20261231120000_handoff_slices.sql
       - ./20270101100000_handoff_starts_step_up_shown.sql
       - ./20270101120000_handoff_project.sql
+      - ./20270102120000_chat_dm_threads.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true

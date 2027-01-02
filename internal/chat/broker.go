@@ -677,6 +677,7 @@ const (
 	retriesPath      = "/api/chat/retries"
 	answersPath      = "/api/chat/answers"
 	commentsPath     = "/api/chat/comments"
+	dmThreadsPath    = "/api/chat/dm-threads"
 	projectsPath     = "/api/chat/projects"
 	projectCardsPath = "/api/chat/project-cards"
 )
@@ -971,15 +972,54 @@ func (b Broker) PutProjectCard(ctx context.Context, project, channel, message st
 	return nil
 }
 
+// MentionTarget is one @mentioned user resolved on the broker for a KindTeamComment: their
+// optional GitHub login, provider user id, whether the room is restricted to a stub-only ping,
+// and whether this mention has already been delivered.
+type MentionTarget struct {
+	Login     string `json:"login,omitempty"`
+	UserID    string `json:"userId"`
+	StubOnly  bool   `json:"stubOnly,omitempty"`
+	Delivered bool   `json:"delivered,omitempty"`
+}
+
+// DMThread is one user's Slack DM thread binding for a room, used for follow-up comment delivery
+// and inbound DM replies.
+type DMThread struct {
+	Room    string `json:"room"`
+	UserID  string `json:"userId"`
+	Channel string `json:"channel"`
+	Thread  string `json:"thread"`
+	LastSeq int64  `json:"lastSeq,omitempty"`
+}
+
+// DMThreadPut is PUT /api/chat/dm-threads's body: upserts one user's Slack DM thread binding for
+// a room and optionally marks a mention sequence as delivered.
+type DMThreadPut struct {
+	Room         string `json:"room"`
+	UserID       string `json:"userId"`
+	Channel      string `json:"channel"`
+	Thread       string `json:"thread"`
+	LastSeq      int64  `json:"lastSeq,omitempty"`
+	DeliveredSeq int64  `json:"deliveredSeq,omitempty"`
+}
+
 // Comment is GET /api/chat/comments/{room}/{seq}'s answer: one redacted KindTeamComment for
-// outbound mirroring to a bound chat thread. Restricted is true under Lock 3 (zero author/text).
+// outbound mirroring to a bound chat thread and Slack DM mention/follow-up delivery. Restricted
+// is true under Lock 3 (zero author/text).
 type Comment struct {
-	Room       string `json:"room"`
-	Seq        int64  `json:"seq"`
-	Author     string `json:"author,omitempty"`
-	Via        string `json:"via,omitempty"`
-	Text       string `json:"text,omitempty"`
-	Restricted bool   `json:"restricted"`
+	Room          string          `json:"room"`
+	Seq           int64           `json:"seq"`
+	Author        string          `json:"author,omitempty"`
+	Via           string          `json:"via,omitempty"`
+	Text          string          `json:"text,omitempty"`
+	Restricted    bool            `json:"restricted"`
+	OriginChannel string          `json:"originChannel,omitempty"`
+	OriginThread  string          `json:"originThread,omitempty"`
+	Repository    string          `json:"repository,omitempty"`
+	Issue         int             `json:"issue,omitempty"`
+	RoomTitle     string          `json:"roomTitle,omitempty"`
+	Mentions      []MentionTarget `json:"mentions,omitempty"`
+	DMThreads     []DMThread      `json:"dmThreads,omitempty"`
 }
 
 // CommentRequest is POST /api/chat/comments's body: one inbound human thread reply.
@@ -1033,4 +1073,68 @@ func (b Broker) PostComment(ctx context.Context, in CommentRequest) (CommentResu
 	}
 	out.Status = status
 	return out, nil
+}
+
+// PutDMThread upserts a user's Slack DM thread binding for a room (PUT /api/chat/dm-threads).
+func (b Broker) PutDMThread(ctx context.Context, in DMThreadPut) error {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPut, path: dmThreadsPath, body: body, json: true})
+	if err != nil {
+		return err
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return routeError(dmThreadsPath, status, raw)
+	}
+	return nil
+}
+
+// RecordMentionDelivery records that a comment mention was delivered to userID and reports
+// whether it had already been delivered (POST /api/chat/dm-threads/delivered).
+func (b Broker) RecordMentionDelivery(ctx context.Context, room string, seq int64, userID string) (bool, error) {
+	body, err := json.Marshal(struct {
+		Room   string `json:"room"`
+		Seq    int64  `json:"seq"`
+		UserID string `json:"userId"`
+	}{Room: room, Seq: seq, UserID: userID})
+	if err != nil {
+		return false, err
+	}
+	path := dmThreadsPath + "/delivered"
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: path, body: body, json: true})
+	if err != nil {
+		return false, err
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return false, routeError(path, status, raw)
+	}
+	var out struct {
+		AlreadyDelivered bool `json:"alreadyDelivered"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return false, fmt.Errorf("chat: dm mention delivery decode: %w", err)
+	}
+	return out.AlreadyDelivered, nil
+}
+
+// MuteRoom mutes Slack DM follow-up notifications for userID in room
+// (POST /api/chat/dm-threads/{room}/mute).
+func (b Broker) MuteRoom(ctx context.Context, room, userID string) error {
+	body, err := json.Marshal(struct {
+		UserID string `json:"userId"`
+	}{UserID: userID})
+	if err != nil {
+		return err
+	}
+	path := dmThreadsPath + "/" + url.PathEscape(room) + "/mute"
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: path, body: body, json: true})
+	if err != nil {
+		return err
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return routeError(dmThreadsPath, status, raw)
+	}
+	return nil
 }

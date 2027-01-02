@@ -174,6 +174,16 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
+	dmThreads, err := st.PurgeChatDMThreads(ctx, now)
+	log.Info("purged expired chat dm threads", "threads", dmThreads)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	mentionDeliveries, err := st.PurgeChatMentionDeliveries(ctx, now)
+	log.Info("purged expired chat mention deliveries", "deliveries", mentionDeliveries)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
 	projectCards, err := st.PurgeChatProjectCards(ctx, now)
 	log.Info("purged expired chat project cards", "cards", projectCards)
 	if err != nil {
@@ -693,7 +703,7 @@ func chatRoutes(humans *humanapi.Server, cfg config.Config, st *store.Store, roo
 		// Groups stays zero (D15): standing is the Room CR's alone, never an identity provider's grant
 		// the broker would have to hold a token for.
 		humans.ChatThreads, humans.ChatLinks = st, st
-		humans.ChatCommentDedup, humans.ChatProjectCards = st, st
+		humans.ChatCommentDedup, humans.ChatDMThreads, humans.ChatProjectCards = st, st, st
 		humans.ChatDecide = &humanapi.SlackDecider{Store: st, Rooms: rooms, Namespace: ns,
 			Identity: humans.Identity, Access: humans.Access, Runs: humans.Runs, Metrics: m, Logger: log,
 			OnDecided: func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}

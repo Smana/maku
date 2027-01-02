@@ -235,6 +235,273 @@ func TestChatCommentGet(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("resolves mentions, most recently linked Slack ID, DM threads, origin, and room metadata", func(t *testing.T) {
+		w := world(map[string][]string{"Smana/a": {"dev1", "dev2", "dev3", "dev4", "dev5", "dev7"}})
+		w.inactive["dev5"] = true
+		now := time.Now()
+		dir := &memChatLinkDirectory{
+			byUser: map[string]string{
+				"slack/" + slackTeam + "/U01":    "dev1",
+				"slack/" + slackTeam + "/U02OLD": "dev2",
+				"slack/" + slackTeam + "/U02NEW": "dev2",
+				"slack/" + slackTeam + "/U03":    "dev3",
+				"slack/" + slackTeam + "/U04":    "dev4",
+				"slack/" + slackTeam + "/U05":    "dev5",
+				"slack/" + slackTeam + "/U06":    "dev6",
+			},
+			bySub: map[string][]store.ChatLink{
+				"dev1": {{Provider: "slack", Workspace: slackTeam, User: "U01", LinkedAt: now.Add(-2 * time.Hour)}},
+				"dev2": {
+					{Provider: "slack", Workspace: slackTeam, User: "U02OLD", LinkedAt: now.Add(-2 * time.Hour)},
+					{Provider: "slack", Workspace: slackTeam, User: "U02NEW", LinkedAt: now.Add(-5 * time.Minute)},
+					{Provider: "slack", Workspace: "T99OTHER", User: "U02WRONGWS", LinkedAt: now.Add(-1 * time.Minute)},
+				},
+				"dev3": {{Provider: "slack", Workspace: slackTeam, User: "U03", LinkedAt: now.Add(-time.Hour)}},
+				"dev4": {{Provider: "slack", Workspace: slackTeam, User: "U04", LinkedAt: now.Add(-time.Hour)}},
+				"dev5": {{Provider: "slack", Workspace: slackTeam, User: "U05", LinkedAt: now.Add(-time.Hour)}},
+				"dev6": {{Provider: "slack", Workspace: slackTeam, User: "U06", LinkedAt: now.Add(-time.Hour)}},
+			},
+		}
+		dms := newMemDMThreads()
+		for _, dm := range []store.ChatDMThread{
+			{Provider: "slack", Workspace: slackTeam, RoomID: roomID, UserID: "U01", Channel: "D01DEV1", Thread: "1764419000.000100", LastSeq: 1},
+			{Provider: "slack", Workspace: slackTeam, RoomID: roomID, UserID: "U02NEW", Channel: "D02DEV2", Thread: "1764419000.000200", LastSeq: 1},
+			{Provider: "slack", Workspace: slackTeam, RoomID: roomID, UserID: "U04", Channel: "D04MUTED", Thread: "1764419000.000400", LastSeq: 1},
+			{Provider: "slack", Workspace: slackTeam, RoomID: roomID, UserID: "U05", Channel: "D05INACT", Thread: "1764419000.000500", LastSeq: 1},
+			{Provider: "slack", Workspace: slackTeam, RoomID: roomID, UserID: "U06", Channel: "D06NOREAD", Thread: "1764419000.000600", LastSeq: 1},
+			{Provider: "slack", Workspace: slackTeam, RoomID: roomID, UserID: "U99NONE", Channel: "D99UNLINK", Thread: "1764419000.000900", LastSeq: 1},
+		} {
+			if err := dms.UpsertChatDMThread(t.Context(), dm, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := dms.RecordChatMentionDelivery(t.Context(), "slack", slackTeam, roomID, 2, "U02NEW", now); err != nil {
+			t.Fatal(err)
+		}
+		subs := newFakeSubStore()
+		if _, err := subs.UpsertSubscription(t.Context(), store.Subscription{
+			Principal: "human:dev4", TargetKind: store.TargetRoom, TargetID: roomID, Mode: store.SubMute,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ghStore := &memGitHub{links: map[string]store.GitHubLink{
+			"dev1": {Sub: "dev1", GitHubID: 101, Login: "dev1"},
+			"dev2": {Sub: "dev2", GitHubID: 102, Login: "dev2"},
+			"dev3": {Sub: "dev3", GitHubID: 103, Login: "dev3"},
+			"dev4": {Sub: "dev4", GitHubID: 104, Login: "dev4"},
+			"dev5": {Sub: "dev5", GitHubID: 105, Login: "dev5"},
+			"dev6": {Sub: "dev6", GitHubID: 106, Login: "dev6"},
+			"dev7": {Sub: "dev7", GitHubID: 107, Login: "dev7"},
+		}}
+		threads := &memThreads{rows: map[string]store.ChatThread{
+			"slack/" + slackTeam + "/" + roomID: {
+				Provider: "slack", Workspace: slackTeam, RoomID: roomID,
+				Channel: "C01TEAM", Thread: "1764419000.000010", ExpiresAt: now.Add(time.Hour),
+			},
+		}}
+
+		e, _ := chatCommentsEnv(t, false, "public", false, w, nil, &memCommentDedup{}, newFakeMentionStore(), nil)
+		r := &v1alpha1.Room{
+			ObjectMeta: metav1.ObjectMeta{Name: roomID, Namespace: namespace},
+			Spec:       v1alpha1.RoomSpec{Owner: "system:factory", Repository: "Smana/a", DataClass: "public"},
+			Status: v1alpha1.RoomStatus{
+				Phase: "Active",
+				Task:  &v1alpha1.TaskStatus{Phase: "Running", Issue: 42, IssueTitle: "Fix retry loop"},
+			},
+		}
+		sc := runtime.NewScheme()
+		_ = v1alpha1.AddToScheme(sc)
+		e.srv.Rooms = fake.NewClientBuilder().WithScheme(sc).WithObjects(r).Build()
+		e.srv.Log = &memLog{evs: []envelope.Event{
+			{
+				V: envelope.Version, ID: "ev2", Seq: 2, RoomID: roomID,
+				Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:dev1"},
+				Type:  envelope.Message,
+				Payload: envelope.Must(envelope.MessagePayload{
+					Kind:       envelope.KindTeamComment,
+					Text:       "cc @dev2 @dev3 @dev4 @dev5 @dev6 @dev7 @dev1",
+					Delivery:   envelope.DeliveryNone,
+					Via:        "slack",
+					ExternalID: "slack:C01TEAM:1764419001.000100",
+					Mentions:   []string{"dev2", "dev3", "dev4", "dev5", "dev6", "dev7", "dev1"},
+				}),
+			},
+			{
+				V: envelope.Version, ID: "ev3", Seq: 3, RoomID: roomID,
+				Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:dev1"},
+				Type:  envelope.Message,
+				Payload: envelope.Must(envelope.MessagePayload{
+					Kind:       envelope.KindTeamComment,
+					Text:       "Reply from my DM",
+					Delivery:   envelope.DeliveryNone,
+					Via:        "slack",
+					ExternalID: "slack:D01DEV1:1764419002.000100",
+				}),
+			},
+		}}
+		e.srv.ChatLinks = dir
+		e.srv.ChatThreads = threads
+		e.srv.ChatDMThreads = dms
+		e.srv.Subscriptions = subs
+		e.srv.GitHubLink = &GitHubLinker{Store: ghStore, WebOrigin: "https://github.com"}
+		e.srv.SponsoredRepositories = map[string]map[string]bool{"system:slack-app": {"*": true}}
+		e.srv.Identity.IDOf = func(_ context.Context, _ string, login string) (int64, error) {
+			switch login {
+			case "dev1":
+				return 101, nil
+			case "dev2":
+				return 102, nil
+			case "dev3":
+				return 103, nil
+			case "dev4":
+				return 104, nil
+			case "dev5":
+				return 105, nil
+			case "dev6":
+				return 106, nil
+			case "dev7":
+				return 107, nil
+			}
+			return 0, nil
+		}
+
+		code, out := chatDo(t, e, http.MethodGet, "/api/chat/comments/"+roomID+"/2", "slack-app", "")
+		if code != http.StatusOK {
+			t.Fatalf("status = %d body = %v", code, out)
+		}
+		if out["repository"] != "Smana/a" || out["issue"] != float64(42) || out["roomTitle"] != "Fix retry loop" ||
+			out["originChannel"] != "C01TEAM" || out["originThread"] != "1764419000.000010" {
+			t.Fatalf("unexpected metadata/origin: %v", out)
+		}
+		rawMentions, _ := json.Marshal(out["mentions"])
+		var gotMentions []chatMentionTargetOut
+		if err := json.Unmarshal(rawMentions, &gotMentions); err != nil {
+			t.Fatal(err)
+		}
+		if len(gotMentions) != 2 ||
+			gotMentions[0] != (chatMentionTargetOut{Login: "dev2", UserID: "U02NEW", Delivered: true}) ||
+			gotMentions[1] != (chatMentionTargetOut{Login: "dev3", UserID: "U03", Delivered: false}) {
+			t.Fatalf("mentions = %+v, want [dev2/U02NEW(delivered) dev3/U03]", gotMentions)
+		}
+		rawDMs, _ := json.Marshal(out["dmThreads"])
+		var gotDMs []chatDMThreadOut
+		if err := json.Unmarshal(rawDMs, &gotDMs); err != nil {
+			t.Fatal(err)
+		}
+		if len(gotDMs) != 1 || gotDMs[0].UserID != "U02NEW" || gotDMs[0].Channel != "D02DEV2" || gotDMs[0].Thread != "1764419000.000200" {
+			t.Fatalf("dmThreads = %+v, want only U02NEW", gotDMs)
+		}
+
+		// DM-originated comment resolves originChannel & originThread from author's DM thread while excluding author from dmThreads.
+		code, out = chatDo(t, e, http.MethodGet, "/api/chat/comments/"+roomID+"/3", "slack-app", "")
+		if code != http.StatusOK || out["originChannel"] != "D01DEV1" || out["originThread"] != "1764419000.000100" {
+			t.Fatalf("DM origin comment = %d %v", code, out)
+		}
+	})
+
+	t.Run("Lock 3 private room returns stub-only mention targets with zero metadata", func(t *testing.T) {
+		w := world(map[string][]string{"Smana/a": {"dev1", "dev2", "dev3", "dev4"}})
+		now := time.Now()
+		dir := &memChatLinkDirectory{
+			byUser: map[string]string{
+				"slack/" + slackTeam + "/U02": "dev2",
+				"slack/" + slackTeam + "/U03": "dev3",
+				"slack/" + slackTeam + "/U04": "dev4",
+			},
+			bySub: map[string][]store.ChatLink{
+				"dev2": {{Provider: "slack", Workspace: slackTeam, User: "U02", LinkedAt: now.Add(-time.Hour)}},
+				"dev3": {{Provider: "slack", Workspace: slackTeam, User: "U03", LinkedAt: now.Add(-time.Hour)}},
+				"dev4": {{Provider: "slack", Workspace: slackTeam, User: "U04", LinkedAt: now.Add(-time.Hour)}},
+			},
+		}
+		dms := newMemDMThreads()
+		if err := dms.UpsertChatDMThread(t.Context(), store.ChatDMThread{
+			Provider: "slack", Workspace: slackTeam, RoomID: roomID, UserID: "U02", Channel: "D02", Thread: "1764419000.000200",
+		}, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dms.RecordChatMentionDelivery(t.Context(), "slack", slackTeam, roomID, 2, "U02", now); err != nil {
+			t.Fatal(err)
+		}
+		subs := newFakeSubStore()
+		if _, err := subs.UpsertSubscription(t.Context(), store.Subscription{
+			Principal: "human:dev4", TargetKind: store.TargetRoom, TargetID: roomID, Mode: store.SubMute,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ghStore := &memGitHub{links: map[string]store.GitHubLink{
+			"dev2": {Sub: "dev2", GitHubID: 102, Login: "dev2"},
+			"dev3": {Sub: "dev3", GitHubID: 103, Login: "dev3"},
+			"dev4": {Sub: "dev4", GitHubID: 104, Login: "dev4"},
+		}}
+
+		e, _ := chatCommentsEnv(t, false, "internal", false, w, nil, &memCommentDedup{}, newFakeMentionStore(), nil)
+		r := &v1alpha1.Room{
+			ObjectMeta: metav1.ObjectMeta{Name: roomID, Namespace: namespace},
+			Spec:       v1alpha1.RoomSpec{Owner: "system:factory", Repository: "Smana/a", DataClass: "internal"},
+			Status: v1alpha1.RoomStatus{
+				Phase: "Active",
+				Task:  &v1alpha1.TaskStatus{Phase: "Running", Issue: 77, IssueTitle: "Confidential title"},
+			},
+		}
+		sc := runtime.NewScheme()
+		_ = v1alpha1.AddToScheme(sc)
+		e.srv.Rooms = fake.NewClientBuilder().WithScheme(sc).WithObjects(r).Build()
+		e.srv.Log = &memLog{evs: []envelope.Event{
+			{
+				V: envelope.Version, ID: "ev2", Seq: 2, RoomID: roomID,
+				Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:dev1"},
+				Type:  envelope.Message,
+				Payload: envelope.Must(envelope.MessagePayload{
+					Kind:       envelope.KindTeamComment,
+					Text:       "Secret private discussion @dev2 @dev3 @dev4",
+					Delivery:   envelope.DeliveryNone,
+					Via:        "web",
+					ExternalID: "slack:C01TEAM:1764419001.000100",
+					Mentions:   []string{"dev2", "dev3", "dev4"},
+				}),
+			},
+		}}
+		e.srv.ChatLinks = dir
+		e.srv.ChatDMThreads = dms
+		e.srv.Subscriptions = subs
+		e.srv.GitHubLink = &GitHubLinker{Store: ghStore, WebOrigin: "https://github.com"}
+		e.srv.Identity.IDOf = func(_ context.Context, _ string, login string) (int64, error) {
+			switch login {
+			case "dev2":
+				return 102, nil
+			case "dev3":
+				return 103, nil
+			case "dev4":
+				return 104, nil
+			}
+			return 0, nil
+		}
+
+		code, out := chatDo(t, e, http.MethodGet, "/api/chat/comments/"+roomID+"/2", "slack-app", "")
+		if code != http.StatusOK || out["restricted"] != true {
+			t.Fatalf("Lock 3 stub = %d %v, want 200 restricted=true", code, out)
+		}
+		for _, forbidden := range []string{"author", "via", "text", "originChannel", "originThread", "repository", "issue", "roomTitle", "dmThreads"} {
+			if _, ok := out[forbidden]; ok {
+				t.Fatalf("Lock 3 stub leaked field %q: %v", forbidden, out)
+			}
+		}
+		rawMentions, _ := json.Marshal(out["mentions"])
+		if strings.Contains(string(rawMentions), "login") || strings.Contains(string(rawMentions), "dev2") || strings.Contains(string(rawMentions), "dev3") {
+			t.Fatalf("Lock 3 mention targets leaked login: %s", rawMentions)
+		}
+		var gotMentions []chatMentionTargetOut
+		if err := json.Unmarshal(rawMentions, &gotMentions); err != nil {
+			t.Fatal(err)
+		}
+		if len(gotMentions) != 2 ||
+			gotMentions[0] != (chatMentionTargetOut{UserID: "U02", StubOnly: true, Delivered: true}) ||
+			gotMentions[1] != (chatMentionTargetOut{UserID: "U03", StubOnly: true, Delivered: false}) {
+			t.Fatalf("Lock 3 mentions = %+v, want [U02(stub,delivered) U03(stub)]", gotMentions)
+		}
+	})
 }
 
 func TestChatCommentPost(t *testing.T) {
@@ -472,6 +739,85 @@ func TestChatCommentPost(t *testing.T) {
 		}
 		if _, hasSeq := out["seq"]; hasSeq {
 			t.Fatalf("cross-room dedup leaked another room's seq: %v", out)
+		}
+	})
+
+	t.Run("DM thread reply accepted with live binding, marks mentions read, refreshes lastSeq, and refuses mismatches", func(t *testing.T) {
+		const dmBody = `{"room":"` + roomID + `","channel":"D01DEV1","thread":"1764419000.000100","messageTS":"1764419005.000100","user":"U02","text":"Replying from DM @dev2"}`
+		now := time.Now()
+		w := world(map[string][]string{"Smana/a": {"dev1", "dev2"}})
+		links := chatLinkTable{"slack/" + slackTeam + "/U02": "dev1"}
+		mentions := newFakeMentionStore()
+		if _, err := mentions.RecordMentions(t.Context(), roomID, 2, "dev2", []string{"dev1"}); err != nil {
+			t.Fatal(err)
+		}
+		dms := newMemDMThreads()
+		if err := dms.UpsertChatDMThread(t.Context(), store.ChatDMThread{
+			Provider: "slack", Workspace: slackTeam, RoomID: roomID, UserID: "U02",
+			Channel: "D01DEV1", Thread: "1764419000.000100", LastSeq: 0,
+		}, now); err != nil {
+			t.Fatal(err)
+		}
+
+		e, actLog := chatCommentsEnv(t, false, "public", false, w, links, &memCommentDedup{}, mentions, nil)
+		e.srv.ChatDMThreads = dms
+
+		// Matching live DM thread -> recorded, marks dev1's mentions read, refreshes lastSeq.
+		code, out := chatDo(t, e, http.MethodPost, "/api/chat/comments", "slack-app", dmBody)
+		if code != http.StatusOK || out["result"] != "recorded" || out["seq"] != float64(1) {
+			t.Fatalf("DM reply = %d %v, want 200 recorded seq=1", code, out)
+		}
+		if len(actLog.drafts) != 1 {
+			t.Fatalf("appended drafts = %d, want 1", len(actLog.drafts))
+		}
+		unread, err := mentions.UnreadMentions(t.Context(), "dev1", roomID)
+		if err != nil || len(unread) != 0 {
+			t.Fatalf("dev1 unread mentions after reply = %v err=%v, want empty", unread, err)
+		}
+		if got := dms.threads[dmThreadKey("slack", slackTeam, roomID, "U02")]; got.LastSeq != 1 {
+			t.Fatalf("DM thread lastSeq = %d, want 1", got.LastSeq)
+		}
+
+		// Refused when DM thread is missing, belongs to another user, another room, or is expired.
+		for name, body := range map[string]string{
+			"missing thread": `{"room":"` + roomID + `","channel":"D99NONE","thread":"1764419000.000100","messageTS":"1764419006.000100","user":"U02","text":"hi"}`,
+			"wrong user":     `{"room":"` + roomID + `","channel":"D01DEV1","thread":"1764419000.000100","messageTS":"1764419007.000100","user":"U99OTHER","text":"hi"}`,
+		} {
+			code, out := chatDo(t, e, http.MethodPost, "/api/chat/comments", "slack-app", body)
+			if code != http.StatusNotFound || out["result"] != "not_found" {
+				t.Errorf("%s: got %d %v, want 404 not_found", name, code, out)
+			}
+		}
+
+		// Wrong room bound on that DM channel/thread -> 404.
+		dmsWrongRoom := newMemDMThreads()
+		if err := dmsWrongRoom.UpsertChatDMThread(t.Context(), store.ChatDMThread{
+			Provider: "slack", Workspace: slackTeam, RoomID: roomB, UserID: "U02",
+			Channel: "D01DEV1", Thread: "1764419000.000100",
+		}, now); err != nil {
+			t.Fatal(err)
+		}
+		e.srv.ChatDMThreads = dmsWrongRoom
+		if code, out := chatDo(t, e, http.MethodPost, "/api/chat/comments", "slack-app", dmBody); code != http.StatusNotFound || out["result"] != "not_found" {
+			t.Fatalf("wrong room DM binding = %d %v, want 404 not_found", code, out)
+		}
+
+		// Expired DM thread -> 404.
+		dmsExpired := newMemDMThreads()
+		dmsExpired.threads[dmThreadKey("slack", slackTeam, roomID, "U02")] = store.ChatDMThread{
+			Provider: "slack", Workspace: slackTeam, RoomID: roomID, UserID: "U02",
+			Channel: "D01DEV1", Thread: "1764419000.000100", ExpiresAt: now.Add(-time.Minute),
+		}
+		e.srv.ChatDMThreads = dmsExpired
+		if code, out := chatDo(t, e, http.MethodPost, "/api/chat/comments", "slack-app", dmBody); code != http.StatusNotFound || out["result"] != "not_found" {
+			t.Fatalf("expired DM binding = %d %v, want 404 not_found", code, out)
+		}
+
+		// Lock 3 still blocks DM replies on private rooms when allowPrivateRepos is false.
+		ePriv, actPriv := chatCommentsEnv(t, false, "internal", false, w, links, &memCommentDedup{}, newFakeMentionStore(), nil)
+		ePriv.srv.ChatDMThreads = dms
+		if code, out := chatDo(t, ePriv, http.MethodPost, "/api/chat/comments", "slack-app", dmBody); code != http.StatusOK || out["result"] != "restricted" || len(actPriv.drafts) != 0 {
+			t.Fatalf("private room DM reply = %d %v drafts=%d, want 200 restricted", code, out, len(actPriv.drafts))
 		}
 	})
 }

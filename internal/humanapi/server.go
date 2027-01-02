@@ -232,6 +232,7 @@ type Server struct {
 	// only beside ChatProof, and a nil one serves nothing: its paths are the mux's 404.
 	ChatThreads      ChatThreadStore
 	ChatCommentDedup ChatCommentDedupStore
+	ChatDMThreads    ChatDMThreadStore
 	ChatProjectCards ChatProjectCardStore
 	ChatLinks        ChatLinkFinder
 	ChatDecide       *SlackDecider
@@ -515,6 +516,9 @@ func (s *Server) Routes() http.Handler {
 	}
 	if s.ChatProof != nil { // v5 chat: a provider's sponsored bearer, scoped to its configured workspace
 		s.chatRoutes(mux)
+		if s.ChatDMThreads != nil {
+			s.chatDMThreadRoutes(mux)
+		}
 	}
 	if s.MCP {
 		mux.HandleFunc("POST /mcp", s.mcp)

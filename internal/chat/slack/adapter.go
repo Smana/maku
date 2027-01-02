@@ -177,6 +177,9 @@ type Slack interface {
 	// PostCard posts text with Block Kit blocks: the approval card and the conversational design's
 	// proposal message ride it, so Post's own wire bytes do not move.
 	PostCard(ctx context.Context, channel, threadTS, text string, blocks json.RawMessage, meta *Metadata) (ts string, err error)
+	// PostDMBlocks posts a 1:1 DM to userID with Block Kit blocks and optional metadata, returning
+	// the DM channel id Slack opened (or reused) and the posted message's timestamp.
+	PostDMBlocks(ctx context.Context, userID, text string, blocks json.RawMessage, meta *Metadata) (channelID, ts string, err error)
 	// Update rewrites a message the App posted (chat.update), for a card that must turn inert. Slack
 	// refuses a message the App does not own; the error carries Slack's code.
 	Update(ctx context.Context, channel, ts, text string, blocks json.RawMessage) error
@@ -214,6 +217,7 @@ func (c *Client) log() *slog.Logger {
 type slackAnswer struct {
 	OK               bool   `json:"ok"`
 	Error            string `json:"error"`
+	Channel          string `json:"channel"`
 	TS               string `json:"ts"`
 	URL              string `json:"url"` // apps.connections.open's wss URL
 	ResponseMetadata struct {
@@ -291,6 +295,23 @@ func (c *Client) PostCard(ctx context.Context, channel, threadTS, text string, b
 		return "", err
 	}
 	return a.TS, nil
+}
+
+// PostDMBlocks is chat.postMessage addressed to userID, returning the DM channel id and message ts
+// Slack answered so the caller can persist and thread follow-ups against the DM channel.
+func (c *Client) PostDMBlocks(ctx context.Context, userID, text string, blocks json.RawMessage, meta *Metadata) (string, string, error) {
+	body := map[string]any{"channel": userID, "text": text, "unfurl_links": false, "unfurl_media": false}
+	if len(blocks) > 0 {
+		body["blocks"] = blocks
+	}
+	if meta != nil {
+		body["metadata"] = meta
+	}
+	a, err := c.postJSON(ctx, "chat.postMessage", body)
+	if err != nil {
+		return "", "", err
+	}
+	return a.Channel, a.TS, nil
 }
 
 // Update is chat.update (chat:write already covers it): it rewrites a message the App posted, in

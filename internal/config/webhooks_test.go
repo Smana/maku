@@ -63,3 +63,44 @@ func TestWebhooksConfigUniqueNameAndInternet(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWebhooksConfigRepositories(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		repos string
+		want  string // "" means valid
+	}{
+		{"single repo", "[Smana/ai-native-ref]", ""},
+		{"multiple repos", "[Smana/ai-native-ref, Smana/maku]", ""},
+		{"wildcard", `["*"]`, ""},
+		{"wildcard with explicit repo", `["*", Smana/ai-native-ref]`, ""},
+		{"empty list", "[]", "repositories is empty"},
+		{"empty entry", `[""]`, `must be owner/name or "*"`},
+		{"whitespace entry", `[" "]`, `must be owner/name or "*"`},
+		{"whitespace around wildcard", `[" * "]`, `must be owner/name or "*"`},
+		{"whitespace around repo", `[" Smana/maku "]`, `must be owner/name or "*"`},
+		{"double wildcard", `["*/*"]`, `must be owner/name or "*"`},
+		{"owner wildcard", `["Smana/*"]`, `must be owner/name or "*"`},
+		{"repo wildcard", `["*/maku"]`, `must be owner/name or "*"`},
+		{"missing repo", `["owner/"]`, `must be owner/name or "*"`},
+		{"missing owner", `["/repo"]`, `must be owner/name or "*"`},
+		{"no slash", `["owner"]`, `must be owner/name or "*"`},
+		{"extra slash", `["owner/repo/extra"]`, `must be owner/name or "*"`},
+		{"duplicate repo case-insensitive", "[Smana/maku, smana/maku]", "listed twice"},
+		{"duplicate wildcard", `["*", "*"]`, "listed twice"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			block := strings.Replace(slackHook, "repositories: [Smana/ai-native-ref]", "repositories: "+tc.repos, 1)
+			_, err := parse(t, block)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

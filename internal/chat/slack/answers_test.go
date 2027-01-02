@@ -127,6 +127,18 @@ func (b *stubBroker) PostComment(context.Context, chat.CommentRequest) (chat.Com
 	return chat.CommentResult{Result: "recorded", Seq: 1, Status: 200}, nil
 }
 
+func (b *stubBroker) PutDMThread(context.Context, chat.DMThreadPut) error {
+	return nil
+}
+
+func (b *stubBroker) RecordMentionDelivery(context.Context, string, int64, string) (bool, error) {
+	return false, nil
+}
+
+func (b *stubBroker) MuteRoom(context.Context, string, string) error {
+	return nil
+}
+
 // filedThread is a thread the App filed: the parent mention and the Filed line that closes it, with the
 // room the marker carries ("" for a Filed line posted before markers carried one).
 func filedThread(rig *appRig, room string) {

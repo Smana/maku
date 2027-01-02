@@ -214,6 +214,7 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 	if !isDM && strings.Contains(ev.Text, "<@"+a.BotUserID+">") {
 		return "ignored" // a mention in a channel reply is the mention flow's, through app_mention
 	}
+	mentionedBot := a.BotUserID != "" && strings.Contains(ev.Text, "<@"+a.BotUserID+">")
 	if isDM {
 		ev.Text = commandless(ev.Text, a.BotUserID)
 		if ev.Text == "" {
@@ -237,6 +238,15 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 			return "refused"
 		}
 		return "error"
+	}
+	if isDM {
+		if dmRoom, ok := a.teamDMThreadRoom(msgs); ok {
+			unlock()
+			if mentionedBot {
+				return a.filedReply(ctx, ev, ch, true, withThreadRoomMarker(msgs, a.BotUserID, dmRoom))
+			}
+			return a.syncSlackDMComment(ctx, ev, dmRoom)
+		}
 	}
 	prop, closed := a.threadProposal(msgs)
 	if closed {

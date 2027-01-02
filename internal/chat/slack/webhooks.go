@@ -108,6 +108,11 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 		a.log().Warn("thread map get failed", "room", e.Room, "err", err)
 		return "error"
 	}
+	// D9 + Team DM bridge: handle room.team_comment before deliverFeedOpen so unbound and
+	// DM-filed rooms deliver @mention DMs and DM follow-ups without attempting to open a feed root.
+	if e.Type == "room.team_comment" {
+		return a.deliverTeamComment(ctx, th, found, e)
+	}
 	rootHandled := false
 	if !found {
 		if e.Source == "routine" {
@@ -128,10 +133,6 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			}
 			rootHandled = true
 		}
-	}
-	// D9: mirror non-Slack Team comments into the bound non-DM thread (Lock 3 enforced by broker).
-	if e.Type == "room.team_comment" {
-		return a.deliverTeamComment(ctx, th, e)
 	}
 	ch, served := a.channelOf(th.Channel)
 	if !served {

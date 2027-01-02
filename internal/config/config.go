@@ -1046,6 +1046,17 @@ func (w WebhookConfig) validate(i int, seen map[string]bool) []error {
 	if len(w.Repositories) == 0 {
 		errs = append(errs, fmt.Errorf("%s: repositories is empty", at))
 	}
+	seenRepos := map[string]bool{}
+	for _, r := range w.Repositories {
+		key := strings.ToLower(r)
+		switch {
+		case r != "*" && !repositoryRE.MatchString(r):
+			errs = append(errs, fmt.Errorf("%s: repositories entry %q must be owner/name or \"*\"", at, r))
+		case seenRepos[key]:
+			errs = append(errs, fmt.Errorf("%s: repositories entry %q is listed twice", at, r))
+		}
+		seenRepos[key] = true
+	}
 	return errs
 }
 

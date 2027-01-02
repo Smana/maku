@@ -98,6 +98,11 @@ type BrokerAPI interface {
 	// and bound Slack threads (GET /api/chat/comments/{room}/{seq}, POST /api/chat/comments, D9, D17).
 	GetComment(ctx context.Context, room string, seq int64) (chat.Comment, error)
 	PostComment(ctx context.Context, in chat.CommentRequest) (chat.CommentResult, error)
+	// PutDMThread, RecordMentionDelivery and MuteRoom manage 1:1 Slack DM Team comment bridges
+	// (/api/chat/dm-threads*).
+	PutDMThread(ctx context.Context, in chat.DMThreadPut) error
+	RecordMentionDelivery(ctx context.Context, room string, seq int64, userID string) (bool, error)
+	MuteRoom(ctx context.Context, room, userID string) error
 	// The question after a task that went badly, asked by private message (advice.go), and the weekly
 	// digest (advice_digest.go).
 	ClaimAdviceDM(ctx context.Context, room, user string) (chat.RoomAdvice, error)
