@@ -1,0 +1,233 @@
+# SPDX-License-Identifier: Apache-2.0
+# Unreachable unexported Go symbol probe for Maku's `dead-code` routine (dogfooded on Smana/maku).
+# Runs `golang.org/x/tools/cmd/deadcode -test -json ./...`, filters to unexported production
+# symbols in hand-written files, and uploads v1 findings.json as the `findings` artifact.
+
+name: Dead code probe
+
+on:
+  schedule:
+    - cron: "15 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    name: Dead code probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3.6.3
+        with:
+          cache: false
+
+      - name: The Go caches, outside the checkout
+        run: |
+          {
+            echo "GOCACHE=$HOME/.cache/go-build"
+            echo "GOMODCACHE=$HOME/go/pkg/mod"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-static-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-${{ github.sha }}
+          restore-keys: |
+            go-static-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-
+            go-static-${{ runner.os }}-
+
+      - name: Find unreachable unexported Go symbols
+        env:
+          DEADCODE_VERSION: v0.53.0
+          PACKAGES: ./...
+          MAX_ITEMS: "200"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          read -ra pkgs <<< "$PACKAGES"
+          go run "golang.org/x/tools/cmd/deadcode@${DEADCODE_VERSION}" -test -json "${pkgs[@]}" \
+            > "$RUNNER_TEMP/deadcode.json"
+          python3 - "$RUNNER_TEMP/deadcode.json" findings.json <<'PY'
+          import fnmatch
+          import hashlib
+          import json
+          import os
+          import posixpath
+          import re
+          import sys
+          import unicodedata
+
+          ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,160}$")
+          GEN_HEADER_RE = re.compile(r"^// Code generated .* DO NOT EDIT\.\s*$")
+          EXCLUDED_BASENAMES = (
+              "*_test.go",
+              "zz_generated*",
+              "*.pb.go",
+              "*_pb.go",
+              "*.pb.gw.go",
+              "*.gen.go",
+              "*_gen.go",
+              "*_generated.go",
+              "generated_*.go",
+              "mock_*.go",
+              "*_mock.go",
+              "mocks_*.go",
+          )
+          EXCLUDED_DIRS = {"vendor", "testdata", ".git"}
+
+          def clip_utf8(text: str, limit: int) -> str:
+              raw = text.encode("utf-8")
+              if len(raw) <= limit:
+                  return text
+              return raw[: limit - 3].decode("utf-8", errors="ignore").rstrip() + "..."
+
+          def clean_relpath(raw_path: str) -> str | None:
+              if not raw_path or "\\" in raw_path or "\x00" in raw_path:
+                  return None
+              if any(unicodedata.category(ch).startswith("C") for ch in raw_path):
+                  return None
+              norm = posixpath.normpath(raw_path)
+              if (
+                  norm != raw_path
+                  or norm in (".", "..")
+                  or norm.startswith("/")
+                  or norm.startswith("../")
+                  or len(norm.encode("utf-8")) > 512
+              ):
+                  return None
+              return norm
+
+          gen_cache: dict[str, bool] = {}
+
+          def has_generated_header(rel_path: str) -> bool:
+              if rel_path in gen_cache:
+                  return gen_cache[rel_path]
+              is_gen = False
+              try:
+                  with open(rel_path, "r", encoding="utf-8", errors="replace") as fh:
+                      for _ in range(40):
+                          line = fh.readline()
+                          if not line:
+                              break
+                          if GEN_HEADER_RE.match(line):
+                              is_gen = True
+                              break
+              except OSError:
+                  is_gen = True
+              gen_cache[rel_path] = is_gen
+              return is_gen
+
+          def is_excluded_file(rel_path: str) -> bool:
+              parts = rel_path.split("/")
+              if any(part in EXCLUDED_DIRS for part in parts[:-1]):
+                  return True
+              base = parts[-1]
+              if not base.endswith(".go"):
+                  return True
+              if any(fnmatch.fnmatch(base, pat) for pat in EXCLUDED_BASENAMES):
+                  return True
+              return has_generated_header(rel_path)
+
+          def is_unexported_symbol(symbol: str) -> bool:
+              if not symbol or "$" in symbol:
+                  return False
+              leaf = symbol.rsplit(".", 1)[-1]
+              if not leaf or leaf in ("_", "init"):
+                  return False
+              return unicodedata.category(leaf[0]) != "Lu"
+
+          def make_finding_id(file_path: str, symbol: str) -> str:
+              raw = f"deadcode:{file_path}:{symbol}"
+              clean = re.sub(r"[^A-Za-z0-9._:/-]+", "_", raw)
+              if len(clean) > 160:
+                  digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+                  clean = f"{clean[:147]}:{digest}"
+              assert ID_RE.match(clean), f"invalid finding id: {clean}"
+              return clean
+
+          def main() -> None:
+              in_path, out_path = sys.argv[1], sys.argv[2]
+              max_items = max(1, int(os.environ.get("MAX_ITEMS", "200")))
+              with open(in_path, "r", encoding="utf-8") as fh:
+                  packages = json.load(fh) or []
+
+              candidates: list[tuple[str, int, str, dict[str, object]]] = []
+              seen_ids: set[str] = set()
+
+              for pkg in packages:
+                  pkg_path = str(pkg.get("Path") or pkg.get("Name") or "")
+                  for fn in pkg.get("Funcs") or []:
+                      if fn.get("Generated") or fn.get("Marker"):
+                          continue
+                      symbol = str(fn.get("Name") or "").strip()
+                      if not is_unexported_symbol(symbol) or len(symbol.encode("utf-8")) > 256:
+                          continue
+                      pos = fn.get("Position") or {}
+                      rel_file = clean_relpath(str(pos.get("File") or ""))
+                      if not rel_file or is_excluded_file(rel_file):
+                          continue
+                      line = int(pos.get("Line") or 0)
+                      finding_id = make_finding_id(rel_file, symbol)
+                      if finding_id in seen_ids:
+                          continue
+                      seen_ids.add(finding_id)
+
+                      kind = "method" if "." in symbol else "function"
+                      summary = clip_utf8(
+                          f"Unreachable unexported Go {kind} {symbol} in {rel_file}.",
+                          400,
+                      )
+                      loc = f"{rel_file}:{line}" if line > 0 else rel_file
+                      evidence = clip_utf8(
+                          f"golang.org/x/tools/cmd/deadcode -test found no call path to {symbol} ({loc}, package {pkg_path}) from any main or test entrypoint.",
+                          512,
+                      )
+                      fix_hint = clip_utf8(
+                          "Verify the symbol is not needed behind non-default build tags, cgo, or //go:linkname, remove it along with any private helpers that become unused, and run go test ./...",
+                          400,
+                      )
+                      item: dict[str, object] = {
+                          "id": finding_id,
+                          "file": rel_file,
+                          "symbol": symbol,
+                          "summary": summary,
+                          "evidence": evidence,
+                          "fixHint": fix_hint,
+                      }
+                      if line > 0:
+                          item["line"] = line
+                      candidates.append((rel_file, max(0, line), symbol, item))
+
+              candidates.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
+              items: list[dict[str, object]] = []
+              for _, _, _, item in candidates[:max_items]:
+                  trial = json.dumps({"v": 1, "items": items + [item]}, ensure_ascii=False)
+                  if len(trial.encode("utf-8")) > 950_000:
+                      break
+                  items.append(item)
+
+              doc = {"v": 1, "items": items}
+              with open(out_path, "w", encoding="utf-8") as out_fh:
+                  json.dump(doc, out_fh, indent=2, ensure_ascii=False)
+                  out_fh.write("\n")
+              print(f"deadcode probe: wrote {len(items)} unexported finding(s) to {out_path}")
+
+          if __name__ == "__main__":
+              main()
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings
+          path: findings.json
+          if-no-files-found: error
+          retention-days: 30

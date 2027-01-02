@@ -70,13 +70,15 @@ full list.
    `ABSENT` in `render.py`.
 4. **Merge the workflow, then rebase the open update pull requests.** The job fails on a branch
    without the scripts.
-5. **Let the merger read Actions.** The [App that merges]({{< relref "/docs/install/github-apps.md" >}}) needs
-   `actions: read`, but its token asks for `actions` only when a repository sets `merge.checkReruns`
-   to 1 or more, and then for `write`. On a private repository, set `checkReruns` and grant
-   `actions: write`. After `merge.awaitingCIFor`, a read GitHub still refuses ends as `proof_unreadable`.
-6. **Create a policy with the proof**, and bind it. The shipped `deps-patch` has no proof, a binding
-   cannot add one, and a chart upgrade can overwrite your edit. So use a new name and disable the
-   shipped one:
+5. **Let the merger read Actions.** The [merger App]({{< relref "/docs/install/github-apps.md" >}}) needs
+   `actions: read`, requested only when `merge.checkReruns` is 1 or more (as `write`). On private
+   repositories, set `checkReruns` and grant `actions: write`; otherwise GitHub refusals end as
+   `proof_unreadable` after `merge.awaitingCIFor`.
+6. **Create a policy with the proof, and bind it.** The shipped `deps-patch` and `deps-minor` omit
+   `proof` so unconfigured repositories collect shadow evidence; bindings cannot add a proof, and
+   chart upgrades overwrite in-place edits. Define a new name (such as `deps-patch-rendered` or
+   [`deps-minor-rendered`](https://github.com/Smana/maku/blob/main/examples/merge-policies/deps-minor-rendered.yaml))
+   and disable the shipped policy:
 
    ```yaml
    apiVersion: maku.ogenki.io/v1alpha1

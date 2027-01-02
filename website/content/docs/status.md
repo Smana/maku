@@ -178,7 +178,7 @@ Dual evaluation, Policies backtesting, `factory/hold`, `maku policy simulate`, `
 {{< /status-row >}}
 
 {{< status-row title="Upkeep routines, isolated budgets & `kb-gaps`" state="live" >}}
-Starter and custom `Routine` CRDs (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`) on `/routines` with deterministic probes, open-PR caps, yield breakers, and isolated `upkeepDailyUSD` budgets.
+Starter and custom `Routine` CRDs (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`, `ci-optimize`, `tests-coverage-gaps`, `codegen-drift`, `vuln-triage`) on `/routines` with deterministic probes, open-PR caps, yield breakers, and isolated `upkeepDailyUSD` budgets.
 {{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 

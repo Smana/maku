@@ -20,8 +20,8 @@ func catalogPolicies(t *testing.T) []Object {
 		t.Fatal(err)
 	}
 	objs, err := Decode(raw)
-	if err != nil || len(objs) != 3 {
-		t.Fatalf("%v: %d policies, want 3", err, len(objs))
+	if err != nil || len(objs) != 5 {
+		t.Fatalf("%v: %d policies, want 5", err, len(objs))
 	}
 	for i := range objs {
 		objs[i].Generation, objs[i].Catalog = 1, true
@@ -42,7 +42,7 @@ func TestCatalogPolicyIsShadowWithoutABinding(t *testing.T) {
 		t.Fatalf("refused: %+v", res.Refused)
 	}
 	rc := res.Config.RepositoryFor("Smana/ai-native-ref")
-	for name, minimum := range map[string]int{"docs-links": 5, "deps-patch": 5, "docs": 20} {
+	for name, minimum := range map[string]int{"docs-links": 5, "deps-patch": 5, "deps-minor": 5, "docs": 20, "observability-rules": 20} {
 		cl, ok := rc.Classes[name]
 		switch {
 		case !ok:
@@ -58,7 +58,7 @@ func TestCatalogPolicyIsShadowWithoutABinding(t *testing.T) {
 			t.Errorf("%s: outcome %+v", name, b)
 		}
 	}
-	if got := strings.Join(rc.Bound, " "); got != "deps-patch docs docs-links" {
+	if got := strings.Join(rc.Bound, " "); got != "deps-minor deps-patch docs docs-links observability-rules" {
 		t.Fatalf("bound %q: the catalog's names, so the rules that read Bound see them", got)
 	}
 }
@@ -88,11 +88,11 @@ func TestCatalogPolicyBindingWins(t *testing.T) {
 	if _, ok := rc.Classes["alert-rules"]; ok {
 		t.Fatal("an unlabelled policy no Repository binds is not evaluated")
 	}
-	if got := strings.Join(rc.Bound, " "); got != "docs-links docs deps-patch" {
+	if got := strings.Join(rc.Bound, " "); got != "docs-links docs deps-minor deps-patch observability-rules" {
 		t.Fatalf("bound %q: the Repository's bindings in order, then the catalog's", got)
 	}
-	if n := len(res.Bindings); n != 3 {
-		t.Fatalf("%d binding outcomes, want 3 (two bound, one from the catalog)", n)
+	if n := len(res.Bindings); n != 5 {
+		t.Fatalf("%d binding outcomes, want 5 (two bound, three from the catalog)", n)
 	}
 }
 

@@ -45,6 +45,32 @@ spec:
 apiVersion: maku.ogenki.io/v1alpha1
 kind: MergePolicy
 metadata:
+  name: deps-minor
+  namespace: maku
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+    maku.ogenki.io/catalog: "true"
+spec:
+  author:
+    adopt:
+      branches:
+        - ^renovate/
+      logins:
+        - renovate[bot]
+  description: Renovate minor updates, after their release age (shadow only; add a rendered proof to go live).
+  diffShape: semver-minor
+  evidence: low
+  maxModifiedLines: 10
+  maxPatchFiles: 3
+  maxPerDay: 2
+  modifyOnly: true
+  releaseAgeCheck: renovate/stability-days
+---
+# Source: agent-factory/templates/merge-policies-catalog.yaml
+apiVersion: maku.ogenki.io/v1alpha1
+kind: MergePolicy
+metadata:
   name: docs
   namespace: maku
   labels:
@@ -59,3 +85,26 @@ spec:
   maxModifiedLines: 100
   maxPatchFiles: 5
   maxPerDay: 2
+---
+# Source: agent-factory/templates/merge-policies-catalog.yaml
+apiVersion: maku.ogenki.io/v1alpha1
+kind: MergePolicy
+metadata:
+  name: observability-rules
+  namespace: maku
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+    maku.ogenki.io/catalog: "true"
+spec:
+  allowedFiles:
+    - ^observability/.+\.ya?ml$
+  description: Alerting and recording rule updates backed by an approved plan and tests.
+  evidence: standard
+  maxModifiedLines: 40
+  maxPatchFiles: 3
+  maxPerDay: 2
+  requires:
+    - plan
+    - tests
+    - review

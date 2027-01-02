@@ -161,7 +161,7 @@ When the PR opens, the merge gate matches its diff against the repository’s bo
 | **shadow** | You; the gate records what it would have done |
 | **unbound** | You; a normal pull request |
 
-Maku ships three starter policies (`docs-links`, `deps-patch`, `docs`) in `shadow` mode by default, and teams can add custom `MergePolicy` objects. Most work lands in a policy you merge by design ([chapter 7]({{< relref "/docs/use/workflow/merging.md" >}}), [Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}})). The workflow and its tier also set time and cost limits ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}})).
+Maku ships five starter policies (`docs-links`, `deps-patch`, `deps-minor`, `docs`, `observability-rules`) in `shadow` mode, and teams can add custom `MergePolicy` objects. Most work lands in a policy you merge by design ([chapter 7]({{< relref "/docs/use/workflow/merging.md" >}}), [Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}})). The workflow and its tier also set time and cost limits ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}})).
 
 To draft, import or remove a run skill, start the issue with `skill: generate`, `skill: import` or `skill: remove` ([Author, draft and recommend skills]({{< relref "/docs/use/learning/skill-authoring.md" >}})).
 

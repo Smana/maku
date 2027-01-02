@@ -1,0 +1,286 @@
+# SPDX-License-Identifier: Apache-2.0
+# Reachable Go vulnerability probe for Maku's `vuln-triage` routine (dogfooded on Smana/maku).
+# Runs `govulncheck -json ./...`, keeps only symbol-level (call-graph-reachable) advisories,
+# and uploads v1 findings.json as the `findings` artifact.
+
+name: Reachable vulnerability probe
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    name: Detect reachable Go vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3.6.3
+        with:
+          cache: false
+
+      - name: The Go caches, outside the checkout
+        run: |
+          {
+            echo "GOCACHE=$HOME/.cache/go-build"
+            echo "GOMODCACHE=$HOME/go/pkg/mod"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-static-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-${{ github.sha }}
+          restore-keys: |
+            go-static-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-
+            go-static-${{ runner.os }}-
+
+      - name: Run govulncheck and emit findings.json
+        env:
+          GOVULNCHECK_VERSION: v1.8.0
+          PACKAGES: ./...
+          OUT_FILE: findings.json
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import posixpath
+          import re
+          import shlex
+          import subprocess
+          import sys
+
+          MAX_DOC_BYTES = 950_000
+          MAX_ID_BYTES = 160
+          MAX_FILE_BYTES = 512
+          MAX_SYMBOL_BYTES = 256
+          MAX_SUMMARY_BYTES = 400
+          MAX_EVIDENCE_BYTES = 512
+          MAX_FIX_HINT_BYTES = 400
+
+          ver = os.environ.get("GOVULNCHECK_VERSION", "v1.8.0").strip()
+          packages = shlex.split(os.environ.get("PACKAGES", "./...")) or ["./..."]
+          out_file = os.environ.get("OUT_FILE", "findings.json")
+          repo_root = os.path.realpath(os.getcwd())
+
+          def clip_utf8(text: str, limit: int) -> str:
+              cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", text)
+              cleaned = re.sub(r"\s+", " ", cleaned).strip()
+              raw = cleaned.encode("utf-8")
+              if len(raw) <= limit:
+                  return cleaned
+              suffix = b"..."
+              cut = raw[: max(0, limit - len(suffix))]
+              while cut and (cut[-1] & 0xC0) == 0x80:
+                  cut = cut[:-1]
+              try:
+                  head = cut.decode("utf-8")
+              except UnicodeDecodeError:
+                  head = cut.decode("utf-8", errors="ignore")
+              return head.rstrip() + "..."
+
+          def valid_rel_path(p: str) -> bool:
+              if not p or p.startswith("/") or "\\" in p or "\x00" in p:
+                  return False
+              if any(ord(ch) < 32 or ord(ch) == 127 for ch in p):
+                  return False
+              if len(p.encode("utf-8")) > MAX_FILE_BYTES:
+                  return False
+              norm = posixpath.normpath(p)
+              return norm == p and norm not in (".", "..") and not norm.startswith("../")
+
+          def make_id(osv_id: str) -> str:
+              safe = re.sub(r"[^A-Za-z0-9._:/-]", "_", osv_id)
+              candidate = f"vuln:{safe}"
+              if 1 <= len(candidate) <= MAX_ID_BYTES:
+                  return candidate
+              digest = hashlib.sha256(osv_id.encode("utf-8")).hexdigest()[:12]
+              keep = MAX_ID_BYTES - len("vuln::") - len(digest)
+              return f"vuln:{safe[:keep]}:{digest}"
+
+          def frame_symbol(frame: dict) -> str:
+              fn = (frame.get("function") or "").split("$")[0]
+              if not fn:
+                  return ""
+              recv = (frame.get("receiver") or "").lstrip("*")
+              pkg = frame.get("package") or ""
+              qual = f"{recv}.{fn}" if recv else fn
+              return f"{pkg}.{qual}" if pkg else qual
+
+          def resolve_repo_callsite(trace: list[dict]) -> tuple[str, int, str]:
+              top_mod = (trace[-1].get("module") or "") if trace else ""
+              ordered = [fr for fr in trace if top_mod and fr.get("module") == top_mod]
+              seen_ids = {id(fr) for fr in ordered}
+              ordered.extend(fr for fr in reversed(trace) if id(fr) not in seen_ids)
+              for fr in ordered:
+                  pos = fr.get("position") or {}
+                  fn = pos.get("filename") or ""
+                  if not fn:
+                      continue
+                  cand = fn if os.path.isabs(fn) else os.path.join(repo_root, fn)
+                  real = os.path.realpath(cand)
+                  if os.path.isfile(real) and real.startswith(repo_root + os.sep):
+                      rel = os.path.relpath(real, repo_root).replace(os.sep, "/")
+                      if valid_rel_path(rel):
+                          line = int(pos.get("line") or 0)
+                          return rel, max(0, line), frame_symbol(fr)
+              fallback_sym = frame_symbol(ordered[0]) if ordered else ""
+              return "go.mod", 0, fallback_sym
+
+          def parse_stream(raw: str) -> tuple[bool, dict[str, dict], list[dict]]:
+              dec = json.JSONDecoder()
+              pos = 0
+              n = len(raw)
+              saw_config = False
+              osvs: dict[str, dict] = {}
+              findings: list[dict] = []
+              while pos < n:
+                  while pos < n and raw[pos].isspace():
+                      pos += 1
+                  if pos >= n:
+                      break
+                  msg, pos = dec.raw_decode(raw, pos)
+                  if not isinstance(msg, dict):
+                      continue
+                  if isinstance(msg.get("config"), dict):
+                      saw_config = True
+                  if isinstance(msg.get("osv"), dict) and msg["osv"].get("id"):
+                      osvs[msg["osv"]["id"]] = msg["osv"]
+                  if isinstance(msg.get("finding"), dict):
+                      findings.append(msg["finding"])
+              return saw_config, osvs, findings
+
+          cmd = ["go", "run", f"golang.org/x/vuln/cmd/govulncheck@{ver}", "-json", *packages]
+          proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+          if proc.returncode not in (0, 3):
+              sys.stderr.write(proc.stderr or proc.stdout)
+              raise SystemExit(proc.returncode or 1)
+
+          saw_config, osvs, raw_findings = parse_stream(proc.stdout)
+          if not saw_config:
+              sys.stderr.write(proc.stderr or "govulncheck produced no JSON config message\n")
+              raise SystemExit(1)
+
+          grouped: dict[str, dict] = {}
+          for f in raw_findings:
+              osv_id = (f.get("osv") or "").strip()
+              trace = f.get("trace") or []
+              if not osv_id or not trace or not (trace[0].get("function") or "").strip():
+                  continue
+              rec = grouped.get(osv_id)
+              if rec is None:
+                  rec = {
+                      "fixed_version": (f.get("fixed_version") or "").strip(),
+                      "traces": [],
+                  }
+                  grouped[osv_id] = rec
+              elif not rec["fixed_version"] and f.get("fixed_version"):
+                  rec["fixed_version"] = (f.get("fixed_version") or "").strip()
+              rec["traces"].append(trace)
+
+          items = []
+          for osv_id in sorted(grouped):
+              rec = grouped[osv_id]
+              traces = rec["traces"]
+              first_trace = traces[0]
+              vuln_frame = first_trace[0]
+              vuln_mod = (vuln_frame.get("module") or "unknown").strip()
+              vuln_ver = (vuln_frame.get("version") or "").strip()
+              vuln_sym = frame_symbol(vuln_frame)
+              fixed_ver = rec["fixed_version"]
+
+              rel_file = "go.mod"
+              call_line = 0
+              caller_sym = ""
+              for tr in traces:
+                  rf, ln, sym = resolve_repo_callsite(tr)
+                  if rf != "go.mod" or not caller_sym:
+                      rel_file, call_line, caller_sym = rf, ln, sym
+                  if rf != "go.mod":
+                      break
+
+              osv_meta = osvs.get(osv_id) or {}
+              aliases = [a for a in (osv_meta.get("aliases") or []) if isinstance(a, str) and a]
+              alias_note = f" ({aliases[0]})" if aliases else ""
+              desc = (osv_meta.get("summary") or "").strip()
+              if not desc:
+                  details = (osv_meta.get("details") or "").strip()
+                  desc = details.split(". ")[0].strip() if details else f"reachable symbol {vuln_sym}"
+
+              mod_at = f"{vuln_mod}@{vuln_ver}" if vuln_ver else vuln_mod
+              fix_note = f", fixed in {fixed_ver}" if fixed_ver else ", no fixed version listed"
+              summary = f"{osv_id}{alias_note} in {mod_at}{fix_note}: {desc}"
+
+              loc = f"{rel_file}:{call_line}" if call_line > 0 else rel_file
+              chain = f"{caller_sym} ({loc}) -> {vuln_sym}" if caller_sym else f"{loc} -> {vuln_sym}"
+              extra = f" (+{len(traces) - 1} more reachable trace(s))" if len(traces) > 1 else ""
+              evidence = f"Reachable call stack: {chain}{extra}"
+
+              if vuln_mod == "stdlib":
+                  go_fix = fixed_ver.lstrip("v")
+                  if go_fix and not go_fix.startswith("go"):
+                      go_fix = f"go{go_fix}"
+                  if go_fix:
+                      fix_hint = (
+                          f"Bump the Go toolchain in go.mod (and CI/image pins) to at least {go_fix}, "
+                          f"then verify `go test ./...` and `govulncheck ./...` pass."
+                      )
+                  else:
+                      fix_hint = (
+                          f"No fixed Go stdlib version is listed yet; guard or refactor calls to "
+                          f"{vuln_sym} and re-run `govulncheck ./...`."
+                      )
+              elif fixed_ver:
+                  fix_hint = (
+                      f"Run `go get {vuln_mod}@{fixed_ver} && go mod tidy`, then verify "
+                      f"`go test ./...` and `govulncheck ./...` pass."
+                  )
+              else:
+                  fix_hint = (
+                      f"No fixed version is published for {vuln_mod}; replace or guard calls to "
+                      f"{vuln_sym} and re-run `govulncheck ./...`."
+                  )
+
+              item: dict = {
+                  "id": make_id(osv_id),
+                  "file": rel_file,
+                  "summary": clip_utf8(summary, MAX_SUMMARY_BYTES),
+                  "evidence": clip_utf8(evidence, MAX_EVIDENCE_BYTES),
+                  "fixHint": clip_utf8(fix_hint, MAX_FIX_HINT_BYTES),
+              }
+              if call_line > 0:
+                  item["line"] = call_line
+              chosen_sym = caller_sym or vuln_sym
+              if chosen_sym:
+                  item["symbol"] = clip_utf8(chosen_sym, MAX_SYMBOL_BYTES)
+
+              trial = json.dumps({"v": 1, "items": [*items, item]}, indent=2)
+              if len(trial.encode("utf-8")) > MAX_DOC_BYTES:
+                  break
+              items.append(item)
+
+          with open(out_file, "w", encoding="utf-8") as fh:
+              json.dump({"v": 1, "items": items}, fh, indent=2)
+              fh.write("\n")
+          print(f"wrote {len(items)} reachable vulnerability finding(s) to {out_file}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings
+          path: findings.json
+          if-no-files-found: error
+          retention-days: 30

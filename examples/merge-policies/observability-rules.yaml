@@ -1,0 +1,25 @@
+# Bind the shipped `observability-rules` catalog MergePolicy to a repository, narrowing paths
+# to Prometheus alerting/recording rule files and requiring the promtool unit test holdout check.
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Repository
+metadata:
+  name: platform-observability
+spec:
+  factoryRef: aws-0
+  repository: Example/platform-observability
+  maintainers: [Smana]
+  triggerLabel: factory/ready
+  merge:
+    requiredChecks: [promtool-test]
+    verifyChecks: [promtool-test]
+    leakScanCheck: promtool-test
+    mergerLogin: ogenki-agent-merger[bot]
+    verifyFor: 30m
+    revertWindow: 168h
+    approveToMerge: true
+    breaker: {window: 10, maxReverts: 1}
+  mergePolicies:
+    - name: observability-rules
+      mode: shadow
+      allowedFiles: ['^observability/alerts/.+\.ya?ml$']
+      holdoutChecks: [promtool-test]

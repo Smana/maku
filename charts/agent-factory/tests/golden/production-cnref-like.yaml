@@ -4157,6 +4157,32 @@ spec:
 apiVersion: maku.ogenki.io/v1alpha1
 kind: MergePolicy
 metadata:
+  name: deps-minor
+  namespace: agent-system
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+    maku.ogenki.io/catalog: "true"
+spec:
+  author:
+    adopt:
+      branches:
+        - ^renovate/
+      logins:
+        - renovate[bot]
+  description: Renovate minor updates, after their release age (shadow only; add a rendered proof to go live).
+  diffShape: semver-minor
+  evidence: low
+  maxModifiedLines: 10
+  maxPatchFiles: 3
+  maxPerDay: 2
+  modifyOnly: true
+  releaseAgeCheck: renovate/stability-days
+---
+# Source: agent-factory/templates/merge-policies-catalog.yaml
+apiVersion: maku.ogenki.io/v1alpha1
+kind: MergePolicy
+metadata:
   name: docs
   namespace: agent-system
   labels:
@@ -4171,6 +4197,29 @@ spec:
   maxModifiedLines: 100
   maxPatchFiles: 5
   maxPerDay: 2
+---
+# Source: agent-factory/templates/merge-policies-catalog.yaml
+apiVersion: maku.ogenki.io/v1alpha1
+kind: MergePolicy
+metadata:
+  name: observability-rules
+  namespace: agent-system
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+    maku.ogenki.io/catalog: "true"
+spec:
+  allowedFiles:
+    - ^observability/.+\.ya?ml$
+  description: Alerting and recording rule updates backed by an approved plan and tests.
+  evidence: standard
+  maxModifiedLines: 40
+  maxPatchFiles: 3
+  maxPerDay: 2
+  requires:
+    - plan
+    - tests
+    - review
 ---
 # Source: agent-factory/templates/monitoring-scrape.yaml
 apiVersion: monitoring.coreos.com/v1
@@ -5009,6 +5058,142 @@ spec:
   protectedPaths:
     - ^\.github/agent-factory/
     - ^\.github/maku/
+  workflow: standard
+---
+# Source: agent-factory/templates/routines-catalog.yaml
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Routine
+metadata:
+  name: ci-optimize
+  namespace: agent-system
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+    maku.ogenki.io/catalog: "true"
+spec:
+  breaker:
+    maxConsecutiveClosed: 3
+    maxConsecutiveFailures: 3
+    minMergeRate: 0.25
+    minSamples: 5
+    window: 10
+  cooldown: 168h
+  dataClass: public
+  defaultPrompt: Analyze the slow CI workflow or job reported in the findings below and propose a safe speedup (such as caching, narrowing redundant work, or splitting heavy setup). Never drop tests, -race, matrix legs, security scans, or action SHA pins, and never widen workflow permissions or use pull_request_target. Include baseline timing and expected savings in your proposal. If no safe speedup is available, make no changes.
+  description: Propose safe CI speedups for slow workflows or jobs flagged by CI findings.
+  maxCostUSD: 1.5
+  maxOpenPRs: 1
+  probe:
+    kind: actions-findings
+    maxFindings: 1
+    requireConsecutive: 2
+  protectedPaths:
+    - ^\.github/agent-factory/
+    - ^\.github/maku/
+  requires:
+    - probeWorkflow
+  workflow: standard
+---
+# Source: agent-factory/templates/routines-catalog.yaml
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Routine
+metadata:
+  name: tests-coverage-gaps
+  namespace: agent-system
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+    maku.ogenki.io/catalog: "true"
+spec:
+  breaker:
+    maxConsecutiveClosed: 3
+    maxConsecutiveFailures: 3
+    minMergeRate: 0.25
+    minSamples: 5
+    window: 10
+  cooldown: 24h
+  dataClass: public
+  defaultPrompt: Add focused unit or regression tests for the single uncovered function reported in the findings below without modifying production code. Do not use time.Sleep or skip tests, and verify the new and existing tests pass with -race. If the function cannot be tested cleanly without changing production code, make no changes and finish without opening a pull request.
+  description: Add focused unit or regression tests for uncovered functions reported by CI findings.
+  maxCostUSD: 2
+  maxOpenPRs: 1
+  probe:
+    kind: actions-findings
+    maxFindings: 1
+    requireConsecutive: 2
+  protectedPaths:
+    - ^\.github/agent-factory/
+    - ^\.github/maku/
+  requires:
+    - probeWorkflow
+  workflow: standard
+---
+# Source: agent-factory/templates/routines-catalog.yaml
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Routine
+metadata:
+  name: codegen-drift
+  namespace: agent-system
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+    maku.ogenki.io/catalog: "true"
+spec:
+  breaker:
+    maxConsecutiveClosed: 3
+    maxConsecutiveFailures: 3
+    minMergeRate: 0.25
+    minSamples: 5
+    window: 10
+  cooldown: 24h
+  dataClass: public
+  defaultPrompt: Re-run the repository's deterministic generator for the drifted files reported in the findings below and verify the generator checks pass. Make no unrelated edits. If the drift cannot be resolved cleanly by running the repository's generator, make no changes and finish without opening a pull request.
+  description: Regenerate drifted generated files reported by CI findings.
+  maxCostUSD: 1
+  maxOpenPRs: 1
+  probe:
+    kind: actions-findings
+    maxFindings: 5
+    requireConsecutive: 1
+  protectedPaths:
+    - ^\.github/agent-factory/
+    - ^\.github/maku/
+  requires:
+    - probeWorkflow
+  workflow: quick
+---
+# Source: agent-factory/templates/routines-catalog.yaml
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Routine
+metadata:
+  name: vuln-triage
+  namespace: agent-system
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+    maku.ogenki.io/catalog: "true"
+spec:
+  breaker:
+    maxConsecutiveClosed: 3
+    maxConsecutiveFailures: 3
+    minMergeRate: 0.25
+    minSamples: 5
+    window: 10
+  cooldown: 24h
+  dataClass: public
+  defaultPrompt: Remediate the single call-graph-reachable vulnerability reported in the findings below with the minimal dependency upgrade or targeted fix, and verify tests and vulnerability checks pass. If no safe minimal remediation is available without breaking changes, make no changes and finish without opening a pull request.
+  description: Remediate a single call-graph-reachable vulnerability reported by CI findings.
+  maxCostUSD: 2
+  maxOpenPRs: 1
+  probe:
+    kind: actions-findings
+    maxFindings: 1
+    requireConsecutive: 1
+  protectedPaths:
+    - ^\.github/agent-factory/
+    - ^\.github/maku/
+  requires:
+    - probeWorkflow
   workflow: standard
 ---
 # Source: agent-factory/templates/monitoring-scrape.yaml

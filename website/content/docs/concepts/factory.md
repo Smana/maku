@@ -687,7 +687,7 @@ a maintainer and never stale-closes Renovate's pull request, which would fight R
 would-arm comment judged, and what the merger App, on that approval, or Renovate merged after a
 maintainer approved that exact commit. Renovate's own automerge of that head is nobody's judgement and
 does not count. A pull request merged after a push is shown as changed. For a policy that
-declares `monitor`, the evidence also shows what became of the merges it watched. Without `monitor`, as in the shipped `deps-patch`, Renovate's merges are
+declares `monitor`, the evidence also shows what became of the merges it watched. Without `monitor`, as in the shipped `deps-patch` and `deps-minor`, Renovate's merges are
 not watched. A labelled merge no watch finished gets a recovered verdict, which counts the same.
 
 ### The post-merge monitor
@@ -977,7 +977,7 @@ The merger App's token must read `actions` (runs and artifacts). Artifact downlo
 
 ## Upkeep routines
 
-Recurring maintenance tasks are split between reusable `Routine` definitions (`maku.ogenki.io/v1alpha1`, namespaced) and per-repository bindings under `Repository.spec.routines[]` ([Routine CRD]({{< relref "/docs/reference/routine-crd.md" >}}), [how to use them]({{< relref "/docs/use/automation/upkeep-routines.md" >}})). The chart ships seven inert catalog routines (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`, labelled `maku.ogenki.io/catalog: "true"`): none runs on a repository until explicitly bound. A binding may fill unset parameters and tighten ceilings (`maxOpenPRs`, `maxCostUSD`, `dataClass: internal`, stricter `breaker` bounds, or narrower `egress` allow-lists), never widen them.
+Recurring maintenance tasks are split between reusable `Routine` definitions (`maku.ogenki.io/v1alpha1`, namespaced) and per-repository bindings under `Repository.spec.routines[]` ([Routine CRD]({{< relref "/docs/reference/routine-crd.md" >}}), [how to use them]({{< relref "/docs/use/automation/upkeep-routines.md" >}})). The chart ships eleven inert catalog routines (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`, `ci-optimize`, `tests-coverage-gaps`, `codegen-drift`, `vuln-triage`, labelled `maku.ogenki.io/catalog: "true"`): none runs on a repository until explicitly bound, and `ci-optimize` runs in `mode: propose` (a read-only triager, as agents never hold `workflows: write`). A binding may fill unset parameters and tighten ceilings (`maxOpenPRs`, `maxCostUSD`, `dataClass: internal`, stricter `breaker` bounds, or narrower `egress` allow-lists), never widen them.
 
 ### When a routine runs
 
@@ -1020,7 +1020,7 @@ Run skills are a separate mechanism: a routine's bound skill is injected whole i
 
 ### `actions-findings` probe
 
-Routines with `probe.kind: actions-findings` (such as `dead-code` and `flaky-tests`) read the newest `requireConsecutive` qualifying runs of `probeWorkflow` on `main` (`schedule` or maintainer `workflow_dispatch`), download `probeArtifact` (default `findings`) and `probeFile` (default `findings.json`), and strictly validate a `v: 1` JSON document (`{v: 1, items: [{id, file, line?, symbol?, summary, evidence?, fixHint?}]}`). Findings must appear in every consecutive run, pass `protectedPaths` and 30-day rejection filtering, and batch up to `maxFindings` (`1..16`) into `FINDINGS-DATA-<nonce>`.
+Routines with `probe.kind: actions-findings` (`dead-code`, `flaky-tests`, `ci-optimize`, `tests-coverage-gaps`, `codegen-drift`, and `vuln-triage`; turnkey reference workflows live in [`examples/probes/`](https://github.com/Smana/maku/tree/main/examples/probes): `deadcode-go.yaml`, `flaky-tests-junit.yaml`, `coverage-gaps.yaml`, `ci-audit.yaml`, `codegen-drift.yaml`, `vuln-triage.yaml`) read the newest `requireConsecutive` qualifying runs of `probeWorkflow` on `main` (`schedule` or maintainer `workflow_dispatch`), download `probeArtifact` (default `findings`) and `probeFile` (default `findings.json`), and strictly validate a `v: 1` JSON document (`{v: 1, items: [{id, file, line?, symbol?, summary, evidence?, fixHint?}]}`). Findings must appear in every consecutive run, pass `protectedPaths` and 30-day rejection filtering, and batch up to `maxFindings` (`1..16`) into `FINDINGS-DATA-<nonce>`.
 
 ### `issues` probe
 

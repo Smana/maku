@@ -1,7 +1,7 @@
 ---
 title: "Upkeep routines"
 weight: 20
-description: "Upkeep routines run recurring repository maintenance on a schedule, on a red default branch or on a RunLore finding: broken links, failing Renovate pull requests, documentation drift, unreachable code, flaky tests, duplicated helpers and knowledge-base gaps."
+description: "Upkeep routines run recurring repository maintenance on a schedule, on a red default branch or on a RunLore finding: broken links, failing Renovate pull requests, documentation or codegen drift, unreachable code, flaky tests, coverage gaps, CI speedups, reachable vulnerabilities, duplicated helpers and knowledge-base gaps."
 diataxis: how-to
 aliases:
   - /docs/upkeep-routines/
@@ -10,8 +10,9 @@ aliases:
 ---
 
 Upkeep routines run recurring repository maintenance (broken links, failing Renovate pull requests,
-documentation drift, unreachable code, flaky tests, duplicated helpers, knowledge-base gaps) inside
-hard spend, open pull-request and yield bounds.
+documentation or codegen drift, unreachable code, flaky tests, coverage gaps, CI speedups, reachable
+vulnerabilities, duplicated helpers, knowledge-base gaps) inside hard spend, open pull-request and
+yield bounds.
 
 Every routine stays inert until a repository binds it under `spec.routines[]`. Upkeep never merges on
 its own: an automatic merge still needs a `live` [merge policy]({{< relref "/docs/use/automation/merge-policies.md" >}}).
@@ -60,7 +61,7 @@ reason in the routine's history.
 
 ## Starter catalog {#starter-catalog}
 
-The `agent-factory` Helm chart installs seven starter `Routine` objects in the factory's namespace (`routines.catalog.enabled: true`, labelled `maku.ogenki.io/catalog`):
+The `agent-factory` Helm chart installs 11 starter `Routine` objects in the factory's namespace (`routines.catalog.enabled: true`, labelled `maku.ogenki.io/catalog`):
 
 | Routine | Probe | Workflow | Default ceilings | Requires |
 |---|---|---|---|---|
@@ -71,6 +72,14 @@ The `agent-factory` Helm chart installs seven starter `Routine` objects in the f
 | `flaky-tests` | `actions-findings` | `standard` | 1 open PR · $2/run · 24h | `probeWorkflow` |
 | `dup-unifier` | `none` | `standard` | 1 open PR · $2/run · 24h | — |
 | `kb-gaps` | `issues` | `standard` | 1 open PR · $2/run · 24h | — |
+| `ci-optimize` | `actions-findings` | `standard` | 1 open PR · $1.50/run · 168h | `probeWorkflow` |
+| `tests-coverage-gaps` | `actions-findings` | `standard` | 1 open PR · $2/run · 24h | `probeWorkflow` |
+| `codegen-drift` | `actions-findings` | `quick` | 1 open PR · $1/run · 24h | `probeWorkflow` |
+| `vuln-triage` | `actions-findings` | `standard` | 1 open PR · $2/run · 24h | `probeWorkflow` |
+
+Bind `ci-optimize` in `mode: propose`: it runs as a read-only triager that opens a proposal issue, because agents never hold `workflows: write`.
+
+Turnkey `actions-findings` reference probe workflows live in [`examples/probes/`](https://github.com/Smana/maku/tree/main/examples/probes): `deadcode-go.yaml`, `flaky-tests-junit.yaml`, `coverage-gaps.yaml`, `ci-audit.yaml`, `codegen-drift.yaml` and `vuln-triage.yaml`.
 
 ### Adding a custom routine {#adding-a-custom-routine}
 
@@ -111,13 +120,13 @@ To replace a shipped catalog routine with your own manifest, add its name to `ro
 
 ## Drafting knowledge-base entries from gap issues {#drafting-knowledge-base-entries-from-gap-issues}
 
-The `kb-gaps` routine turns the `knowledge-gap` issues RunLore files into one drafted entry per run. Its `issues` probe lists the bound repository's open issues that `probeAuthor` (`runlore[bot]`) opened and whose title starts with `probeTitlePrefix` (`knowledge-gap: `), and takes the oldest one still open as a gap. The text after the prefix is the gap's resource, such as `apps/image-gallery`. The probe skips an issue when:
+The `kb-gaps` routine drafts one entry per run from the `knowledge-gap` issues RunLore files. Its `issues` probe lists open issues by `probeAuthor` (`runlore[bot]`) prefixed with `probeTitlePrefix` (`knowledge-gap: `), taking the oldest uncovered gap; the suffix names the resource (for example `apps/image-gallery`). It skips an issue when:
 
-- it carries the `factory/skip` label;
-- an entry at the repository root or under `incidents/` on the default branch has frontmatter `resource:` equal to the resource;
-- a task works the same resource or issue number, started by this routine or by a maintainer's `factory/ready` label: while it is open, for `cooldown` after it ends, and for 30 days after its pull request is closed unmerged or reverted.
+- it carries `factory/skip`;
+- a default-branch entry at the root or under `incidents/` already sets `resource:` to that resource;
+- a routine or `factory/ready` task covers the same resource or issue number while open, during `cooldown` after completion, or for 30 days after an unmerged close or revert.
 
-RunLore files a closed gap again under a new number, so the probe matches gaps by resource, not by number. The run is one task per run (the oldest uncovered gap), and a scheduled run and a manual one never start the same repository's routine together. When every gap is covered, the probe starts nothing until the default branch changes. The task carries the issue's title and body as untrusted, sanitised data inside a nonce fence after the routine's `defaultPrompt`, and asks the pull request to say `Refs #<issue>`: closing the gap stays a maintainer's call. `probe.maxFindings` must be `1`, and the routine needs `probeAuthor`, `probeTitlePrefix`, or both. Without `probeAuthor`, anyone who can open an issue can start a run.
+Because RunLore re-files closed gaps under new numbers, matching uses the resource name. Scheduled and manual runs of the same routine never overlap, and once all gaps are covered the probe rests until the default branch moves. The issue title and body arrive fenced as sanitised untrusted data after `defaultPrompt`, instructing the pull request to write `Refs #<issue>` so a maintainer closes the gap. `probe.maxFindings` must be `1`, with `probeAuthor`, `probeTitlePrefix`, or both set (omitting `probeAuthor` lets any issue author trigger a run).
 
 Bind it beside a [merge policy]({{< relref "/docs/use/automation/merge-policies.md" >}}) narrower than `docs`, in shadow, so a maintainer reviews every drafted entry:
 
@@ -149,14 +158,9 @@ routines:
 
 ## When Maku suggests a routine {#suggestions}
 
-The **Routines** page can show one line about a routine you have not set up: "3 Renovate pull requests
-have failed checks for more than a day." The repository's **Suggestions** tab shows it too. Maku ran
-that routine's own check, which reads GitHub and uses no model, and found at least two things to do.
-It covers failing Renovate pull requests, dead links and knowledge-gap issues.
+**Routines** and a repository's **Suggestions** tab surface one line when an unbound routine's zero-model GitHub probe finds at least two items (failing Renovate pull requests, dead links, or knowledge-gap issues), such as "3 Renovate pull requests have failed checks for more than a day."
 
-Only maintainers who can set the routine up see it. **Set it up** opens the editor and turns nothing on
-by itself. **Not now** hides it for everyone on that repository for 90 days, on both pages.
-`human.recommendations.enabled: false` turns it off.
+Only maintainers who can bind the routine see it. **Set it up** opens the editor without enabling anything; **Not now** dismisses it repository-wide for 90 days on both pages. `human.recommendations.enabled: false` turns suggestions off.
 
 ## Manage routines {#manage}
 
