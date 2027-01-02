@@ -109,7 +109,7 @@ catalog name that is not the catalog's fails the render (afumbrella.catalogOwner
     "description" "Add focused unit or regression tests for uncovered functions reported by CI findings."
     "workflow" "standard"
     "dataClass" "public"
-    "defaultPrompt" "Add focused unit or regression tests for the single uncovered function reported in the findings below without modifying production code. Do not use time.Sleep or skip tests, and verify the new and existing tests pass with -race. If the function cannot be tested cleanly without changing production code, make no changes and finish without opening a pull request."
+    "defaultPrompt" "Add focused unit or regression tests for the single uncovered function reported in the findings below without modifying production code. Do not use time.Sleep or skip tests, and verify the new and existing tests pass (with -race when supported by the sandbox toolchain). If the function cannot be tested cleanly without changing production code, make no changes and finish without opening a pull request."
     "probe" (dict "kind" "actions-findings" "requireConsecutive" 2 "maxFindings" 1)
     "requires" (list "probeWorkflow")
     "maxOpenPRs" 1
